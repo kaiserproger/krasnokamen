@@ -70,13 +70,16 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
     // Empty-server pause bookkeeping (vanilla `pause-when-empty-seconds`).
     let mut empty_ticks = 0u64;
     let mut paused = false;
+    let mut pause_start = None;
+    let mut paused_for = std::time::Duration::ZERO;
     let mut singleplayer_pause = SingleplayerPause::default();
     let mut knockback_ticks = Arc::clone(&channels.knockback_publication.read());
     // Session state the published unlocked-session mirror was built from; the
     // projection runs only when this pair moves.
     let mut published_sessions = (0u64, 0u64);
     'ticks: loop {
-        let wall_start = std::time::Instant::now();
+        let (wall_start, profile) = crate::profiling::begin_tick();
+        let mut phase = crate::profiling::Scope::new("owner_pre");
         let wall_start_unix_ns = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| elapsed.as_nanos().min(u128::from(u64::MAX)) as u64)
@@ -189,6 +192,7 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
             true
         });
         if pause_world {
+            pause_start.get_or_insert(wall_start);
             // A paused world still owns a charged outbox: check the stall here,
             // before any new checkpoint admission, or a wedged pump could hold
             // the queue forever while simulation is stopped.
@@ -243,18 +247,23 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
             }
             continue;
         }
+        if let Some(start) = pause_start.take() {
+            paused_for += wall_start.duration_since(start);
+        }
         #[cfg(unix)]
         if !witness_tick(&mut state, &mut channels, pause_tick + 1, 0) {
             break;
         }
         let tick_start = std::time::Instant::now();
+        phase.next("admission_setup");
         // One deadline across every dimension and repeated ensure call. Reserve
         // measured non-admission work rather than granting each world 50 ms.
+        let flow_growth_us = state.tick_control.begin_flow_tick(wall_start, next_tick);
         let admission_slack_us = state
             .tick_control
             .period()
             .as_micros()
-            .saturating_sub(admission_reserve_us);
+            .saturating_sub(admission_reserve_us + flow_growth_us);
         let admission_deadline = wall_start
             + std::time::Duration::from_micros(admission_slack_us.min(u64::MAX as u128) as u64);
         admission_progress_reservations.store(0, Ordering::Relaxed);
@@ -272,12 +281,15 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
         if logging && state.require_plugin_login {
             locked = locked_connections(&state, &inputs);
         }
+        phase.next("run_tick");
         let (mut output, drains, times) = run_tick(&mut state, &inputs);
+        phase.next("observe_knockback");
         observe_explosion_knockback(&state, &mut output, &mut knockback_ticks);
         if logging && state.require_plugin_login {
             locked.extend(locked_connections(&state, &inputs));
         }
         let run_time = tick_start.elapsed();
+        phase.next("journal_build");
         // Journal: this tick's entries (blocks + players + entities). `send`
         // blocks while the bounded queue is full (backpressure) and fails
         // only when the journal thread is gone (receiver disconnected):
@@ -297,11 +309,19 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
         };
         let journal_time = tick_start.elapsed();
         let journal_queue_start = std::time::Instant::now();
+        phase.next("journal_queue");
         let tick = output.tick;
         // The input log gets exactly what this tick consumed; the drained
         // vectors move to the writer thread (no clone, no I/O on this path).
         if let Some(log) = &mut channels.input_log {
-            log.record(tick, inputs, logged_spawns, logged_tickets, locked);
+            log.record(
+                tick,
+                inputs,
+                logged_spawns,
+                logged_tickets,
+                locked,
+                state.tick_control.flow_allowance(),
+            );
         }
         let out_tick = tick;
         let plugin_effects = match crate::plugin::seal_events(&mut state, tick) {
@@ -330,6 +350,7 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
         // last-tick slot a reader could pair with the wrong tick).
         output.times = TickTimes {
             wall_start_unix_ns,
+            paused_for,
             owner_pre_us: tick_start.duration_since(wall_start).as_micros() as u64,
             journal_build_us: (journal_time - run_time).as_micros() as u64,
             journal_queue_us: journal_queue_time.as_micros() as u64,
@@ -338,6 +359,7 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
             ..times
         };
         let owner_post_start = std::time::Instant::now();
+        phase.next("outbox_sessions");
         // Hand off before waking edge subscribers. The receiver coalesces
         // batches in FIFO order and never extends a sealed Disconnect queue.
         // The push charges the batch against the byte cap and never blocks: a
@@ -391,6 +413,7 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
         // bundle) untouched so the edge before/after sampling check does
         // not reject slow generations and the shared cache does not
         // invalidate continuously.
+        phase.next("terrain_publish");
         let terrain_changed = crate::dimensions::Dimension::ALL
             .into_iter()
             .any(|dimension| {
@@ -456,6 +479,7 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
             };
             source.finish_publish(snapshot, supplement, revision);
         }
+        phase.next("broadcast");
         let mut tick_times = output.times.clone();
         {
             // Registration reads its count while holding the edge registry
@@ -470,6 +494,7 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
             output.times.published_at = Some(std::time::Instant::now());
             let _ = channels.tick_broadcast.send(output);
         }
+        phase.next("disconnects_checkpoints");
         // Disconnects sealed before this tick: the edge has had a full tick
         // to drain the `Disconnect`, so remove the player as a Leave would
         // (via synthetic input next tick, so despawns flow through `changes`).
@@ -518,11 +543,18 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
         // Shutdown check (non-blocking): final checkpoint first so the
         // reopened world sees this tick's domains, then Shutdown (FIFO after
         // it on the journal thread) and exit.
-        if channels.shutdown_rx.try_recv().is_ok() {
+        let shutting_down = channels.shutdown_rx.try_recv().is_ok();
+        if shutting_down {
+            phase.next("shutdown");
             crate::battle::halt_exposure(&mut state);
             send_shutdown(&mut state, &channels, &checkpoint_done_tx, out_tick);
-            tick_times.owner_post_us = owner_post_start.elapsed().as_micros() as u64;
-            tick_times.wall_us = wall_start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+        }
+        drop(phase);
+        tick_times.owner_post_us = owner_post_start.elapsed().as_micros() as u64;
+        let wall = wall_start.elapsed();
+        tick_times.wall_us = wall.as_micros().min(u128::from(u64::MAX)) as u64;
+        profile.finish(tick, wall);
+        if shutting_down {
             #[cfg(unix)]
             if !witness_tick(&mut state, &mut channels, tick, tick_times.wall_us + 1) {
                 break;
@@ -530,8 +562,6 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
             let _ = channels.timing_broadcast.send((tick, tick_times));
             break;
         }
-        tick_times.owner_post_us = owner_post_start.elapsed().as_micros() as u64;
-        tick_times.wall_us = wall_start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
         let admission_us = state.world.admission_elapsed().as_micros()
             + state
                 .other_dimensions

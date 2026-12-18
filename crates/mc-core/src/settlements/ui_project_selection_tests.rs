@@ -130,6 +130,198 @@ fn back(state: &mut TickState, from: &Tag) -> Vec<PlayerChange> {
     send(state, &action)
 }
 
+#[test]
+fn storage_material_click_and_back_recount_partial_planks_from_the_live_chest() {
+    use crate::plugin_structures::settlement_builds::source_images;
+    use crate::settlements::construction_crafting::{can_fund, reset_scan_stats, scan_stats};
+    use mc_data::ItemStack;
+
+    let (mut state, id, _) = construction_tests::fixture_in(joined(0));
+    // Let a sub-stack return at the end of the shift without advancing the clock by hand.
+    state.day_time = 8_550;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    state.registry = Arc::new(crate::registry::CoreRegistry::load(Some(&root)).unwrap());
+    state.settlements.get_mut(id).unwrap().owner = Some(PLAYER.into());
+    command(&mut state, "settlement build storage");
+    let orders = state.settlements.get(id).unwrap().orders.clone();
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].blueprint, "storage");
+    command(&mut state, "settlement menu projects");
+    let planks = state
+        .registry
+        .items
+        .id_of(&Identifier::parse("minecraft:oak_planks").unwrap())
+        .unwrap();
+    let log = state
+        .registry
+        .items
+        .id_of(&Identifier::parse("minecraft:oak_log").unwrap())
+        .unwrap();
+    let card = |changes: &[PlayerChange], missing: i32| {
+        let page = last_dialog(changes);
+        let (_, stack) = page.icons.iter().find(|(slot, _)| *slot == 28).unwrap();
+        assert_eq!((stack.item_id, stack.count), (planks, missing));
+        let label = icon_text(stack);
+        assert_eq!(
+            label.lines().next().unwrap(),
+            format!("block.minecraft.oak_planks ×{missing}")
+        );
+        label
+    };
+
+    reset_scan_stats();
+    let initial = card(&press(&mut state, 52), 26);
+    assert!(initial.contains("needs a lumber camp"));
+    assert_eq!(card(&press(&mut state, 11), 26), initial);
+    // Keep the same order and worker while the owner clicks the old card.
+    state.tick_control.set_frozen(true);
+    let mut observations = Vec::new();
+    let mut inspect = |state: &mut TickState, have, logs, reason| {
+        let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+        slots[0] = if have == 0 {
+            ItemStack::EMPTY
+        } else {
+            ItemStack::new(planks, have)
+        };
+        slots[1] = if logs == 0 {
+            ItemStack::EMPTY
+        } else {
+            ItemStack::new(log, logs)
+        };
+        let images = source_images(state, id);
+        assert_eq!(images.len(), 1);
+        // Test the entire plank line, not just one unit or the unrelated stone bill.
+        let payable = can_fund(state, &[(planks, 26)], &images);
+        assert_eq!(payable, have == 26 || logs > 0);
+        let detail = dialog(&press(state, 28));
+        let body = shown(&detail).body;
+        let page = back(state, &detail);
+        eprintln!("planks={have} logs={logs} payable={payable} detail={body:?}");
+        if have == 26 {
+            assert_eq!(body, ui_text::text(Lang::En, Key::StateChanged));
+            assert!(
+                !last_dialog(&page)
+                    .icons
+                    .iter()
+                    .any(|(slot, stack)| { (27..45).contains(slot) && stack.item_id == planks })
+            );
+        } else {
+            let label = card(&page, 26 - have);
+            assert!(body.starts_with(&label), "{body} vs {label}");
+            observations.push((label, body, reason));
+        }
+        assert_eq!(state.block_entities[&(1, 201, 1)].slots, images[0].slots);
+        let record = state.settlements.get(id).unwrap();
+        assert_eq!(record.orders, orders);
+        assert!(record.projects.is_empty());
+    };
+    inspect(&mut state, 3, 0, "needs a lumber camp");
+    inspect(&mut state, 0, 0, "needs a lumber camp");
+    inspect(&mut state, 26, 0, "");
+    state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots[0] = ItemStack::EMPTY;
+    assert_eq!(card(&press(&mut state, 11), 26), initial);
+    // Six logs can make all 23 missing planks; the chest is not debited.
+    inspect(&mut state, 3, 6, "awaiting production");
+    inspect(&mut state, 0, 7, "awaiting production");
+    state
+        .world
+        .set_block(3, 200, 8, block(&state, "minecraft:dirt", &[]));
+    let trunk = block(&state, "minecraft:oak_log", &[]);
+    for y in 201..207 {
+        state.world.set_block(3, y, 8, trunk);
+    }
+    let crown = block(&state, "minecraft:oak_leaves", &[("distance", "1")]);
+    state.world.set_block(3, 207, 8, crown);
+    state.world.fold_overlay();
+    let camp = buildings::certify_zone(
+        &mut state,
+        id,
+        BuildingKind::LumberCamp,
+        ScriptWorldBounds::new([2, 200, 8], [3, 207, 8]).unwrap(),
+        [2, 201, 8],
+    )
+    .unwrap();
+    inspect(&mut state, 3, 0, "no lumberjack");
+    let worker = villager(&mut state, [2.5, 201.0, 3.5]);
+    let entity = state.entities.body(worker).id;
+    crate::settlements::bind(&mut state, id, entity).unwrap();
+    state.tick_control.set_frozen(false);
+    for _ in 0..200 {
+        run_tick(&mut state, &[]);
+        let v = state.entities.row(worker).villager.as_ref().unwrap();
+        if v.lumber_progress.has_target {
+            break;
+        }
+    }
+    let v = state.entities.row(worker).villager.as_ref().unwrap();
+    assert_eq!(
+        buildings::building_for_job(&state, v).map(|b| b.id),
+        Some(camp)
+    );
+    assert_eq!(v.data.profession, Profession::Lumberjack);
+    assert!(v.lumber_progress.has_target);
+    assert_eq!(v.lumber_progress.base, [3, 201, 8]);
+    let target_tick = state.tick;
+    state.tick_control.set_frozen(true);
+    inspect(&mut state, 3, 0, "awaiting production");
+    inspect(&mut state, 0, 0, "awaiting production");
+    inspect(&mut state, 26, 0, "");
+    for (label, body, reason) in observations {
+        assert_eq!(label.lines().nth(1), Some(reason), "{body}");
+        assert_eq!(
+            body.contains("block.minecraft.oak_log"),
+            reason != "awaiting production",
+            "{body}"
+        );
+    }
+    let stats = scan_stats();
+    eprintln!("storage status: {stats:?}");
+    assert_eq!((stats.index_builds, stats.result_resolutions), (0, 0));
+
+    // Restore only the owner's three planks. The resident must supply every log.
+    state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots[0] = ItemStack::new(planks, 3);
+    assert!(card(&press(&mut state, 11), 23).contains("awaiting production"));
+    let bill = [(planks, 26)];
+    assert!(!can_fund(&state, &bill, &source_images(&state, id)));
+    state.tick_control.set_frozen(false);
+    let mut loaded = None;
+    for _ in 0..680 {
+        run_tick(&mut state, &[]);
+        let v = state.entities.row(worker).villager.as_ref().unwrap();
+        let carried: i32 = v
+            .inventory
+            .iter()
+            .flatten()
+            .filter(|stack| stack.item_id == log)
+            .map(|stack| stack.count)
+            .sum();
+        let slots = &state.block_entities[&(1, 201, 1)].slots;
+        let stored: i32 = slots
+            .iter()
+            .filter(|stack| stack.item_id == log)
+            .map(|stack| stack.count)
+            .sum();
+        if carried == 6 && loaded.is_none() {
+            assert_eq!(stored, 0);
+            assert!((201..207).all(|y| state.world.block_at(3, y, 8) != Some(trunk)));
+            loaded = Some(state.tick);
+        }
+        if stored > 0 {
+            assert_eq!((stored, carried), (6, 0));
+            assert_eq!(slots[0], ItemStack::new(planks, 3));
+            assert_eq!(state.settlements.get(id).unwrap().orders, orders);
+            assert!(can_fund(&state, &bill, &source_images(&state, id)));
+            eprintln!(
+                "oak target={target_tick} loaded={} deposited={} logs={stored} carried={carried} planks=3 payable=true",
+                loaded.unwrap(),
+                state.tick
+            );
+            return;
+        }
+    }
+    panic!("no oak delivered to the founding chest: target={target_tick} loaded={loaded:?}");
+}
+
 fn map_at(state: &mut TickState, id: SettlementId, centre: [i32; 2], scale: i32) -> Tag {
     dialog(&click(
         state,

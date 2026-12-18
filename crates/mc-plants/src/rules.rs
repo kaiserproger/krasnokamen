@@ -19,6 +19,8 @@ mod growth;
 pub struct Plan {
     pub writes: Vec<(BlockPos, u32)>,
     pub expects: Vec<(BlockPos, u32)>,
+    /// The host must pay this donor on the serial image before applying a drip.
+    pub drip: Option<(BlockPos, mc_data::block_facts::FluidKind)>,
 }
 
 /// Immutable block facts required by plant rules.
@@ -99,6 +101,7 @@ impl<'a> PlantRules<'a> {
                 .map(|edit| (edit.pos, edit.new_state.0))
                 .collect(),
             expects: read.reads.into_inner().into_iter().collect(),
+            drip: None,
         })
     }
 
@@ -112,10 +115,11 @@ impl<'a> PlantRules<'a> {
         let blocks = self.blocks;
         let current = blocks.by_id(BlockStateId(id))?;
         let path = current.block.id.path();
-        self.plan(world, at, |read| match path {
+        let mut drip = None;
+        let mut plan = self.plan(world, at, |read| match path {
             "kelp" | "cave_vines" | "weeping_vines" | "twisting_vines" | "vine"
             | "brown_mushroom" | "red_mushroom" => growth::random(read, at, id, seed),
-            "pointed_dripstone" => growth::dripstone(read, at, id, seed),
+            "pointed_dripstone" => growth::dripstone(read, at, id, seed, &mut drip),
             "budding_amethyst" => growth::amethyst(read, at, seed),
             "chorus_flower" => chorus::growth(blocks, read, at, BlockStateId(id), seed),
             "bamboo_sapling" => rules::bamboo_sapling_growth_edits(blocks, read, at, seed),
@@ -138,7 +142,9 @@ impl<'a> PlantRules<'a> {
                     rules::stem_fruit_edits(blocks, read, at, BlockStateId(id))
                 }
             }
-        })
+        })?;
+        plan.drip = drip;
+        Some(plan)
     }
 
     /// A turtle-egg random tick: block edits and unresolved birth positions.
@@ -196,6 +202,18 @@ impl<'a> PlantRules<'a> {
         match path {
             "chorus_flower" | "chorus_plant" => {
                 chorus::supported(blocks, world, at, path == "chorus_flower")
+            }
+            "warped_roots" | "crimson_roots" | "nether_sprouts" | "warped_fungus"
+            | "crimson_fungus" => {
+                soil(support)
+                    || matches!(
+                        support,
+                        "farmland" | "warped_nylium" | "crimson_nylium" | "soul_soil"
+                    )
+            }
+            "twisting_vines" | "twisting_vines_plant" => {
+                matches!(support, "twisting_vines" | "twisting_vines_plant")
+                    || sturdy(blocks, world, at, below)
             }
             "wheat"
             | "carrots"

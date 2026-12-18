@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{
     ProjectileData, ProjectileKind, ProjectileState, damage, launch, owner_id, remove, touch,
 };
-use crate::boundary::{BlockPos, ExplosionEvent, PlayerChange};
+use crate::boundary::{BlockPos, EntityEvent, ExplosionEvent, PlayerChange};
 use crate::effects::{ActiveEffect, EffectId};
 use crate::entities::EntityKind;
 use crate::intent::{Footprint, Intent, IntentKind};
@@ -428,10 +428,11 @@ fn heal(state: &mut TickState, target: EntityId, amount: f32) {
         return;
     };
     let max = match state.entities.body(slot).kind {
-        EntityKind::Mob { type_id } => state
-            .registry
-            .blueprint(type_id)
-            .map_or(20.0, |bp| bp.params.max_health),
+        EntityKind::Mob { .. } => crate::entity_loot::max_health(
+            state,
+            state.entities.body(slot),
+            state.entities.row(slot),
+        ),
         _ => 20.0,
     };
     let health = if let Some(player) = state.players.get_mut(&target) {
@@ -447,9 +448,7 @@ fn heal(state: &mut TickState, target: EntityId, amount: f32) {
     } else {
         (state.entities.row(slot).health + amount).min(max)
     };
-    state.entities.row_mut(slot).health = health;
-    Arc::make_mut(&mut state.entities.row_mut(slot).appearance).health = health;
-    touch(state, target);
+    state.sync_living_health(slot, health);
 }
 
 /// Potion effects are native core effects. Instant effects resolve now rather
@@ -1074,21 +1073,19 @@ fn pearl(
         id,
         owner,
         5.0,
-        DamageKind::Fall,
+        DamageKind::EnderPearl,
         None,
         [0.0; 3],
     );
 }
-/// Zero-damage projectile contact (snowball/egg on a non-vulnerable target):
-/// vanilla still provokes neutral mobs and destroys end crystals through the
-/// hit path. Players take no knockback; mobs keep their ordinary impulse.
+/// Contact outside the living-mob snowball damage path can still break a
+/// crystal or, for eggs, provoke a neutral mob.
 fn zero_damage_reaction(
     state: &mut TickState,
     intents: &mut Vec<Intent>,
     id: EntityId,
     record: &ProjectileState,
     target: EntityId,
-    _velocity: [f64; 3],
 ) {
     // End crystals break from any projectile contact: route a minimal hit
     // through the damage path so crystal_hits detonates them.
@@ -1394,52 +1391,40 @@ pub(crate) fn impact(
         ProjectileKind::EnderPearl => pearl(state, intents, id, record, position),
         ProjectileKind::Egg => {
             if let Some(target) = hit {
-                let velocity = state
-                    .entities
-                    .slot_of(id)
-                    .map_or([0.0; 3], |slot| state.entities.vel(slot).map(|v| v / 20.0));
-                zero_damage_reaction(state, intents, id, record, target, velocity);
+                zero_damage_reaction(state, intents, id, record, target);
             }
             hatch(state, id, record, position, record.age)
         }
         ProjectileKind::Snowball => {
-            if let Some(target) = hit {
-                let velocity = state
-                    .entities
-                    .slot_of(id)
-                    .map_or([0.0; 3], |slot| state.entities.vel(slot).map(|v| v / 20.0));
-                if mob_capabilities(state, target).hurt_by_snowballs {
+            // Player.hurtServer rejects 0 HP; living mobs take the thrown hit
+            // through the usual hurt window even when it does not cost HP.
+            if let Some(target) = hit.filter(|target| !state.players.contains_key(target)) {
+                let vulnerable = mob_capabilities(state, target).hurt_by_snowballs;
+                if vulnerable || living(state, target) {
+                    let velocity = state
+                        .entities
+                        .slot_of(id)
+                        .map_or([0.0; 3], |slot| state.entities.vel(slot).map(|v| v / 20.0));
                     damage(
                         state,
                         intents,
                         id,
                         target,
-                        3.0,
+                        if vulnerable { 3.0 } else { 0.0 },
                         DamageKind::Projectile,
                         owner,
                         velocity,
                     );
-                } else if state.players.contains_key(&target) {
-                    // Java: snowballs do not knock Survival players (no
-                    // Snowball.onHitEntity knockback); zero-damage provoke
-                    // reactions still route through the hit path below.
-                    zero_damage_reaction(state, intents, id, record, target, velocity);
-                } else if let Some(slot) = state.entities.slot_of(target) {
-                    state.commit_hit_knockback(
-                        slot,
-                        crate::intent::DamageSource::Projectile {
-                            owner: owner.unwrap_or(id),
-                            projectile: id,
-                            direct_type_id: 0,
-                            velocity: [velocity[0], velocity[2]],
-                            punch: 0,
-                            flame: false,
-                        },
-                        mc_survival::combat::HIT_KNOCKBACK,
-                    );
-                    zero_damage_reaction(state, intents, id, record, target, velocity);
+                } else {
+                    zero_damage_reaction(state, intents, id, record, target);
                 }
             }
+            // Snowball.handleEntityEvent(3) emits the item's eight particles.
+            // The viewer sends entity events while it still tracks the shot.
+            state.hostile.events.push(EntityEvent::Status {
+                entity: id,
+                event: 3,
+            });
         }
         ProjectileKind::Potion => {
             level_event(state, position, 2002, potion_color(&record.stack));

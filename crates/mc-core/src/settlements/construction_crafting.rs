@@ -191,6 +191,8 @@ pub(crate) struct Index {
     has_model_outputs: bool,
     /// Exact single-ingredient grid chains rooted in ordinary stone.
     stone_recipes: Vec<StoneRecipe>,
+    /// One row per accepted wool and canonical recipe, not per recipe result.
+    pub(super) wool_inputs: BTreeMap<u32, Vec<WoolInput>>,
     pub(super) torch_fuel: Option<TorchFuel>,
 }
 
@@ -215,6 +217,13 @@ pub(super) struct TorchFuel {
     pub(super) coal: u32,
     pub(super) charcoal: u32,
     pub(super) yield_count: u32,
+}
+
+#[derive(Debug)]
+pub(super) struct WoolInput {
+    pub(super) item: u32,
+    pub(super) per_batch: u32,
+    pub(super) output: u32,
 }
 
 #[derive(Debug)]
@@ -581,13 +590,75 @@ impl Index {
             index.stone_recipes = index.stone_recipes(stone);
         }
         index.torch_fuel = index.torch_fuel(items);
+        index.index_wool(items, recipes);
         index
+    }
+
+    fn index_wool(&mut self, items: &mc_data::items::ItemRegistry, recipes: &[Recipe]) {
+        for plan in &self.recipes {
+            let recipe = &recipes[plan.recipe];
+            if recipe.id != recipe.result.item {
+                continue;
+            }
+            let Some(cells) = &plan.ingredients else {
+                continue;
+            };
+            // The plan deduplicates overlapping alternatives within a cell,
+            // but the same cell repeated in the grid costs another unit.
+            let mut counts = BTreeMap::new();
+            for &cell in cells {
+                for &item in &self.ingredients[cell].items {
+                    if items.name_of(item).is_some_and(|name| {
+                        name.namespace() == "minecraft" && name.path().ends_with("_wool")
+                    }) {
+                        *counts.entry(item).or_insert(0) += 1;
+                    }
+                }
+            }
+            for (item, per_batch) in counts {
+                self.wool_inputs
+                    .entry(plan.result)
+                    .or_default()
+                    .push(WoolInput {
+                        item,
+                        per_batch,
+                        output: plan.count as u32,
+                    });
+            }
+        }
     }
 
     fn for_item(&self, item: u32) -> &[usize] {
         #[cfg(test)]
         count_scan(|stats| stats.index_queries += 1);
         self.by_result.get(&item).map_or(&[], Vec::as_slice)
+    }
+
+    /// For shortage explanations only: canonical grids first, registry order
+    /// within each group. Funding keeps its original unpartitioned order.
+    pub(super) fn source_recipes<'a>(
+        &'a self,
+        item: u32,
+        recipes: &'a [Recipe],
+    ) -> impl Iterator<Item = &'a [usize]> {
+        let candidates = self.for_item(item);
+        [true, false].into_iter().flat_map(move |canonical| {
+            candidates.iter().filter_map(move |&candidate| {
+                let plan = &self.recipes[candidate];
+                let recipe = &recipes[plan.recipe];
+                if (recipe.id == recipe.result.item) != canonical {
+                    return None;
+                }
+                plan.ingredients.as_deref()
+            })
+        })
+    }
+
+    /// Stack matching needs the full ingredient; recursive choices use item
+    /// registry order, not the numeric sort order of `accepted_items`.
+    pub(super) fn source_ingredient(&self, cell: usize) -> (&Ingredient, &[u32]) {
+        let plan = &self.ingredients[cell];
+        (&plan.ingredient, &plan.items)
     }
 
     /// Every item the canonical crafters consume to produce `quantity` of
@@ -634,15 +705,35 @@ impl Index {
 /// ingredient is consumed and where each result is placed. Keep the unsaturated
 /// sum so rolling back a write also restores totals above `i32::MAX` exactly.
 #[derive(Default)]
-struct SlotTotals(FxHashMap<u32, u128>);
+pub(super) struct SlotTotals(FxHashMap<u32, u128>);
 
 impl SlotTotals {
     fn from_slots(post: &[Vec<ItemStack>]) -> Self {
+        Self::count(post.iter().flatten())
+    }
+
+    pub(super) fn from_images(images: &[inventory::Image]) -> Self {
+        Self::count(images.iter().flat_map(|image| &image.slots))
+    }
+
+    fn count<'a>(slots: impl Iterator<Item = &'a ItemStack>) -> Self {
         let mut totals = Self::default();
-        for stack in post.iter().flatten().filter(|stack| !stack.is_empty()) {
+        for stack in slots.filter(|stack| !stack.is_empty()) {
             *totals.0.entry(stack.item_id).or_default() += stack.count as u128;
         }
         totals
+    }
+
+    /// Physical shortages in bill order, without reserving stock or crafting.
+    /// Each row compares its own requirement with the same stock observation.
+    pub(super) fn gaps<'a>(
+        &'a self,
+        bill: &'a [(u32, u32)],
+    ) -> impl Iterator<Item = (u32, u32, u32)> + 'a {
+        bill.iter().filter_map(|&(item, need)| {
+            let have = self.0.get(&item).copied().unwrap_or(0);
+            (have < u128::from(need)).then_some((item, have as u32, need))
+        })
     }
 
     fn get(&self, item: u32) -> i32 {
@@ -1039,22 +1130,13 @@ pub(crate) fn missing_base(
     requirements: &[(u32, u32)],
     images: &[inventory::Image],
 ) -> Vec<(u32, u32)> {
-    let mut missing = Vec::new();
-    for &(item, need) in requirements {
-        let need = u64::from(need);
-        let mut have = 0u64;
-        for image in images {
-            for stack in &image.slots {
-                if !stack.is_empty() && stack.item_id == item {
-                    have += u64::try_from(stack.count.max(0)).unwrap_or(0);
-                }
-            }
-        }
-        if have < need {
-            missing.push((item, u32::try_from(need - have).unwrap_or(u32::MAX)));
-        }
+    if requirements.is_empty() {
+        return Vec::new();
     }
-    missing
+    SlotTotals::from_images(images)
+        .gaps(requirements)
+        .map(|(item, have, need)| (item, need - have))
+        .collect()
 }
 
 fn total(post: &[Vec<ItemStack>], item: u32) -> i32 {

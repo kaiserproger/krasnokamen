@@ -12,8 +12,14 @@ use mc_blueprint::FUSE_TICKS;
 use mc_data::entity_data_value::EntityDataValue;
 use mc_domain::{ConnectionId, EntityId, Hand};
 
+#[path = "hostile/zombie_contact_tests.rs"]
+mod zombie_contact;
+
 /// Platform height: far above the flat fixture floor.
 const Y: i32 = 200;
+
+#[path = "hostile/parched_shot_tests.rs"]
+mod parched_shot_tests;
 
 fn test_state(sim_distance: i32) -> TickState {
     let registry = Arc::new(CoreRegistry::load(None).expect("registry loads"));
@@ -33,7 +39,10 @@ fn type_id(state: &TickState, name: &str) -> u32 {
 /// returns the platform centre column (feet height of the platform top) and
 /// the player, who starts `offset` blocks west of the centre.
 pub(crate) fn setup(offset: f64) -> (TickState, EntityId, [f64; 3]) {
-    let mut state = test_state(2);
+    setup_in(test_state(2), offset)
+}
+
+fn setup_in(mut state: TickState, offset: f64) -> (TickState, EntityId, [f64; 3]) {
     let _ = run_tick(
         &mut state,
         &[PlayerInput::Join {
@@ -53,6 +62,17 @@ pub(crate) fn setup(offset: f64) -> (TickState, EntityId, [f64; 3]) {
     let slot = state.entities.slot_of(player).expect("slot");
     let at = state.entities.pos(slot);
     let centre = [at[0].floor() + 0.5, f64::from(Y + 1), at[2].floor() + 0.5];
+    build_platform(&mut state, centre);
+    state
+        .entities
+        .set_pos(slot, [centre[0] - offset, centre[1], centre[2]]);
+    // Spawn protection would swallow the first hits.
+    state.entities.row_mut(slot).protected_until = 0;
+    state.day_time = 6_000;
+    (state, player, centre)
+}
+
+fn build_platform(state: &mut TickState, centre: [f64; 3]) {
     let stone = state.registry.states.stone;
     for dx in -12..=12 {
         for dz in -12..=12 {
@@ -62,13 +82,6 @@ pub(crate) fn setup(offset: f64) -> (TickState, EntityId, [f64; 3]) {
         }
     }
     state.world.fold_overlay();
-    state
-        .entities
-        .set_pos(slot, [centre[0] - offset, centre[1], centre[2]]);
-    // Spawn protection would swallow the first hits.
-    state.entities.row_mut(slot).protected_until = 0;
-    state.day_time = 6_000;
-    (state, player, centre)
 }
 
 #[test]
@@ -91,7 +104,7 @@ fn daylight_zombie_acquires_and_damages_a_player_eight_blocks_away() {
             .hostile
             .targets
             .get(&zombie)
-            .is_some_and(|((id, _), _)| *id == player)
+            .is_some_and(|memory| memory.id == player)
         {
             acquired.get_or_insert(elapsed);
         }
@@ -160,6 +173,163 @@ fn zombie_chase_speed_matches_java_263_moving_interval() {
         (0.105..=0.13).contains(&per_tick),
         "zombie chase: {per_tick}"
     );
+}
+
+fn check_chase_steps(name: &str, deep_water: bool, terminal: f64, drag: f64) {
+    let (mut state, player, centre) = setup(12.0);
+    state.day_time = 18_000;
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    if deep_water {
+        let water = state.registry.states.water;
+        let x = centre[0].floor() as i32;
+        let z = centre[2].floor() as i32;
+        for column in x - 4..=x + 1 {
+            for y in Y + 1..=Y + 6 {
+                state.world.set_block(column, y, z, water);
+            }
+        }
+        state.world.fold_overlay();
+    }
+    let mob = state.spawn_mob(type_id(&state, name), centre, 20.0);
+    let slot = state.entities.slot_of(mob).unwrap();
+    state.entities.set_ground(slot, true);
+    let mut before = centre;
+    for tick in 1..=20 {
+        run_tick(&mut state, &[]);
+        let after = state.entities.pos(slot);
+        let travelled = before[0] - after[0];
+        let expected = terminal * (1.0 - drag.powi(tick));
+        assert!(
+            (travelled - expected).abs() < 1e-6,
+            "{name} water={deep_water} tick={tick}: advanced {travelled}, expected {expected}"
+        );
+        assert_eq!(after[2], centre[2], "no sideways drift");
+        before = after;
+    }
+    let target = state.hostile.targets[&mob].id;
+    assert_eq!(target, player);
+    if deep_water && name == "minecraft:creeper" {
+        assert!(
+            before[1] > centre[1] + 0.4,
+            "FloatGoal still lifts the body"
+        );
+    }
+    state.entities.row_mut(slot).controls.no_ai = true;
+    run_tick(&mut state, &[]);
+    assert_eq!(state.entities.pos(slot)[0], before[0], "NoAI stops pursuit");
+}
+
+#[test]
+fn creeper_chase_pace_on_stone() {
+    // Java 26.1.2/26.2: MoveControl writes 0.25 *after* applyInput.
+    // Forward input 0.25 × ground speed 0.25, then retain 0.91 × 0.6.
+    check_chase_steps("minecraft:creeper", false, 0.0625 / 0.454, 0.546);
+}
+
+#[test]
+fn creeper_chase_pace_in_deep_water() {
+    // Unsprinted travelInWater: 0.25 × 0.02 per step, 0.8 retained.
+    check_chase_steps("minecraft:creeper", true, 0.025, 0.8);
+}
+
+#[test]
+fn zombie_chase_in_water_keeps_direct_steering() {
+    check_chase_steps("minecraft:zombie", true, 0.096, 0.0);
+}
+
+#[test]
+fn creeper_chase_stops_when_the_fuse_takes_over() {
+    let (mut state, player, centre) = setup(3.35);
+    let mob = state.spawn_mob(type_id(&state, "minecraft:creeper"), centre, 20.0);
+    let slot = state.entities.slot_of(mob).unwrap();
+    state.entities.set_ground(slot, true);
+    for _ in 0..4 {
+        run_tick(&mut state, &[]);
+    }
+    let stopped = state.entities.pos(slot);
+    assert!(stopped[0] < centre[0] - 0.35);
+    assert_eq!(state.hostile.fuse(mob), 1);
+    move_player(
+        &mut state,
+        player,
+        [stopped[0] - 5.0, stopped[1], stopped[2]],
+    );
+    for _ in 0..3 {
+        run_tick(&mut state, &[]);
+        assert_eq!(state.entities.pos(slot), stopped, "no glide or pursuit");
+    }
+    assert_eq!(state.hostile.fuse(mob), 4);
+}
+
+#[test]
+fn creeper_stroll_uses_its_own_pace_without_a_target() {
+    let (mut state, player, centre) = setup(12.0);
+    state.players.get_mut(&player).unwrap().game_mode = crate::commands::GameMode::Creative;
+    let mob = state.spawn_mob(type_id(&state, "minecraft:creeper"), centre, 20.0);
+    let slot = state.entities.slot_of(mob).unwrap();
+    state.entities.set_ground(slot, true);
+    let mut distance = 0.0;
+    for _ in 0..120 {
+        run_tick(&mut state, &[]);
+        let pos = state.entities.pos(slot);
+        distance = mc_physics::mth::length2(pos[0] - centre[0], pos[2] - centre[2]);
+        if distance > 0.0 {
+            break;
+        }
+    }
+    // First step from rest: (0.8 × 0.25)² on stone, in any direction.
+    assert!((distance - 0.04).abs() < 1e-6, "stroll step: {distance}");
+    assert!(!state.hostile.targets.contains_key(&mob));
+}
+
+#[test]
+fn creeper_chase_switches_to_water_at_first_body_contact() {
+    let (mut state, _, centre) = setup(12.0);
+    let shore = centre[0].floor();
+    let z = centre[2].floor() as i32;
+    state
+        .world
+        .set_block(shore as i32 - 1, Y + 1, z, state.registry.states.water);
+    state.world.fold_overlay();
+    let mob = state.spawn_mob(type_id(&state, "minecraft:creeper"), centre, 20.0);
+    let slot = state.entities.slot_of(mob).unwrap();
+    state.entities.set_ground(slot, true);
+    for _ in 0..3 {
+        run_tick(&mut state, &[]);
+    }
+    let edge = state.entities.pos(slot)[0];
+    assert!(edge > shore && edge - state.entities.body(slot).half_width < shore);
+    run_tick(&mut state, &[]);
+    // The last dry step contributes its post-friction momentum. The next
+    // input is already wet, despite the centre of the body still being dry.
+    let wet_step = edge - state.entities.pos(slot)[0];
+    let dry_third = 0.0625 * (1.0 + 0.546 + 0.546 * 0.546);
+    assert!((wet_step - (dry_third * 0.546 + 0.005)).abs() < 1e-6);
+}
+
+#[test]
+fn creeper_chase_counts_a_push_once_and_loses_momentum_at_a_wall() {
+    let (mut state, _, centre) = setup(12.0);
+    let mob = state.spawn_mob(type_id(&state, "minecraft:creeper"), centre, 20.0);
+    let slot = state.entities.slot_of(mob).unwrap();
+    state.entities.set_ground(slot, true);
+    state.entities.set_vel(slot, [-2.0, 0.0, 0.0]);
+    state.entities.set_horizontal_impulse(slot, [-2.0, 0.0]);
+    run_tick(&mut state, &[]);
+    let first = centre[0] - state.entities.pos(slot)[0];
+    assert!((first - 0.1625).abs() < 1e-6, "0.1 push plus walk: {first}");
+
+    let x = centre[0].floor() as i32 - 1;
+    let z = centre[2].floor() as i32;
+    for y in Y + 1..=Y + 4 {
+        state.world.set_block(x, y, z, state.registry.states.stone);
+    }
+    state.world.fold_overlay();
+    run_tick(&mut state, &[]);
+    let contact = f64::from(x + 1) + state.entities.body(slot).half_width;
+    assert!((state.entities.pos(slot)[0] - contact).abs() < 1e-6);
+    assert_eq!(state.entities.horizontal_impulse(slot), [0.0; 2]);
+    assert_eq!(state.entities.vel(slot)[0], 0.0);
 }
 
 #[test]
@@ -356,6 +526,7 @@ fn natural_skeleton_arrow_hit_and_tombstone_survive_checkpoint_wal_replay() {
         .row(state.entities.slot_of(player).unwrap())
         .uuid
         .to_string();
+    let inventory = state.players[&player].inventory.slots.clone();
     let skeleton = state.spawn_mob(type_id(&state, "minecraft:skeleton"), centre, 20.0);
     let bow = mc_data::ItemStack::new(
         state
@@ -395,11 +566,6 @@ fn natural_skeleton_arrow_hit_and_tombstone_survive_checkpoint_wal_replay() {
             if record.owner != Some(owner) {
                 continue;
             }
-            assert!(!record.pickup, "skeleton ammunition is never pickupable");
-            assert!(
-                record.stack.is_empty(),
-                "skeleton does not mint player ammunition"
-            );
             let from = initial.entry(entity.id).or_insert(entity.position);
             if *from != entity.position {
                 moved.insert(entity.id);
@@ -476,6 +642,10 @@ fn natural_skeleton_arrow_hit_and_tombstone_survive_checkpoint_wal_replay() {
         "WAL tombstone overrides in-flight checkpoint"
     );
     assert_eq!(
+        recovered.players[&player_uuid].inventory, inventory,
+        "an arrow that hits the player cannot award ammunition"
+    );
+    assert_eq!(
         recovered.players[&player_uuid].health,
         health(&state, player)
     );
@@ -487,46 +657,239 @@ fn natural_skeleton_arrow_hit_and_tombstone_survive_checkpoint_wal_replay() {
 }
 
 #[test]
-fn skeleton_arrow_on_ground_cannot_be_picked_up() {
-    let (mut state, player, centre) = setup(9.0);
-    state.day_time = 18_000;
-    let skeleton = state.spawn_mob(type_id(&state, "minecraft:skeleton"), centre, 20.0);
-    state
+fn natural_skeleton_arrow_pickup_preserves_single_ammo_across_wal_reopens() {
+    use crate::core::{journal_entries_for_tick, restore_entity};
+    use crate::journal::{JournalWriter, Replay, read_complete_batches_after_test, replay_batches};
+    use mc_data::{Identifier, ItemStack};
+
+    let (mut state, player, centre) = setup(8.0);
+    let connection = ConnectionId(1);
+    let player_uuid = state
         .entities
-        .row_mut(state.entities.slot_of(skeleton).unwrap())
-        .controls
-        .no_ai = true;
-    let arrow = launch_arrow(
-        &mut state,
-        skeleton,
-        [centre[0], centre[1] + 1.0, centre[2]],
-        [0.5, -0.3, 0.0],
-        2.0,
-    )
-    .unwrap();
-    for _ in 0..20 {
-        run_tick(&mut state, &[]);
+        .row(state.entities.slot_of(player).unwrap())
+        .uuid;
+    let player_key = player_uuid.to_string();
+    let registry = Arc::clone(&state.registry);
+    let wall_x = centre[0].floor() as i32 - 11;
+    let prepare_range = |state: &mut TickState| {
+        state.day_time = 18_000;
+        state.difficulty = mc_survival::Difficulty::Hard;
+        state.gamerules.insert("spawn_mobs".into(), "false".into());
+        for y in Y + 1..=Y + 4 {
+            for dz in -3..=3 {
+                state.world.set_block(
+                    wall_x,
+                    y,
+                    centre[2].floor() as i32 + dz,
+                    registry.states.stone,
+                );
+            }
+        }
+        state.world.fold_overlay();
+    };
+    prepare_range(&mut state);
+    let item = |name, count| {
+        ItemStack::new(
+            registry
+                .items
+                .id_of(&Identifier::parse(name).unwrap())
+                .unwrap(),
+            count,
+        )
+    };
+    let inventory = &mut state.players.get_mut(&player).unwrap().inventory.slots;
+    inventory[..36].fill(item("minecraft:stone", 64));
+    let full = inventory.clone();
+    let skeleton = state.spawn_mob(type_id(&state, "minecraft:skeleton"), centre, 20.0);
+    let owner = state
+        .entities
+        .row(state.entities.slot_of(skeleton).unwrap())
+        .uuid;
+    let arrow_type = type_id(&state, "minecraft:arrow");
+    let root = tempfile::tempdir().unwrap();
+    let journal = root.path().join("journal");
+    // The fixture's join tick predates this tail. The first real post-image
+    // below includes the full player inventory and the spawned skeleton.
+    let manifest_tick = state.tick;
+    let mut writer = JournalWriter::open_test(root.path(), 1).unwrap();
+
+    let step = |state: &mut TickState, writer: &mut JournalWriter, inputs: &[PlayerInput]| {
+        let (out, _, _) = run_tick(state, inputs);
+        let entries = journal_entries_for_tick(state, &out).unwrap();
+        writer.append(out.tick, out.tick, &entries).unwrap();
+        out
+    };
+    let mut flight = None;
+    let mut landing = None;
+    for _ in 0..32 {
+        let out = step(&mut state, &mut writer, &[]);
+        if let Some(arrow) = flight {
+            if extra(&state, arrow, ARROW_IN_GROUND_INDEX) == Some(EntityDataValue::Boolean(true)) {
+                landing = Some(out.tick);
+                break;
+            }
+        } else if let Some(shot) = out.snapshot.entities.iter().find(|shot| {
+            shot.type_id == arrow_type
+                && state.entities.slot_of(shot.id).is_some_and(|slot| {
+                    state.entities.row(slot).projectile.as_ref().unwrap().owner == Some(owner)
+                })
+        }) {
+            flight = Some(shot.id);
+            // Dodge after launch, leaving a wall behind the original target.
+            move_player(
+                &mut state,
+                player,
+                [centre[0] - 8.0, centre[1], centre[2] + 4.0],
+            );
+        }
     }
-    let slot = state.entities.slot_of(arrow).unwrap();
-    assert!(state.entities.row(slot).projectile.as_ref().unwrap().stuck);
-    let pos = state.entities.pos(slot);
-    let inventory = state.players[&player].inventory.slots.clone();
-    move_player(&mut state, player, [pos[0], centre[1], pos[2]]);
-    for _ in 0..10 {
-        run_tick(&mut state, &[]);
-    }
+    let arrow = flight.expect("plain skeleton must shoot through its bow goal");
+    let landed_tick = landing.expect("the NPC's arrow must stick in a block");
+    let pos = state.entities.pos(state.entities.slot_of(arrow).unwrap());
+    assert!(
+        (pos[0] - f64::from(wall_x + 1) - 0.05).abs() < 1e-6,
+        "wall impact: {pos:?}"
+    );
+    move_player(&mut state, player, [pos[0] + 0.35, centre[1], pos[2]]);
+    step(&mut state, &mut writer, &[]);
     assert!(
         state.entities.slot_of(arrow).is_some(),
-        "proximity does not collect skeleton arrows"
+        "full inventory must leave the arrow in the wall"
     );
-    assert_eq!(state.players[&player].inventory.slots, inventory);
-    for _ in 0..=ARROW_STUCK_TICKS {
+    assert_eq!(state.players[&player].inventory.slots, full);
+    let chunks = state.desired_chunks();
+    writer.flush().unwrap();
+    drop(writer);
+    drop(state);
+
+    let reopen = |replay: &Replay| {
+        let world = crate::horde_bench::flat_world(&registry);
+        let mut state = TickState::new(Arc::clone(&registry), world, 2, 512);
+        state.tick = replay.tick;
+        state.world.ensure_blocking(&chunks);
+        build_platform(&mut state, centre);
+        prepare_range(&mut state);
+        for (&id, entity) in &replay.entities {
+            restore_entity(&mut state, id, entity).unwrap();
+        }
+        state
+            .offline_players
+            .insert(player_uuid, replay.players[&player_key].clone());
+        state
+    };
+    let join = || PlayerInput::Join {
+        connection,
+        uuid: player_uuid,
+        name: "target".into(),
+        permission_level: 0,
+    };
+    let read_wal = || {
+        replay_batches(
+            Replay {
+                tick: manifest_tick,
+                ..Replay::default()
+            },
+            &read_complete_batches_after_test(&journal, manifest_tick).unwrap(),
+        )
+    };
+    let before = read_wal();
+    let mut state = reopen(&before);
+    let mut writer = JournalWriter::open_test(root.path(), 1).unwrap();
+    step(&mut state, &mut writer, &[join()]);
+    state.refresh_active_chunks(state.tick);
+    let player = state.connections.entity_of(connection).unwrap();
+    assert_eq!(
+        state.players[&player].game_mode,
+        crate::commands::GameMode::Survival
+    );
+    assert_eq!(state.players[&player].inventory.slots, full);
+    assert_eq!(
+        extra(&state, arrow, ARROW_IN_GROUND_INDEX),
+        Some(EntityDataValue::Boolean(true))
+    );
+    println!(
+        "NPC arrow {arrow:?} hit the wall at {pos:?} (tick {landed_tick}); \
+         WAL reopened with a full inventory and that arrow still stuck"
+    );
+
+    let mut expected = full;
+    expected[0] = item("minecraft:arrow", 1);
+    let out = step(
+        &mut state,
+        &mut writer,
+        &[PlayerInput::DropSelected {
+            connection,
+            whole_stack: true,
+        }],
+    );
+    assert_eq!(
+        state.players[&player].inventory.slots[0], expected[0],
+        "survival pickup must replace the dropped stack with exactly one plain arrow"
+    );
+    assert_eq!(state.players[&player].inventory.slots, expected);
+    assert!(out.changes.entities_removed.contains(&arrow));
+    writer.flush().unwrap();
+    drop(writer);
+    drop(state);
+
+    let after = read_wal();
+    let mut state = reopen(&after);
+    run_tick(&mut state, &[join()]);
+    state.refresh_active_chunks(state.tick);
+    let player = state.connections.entity_of(connection).unwrap();
+    let (out, _, _) = run_tick(&mut state, &[]);
+    assert!(out.snapshot.entities.get(arrow).is_none());
+    assert_eq!(state.players[&player].inventory.slots, expected);
+    println!(
+        "survival picked up one plain arrow at tick {}; \
+         second WAL reopen kept the exact inventory and no projectile",
+        after.tick
+    );
+}
+
+#[test]
+fn special_mob_and_battle_arrows_remain_uncollectable() {
+    let (mut state, player, centre) = setup(9.0);
+    state.day_time = 18_000;
+    let inventory = state.players[&player].inventory.slots.clone();
+    // Separate lanes keep an earlier archer from intercepting the next shot.
+    for (name, faction, dz) in [
+        ("minecraft:parched", 0, -6.0),
+        ("minecraft:bogged", 0, -2.0),
+        ("minecraft:stray", 0, 2.0),
+        ("minecraft:skeleton", 1, 6.0),
+    ] {
+        let z = centre[2] + dz;
+        move_player(&mut state, player, [centre[0] - 9.0, centre[1], z]);
+        let shooter = state.spawn_mob(type_id(&state, name), [centre[0], centre[1], z], 20.0);
+        let slot = state.entities.slot_of(shooter).unwrap();
+        state.entities.set_faction(slot, faction);
+        state.entities.row_mut(slot).controls.no_ai = true;
+        let arrow = launch_arrow(
+            &mut state,
+            shooter,
+            [centre[0], centre[1] + 1.0, z],
+            [0.5, -0.3, 0.0],
+            2.0,
+        )
+        .unwrap();
+        for _ in 0..5 {
+            run_tick(&mut state, &[]);
+        }
+        assert_eq!(
+            extra(&state, arrow, ARROW_IN_GROUND_INDEX),
+            Some(EntityDataValue::Boolean(true)),
+            "{name} faction {faction} must land before pickup is tested"
+        );
+        let pos = state.entities.pos(state.entities.slot_of(arrow).unwrap());
+        move_player(&mut state, player, [pos[0], centre[1], pos[2]]);
         run_tick(&mut state, &[]);
+        assert!(
+            state.entities.slot_of(arrow).is_some(),
+            "{name} faction {faction} arrow must stay in the block"
+        );
+        assert_eq!(state.players[&player].inventory.slots, inventory);
     }
-    assert!(
-        state.entities.slot_of(arrow).is_none(),
-        "uncollectable arrow eventually despawns"
-    );
 }
 
 /// Arrows fall, stick in the first block they meet (shown to the client as
@@ -758,7 +1121,10 @@ fn hostile_gap_spiders_use_local_light_and_retaliate_in_bright_light() {
             [centre[0] + 1.5, centre[1], centre[2]],
             16.0,
         );
-        state.hostile.targets.insert(mob, ((player, centre), 1.5));
+        state.hostile.targets.insert(
+            mob,
+            crate::hostile::ChaseTarget::seen((player, centre), 1.5),
+        );
         crate::hostile::refresh_targets(&mut state);
         assert!(
             state.hostile.targets.contains_key(&mob),
@@ -787,7 +1153,10 @@ fn hostile_gap_spiders_use_local_light_and_retaliate_in_bright_light() {
             [centre[0] + 1.5, centre[1], centre[2]],
             16.0,
         );
-        state.hostile.targets.insert(mob, ((player, centre), 1.5));
+        state.hostile.targets.insert(
+            mob,
+            crate::hostile::ChaseTarget::seen((player, centre), 1.5),
+        );
         crate::hostile::refresh_targets(&mut state);
         assert!(
             !state.hostile.targets.contains_key(&mob),
@@ -803,7 +1172,10 @@ fn hostile_gap_spiders_use_local_light_and_retaliate_in_bright_light() {
         );
         let slot = state.entities.slot_of(mob).unwrap();
         state.entities.row_mut(slot).last_player_hit = Some((player, state.tick));
-        state.hostile.targets.insert(mob, ((player, centre), 1.5));
+        state.hostile.targets.insert(
+            mob,
+            crate::hostile::ChaseTarget::seen((player, centre), 1.5),
+        );
         crate::hostile::refresh_targets(&mut state);
         assert!(
             state.hostile.targets.contains_key(&mob),
@@ -1025,6 +1397,185 @@ fn ghast_block_damage_switch_gates_only_ghast_blasts() {
         .filter(|(_, block)| *block == air)
         .count();
     assert!(breaks > 0, "another mob's blast still removes blocks");
+}
+
+#[test]
+fn creeper_audio_follows_chase_cancel_resume_and_explosion() {
+    use crate::boundary::{EntityEvent, PlayerChange};
+
+    let (mut state, player, centre) = setup(12.0);
+    state.day_time = 18_000;
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    let planks = state
+        .registry
+        .blocks
+        .block(&mc_data::Identifier::parse("minecraft:oak_planks").unwrap())
+        .unwrap()
+        .default
+        .0;
+    let [x, y, z] = centre;
+    let bystander_connection = ConnectionId(2);
+    run_tick(
+        &mut state,
+        &[PlayerInput::Join {
+            connection: bystander_connection,
+            uuid: uuid::Uuid::new_v4(),
+            name: "bystander".to_owned(),
+            permission_level: 0,
+        }],
+    );
+    let bystander = state.connections.entity_of(bystander_connection).unwrap();
+    state.players.get_mut(&bystander).unwrap().game_mode = crate::commands::GameMode::Creative;
+    move_player(&mut state, bystander, [x + 11.0, y, z + 11.0]);
+
+    for dx in -12..=-5 {
+        state.world.set_block(x as i32 + dx, Y, z as i32, planks);
+    }
+    state.world.fold_overlay();
+    let creeper = state.spawn_mob(type_id(&state, "minecraft:creeper"), centre, 20.0);
+    let slot = state.entities.slot_of(creeper).unwrap();
+    state.entities.set_ground(slot, true);
+
+    let mut steps = Vec::new();
+    let mut hisses = Vec::new();
+    let mut blasts = Vec::new();
+    let mut advance = |state: &mut TickState| {
+        let (output, outboxes, _) = run_tick(state, &[]);
+        for event in &output.changes.entity_events {
+            if let EntityEvent::Sound {
+                entity,
+                sound,
+                position,
+                source,
+                volume,
+                pitch,
+                ..
+            } = *event
+                && entity == creeper
+            {
+                assert!(
+                    sound.ends_with(".step"),
+                    "unexpected second sound path: {sound}"
+                );
+                steps.push((output.tick, sound, position, source, volume, pitch));
+            }
+        }
+        for (connection, changes) in outboxes {
+            for change in changes {
+                if let PlayerChange::CommandSound {
+                    sound,
+                    position,
+                    source,
+                    volume,
+                    pitch,
+                    ..
+                } = change
+                {
+                    assert_eq!(sound.as_str(), "minecraft:entity.creeper.primed");
+                    hisses.push((output.tick, connection, position, source, volume, pitch));
+                }
+            }
+        }
+        blasts.extend(
+            output
+                .changes
+                .explosions
+                .iter()
+                .map(|blast| (output.tick, blast.center)),
+        );
+        output.tick
+    };
+
+    let first = (0..100)
+        .find_map(|_| {
+            let tick = advance(&mut state);
+            (state.hostile.fuse(creeper) > 0).then_some(tick)
+        })
+        .expect("creeper chases from twelve blocks away and starts a fuse");
+    let first_position = state.entities.pos(slot);
+    assert_eq!(
+        extra(&state, creeper, CREEPER_SWELL_DIR_INDEX),
+        Some(EntityDataValue::VarInt(1))
+    );
+    for _ in 0..4 {
+        advance(&mut state);
+    }
+
+    // Lose the target long enough to start cancelling, then return before zero.
+    let retreat = [x + 11.0, y, z];
+    move_player(&mut state, player, retreat);
+    advance(&mut state);
+    assert_eq!(
+        extra(&state, creeper, CREEPER_SWELL_DIR_INDEX),
+        Some(EntityDataValue::VarInt(-1))
+    );
+    let remaining = state.hostile.fuse(creeper);
+    assert!(remaining > 0);
+    let [mx, my, mz] = state.entities.pos(slot);
+    move_player(&mut state, player, [mx - 2.0, my, mz]);
+    advance(&mut state);
+    assert!(state.hostile.fuse(creeper) > remaining);
+
+    // This time drain the fuse all the way. Only a new zero-to-positive fuse hisses.
+    move_player(&mut state, player, retreat);
+    for _ in 0..state.hostile.fuse(creeper) + 2 {
+        advance(&mut state);
+    }
+    assert_eq!(state.hostile.fuse(creeper), 0);
+    let [mx, my, mz] = state.entities.pos(slot);
+    move_player(&mut state, player, [mx - 2.0, my, mz]);
+    move_player(&mut state, bystander, [mx + 5.0, my, mz]);
+    let restart = advance(&mut state);
+    let restart_position = state.entities.pos(slot);
+    let mut detonation = None;
+    for _ in 1..FUSE_TICKS + 2 {
+        let tick = advance(&mut state);
+        if state.entities.slot_of(creeper).is_none() && detonation.is_none() {
+            detonation = Some(tick);
+        }
+    }
+
+    let approach = steps.iter().take_while(|step| step.0 < first);
+    let mut last_step = None;
+    let mut materials = Vec::new();
+    for &(tick, sound, [sx, sy, sz], source, volume, pitch) in approach {
+        assert!(
+            last_step.is_none_or(|previous| tick > previous),
+            "duplicate footstep"
+        );
+        last_step = Some(tick);
+        let expected = if (sx.floor() as i32) <= x as i32 - 5 {
+            "minecraft:block.wood.step"
+        } else {
+            "minecraft:block.stone.step"
+        };
+        assert_eq!((sy, sz), (y, z), "footstep is on the chase lane");
+        assert_eq!((sound, source, volume, pitch), (expected, 5, 0.15, 1.0));
+        if materials.last() != Some(&sound) {
+            materials.push(sound);
+        }
+    }
+    assert_eq!(
+        materials,
+        ["minecraft:block.stone.step", "minecraft:block.wood.step"]
+    );
+    assert_eq!(
+        blasts,
+        [(detonation.expect("creeper detonates"), restart_position)]
+    );
+    let snap = |pos: [f64; 3]| pos.map(|axis| (axis * 8.0) as i32);
+    hisses.sort_unstable_by_key(|&(tick, connection, ..)| (tick, connection.0));
+    let first_position = snap(first_position);
+    let restart_position = snap(restart_position);
+    assert_eq!(
+        hisses,
+        [
+            (first, ConnectionId(1), first_position, 5, 1.0, 0.5),
+            (restart, ConnectionId(1), restart_position, 5, 1.0, 0.5),
+            (restart, bystander_connection, restart_position, 5, 1.0, 0.5),
+        ],
+        "nearby listeners hear one hiss per new fuse, not a cancellation or nonzero resume"
+    );
 }
 
 /// The fuse burns down when the player gets clear (more than 7 blocks).

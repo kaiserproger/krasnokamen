@@ -235,6 +235,32 @@ fn sparse_observations_of_a_stalled_pump_still_fire_the_watch() {
     );
 }
 
+#[test]
+fn dynamic_stack_models_share_charge_only_for_the_same_allocation() {
+    let model = Arc::new(mc_data::Identifier::parse("example:retained_custom_model").unwrap());
+    let change = |model| {
+        let mut item = mc_data::ItemStack::new(1, 1);
+        item.item_model = model;
+        PlayerChange::Cursor { item: Some(item) }
+    };
+    let pair = |left, right| batch(1, vec![change(left), change(right)]);
+    let plain = batch_bytes(&pair(None, None));
+    let shared = pair(Some(model.clone()), Some(model.clone()));
+    let charged = batch_bytes(&shared);
+    assert!(charged >= plain + model.heap_bytes() + std::mem::size_of::<mc_data::Identifier>());
+    let distinct = pair(Some(model.clone()), Some(Arc::new((*model).clone())));
+    // An empty queue admits one oversized batch. Leave exactly the shared
+    // allocation's charge after an earlier, still undrained message.
+    let first = batch(1, vec![chat("ready")]);
+    let (sender, _outbox) = sender_pair(batch_bytes(&first) + charged);
+    sender.push(1, first).unwrap();
+    assert!(matches!(
+        sender.push(2, distinct),
+        Err(OutboxRefusal::Full { .. })
+    ));
+    sender.push(2, shared).unwrap();
+}
+
 /// The heartbeat of every join: advancement progress JSON, the recipe book, a
 /// full map patch and a 46-slot menu. `heap_bytes` must not under-count any of
 /// them, because a mass reconnect is exactly the traffic the bound must survive.

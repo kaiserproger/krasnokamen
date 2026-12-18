@@ -103,11 +103,13 @@ fn empty_server_stops_ticking_and_a_join_resumes() {
     let resumed =
         next_tick(&rt, &mut rx, Duration::from_secs(2)).expect("the join resumes ticking");
     assert!(resumed.tick > paused_at, "tick advances after the join");
+    assert!(resumed.times.paused_for >= Duration::from_millis(400));
     let mut after_join = resumed.tick;
     for _ in 0..5 {
-        after_join = next_tick(&rt, &mut rx, Duration::from_secs(2))
-            .expect("online player keeps world running")
-            .tick;
+        let next = next_tick(&rt, &mut rx, Duration::from_secs(2))
+            .expect("online player keeps world running");
+        assert_eq!(next.times.paused_for, resumed.times.paused_for);
+        after_join = next.tick;
     }
     assert!(
         after_join >= resumed.tick + 5,

@@ -240,6 +240,121 @@ fn soul_campfires_deal_two_damage_per_hit() {
 }
 
 #[test]
+fn player_hurt_window_counts_steps_between_commands_and_contacts() {
+    use crate::boundary::{EntityEvent, PlayerChange};
+    let generic = mc_survival::damage_type_id("minecraft:generic");
+    let cactus = mc_survival::damage_type_id("minecraft:cactus");
+    // Java 26.3: G is a command before the player step; C is cactus after
+    // the step. Check fresh hits independently of the food tick's healing.
+    for (first, gap, second, fresh) in [
+        (generic, 8, cactus, false),
+        (generic, 9, cactus, true),
+        (generic, 10, cactus, true),
+        (generic, 9, generic, false),
+        (generic, 10, generic, true),
+        (cactus, 10, generic, false),
+        (cactus, 11, generic, true),
+    ] {
+        let (mut state, actor, [x, y, z]) = flat_player_fixture();
+        state.difficulty = mc_survival::Difficulty::Normal;
+        let slot = state.entities.slot_of(actor).unwrap();
+        for _ in 0..75 {
+            run_tick(&mut state, &[]);
+        }
+        let origin = state.tick;
+        let owner = ConnectionId(1);
+        let face = [x, y, z + 1.0];
+        assert!(state.entities.ground(slot));
+        for t in 0..=gap {
+            if first == cactus && t == 1 {
+                place(&mut state, face, "air", &[]);
+            }
+            let action = if t == 0 {
+                Some(first)
+            } else if t == gap {
+                Some(second)
+            } else {
+                None
+            };
+            let command = action.map(|kind| {
+                if kind == cactus {
+                    place(&mut state, [x, y - 1.0, z + 1.0], "sand", &[]);
+                    place(&mut state, face, "cactus", &[]);
+                    PlayerInput::Move {
+                        connection: owner,
+                        position: [x, y, z + 0.25],
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        on_ground: true,
+                    }
+                } else {
+                    let amount = if t == 0 { "0.5" } else { "1" };
+                    PlayerInput::Command {
+                        connection: owner,
+                        command: format!("damage @s {amount} minecraft:generic"),
+                        permission_level: 2,
+                    }
+                }
+            });
+            let (out, messages, _) = run_tick(&mut state, command.as_slice());
+            let hits = out
+                .changes
+                .entity_events
+                .iter()
+                .filter_map(|event| match event {
+                    EntityEvent::Damage {
+                        entity,
+                        source_type_id,
+                        ..
+                    } if *entity == actor => Some(*source_type_id),
+                    _ => None,
+                });
+            let received = messages
+                .iter()
+                .filter(|(id, _)| *id == owner)
+                .flat_map(|(_, changes)| changes)
+                .filter_map(|change| match change {
+                    PlayerChange::Damage { source_type_id, .. } => Some(*source_type_id),
+                    _ => None,
+                });
+            let expected = action.filter(|_| t == 0 || fresh);
+            assert!(hits.eq(expected), "world {first}/{gap}/{second} at {t}");
+            assert!(received.eq(expected), "owner {first}/{gap}/{second} at {t}");
+            if t == 9 && gap == 9 && first == generic && second == cactus {
+                let hp = messages
+                    .iter()
+                    .filter(|(id, _)| *id == owner)
+                    .flat_map(|(_, changes)| changes)
+                    .filter_map(|c| match c {
+                        PlayerChange::Health { health, .. } => Some(*health),
+                        _ => None,
+                    });
+                assert!(
+                    hp.eq([19.333334]),
+                    "publish only after the contact and recovery"
+                );
+                assert_eq!(state.players[&actor].vitals.health, 19.333334);
+            }
+            let start = if t == gap && fresh {
+                origin + t
+            } else {
+                origin
+            };
+            assert_eq!(state.entities.body(slot).hurt_at(), Some(start));
+        }
+        // A rejected equal hit and an admitted excess both lack DamageEvent.
+        // The latter must still subtract the difference without moving the window.
+        let hp = state.players[&actor].vitals.health;
+        if !fresh {
+            let expected = if second == cactus { 19.0 } else { 19.833334 };
+            assert_eq!(hp, expected, "health {first}/{gap}/{second}");
+        } else {
+            assert_eq!(state.entities.row(slot).last_hurt, 1.0);
+        }
+    }
+}
+
+#[test]
 fn cactus_damage_routes_through_merge_and_respects_creative_immunity() {
     let (mut state, entity, pos) = flat_player_fixture();
     let slot = state.entities.slot_of(entity).unwrap();
@@ -285,7 +400,8 @@ fn ignition_extends_timer_water_extinguishes_and_rule_suppresses_damage() {
     state.tick = 100;
     run_tick(&mut state, &[]);
     assert_eq!(state.players[&entity].vitals.health, 20.0);
-    assert_eq!(state.entities.body(slot).burn_ticks, 0);
+    assert_eq!(state.entities.body(slot).burn_ticks, 300);
+    assert_eq!(state.entities.row(slot).appearance.shared_flags & 1, 1);
 }
 
 #[test]
@@ -405,6 +521,15 @@ fn mob_hazard_matching_uses_cached_ids_for_living_and_nonliving_kinds() {
         !sample(&mut state, boat, DamageKind::Lava),
         "non-living mob kind stays exempt from contact hazards"
     );
+    // A cauldron miss for a non-living type is not a clear body probe.
+    let slot = state.entities.slot_of(boat).unwrap();
+    state.entities.set_kind(
+        slot,
+        crate::entities::EntityKind::Mob {
+            type_id: state.registry.cow_type_id,
+        },
+    );
+    assert!(sample(&mut state, boat, DamageKind::Lava));
 }
 
 #[test]
@@ -510,7 +635,9 @@ fn warm_negative_memo_reuses_quiet_pass_and_wakes_on_new_cells() {
     let slot = state.entities.slot_of(mob).unwrap();
     // Warm the negative memo on truly empty cells.
     assert!(!sample(&mut state, mob, DamageKind::Cactus));
-    let stamp = state.contact_hazards_scratch.negative[slot.0 as usize]
+    let stamp = state
+        .contact_hazards_scratch
+        .body_stamp(slot)
         .expect("quiet pass stores a negative stamp");
     assert_eq!(stamp.entity, mob);
     // Same raw position reuses the memo without geometric reads.
@@ -521,7 +648,9 @@ fn warm_negative_memo_reuses_quiet_pass_and_wakes_on_new_cells() {
     state.entities.set_pos(slot, drift);
     assert!(!sample(&mut state, mob, DamageKind::Cactus));
     assert_eq!(
-        state.contact_hazards_scratch.negative[slot.0 as usize]
+        state
+            .contact_hazards_scratch
+            .body_stamp(slot)
             .unwrap()
             .position,
         drift,
@@ -555,7 +684,7 @@ fn warm_negative_memo_reuses_quiet_pass_and_wakes_on_new_cells() {
     place(&mut state, hazard, "cactus", &[]);
     state.entities.set_pos(slot, quiet);
     assert!(!sample(&mut state, mob, DamageKind::Cactus));
-    assert!(state.contact_hazards_scratch.negative[slot.0 as usize].is_some());
+    assert!(state.contact_hazards_scratch.body_stamp(slot).is_some());
     state.entities.set_pos(slot, hazard);
     assert!(sample(&mut state, mob, DamageKind::Cactus));
 }
@@ -577,7 +706,10 @@ fn moved_mob_in_clean_sections_is_proven_quiet_without_a_serial_scan() {
         "fresh mob in clean sections needs no serial scan"
     );
     assert_eq!(counts[2], 1);
-    let stamp = state.contact_hazards_scratch.negative[slot.0 as usize].expect("banked stamp");
+    let stamp = state
+        .contact_hazards_scratch
+        .body_stamp(slot)
+        .expect("banked stamp");
     assert_eq!(stamp.position, at);
     // Crossing into other cells re-proves it the same way.
     let moved = [at[0] + 2.0, at[1], at[2] + 1.0];
@@ -588,7 +720,10 @@ fn moved_mob_in_clean_sections_is_proven_quiet_without_a_serial_scan() {
         counts[1], 1,
         "moved mob in clean sections needs no serial scan"
     );
-    let stamp = state.contact_hazards_scratch.negative[slot.0 as usize].expect("rebanked stamp");
+    let stamp = state
+        .contact_hazards_scratch
+        .body_stamp(slot)
+        .expect("rebanked stamp");
     assert_eq!(stamp.position, moved);
     // A hazard in a covered section keeps the exact scan and its damage.
     place(
@@ -622,7 +757,10 @@ fn moved_mob_below_a_roof_in_its_section_is_proven_quiet_without_a_serial_scan()
         "only the player scans; the roofed mob is proven quiet on the pool"
     );
     assert_eq!(counts[2], 1);
-    let stamp = state.contact_hazards_scratch.negative[slot.0 as usize].expect("banked stamp");
+    let stamp = state
+        .contact_hazards_scratch
+        .body_stamp(slot)
+        .expect("banked stamp");
     assert_eq!(stamp.position, at);
     // The same row with its eye inside the roof keeps the exact scan and damage.
     let inside = [at[0] + 1.0, pos[1] + 6.0, at[2]];
@@ -658,7 +796,7 @@ fn support_and_eye_cells_wake_when_body_box_is_unchanged() {
     let slot = state.entities.slot_of(mob).unwrap();
     assert!(!sample(&mut state, mob, DamageKind::HotFloor));
     assert!(
-        state.contact_hazards_scratch.negative[slot.0 as usize].is_some(),
+        state.contact_hazards_scratch.body_stamp(slot).is_some(),
         "quiet pass stores a negative stamp"
     );
     // Same body box, new support cell: the exact probe must observe magma.
@@ -678,10 +816,12 @@ fn support_and_eye_cells_wake_when_body_box_is_unchanged() {
         place(&mut state, [tall[0], f64::from(y), tall[2]], "air", &[]);
     }
     assert!(!sample(&mut state, mob, DamageKind::Suffocation));
-    let eye_stamp = state.contact_hazards_scratch.negative[slot.0 as usize]
+    let eye_stamp = state
+        .contact_hazards_scratch
+        .body_stamp(slot)
         .expect("body and old eye cells are clear");
     assert_eq!((eye_stamp.min.1, eye_stamp.max.1), (64, 66));
-    assert_eq!(eye_stamp.probes[1][1], 65);
+    assert_eq!(eye_stamp.probes.cells[1][1], 65);
     state.entities.set_pos(slot, risen);
     assert!(sample(&mut state, mob, DamageKind::Suffocation));
 }
@@ -695,7 +835,7 @@ fn ignited_quiet_mob_keeps_burn_and_emits_onfire_on_cadence() {
     let slot = state.entities.slot_of(mob).unwrap();
     assert!(!sample(&mut state, mob, DamageKind::Lava));
     assert!(
-        state.contact_hazards_scratch.negative[slot.0 as usize].is_some(),
+        state.contact_hazards_scratch.body_stamp(slot).is_some(),
         "quiet pass stores a negative stamp"
     );
     // External ignition of the stationary body: the memo must not suppress
@@ -722,7 +862,12 @@ fn ignited_quiet_mob_keeps_burn_and_emits_onfire_on_cadence() {
     assert!(!sample(&mut state, other, DamageKind::OnFire));
     let other_slot = state.entities.slot_of(other).unwrap();
     assert_eq!(state.entities.body(other_slot).burn_ticks, 4);
-    assert!(state.contact_hazards_scratch.negative[other_slot.0 as usize].is_some());
+    assert!(
+        state
+            .contact_hazards_scratch
+            .body_stamp(other_slot)
+            .is_some()
+    );
 }
 
 #[test]
@@ -735,7 +880,7 @@ fn stale_burning_bit_clears_without_fire_damage() {
     // Warm the negative memo on truly empty cells.
     assert!(!sample(&mut state, mob, DamageKind::Cactus));
     assert!(
-        state.contact_hazards_scratch.negative[slot.0 as usize].is_some(),
+        state.contact_hazards_scratch.body_stamp(slot).is_some(),
         "quiet pass stores a negative stamp"
     );
     // Stale metadata: burning bit set while the retained timer is zero.
@@ -776,7 +921,7 @@ fn compacted_slot_cannot_reuse_stale_identity() {
     let slot = state.entities.slot_of(first).unwrap();
     assert!(!sample(&mut state, first, DamageKind::Lava));
     assert!(
-        state.contact_hazards_scratch.negative[slot.0 as usize].is_some(),
+        state.contact_hazards_scratch.body_stamp(slot).is_some(),
         "quiet pass stores a negative stamp"
     );
     // Swap-remove compaction moves the tail into the freed slot; the stale
@@ -791,7 +936,9 @@ fn compacted_slot_cannot_reuse_stale_identity() {
     );
     assert!(!sample(&mut state, second, DamageKind::Lava));
     assert_eq!(
-        state.contact_hazards_scratch.negative[moved.0 as usize]
+        state
+            .contact_hazards_scratch
+            .body_stamp(moved)
             .unwrap()
             .entity,
         second,
@@ -841,6 +988,10 @@ fn conditional_contact_never_memoizes_absence() {
 }
 #[path = "item_hazards_tests.rs"]
 mod item_tests;
+#[path = "player_fire_contact_tests.rs"]
+mod player_fire_contact;
+#[path = "player_fire_motion_tests.rs"]
+mod player_fire_motion;
 
 /// Dense mob field over the fixture floor: hazards, burning, dead and
 /// non-living rows, then `passes` rounds of mixed raw/cell/stationary motion.
@@ -946,7 +1097,9 @@ fn contact_field(
             let slot = crate::entities::EntitySlot(slot as u32);
             let body = state.entities.body(slot);
             let row = state.entities.row(slot);
-            let stamp = state.contact_hazards_scratch.negative[slot.0 as usize]
+            let stamp = state
+                .contact_hazards_scratch
+                .body_stamp(slot)
                 .map(|stamp| (stamp.entity, stamp.min, stamp.max, stamp.position));
             rows += &format!(
                 "{:?} {} {} {:?}\n",
@@ -1056,10 +1209,10 @@ fn parity_lava_ignites_fifteen_seconds_then_retains_afterburn() {
     place(&mut state, pos, "lava", &[("level", "0")]);
     assert!(sample(&mut state, entity, DamageKind::Lava));
     let slot = state.entities.slot_of(entity).unwrap();
-    assert_eq!(state.entities.body(slot).burn_ticks, 299);
+    assert_eq!(state.entities.body(slot).burn_ticks, 300);
     place(&mut state, pos, "air", &[]);
     sample(&mut state, entity, DamageKind::OnFire);
-    assert_eq!(state.entities.body(slot).burn_ticks, 298);
+    assert_eq!(state.entities.body(slot).burn_ticks, 299);
 }
 
 #[test]
@@ -1147,6 +1300,14 @@ fn second_burning_body_meets_the_cauldron_the_first_emptied() {
     };
     assert_eq!(state.entities.body(first).burn_ticks, 0);
     assert_eq!(state.entities.body(second).burn_ticks, 99);
+    assert_eq!(
+        state
+            .world
+            .hydro
+            .vapour
+            .get(state.world.hydro.atmosphere.step + 1_200),
+        Some(16_000)
+    );
     let current = state
         .world
         .block_at(pos[0] as i32, pos[1] as i32, pos[2] as i32)
@@ -1164,6 +1325,169 @@ fn lava_cauldron_burns_the_entity_standing_inside() {
     let (mut state, entity, pos) = flat_player_fixture();
     place(&mut state, pos, "lava_cauldron", &[]);
     assert!(sample(&mut state, entity, DamageKind::Lava));
+}
+
+#[test]
+fn warm_mob_crossing_cauldron_inset_in_same_cells_meets_live_lava() {
+    let (mut state, _, pos) = flat_player_fixture();
+    let x = pos[0].floor() + 2.0;
+    let rim = [x + 0.12, pos[1], pos[2]];
+    place(&mut state, rim, "lava_cauldron", &[]);
+    let mob = state.spawn_mob(state.registry.cow_type_id, rim, 10.0);
+    let slot = state.entities.slot_of(mob).unwrap();
+    assert!(!sample(&mut state, mob, DamageKind::Lava));
+    // Same body, support and eye cells. Only the interior test changes.
+    state.entities.set_pos(slot, [x + 0.125, pos[1], pos[2]]);
+    assert!(sample(&mut state, mob, DamageKind::Lava));
+    assert_eq!(state.entities.body(slot).burn_ticks, 300);
+    assert!(sample(&mut state, mob, DamageKind::Lava));
+    state.entities.set_pos(slot, rim);
+    assert!(!sample(&mut state, mob, DamageKind::Lava));
+    assert_eq!(state.entities.body(slot).burn_ticks, 299);
+}
+
+#[test]
+fn warm_cauldron_absence_wakes_on_overlay_fold_and_cancelled_edit() {
+    let (mut state, _, pos) = flat_player_fixture();
+    let at = [pos[0] + 2.0, pos[1], pos[2]];
+    let mob = state.spawn_mob(state.registry.cow_type_id, at, 10.0);
+    let lava = state
+        .registry
+        .blocks
+        .block(&Identifier::parse("minecraft:lava_cauldron").unwrap())
+        .unwrap()
+        .default
+        .0;
+    let [x, y, z] = at.map(|v| v.floor() as i32);
+    assert!(!sample(&mut state, mob, DamageKind::Lava));
+    state.world.set_block(x, y, z, lava);
+    assert!(sample(&mut state, mob, DamageKind::Lava));
+    place(&mut state, at, "air", &[]);
+    assert!(!sample(&mut state, mob, DamageKind::Lava));
+    place(&mut state, at, "lava_cauldron", &[]);
+    assert!(sample(&mut state, mob, DamageKind::Lava));
+    // A temporary air overlay must not survive a revert to the stored block.
+    state.world.set_block(x, y, z, state.registry.states.air);
+    assert!(!sample(&mut state, mob, DamageKind::Lava));
+    state.world.set_block(x, y, z, lava);
+    state.world.fold_overlay();
+    assert!(sample(&mut state, mob, DamageKind::Lava));
+}
+
+#[test]
+fn absent_columns_skip_contact_until_an_overlay_or_a_move_makes_it_real() {
+    use crate::contact_hazards::{run_with, take_work_counts};
+
+    let (mut state, _, pos) = flat_player_fixture();
+    let near = [pos[0] + 2.0, pos[1], pos[2]];
+    place(&mut state, near, "lava_cauldron", &[]);
+    let far = [-4095.5, pos[1], -4095.5];
+    let [x, y, z] = far.map(|v| v.floor() as i32);
+    assert!(!state.world.has_chunk(x.div_euclid(16), z.div_euclid(16)));
+    let cow = state.registry.cow_type_id;
+    let initial = state.entities.len();
+    let first = state.spawn_mob(cow, far, 10.0);
+    // Exercise a second classifier job and a final partial word.
+    for i in 1..=2050 {
+        state.spawn_mob(cow, [far[0] - f64::from(i) * 16.0, far[1], far[2]], 10.0);
+    }
+    let last = state.spawn_mob(cow, near, 10.0);
+    let mut intents = Vec::new();
+    take_work_counts();
+    run_with(&mut state, &mut intents, 0);
+    assert_eq!(take_work_counts()[0], initial + 1);
+    let burned = |intents: &[Intent], id| {
+        intents.iter().any(|intent| matches!(
+        intent.kind, IntentKind::DamageEntity { target, kind: DamageKind::Lava, .. } if target == id
+    ))
+    };
+    assert!(burned(&intents, last));
+    assert!(!burned(&intents, first));
+
+    let lava = state
+        .registry
+        .blocks
+        .block(&Identifier::parse("minecraft:lava_cauldron").unwrap())
+        .unwrap()
+        .default
+        .0;
+    state.world.set_block(x, y, z, lava);
+    let slot = state.entities.slot_of(last).unwrap();
+    state
+        .entities
+        .set_pos(slot, [far[0] - 16.0, far[1], far[2]]);
+    intents.clear();
+    run_with(&mut state, &mut intents, 0);
+    assert_eq!(take_work_counts()[0], initial + 1);
+    assert!(burned(&intents, first));
+    assert!(!burned(&intents, last));
+    state.entities.set_pos(slot, near);
+    assert!(sample(&mut state, last, DamageKind::Lava));
+}
+
+#[test]
+fn resident_inactive_mob_freezes_burn_but_still_meets_live_cauldrons() {
+    use crate::contact_hazards::{ignite, take_work_counts};
+
+    let (mut state, _, pos) = flat_player_fixture();
+    let at = [pos[0] + 2.0, pos[1], pos[2]];
+    let [x, y, z] = at.map(|v| v.floor() as i32);
+    let chunk = crate::boundary::ChunkPos {
+        x: x.div_euclid(16),
+        z: z.div_euclid(16),
+    };
+    let mob = state.spawn_mob(state.registry.cow_type_id, at, 10.0);
+    let slot = state.entities.slot_of(mob).unwrap();
+    assert!(!sample(&mut state, mob, DamageKind::Lava));
+    ignite(&mut state, mob, 41);
+    state.tick = 20;
+    state
+        .world
+        .set_active_chunks(Default::default(), state.tick);
+    take_work_counts();
+    assert!(!sample(&mut state, mob, DamageKind::OnFire));
+    let cold = take_work_counts()[4];
+    assert!(!sample(&mut state, mob, DamageKind::OnFire));
+    assert_eq!(take_work_counts()[4] + 1, cold, "no second feet read");
+    assert_eq!(state.entities.body(slot).burn_ticks, 41);
+
+    // Activation alone must resume the timer, without a block revision.
+    state
+        .world
+        .set_active_chunks([chunk].into_iter().collect(), state.tick);
+    assert!(sample(&mut state, mob, DamageKind::OnFire));
+    assert_eq!(state.entities.body(slot).burn_ticks, 40);
+    state
+        .world
+        .set_active_chunks(Default::default(), state.tick);
+    assert!(!sample(&mut state, mob, DamageKind::Lava));
+
+    let lava = state
+        .registry
+        .blocks
+        .block(&Identifier::parse("minecraft:lava_cauldron").unwrap())
+        .unwrap()
+        .default
+        .0;
+    state.world.set_block(x, y, z, lava);
+    assert!(sample(&mut state, mob, DamageKind::Lava));
+    assert_eq!(state.entities.body(slot).burn_ticks, 300);
+    state.world.fold_overlay();
+    state.world.set_block(x, y, z, state.registry.states.air);
+    assert!(!sample(&mut state, mob, DamageKind::Lava));
+    state.world.set_block(x, y, z, lava);
+    state.world.fold_overlay();
+    assert!(sample(&mut state, mob, DamageKind::Lava));
+
+    // Crossing the inset changes contact without changing the feet cell.
+    state
+        .entities
+        .set_pos(slot, [f64::from(x) + 0.12, at[1], at[2]]);
+    assert!(!sample(&mut state, mob, DamageKind::Lava));
+    state
+        .entities
+        .set_pos(slot, [f64::from(x) + 0.125, at[1], at[2]]);
+    assert!(sample(&mut state, mob, DamageKind::Lava));
 }
 
 #[test]

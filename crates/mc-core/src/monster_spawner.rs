@@ -31,6 +31,7 @@ impl Spawners {
 pub(crate) struct Spawner {
     fields: Fields,
     type_id: u32,
+    pos: Option<[f64; 3]>,
     light_rules: Option<[[u8; 2]; 2]>,
     potentials: Vec<(u64, data::SpawnData)>,
     delay: u64,
@@ -134,6 +135,7 @@ impl Spawner {
         };
         Ok(Self {
             type_id: spawn.type_id,
+            pos: spawn.pos,
             light_rules: spawn.light,
             potentials,
             delay: short(&fields, "Delay", 20, -1, i16::MAX)?.max(0) as u64,
@@ -184,6 +186,7 @@ impl Spawner {
                     continue;
                 }
                 self.type_id = spawn.type_id;
+                self.pos = spawn.pos;
                 self.light_rules = spawn.light;
                 let Some(Tag::List(list)) = field(&self.fields, "SpawnPotentials") else {
                     unreachable!("admitted potentials");
@@ -631,17 +634,19 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
                 reset = true;
                 break;
             }
-            let mut offset = || {
-                (rng.below(65536) as f64 - rng.below(65536) as f64) / 65536.0
-                    * f64::from(entry.range)
-            };
-            let dx = offset();
-            let dz = offset();
-            let at = [
-                key.0 as f64 + 0.5 + dx,
-                key.1 as f64 + rng.below(3) as f64 - 1.0,
-                key.2 as f64 + 0.5 + dz,
-            ];
+            let at = entry.pos.unwrap_or_else(|| {
+                let mut offset = || {
+                    (rng.below(65536) as f64 - rng.below(65536) as f64) / 65536.0
+                        * f64::from(entry.range)
+                };
+                let dx = offset();
+                let dz = offset();
+                [
+                    key.0 as f64 + 0.5 + dx,
+                    key.1 as f64 + rng.below(3) as f64 - 1.0,
+                    key.2 as f64 + 0.5 + dz,
+                ]
+            });
             if can_spawn(state, entry.type_id, at, &mut rng, entry.light_rules) {
                 let health = state
                     .registry

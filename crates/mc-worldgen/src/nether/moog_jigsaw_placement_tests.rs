@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
 
+#[path = "moog_jigsaw_conflict_tests.rs"]
+mod conflicts;
+
 struct Fixture {
     name: &'static str,
     pool: &'static str,
@@ -104,7 +107,7 @@ fn structure(fixture: &Fixture) -> Value {
     value
 }
 
-fn write_fixture(root: &Path, fixture: &Fixture) {
+fn write_fixture_graph(root: &Path, fixture: &Fixture) {
     for registry in ["structure", "structure_set"] {
         std::fs::create_dir_all(root.join("data/minecraft/worldgen").join(registry)).unwrap();
     }
@@ -143,6 +146,10 @@ fn write_fixture(root: &Path, fixture: &Fixture) {
                 "processors": "minecraft:empty", "projection": "rigid"}}]
         }),
     );
+}
+
+fn write_fixture(root: &Path, fixture: &Fixture) {
+    write_fixture_graph(root, fixture);
     let list = |kind, elements| {
         Tag::List(ListTag {
             element_type: kind,
@@ -176,10 +183,14 @@ fn write_fixture(root: &Path, fixture: &Fixture) {
         ),
         ("entities".into(), list(tag_type::COMPOUND, Vec::new())),
     ]);
+    write_template(root, fixture, &template);
+}
+
+fn write_template(root: &Path, fixture: &Fixture, template: &Tag) {
     let path = root.join(format!("data/mvs/structure/{}.nbt", fixture.template));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut bytes = Vec::new();
-    mc_nbt::write_named(&mut bytes, "", &template).unwrap();
+    mc_nbt::write_named(&mut bytes, "", template).unwrap();
     std::fs::write(path, bytes).unwrap();
 }
 
@@ -293,6 +304,16 @@ fn assert_placement_and_reload(root: &Path, fixture: &Fixture, marker: &str) {
         vec![start],
         "ring zero must expose the placement candidate before admission"
     );
+    let rect = (
+        [piece.bounds_min.x, piece.bounds_min.z],
+        [piece.bounds_max.x, piece.bounds_max.z],
+    );
+    assert!(
+        generator
+            .structure_plan(start)
+            .reservations()
+            .contains(&rect)
+    );
     let point_sites = generator.structure_sites_at(target, start);
     assert_eq!(point_sites.len(), 1);
     assert_eq!(point_sites[0].structure, site.structure);
@@ -378,7 +399,7 @@ fn persist_and_reload(root: &Path, generator: &NetherGenerator, chunks: &[Chunk]
     drop(store);
     let reopened = NativeStore::open_with_cache(&path, [9; 32], 1024 * 1024).unwrap();
     for chunk in chunks {
-        let restored = reopened
+        let mut restored = reopened
             .read_chunk(
                 1,
                 chunk.pos,
@@ -414,10 +435,33 @@ fn persist_and_reload(root: &Path, generator: &NetherGenerator, chunks: &[Chunk]
             restored.extras, expected_extras,
             "all start metadata must survive native close/reopen unchanged"
         );
+        // The native reader also retains the wire NBT of unopened loot.
+        // Match that entire payload without exempting any opaque entity.
+        for (pos, chest) in &chunk.chests {
+            if chest.loot_table.is_some() && !chunk.block_entities.contains_key(pos) {
+                let expected = mc_world::anvil::chunk_nbt::block_entity_to_tag(
+                    chunk,
+                    *pos,
+                    &generator.registry,
+                    &items,
+                )
+                .unwrap()
+                .unwrap();
+                let bytes = restored
+                    .block_entities
+                    .remove(pos)
+                    .expect("missing unopened loot NBT");
+                let mut wire = bytes.as_slice();
+                assert_eq!(mc_nbt::read_network(&mut wire).unwrap(), expected);
+                assert!(wire.is_empty());
+            }
+        }
         assert_eq!(
             restored.block_entities, chunk.block_entities,
             "authored block entity identity and coordinates must survive native reload"
         );
+        assert_eq!(restored.chests, chunk.chests);
+        assert_eq!(restored.generated_entities(), chunk.generated_entities());
         assert_eq!(
             mc_world::structure_starts::read(&restored.extras, restored.pos, false).unwrap(),
             mc_world::structure_starts::read(&chunk.extras, chunk.pos, false).unwrap()

@@ -323,20 +323,7 @@ fn convert_entity(state: &mut TickState, changes: &mut ChangeSet, slot: EntitySl
         .entities
         .slot_of(new_id)
         .expect("conversion successor");
-    let opaque = &state.entities.row(successor).opaque_entity_fields;
-    let silent = if opaque.is_empty() {
-        false
-    } else {
-        let (_, Tag::Compound(fields)) =
-            mc_nbt::read_named(&mut opaque.as_slice()).expect("validated retained entity fields")
-        else {
-            unreachable!("retained entity fields are compound")
-        };
-        fields.iter().any(|(name, value)| {
-            name == "Silent" && matches!(value, Tag::Byte(value) if *value != 0)
-        })
-    };
-    if !silent {
+    if !state.entities.sound_suppressed(successor) {
         let event = if state
             .registry
             .blueprint(target)

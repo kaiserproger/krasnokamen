@@ -362,7 +362,10 @@ fn emerald_id(state: &TickState) -> Result<u32, Failure> {
         .ok_or(Failure::InvalidRequest)
 }
 
-fn plain_emeralds(state: &TickState, slots: &[ItemStack]) -> Result<(ItemStack, u32), Failure> {
+pub(super) fn plain_emeralds(
+    state: &TickState,
+    slots: &[ItemStack],
+) -> Result<(ItemStack, u32), Failure> {
     let template = ItemStack::new(emerald_id(state)?, 1);
     let mut total = 0u32;
     for slot in slots {
@@ -377,7 +380,11 @@ fn plain_emeralds(state: &TickState, slots: &[ItemStack]) -> Result<(ItemStack, 
 }
 
 /// Remove `need` identity-matching units; stock shortfall changes nothing.
-fn take_units(slots: &mut [ItemStack], template: &ItemStack, mut need: u32) -> Result<(), Failure> {
+pub(super) fn take_units(
+    slots: &mut [ItemStack],
+    template: &ItemStack,
+    mut need: u32,
+) -> Result<(), Failure> {
     for slot in slots.iter_mut() {
         if need == 0 {
             break;
@@ -399,7 +406,7 @@ fn take_units(slots: &mut [ItemStack], template: &ItemStack, mut need: u32) -> R
 }
 
 /// Merge into identity-matching stacks first, then empty slots. Overflow changes nothing.
-fn add_units(
+pub(super) fn add_units(
     state: &TickState,
     slots: &mut [ItemStack],
     template: &ItemStack,

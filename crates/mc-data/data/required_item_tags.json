@@ -26,6 +26,12 @@
     "minecraft:iron_sword",
     "minecraft:copper_sword"
   ],
+  "minecraft:piglin_safe_armor": [
+    "minecraft:golden_helmet",
+    "minecraft:golden_chestplate",
+    "minecraft:golden_leggings",
+    "minecraft:golden_boots"
+  ],
   "minecraft:piglin_loved": [
     "minecraft:bell",
     "minecraft:clock",

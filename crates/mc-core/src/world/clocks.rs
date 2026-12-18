@@ -235,6 +235,7 @@ impl ChunkWorld {
                 held_ticks,
             )?;
         }
+        self.active_clock_revision = None;
         self.sim_tick = replay.tick;
         self.sim_held_ticks = held_ticks;
         self.sim_held_before_tick = held_ticks;
@@ -434,6 +435,9 @@ impl ChunkWorld {
     }
 
     pub(crate) fn set_simulation_clock(&mut self, held_ticks: u64, held_before_tick: u64) {
+        if (self.sim_held_ticks, self.sim_held_before_tick) != (held_ticks, held_before_tick) {
+            self.active_clock_revision = None;
+        }
         self.sim_held_ticks = held_ticks;
         self.sim_held_before_tick = held_before_tick;
     }
@@ -445,8 +449,8 @@ impl ChunkWorld {
 
     /// Parent-computed active set with hysteresis, called pre-gameplay, after
     /// inputs and after ensure at the same output tick (tick+1) idempotently.
-    /// Transition-based (no same-tick skip): residency gates activation, so
-    /// demand admitted later the same tick still consumes on that call.
+    /// Residency gates activation: an admission changes `active_revision`
+    /// and must be reconciled even if the output tick has not changed.
     /// Only live-time accrual is tick-guarded (`tick > last_sim`).
     /// Activation records inactive elapsed time as debt, excluding this live
     /// tick. The merge owner consumes bounded whole-chunk steps separately.
@@ -482,7 +486,7 @@ impl ChunkWorld {
         self.dirty
             .iter()
             .copied()
-            .chain(self.dirty_absent.iter().copied())
+            .chain(self.dirty_absent.keys().copied())
             .chain(
                 self.sim_debt
                     .iter()
@@ -501,6 +505,11 @@ impl ChunkWorld {
     /// newly admitted chunks with active demand activate in the same tick.
     /// [`Self::set_active_chunks`] stores then calls this same method.
     pub fn refresh_active_clock(&mut self, tick: u64) {
+        // Input and chunk admission both refresh the clock after the initial
+        // ticket pass. Only an unchanged demand AND residency make it a no-op.
+        if self.sim_tick == tick && self.active_clock_revision == Some(self.active_revision) {
+            return;
+        }
         self.sim_tick = tick;
         self.record_clock_tick(tick);
         let held_ticks = self.sim_held_ticks;
@@ -620,6 +629,7 @@ impl ChunkWorld {
             record.held_anchor = Some(held_ticks);
             record.remaining = 0;
         }
+        self.active_clock_revision = Some(self.active_revision);
     }
 
     pub(crate) fn simulation_debt(&self, pos: ChunkPos) -> u64 {
@@ -684,10 +694,11 @@ impl ChunkWorld {
     pub(crate) fn unloaded_clean(&self, x: i32, z: i32) -> bool {
         let pos = ChunkPos { x, z };
         !self.chunks.contains_key(&pos)
+            && !self.failed.contains_key(&pos)
             && !self.in_flight.contains_key(&pos)
             && !self.recent.chunks.contains_key(&pos)
             && !self.dirty.contains(&pos)
-            && !self.dirty_absent.contains(&pos)
+            && !self.dirty_absent.contains_key(&pos)
             && !self
                 .overlay
                 .keys()

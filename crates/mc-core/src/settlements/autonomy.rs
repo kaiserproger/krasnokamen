@@ -10,7 +10,8 @@ use std::collections::{BTreeSet, VecDeque};
 use mc_script::ScriptWorldBounds;
 use mc_world::{GeneratedEntityMarker, GeneratedVillagePiece, GeneratedVillageSite};
 
-use super::{SettlementId, buildings::BuildingKind};
+use super::SettlementId;
+use super::buildings::{BuildingKind, is_chest_block};
 use crate::boundary::{BlockPos, ChangeSet, ChunkPos};
 use crate::tick::TickState;
 use crate::villager::generated_uuid;
@@ -88,22 +89,27 @@ fn adopted_marker(source: &str) -> String {
     format!("settlement-village:{source}")
 }
 
-pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
-    let mut queue = std::mem::take(&mut state.autonomy_queue);
-    for &pos in &changes.chunks_loaded {
-        if !queue.chunks.contains(&pos) {
-            queue.chunks.push_back(pos);
-        }
+impl AutonomyQueue {
+    pub(crate) fn retain_resident(&mut self, world: &crate::world::ChunkWorld) {
+        self.chunks.retain(|pos| world.has_chunk(pos.x, pos.z));
     }
-    if !queue.initialized {
-        queue.initialized = true;
-        let mut resident = state.world.resident_positions();
-        resident.sort_unstable_by_key(|pos| (pos.x, pos.z));
-        for pos in resident {
-            if !queue.chunks.contains(&pos) {
-                queue.chunks.push_back(pos);
+
+    pub(crate) fn admit(&mut self, chunks: &[ChunkPos]) {
+        for &pos in chunks {
+            if !self.chunks.contains(&pos) {
+                self.chunks.push_back(pos);
             }
         }
+    }
+}
+
+pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
+    let mut queue = std::mem::take(&mut state.autonomy_queue);
+    if !queue.initialized {
+        queue.initialized = true;
+        let mut resident = state.world.gameplay_positions();
+        resident.sort_unstable_by_key(|pos| (pos.x, pos.z));
+        queue.admit(&resident);
     }
     let region_queries = if queue.villages.is_empty() {
         INITIAL_REGION_QUERIES_PER_TICK
@@ -290,6 +296,7 @@ fn advance(
             continue;
         };
         if v.settlement.is_some()
+            || state.settlements.charters.walking(row.uuid)
             || !state.entities.body(slot).alive
             || v.wandering
             || v.conversion_time.is_some()
@@ -561,10 +568,16 @@ pub(crate) fn storage_chest_site(
             .map(move |dy| [anchor[0] + dx, anchor[1] + dy, anchor[2] + dz])
     })
     .find(|at| {
-        crate::plugin_player::allows_block(state, executor, BlockPos {
-            x: at[0], y: at[1], z: at[2],
-        })
+        let pos = BlockPos {
+            x: at[0],
+            y: at[1],
+            z: at[2],
+        };
+        crate::plugin_player::allows_block(state, executor, pos)
             && state.world.block_at(at[0], at[1], at[2]) == Some(state.registry.states.air)
+            // Founding only grants a chest on an empty site. A film is not
+            // empty, and the grant doesn't authorize editing a neighbour.
+            && state.world.hydro.cells.get(pos).is_none()
             && state.world.block_at(at[0], at[1] + 1, at[2]) == Some(state.registry.states.air)
             && state.world.block_at(at[0], at[1] - 1, at[2])
                 .is_some_and(|id| !state.registry.collision_boxes[id as usize].is_empty())
@@ -641,14 +654,6 @@ pub(crate) fn ensure_storage_chest(
     let record = state.settlements.get_mut(id).expect("created settlement");
     record.bootstrap_storage = Some(position);
     record.revision = record.revision.saturating_add(1);
-}
-
-fn is_chest_block(state: &TickState, at: [i32; 3]) -> bool {
-    state
-        .world
-        .block_at(at[0], at[1], at[2])
-        .and_then(|id| state.registry.blocks.by_id(mc_world::BlockStateId(id)))
-        .is_some_and(|block| matches!(block.block.id.path(), "chest" | "trapped_chest" | "barrel"))
 }
 
 fn has_kind(state: &TickState, id: SettlementId, kind: BuildingKind) -> bool {
@@ -954,7 +959,8 @@ fn prove_natural(
     residents: &BTreeSet<uuid::Uuid>,
     candidates: &mut VecDeque<NaturalCandidate>,
 ) {
-    use super::allocator::{RouteCtx, at, find_path_ctx};
+    use super::allocator::find_path_ctx;
+    use crate::tick::navigation::{RouteCtx, at};
     use crate::tick_budget::Consumer;
     use std::ops::Bound::{Excluded, Unbounded};
 
@@ -1075,8 +1081,6 @@ fn prove_natural(
         .saturating_add(8)
         .clamp(48, 512);
     let vertical = from.y.abs_diff(target.y).saturating_add(4).clamp(16, 512);
-    let mut cache = std::mem::take(&mut state.villager_pois);
-    let mut path = std::mem::take(&mut cache.candidate_path);
     let mut ctx = RouteCtx {
         world: &state.world,
         registry: &state.registry,
@@ -1087,11 +1091,18 @@ fn prove_natural(
     let admitted = ctx.admit();
     let reached = admitted
         && find_path_ctx(
-            &mut ctx, &mut cache, start, target, width, height, &mut path, false, horizontal,
-            vertical, true,
+            &mut ctx,
+            &mut state.route_scratch,
+            start,
+            target,
+            width,
+            height,
+            &mut state.villager_pois.candidate_path,
+            false,
+            horizontal,
+            vertical,
+            usize::MAX,
         );
-    cache.candidate_path = path;
-    state.villager_pois = cache;
     if !admitted {
         return;
     }
@@ -1393,7 +1404,7 @@ pub(crate) fn piece_kinds(
 
 #[cfg(test)]
 #[path = "autonomy_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 #[path = "starter_chest_tests.rs"]

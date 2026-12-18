@@ -1,9 +1,13 @@
 //! Entity phase: worker row preparation, parallel `step_entity` and pickup
-//! intent collection. Moved verbatim from `tick.rs`; stage order unchanged.
+//! intent collection. Resolve living-body contact in slot order after the join.
 
 use super::*;
 
 mod coreperf;
+mod land_route;
+mod livestock;
+mod mob_push;
+mod pickup_tiles;
 mod prepare;
 mod rest;
 pub(super) mod sounds;
@@ -62,9 +66,11 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         mut activation,
         mut periods,
         mut resting,
+        mut pushes,
         mut parts,
         coreperf: _,
         mut rest_proofs,
+        mut land_goals,
         mut arms,
     } = std::mem::take(&mut state.entity_phase_scratch);
     periods.resize(state.entities.len(), 0);
@@ -93,24 +99,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         }
     }
     laps.lap("player_motion");
-    // Mob decisions run every 1/2/4 ticks at near/mid/far chunk distances.
-    for (_, pos) in &players {
-        let cx = mc_physics::mth::floor_i32(pos[0]).div_euclid(16);
-        let cz = mc_physics::mth::floor_i32(pos[2]).div_euclid(16);
-        for dz in -MOB_MID_CHUNKS..=MOB_MID_CHUNKS {
-            for dx in -MOB_MID_CHUNKS..=MOB_MID_CHUNKS {
-                let period = if dx.abs().max(dz.abs()) <= MOB_NEAR_CHUNKS {
-                    1
-                } else {
-                    2
-                };
-                activation
-                    .entry((cx + dx, cz + dz))
-                    .and_modify(|best| *best = (*best).min(period))
-                    .or_insert(period);
-            }
-        }
-    }
+    mark_activation_periods(&players, &mut activation);
     laps.lap("activation");
     // Exact, mostly active membership lets hot flags/positions replace per-ID
     // index traversal even when a few occupied chunks are inactive.
@@ -172,7 +161,11 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         }
     }
     laps.lap("admission");
-    crate::hostile::refresh_targets(state);
+    if sim {
+        crate::hostile::refresh_targets(state);
+        companion_travel::prepare(state, &periods);
+        crate::special_mobs::ghast::prepare(state, &periods);
+    }
     let targets_empty = !crate::hostile::has_live_targets(state);
     // Reuse the sensor's current resident table before admission. Any
     // candidate conservatively wakes decision ticks, even out of range or
@@ -193,10 +186,15 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         summary: PrepSummary::default(),
         parts: std::mem::take(&mut parts),
     };
+    // Even a motionless observer can be a player-grid consumer. Share the
+    // same target order and access rules between rest admission and steps.
+    let grid = mc_target_grid::TargetGrid::for_consumers;
+    let passive_players = grid(&players, admitted - players.len());
     prepare_rows(
         state,
         &periods,
         &PrepEnv {
+            passive: Some(&passive_follow::Context::new(state, &passive_players)),
             targets_empty,
             villagers_empty: villagers.is_empty(),
             unchanged_since,
@@ -209,7 +207,6 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     let PrepSummary {
         has_dolphin,
         consumers,
-        temptation_consumers,
         cow_cells,
     } = std::mem::take(&mut prepared.summary);
     PrepChunk {
@@ -254,7 +251,11 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     if rows.is_empty() && resting.is_empty() {
         periods.clear();
         activation.clear();
+        if sim {
+            land_goals.begin_writeback(state.tick);
+        }
         state.entity_phase_scratch = EntityPhaseScratch {
+            land_goals,
             rows,
             writes: ordered,
             specials,
@@ -262,6 +263,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
             activation,
             periods,
             resting,
+            pushes,
             parts,
             coreperf,
             rest_proofs,
@@ -280,7 +282,6 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     let chunk_loaded = |x: i32, z: i32| world.has_chunk(x.div_euclid(16), z.div_euclid(16));
     let tick = state.tick;
     let chunk_revision = |cx: i32, cz: i32| world.chunk_revision(cx, cz);
-    let rows_ref = &rows;
     let dolphin_toys: Vec<[f64; 3]> = if has_dolphin {
         rows.iter()
             .filter(|row| row.item_entity && row.alive && row.pickup_ready)
@@ -343,7 +344,6 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     // Chase searches per class this tick (over-counted: not every chaser
     // thinks). Only a class with many consumers pays for an index; the rest
     // scan linearly as before (see mc-target-grid for boundary and fence).
-    let grid = mc_target_grid::TargetGrid::for_consumers;
     let mut player_grid = grid(&targets, consumers[0]);
     let mut piglin_grid = grid(&piglin_targets, consumers[1]);
     let mut villager_grid = grid(&villagers, consumers[2]);
@@ -391,7 +391,6 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     golem_grid.batch(searches.clone().filter(|row| row.is_iron_golem).map(query));
     zoglin_grid.batch(searches.filter(|row| row.hunts_living).map(query));
     laps.lap("target_grids");
-    let cows_ref = &cow_cells;
     // Only fed dolphins with a live route are copied, and only their own
     // dimension's targets; the map is borrowed by the step, not shared by Arc.
     let dolphin_targets = state.locate.dolphin_targets(state.dimension);
@@ -399,24 +398,19 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     // spawned per tick); `collect` keeps slot order.
     let ctx = StepCtx {
         dolphin_targets: &dolphin_targets,
-        rows: rows_ref,
+        land_goals: &land_goals,
+        rows: &rows,
         entities: &state.entities,
         battle: &state.hostile.battle,
         retained_targets: &state.hostile.targets,
         players: player_grid,
-        passive: passive_follow::Context {
-            players: grid(&players, temptation_consumers),
-            states: &state.players,
-            locked: state
-                .require_plugin_login
-                .then_some(&*state.locked_sessions),
-        },
+        passive: passive_follow::Context::new(state, &passive_players),
         dolphin_toys: &dolphin_toys,
         villagers: villager_grid,
         golem_targets: golem_grid,
         piglin_targets: piglin_grid,
         zoglin_targets: zoglin_grid,
-        cow_cells: cows_ref,
+        cow_cells: &cow_cells,
         world,
         chunk_loaded: &chunk_loaded,
         registry,
@@ -446,30 +440,18 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
             grids.iter().map(|grid| grid.batch_count()).sum(),
         ));
     }
+    if sim && admitted > players.len() {
+        pushes.resolve(state, &ctx, &mut ordered, &mut periods, &resting);
+        if !pushes.woken.is_empty() {
+            resting.retain(|slot| periods[slot.0 as usize] != 0);
+        }
+        laps.lap("mob_push");
+    }
     let mut seq = std::mem::take(&mut state.seq_counter);
     let mut intents = battle_intents;
     let physical_profiles = state.registry.item_facts.has_physical_profiles();
-    retain_resting_writeback(state, &mut resting);
-    for slot in resting.drain(..) {
-        let body = state.entities.body(slot);
-        if !crate::battle::battle_row(body.faction) {
-            let aggressive = state.hostile.targets.contains_key(&body.id);
-            crate::hostile::set_zombie_aggressive(state, slot, aggressive);
-        }
-        // A quiet row's writeback is a no-op; the hot flag spares the cold
-        // row (a cache miss per resting body).
-        if state.entities.motion_flags(slot) & crate::entities::MOTION_QUIET_TIMERS != 0 {
-            continue;
-        }
-        let body = state.entities.body(slot);
-        state.entities.set_motion_state(
-            slot,
-            [0.0; 2],
-            body.air_supply,
-            crate::entities::tick_pickup_delay(body.pickup_delay),
-            body.attack_cooldown.saturating_sub(1),
-        );
-    }
+    let mob_audio = sim && !state.players.is_empty();
+    rest::writeback(state, &mut resting, mob_audio);
     laps.lap("resting_writeback");
     // Zombie arms (PerfEntity2). Bottleneck: the serial writeback read the body,
     // cold row and appearance of every stepped zombie to learn that nothing
@@ -500,15 +482,21 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     } else {
         arms.clear();
     }
-    for (index, entry) in ordered.drain(..).enumerate() {
-        let Some((write, mut raw)) = entry else {
+    if sim {
+        land_goals.begin_writeback(tick);
+    }
+    for (index, _) in mob_push::slot_order(&rows, pushes.woken.iter().map(|row| row.slot)) {
+        let Some((write, mut raw)) = ordered[index].take() else {
             continue;
         };
-        if let Some(target) = write.chase_target {
-            state
-                .hostile
-                .targets
-                .insert(state.entities.body(write.slot).id, target);
+        let row = rows
+            .get(index)
+            .unwrap_or_else(|| &pushes.woken[index - rows.len()]);
+        if let Some((target, distance)) = write.chase_target {
+            state.hostile.targets.insert(
+                state.entities.body(write.slot).id,
+                crate::hostile::ChaseTarget::seen(target, distance),
+            );
             crate::hostile::set_zombie_aggressive(state, write.slot, true);
         }
         if arms.is_empty() {
@@ -532,7 +520,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
                     }
                 )
             })
-            .then_some(MELEE_ATTACK_INTERVAL);
+            .then(|| u32::from(row.melee_interval));
         let was_ground = state.entities.ground(write.slot);
         let old = state.entities.apply_motion_result(
             write.slot,
@@ -548,32 +536,40 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
                 attack_cooldown,
             },
         );
-        if let Some(leaping) = write.spider_leap {
-            let id = state.entities.body(write.slot).id;
-            if leaping {
-                state.hostile.spider_leaps.insert(id);
+        write.commit_goal_state(state, row, &mut land_goals);
+        if mob_audio {
+            if write.ground && !write.snapped {
+                sounds::after_step(state, write.slot, old, write.pos);
+            }
+            sounds::tick_ambient(state, write.slot);
+        }
+        if row.item_entity {
+            if state
+                .entities
+                .advance_new_item_age(write.slot)
+                .is_some_and(crate::natural_spawn::item_expired)
+            {
+                // An authored Age can expire on the first step. Exclude the
+                // drop before pickup, but keep staged dense slots until commit.
+                state.entities.body_mut(write.slot).alive = false;
+                state.pending_removals.push(row.id);
             } else {
-                state.hostile.spider_leaps.remove(&id);
+                crate::redstone::containers::item_moved(&mut state.redstone_containers, write.pos);
             }
         }
-        if write.ground && !state.players.is_empty() {
-            sounds::after_step(state, write.slot, old, write.pos);
-        }
-        if matches!(
-            state.entities.body(write.slot).kind,
-            EntityKind::Item { .. }
-        ) {
-            crate::redstone::containers::item_moved(&mut state.redstone_containers, write.pos);
-        }
-        let (fall, stalagmite) = crate::mob_fall::after_move(
-            state,
-            write.slot,
-            old,
-            write.pos,
-            was_ground,
-            write.ground,
-            write.wall_climbing,
-        );
+        let (fall, stalagmite) = if write.snapped {
+            (0.0, false)
+        } else {
+            crate::mob_fall::after_move(
+                state,
+                write.slot,
+                old,
+                write.pos,
+                was_ground,
+                write.ground,
+                write.wall_climbing,
+            )
+        };
         if fall > 0.0 {
             let actor = state.entities.body(write.slot).id;
             raw.push(RawIntent {
@@ -597,7 +593,8 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         // Only a player or a body wearing armor can spend movement stamina;
         // the hot flags answer that without dereferencing the row's
         // appearance (a cache miss per unarmored mob).
-        if physical_profiles
+        if !write.snapped
+            && physical_profiles
             && state.entities.motion_flags(write.slot)
                 & (crate::entities::MOTION_PLAYER | crate::entities::MOTION_ARMORED)
                 != 0
@@ -619,6 +616,8 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
             });
         }
     }
+    ordered.clear();
+    pushes.finish_resting(state);
     laps.lap("ordered_writeback");
     state.seq_counter = seq;
     if sim {
@@ -693,11 +692,12 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         activation,
         periods,
         resting,
+        pushes,
         parts,
         coreperf,
         rest_proofs,
+        land_goals,
         arms,
     };
-    let _ = tick;
     intents
 }

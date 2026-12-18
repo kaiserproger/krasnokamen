@@ -169,8 +169,7 @@ pub(crate) fn update(
     } else {
         state.world.install_command_block_entity(pos, bytes.clone());
     }
-    state.opaque_changes.push((pos, Some(bytes)));
-    state.block_entities.mark_dirty(cell);
+    super::journal_command_image(state, pos, bytes);
     crate::redstone::containers::inventory_changed(&mut state.redstone_containers, pos);
     state.world.mark_block_entity_visible(pos);
     if kind == BlockEntityKind::CommandBlock {

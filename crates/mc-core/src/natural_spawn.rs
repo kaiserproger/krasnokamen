@@ -1,12 +1,12 @@
 //! Tick-owned biome spawning and category-aware despawning (ADR 0013).
-//! Resident biome tables supply all weights and pack sizes. Land, cave and
+//! Resident biome and structure tables supply weights and pack sizes. Land, cave and
 //! aquatic admission use authoritative blocks, body bounds and lighting.
 
 use mc_physics::BlockMaterial;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::boundary::ChangeSet;
-use crate::entities::{EntityKind, EntitySlot};
+use crate::entities::{EntityKind, EntitySlot, EntityStore};
 use crate::tick::TickState;
 use mc_data::entity_types::MobCategory;
 use mc_domain::EntityId;
@@ -17,6 +17,8 @@ mod hostile;
 mod patrols;
 #[path = "natural_spawn_phantoms.rs"]
 mod phantoms;
+#[path = "natural_spawn_box.rs"]
+mod spawn_box;
 
 /// Ticks between non-hostile spawn and grazing/daylight passes.
 pub(crate) const CYCLE: u64 = 20;
@@ -46,6 +48,16 @@ struct SpawnChunk {
     counts: [usize; 7],
     entities: Vec<EntityId>,
     active: bool,
+    /// Sampled on the first body of each rebuild, never across passes.
+    resident: bool,
+}
+
+impl SpawnChunk {
+    fn count(&mut self, category: u8, global: &mut [usize; 7]) {
+        let index = usize::from(category);
+        self.counts[index] += 1;
+        global[index] += 1;
+    }
 }
 
 /// Rebuilt once after despawning, then updated by each append-only pack
@@ -100,10 +112,12 @@ impl SpawnCensus {
         position: [f64; 3],
         half_width: f64,
         category: Option<usize>,
+        resident: bool,
     ) {
         let cell = chunk_of(position);
         let chunk = self.chunks.entry(cell).or_default();
         chunk.active = true;
+        chunk.resident = resident;
         chunk.entities.push(entity);
         self.max_half_width = self.max_half_width.max(half_width);
         if let Some(index) = category {
@@ -135,6 +149,16 @@ impl SpawnCensus {
         true
     }
 
+    fn nearby_entities(
+        &self,
+        position: [f64; 3],
+        radius: f64,
+    ) -> impl Iterator<Item = EntityId> + '_ {
+        nearby_cells(position, radius)
+            .filter_map(|cell| self.chunks.get(&cell))
+            .flat_map(|chunk| chunk.entities.iter().copied())
+    }
+
     pub(crate) fn overlaps(
         &self,
         entities: &crate::entities::EntityStore,
@@ -145,47 +169,116 @@ impl SpawnCensus {
         // Include the largest existing body, not just the candidate's chunk:
         // a dragon-sized body can cross several chunk boundaries.
         let extent = half_width + self.max_half_width;
-        let min_x = ((position[0] - extent).floor() as i32).div_euclid(16);
-        let max_x = ((position[0] + extent).floor() as i32).div_euclid(16);
-        let min_z = ((position[2] - extent).floor() as i32).div_euclid(16);
-        let max_z = ((position[2] + extent).floor() as i32).div_euclid(16);
-        for x in min_x..=max_x {
-            for z in min_z..=max_z {
-                let Some(chunk) = self.chunks.get(&(x, z)) else {
-                    continue;
-                };
-                if chunk.entities.iter().any(|id| {
-                    let Some(slot) = entities.slot_of(*id) else {
-                        return false;
-                    };
-                    let row = entities.body(slot);
-                    let other = entities.pos(slot);
-                    (position[0] - other[0]).abs() < half_width + row.half_width
-                        && (position[2] - other[2]).abs() < half_width + row.half_width
-                        && position[1] < other[1] + row.height
-                        && other[1] < position[1] + height
-                }) {
-                    return true;
-                }
-            }
-        }
-        false
+        self.nearby_entities(position, extent).any(|id| {
+            let Some(slot) = entities.slot_of(id) else {
+                return false;
+            };
+            let row = entities.body(slot);
+            let other = entities.pos(slot);
+            (position[0] - other[0]).abs() < half_width + row.half_width
+                && (position[2] - other[2]).abs() < half_width + row.half_width
+                && position[1] < other[1] + row.height
+                && other[1] < position[1] + height
+        })
     }
 
-    pub(crate) fn nearby_entities(
+    /// Fold live rows in slot order before any local counters are built.
+    fn append_row(
+        &mut self,
+        world: &crate::world::ChunkWorld,
+        cell: (i32, i32),
+        id: EntityId,
+        category: Option<u8>,
+    ) {
+        let chunk = self.chunks.entry(cell).or_default();
+        if !chunk.active {
+            chunk.active = true;
+            chunk.resident = world.has_chunk(cell.0, cell.1);
+        }
+        chunk.entities.push(id);
+        if chunk.resident
+            && let Some(index) = category
+        {
+            chunk.count(index, &mut self.global);
+        }
+    }
+}
+
+/// Pickup needs a fresh, phase-local ID snapshot, not a second population
+/// census. Keep x, z, then original dense-slot order even when earlier
+/// pickups compact the store. Callers still validate each ID against live data.
+#[derive(Default)]
+pub(crate) struct PickupItems {
+    chunks: FxHashMap<(i32, i32), Vec<EntityId>>,
+}
+
+fn nearby_cells(position: [f64; 3], radius: f64) -> impl Iterator<Item = (i32, i32)> {
+    let min_x = ((position[0] - radius).floor() as i32).div_euclid(16);
+    let max_x = ((position[0] + radius).floor() as i32).div_euclid(16);
+    let min_z = ((position[2] - radius).floor() as i32).div_euclid(16);
+    let max_z = ((position[2] + radius).floor() as i32).div_euclid(16);
+    (min_x..=max_x).flat_map(move |x| (min_z..=max_z).map(move |z| (x, z)))
+}
+
+impl PickupItems {
+    /// Equipment requires Item bodies. Their membership already has slot order.
+    pub(crate) fn ground(entities: &EntityStore) -> Self {
+        let mut items = Self::default();
+        for slot in entities.item_slots() {
+            #[cfg(test)]
+            audit_s12_tests::pickup_visit(0);
+            let body = entities.body(slot);
+            if body.alive && body.pickup_delay == 0 {
+                let cell = chunk_of(entities.pos(slot));
+                items.chunks.entry(cell).or_default().push(body.id);
+            }
+        }
+        items
+    }
+
+    /// Allays match row stacks, not body kind. Freeze the union of the
+    /// remaining sensors' cells before the first pickup, including stacks
+    /// outside entity-active chunks. Kind changes may leave old memberships.
+    pub(crate) fn around(
+        entities: &EntityStore,
+        positions: impl Iterator<Item = [f64; 3]>,
+        radius: f64,
+    ) -> Self {
+        let mut items = Self::default();
+        for cell in positions.flat_map(|p| nearby_cells(p, radius)) {
+            items.chunks.entry(cell).or_insert_with(|| {
+                let pos = crate::boundary::ChunkPos {
+                    x: cell.0,
+                    z: cell.1,
+                };
+                let mut slots = Vec::new();
+                entities.for_each_slot_in_chunk(pos, |slot| {
+                    #[cfg(test)]
+                    audit_s12_tests::pickup_visit(1);
+                    if entities.body(slot).alive
+                        && entities.row(slot).item.is_some()
+                        && entities.chunk_of(slot) == pos
+                    {
+                        slots.push(slot);
+                    }
+                });
+                slots.sort_unstable();
+                slots.dedup();
+                slots.into_iter().map(|s| entities.body(s).id).collect()
+            });
+        }
+        items
+    }
+
+    pub(crate) fn nearby(
         &self,
         position: [f64; 3],
         radius: f64,
     ) -> impl Iterator<Item = EntityId> + '_ {
-        let min_x = ((position[0] - radius).floor() as i32).div_euclid(16);
-        let max_x = ((position[0] + radius).floor() as i32).div_euclid(16);
-        let min_z = ((position[2] - radius).floor() as i32).div_euclid(16);
-        let max_z = ((position[2] + radius).floor() as i32).div_euclid(16);
-        (min_x..=max_x).flat_map(move |x| {
-            (min_z..=max_z)
-                .filter_map(move |z| self.chunks.get(&(x, z)))
-                .flat_map(|chunk| chunk.entities.iter().copied())
-        })
+        nearby_cells(position, radius)
+            .filter_map(|cell| self.chunks.get(&cell))
+            .flatten()
+            .copied()
     }
 }
 
@@ -207,11 +300,11 @@ struct Admitted {
     candidates: Vec<EntitySlot>,
 }
 
-/// Whether some alive row may need despawn work: an aged-out item, or a mob
-/// that is not already known to need none ([`no_work_before_category`]).
-/// A pure read of the body and the cold row, shared by the fused age sweep and
-/// despawn's own fallback sweep.
-fn despawn_candidate(
+/// Shared by the fused age sweep and despawn's fallback after compaction.
+/// A retained mob with an idle clock still needs the reset. With a clear
+/// clock, reject persistent categories before touching appearance or mounts.
+pub(crate) fn despawn_candidate(
+    registry: &crate::registry::CoreRegistry,
     body: &crate::entities::Body,
     row: &crate::entities::ColdRow,
     peaceful_difficulty: bool,
@@ -220,10 +313,16 @@ fn despawn_candidate(
     match body.kind {
         EntityKind::Item { .. } => item_expired(row.age),
         // Vanilla EnderDragon.checkDespawn is a no-op, even on Peaceful.
-        EntityKind::Mob { type_id } => {
-            !crate::end_fight::dragon_type(type_id)
-                && body.alive
-                && !no_work_before_category(row, peaceful_difficulty, no_players)
+        EntityKind::Mob { type_id } if body.alive && !crate::end_fight::dragon_type(type_id) => {
+            if no_players {
+                return peaceful_difficulty && category_in(registry, body) == MobCategory::Monster;
+            }
+            if row.no_action_time != 0 {
+                return true;
+            }
+            let category = category_in(registry, body);
+            (peaceful_difficulty && category == MobCategory::Monster)
+                || (!category.is_persistent() && !explicitly_retained(row))
         }
         _ => false,
     }
@@ -231,7 +330,7 @@ fn despawn_candidate(
 
 /// Whether an item's lifetime clock has run out. `Age: -32768` (vanilla
 /// `INFINITE_LIFETIME`) never does.
-fn item_expired(age: u32) -> bool {
+pub(crate) fn item_expired(age: u32) -> bool {
     age >= ITEM_LIFESPAN && age != crate::entities::ITEM_AGE_NEVER
 }
 
@@ -268,11 +367,12 @@ fn age_pass(
     }
     let peaceful_difficulty = state.difficulty == mc_survival::Difficulty::Peaceful;
     let no_players = !has_observers(state);
+    let registry = &*state.registry;
     let (expired, candidates) = state.entities.advance_admitted_ages(
         &admitted,
         ITEM_LIFESPAN,
         min_parallel,
-        |body, row| despawn_candidate(body, row, peaceful_difficulty, no_players),
+        |body, row| despawn_candidate(registry, body, row, peaceful_difficulty, no_players),
     );
     admitted.clear();
     state.serial_entity_marks = admitted;
@@ -525,13 +625,13 @@ fn observe_slot(state: &mut TickState, slot: EntitySlot) {
     // Native rows outlive residency, unlike vanilla's loaded-entity census.
     // Keep their bodies indexed for overlap checks, but not in loaded mob caps.
     let cell = chunk_of(position);
-    let category = (!persistent(&state.entities, state.entities.row(slot))
-        && state.world.has_chunk(cell.0, cell.1))
-    .then(|| category_of(state, slot))
-    .and_then(category_index);
+    let resident = state.world.has_chunk(cell.0, cell.1);
+    let category = (resident && !persistent(&state.entities, state.entities.row(slot)))
+        .then(|| category_of(state, slot))
+        .and_then(category_index);
     state
         .spawn_census
-        .observe(entity, position, width, category);
+        .observe(entity, position, width, category, resident);
     if category.is_some() {
         crate::dimensions::spawning::observe(state, slot);
     }
@@ -540,97 +640,122 @@ fn observe_slot(state: &mut TickState, slot: EntitySlot) {
 /// Rows per census job on the pool.
 const CENSUS_JOB_ROWS: usize = 2048;
 
-/// One census job's alive rows, grouped by chunk cell (stable, so each cell's
-/// entities stay in ascending slot order).
+/// One census job's live rows in ascending slot order.
 struct CensusRows {
     cells: Vec<((i32, i32), EntityId, Option<u8>)>,
-    /// Categorized rows, ascending slots, for the serial dimension observer.
-    categorized: Vec<EntitySlot>,
+    /// Potentially charged mobs in slot order.
+    charge_candidates: Vec<EntitySlot>,
     max_half_width: f64,
 }
 
-/// Pure reads of one row range: the work [`observe_slot`] does per row before
-/// it touches the census. Rows are independent, so jobs may run on any thread.
+/// Scan in slot order. Only parallel jobs need an intermediate cell table.
 fn census_job(
     entities: &crate::entities::EntityStore,
-    world: &crate::world::ChunkWorld,
     registry: &crate::registry::CoreRegistry,
+    charged: &FxHashSet<&str>,
     rows: std::ops::Range<usize>,
-) -> CensusRows {
+    mut emit: impl FnMut((i32, i32), EntityId, Option<u8>),
+) -> (Vec<EntitySlot>, f64) {
     let (bodies, positions) = (entities.bodies(), entities.positions());
-    let mut job = CensusRows {
-        cells: Vec::with_capacity(rows.len()),
-        categorized: Vec::new(),
-        max_half_width: 0.0,
+    // Resolve the blueprint and hash its name once per vanilla type in this
+    // job. Custom keys must use their own blueprint, not their wire alias.
+    let mut by_type = [None; mc_data::entity_types::ENTITY_TYPE_COUNT];
+    let mut classify = |type_id| {
+        let resolve = || {
+            let blueprint = registry.blueprint(type_id)?;
+            let category = category_index(blueprint.category)?;
+            Some((category as u8, charged.contains(blueprint.name.as_str())))
+        };
+        match by_type.get_mut(type_id as usize) {
+            Some(entry) => *entry.get_or_insert_with(resolve),
+            None => resolve(),
+        }
     };
+    let mut charge_candidates = Vec::new();
+    let mut max_half_width = 0.0_f64;
     for index in rows {
         let body = &bodies[index];
         if !body.alive {
             continue;
         }
-        let cell = chunk_of(positions[index]);
-        // Native rows outlive residency, unlike vanilla's loaded-entity census.
-        // Keep their bodies indexed for overlap checks, but not in loaded mob caps.
-        let category = (!persistent(entities, entities.row(EntitySlot(index as u32)))
-            && world.has_chunk(cell.0, cell.1))
-        .then(|| category_in(registry, body))
-        .and_then(category_index);
-        job.cells.push((cell, body.id, category.map(|c| c as u8)));
-        if category.is_some() {
-            job.categorized.push(EntitySlot(index as u32));
-        }
-        job.max_half_width = job.max_half_width.max(body.half_width);
+        let slot = EntitySlot(index as u32);
+        let category = if let EntityKind::Mob { type_id } = body.kind
+            && let Some((category, can_charge)) = classify(type_id)
+            && !persistent(entities, entities.row(slot))
+        {
+            if can_charge {
+                charge_candidates.push(slot);
+            }
+            Some(category)
+        } else {
+            None
+        };
+        emit(chunk_of(positions[index]), body.id, category);
+        max_half_width = max_half_width.max(body.half_width);
     }
-    job.cells.sort_by_key(|(cell, _, _)| *cell);
-    job
+    (charge_candidates, max_half_width)
 }
 
-/// Observe every row into the freshly begun census, in the same per-cell
-/// order and with the same totals as calling [`observe_slot`] for each slot.
-/// Row classification runs on the pool once `min_parallel` rows exist (the
-/// serial pass read 100,000 cold rows and hashed every one on the tick
-/// thread); only the per-cell merge is serial.
+/// Rebuild the per-cell index before any pack can append a new body.
 fn census_rows(state: &mut TickState, min_parallel: usize, job_rows: usize) {
+    use rayon::prelude::*;
+
+    debug_assert!(state.spawn_census.local_observers.is_empty());
     let rows = state.entities.len();
-    let jobs: Vec<CensusRows> = {
-        let (entities, world, registry) = (&state.entities, &state.world, &*state.registry);
-        if rows < min_parallel {
-            vec![census_job(entities, world, registry, 0..rows)]
-        } else {
-            use rayon::prelude::*;
-            (0..rows.div_ceil(job_rows))
-                .into_par_iter()
-                .map(|job| {
-                    let first = job * job_rows;
-                    census_job(entities, world, registry, first..rows.min(first + job_rows))
-                })
-                .collect()
+    let (entities, registry) = (&state.entities, &*state.registry);
+    // Project the current rules once, not the set of spawnable species:
+    // costs may be authored independently of biome spawn tables.
+    let charged: FxHashSet<_> = registry.biome_spawns.charged_entities().collect();
+    if rows < min_parallel {
+        let census = &mut state.spawn_census;
+        let (candidates, width) = census_job(
+            entities,
+            registry,
+            &charged,
+            0..rows,
+            |cell, id, category| {
+                census.append_row(&state.world, cell, id, category);
+            },
+        );
+        census.max_half_width = width;
+        for slot in candidates {
+            crate::dimensions::spawning::observe(state, slot);
         }
-    };
-    let census = &mut state.spawn_census;
-    debug_assert!(census.local_observers.is_empty());
-    for job in &jobs {
-        census.max_half_width = census.max_half_width.max(job.max_half_width);
-        let mut start = 0;
-        while start < job.cells.len() {
-            let cell = job.cells[start].0;
-            let end = start + job.cells[start..].partition_point(|(other, _, _)| *other == cell);
-            let chunk = census.chunks.entry(cell).or_default();
-            chunk.active = true;
-            chunk
-                .entities
-                .extend(job.cells[start..end].iter().map(|(_, id, _)| *id));
-            for &(_, _, category) in &job.cells[start..end] {
-                if let Some(index) = category {
-                    chunk.counts[usize::from(index)] += 1;
-                    census.global[usize::from(index)] += 1;
-                }
+        return;
+    }
+    let jobs: Vec<_> = (0..rows.div_ceil(job_rows))
+        .into_par_iter()
+        .map(|job| {
+            let first = job * job_rows;
+            let range = first..rows.min(first + job_rows);
+            let mut cells = Vec::with_capacity(range.len());
+            let (charge_candidates, max_half_width) =
+                census_job(entities, registry, &charged, range, |cell, id, category| {
+                    cells.push((cell, id, category));
+                });
+            CensusRows {
+                cells,
+                charge_candidates,
+                max_half_width,
             }
-            start = end;
+        })
+        .collect();
+    merge_census_jobs(state, &jobs);
+}
+
+fn merge_census_jobs(state: &mut TickState, jobs: &[CensusRows]) {
+    let census = &mut state.spawn_census;
+    for job in jobs {
+        census.max_half_width = census.max_half_width.max(job.max_half_width);
+        // Indexed jobs and their rows are already in slot order, including
+        // after swap-removal. Only order within each cell is observable.
+        for &(cell, id, category) in &job.cells {
+            census.append_row(&state.world, cell, id, category);
         }
     }
-    for job in &jobs {
-        for &slot in &job.categorized {
+    // The exact biome lookup also excludes nonresident positions.
+    for job in jobs {
+        for &slot in &job.charge_candidates {
             crate::dimensions::spawning::observe(state, slot);
         }
     }
@@ -653,10 +778,12 @@ fn census_with(
     state.spawn_census.begin();
     // Build chunk totals first; do not multiply the population scan by players.
     census_rows(state, min_parallel, job_rows);
+    finish_census(state, players)
+}
+
+fn finish_census(state: &mut TickState, players: &[[f64; 3]]) -> [usize; 7] {
     #[cfg(test)]
-    for _ in 0..state.entities.len() {
-        audit_s12_tests::visit(0);
-    }
+    audit_s12_tests::visit_rows(0, state.entities.len());
     state.spawn_census.chunks.retain(|_, chunk| chunk.active);
     for player in players {
         let cell = chunk_of(*player);
@@ -700,14 +827,13 @@ fn despawn(
     admitted: Option<Admitted>,
     min_parallel: usize,
 ) {
-    let mut gone: Vec<EntitySlot> = Vec::new();
     let peaceful_difficulty = state.difficulty == mc_survival::Difficulty::Peaceful;
     let no_players = players.table().is_empty();
     // Read-only filter first: almost every resident body has no despawn work,
     // so the serial pass below (RNG draws, clock writes, removals in slot
     // order) sees only rows that may act. The age pass of this tick already
     // made that selection; without it the pool makes it here.
-    let (mut slots, candidates) = match admitted {
+    let (mut gone, candidates) = match admitted {
         Some(admitted) => {
             debug_assert_eq!(no_players, !has_observers(state));
             (admitted.slots, admitted.candidates)
@@ -716,6 +842,7 @@ fn despawn(
             let slots = crate::tick::active_entity_slots(state, false);
             let acts = |slot: &EntitySlot| {
                 despawn_candidate(
+                    &state.registry,
                     state.entities.body(*slot),
                     state.entities.row(*slot),
                     peaceful_difficulty,
@@ -736,59 +863,45 @@ fn despawn(
             (slots, candidates)
         }
     };
-    for &slot in &candidates {
-        let row = state.entities.row(slot);
-        if matches!(state.entities.body(slot).kind, EntityKind::Item { .. }) {
-            if item_expired(row.age) {
-                gone.push(slot);
-            }
-            continue;
-        }
-        if !state.entities.body(slot).alive
-            || !matches!(state.entities.body(slot).kind, EntityKind::Mob { .. })
-        {
-            continue;
-        }
-        // Most resident bodies have no despawn work at all: outside Peaceful
-        // (which removes monsters regardless of players) nobody to measure
-        // against, or an explicitly retained body with a clear idle clock, is
-        // done before the blueprint category, activity or distances are read.
-        if no_work_before_category(row, peaceful_difficulty, no_players) {
-            continue;
-        }
-        let category = category_of(state, slot);
-        let peaceful = category == MobCategory::Monster && peaceful_difficulty;
-        let retained = explicitly_retained(row)
-            || crate::mounts::occupied(&state.entities, &row.entity_life.mount)
-            || category.is_persistent();
-        if !peaceful && (no_players || retained && row.no_action_time == 0) {
-            continue;
-        }
-        if peaceful {
+    // Both filters yield ascending slots. Reuse the admission buffer; no
+    // compaction occurs between selection and the end of this loop.
+    gone.clear();
+    for slot in candidates {
+        let body = state.entities.body(slot);
+        if matches!(body.kind, EntityKind::Item { .. }) {
             gone.push(slot);
             continue;
         }
-        if players.table().is_empty() {
+        let category = category_in(&state.registry, body);
+        if peaceful_difficulty && category == MobCategory::Monster {
+            gone.push(slot);
             continue;
         }
-        if retained {
-            if row.no_action_time != 0 {
-                state.entities.set_no_action_time(slot, 0);
-            }
+        // Clear clocks already passed the retention filter, except mounts:
+        // the mutable age sweep cannot consult other rows for live riders.
+        let row = state.entities.row(slot);
+        if (row.no_action_time != 0 && (category.is_persistent() || explicitly_retained(row)))
+            || crate::mounts::occupied(&state.entities, &row.entity_life.mount)
+        {
+            state.entities.set_no_action_time(slot, 0);
             continue;
         }
         let pos = state.entities.pos(slot);
         let always = f64::from(category.despawn_distance());
         let near = f64::from(category.no_despawn_distance());
-        let within = |radius: f64| {
-            players.any(pos, radius, |(_, target)| {
-                let distance_sq = (target[0] - pos[0]).powi(2)
-                    + (target[1] - pos[1]).powi(2)
-                    + (target[2] - pos[2]).powi(2);
-                distance_sq <= radius * radius
-            })
+        let distance_sq = |target: &[f64; 3]| {
+            (target[0] - pos[0]).powi(2)
+                + (target[1] - pos[1]).powi(2)
+                + (target[2] - pos[2]).powi(2)
         };
-        let nearby = within(near);
+        // A small table is scanned linearly. Reuse a hit in the outer
+        // radius, but a miss in the near grid cannot rule out farther cells.
+        let mut in_range = false;
+        let nearby = players.any(pos, near, |(_, target)| {
+            let d = distance_sq(target);
+            in_range |= d <= always * always;
+            d <= near * near
+        });
         let idle = if nearby {
             0
         } else {
@@ -797,14 +910,17 @@ fn despawn(
         if row.no_action_time != idle {
             state.entities.set_no_action_time(slot, idle);
         }
-        if (!nearby && !within(always))
-            || (idle > DESPAWN_IDLE && !nearby && rng.below(DESPAWN_ODDS) == 0)
+        if !nearby
+            && ((!in_range
+                && !players.any(pos, always, |(_, target)| {
+                    distance_sq(target) <= always * always
+                }))
+                || (idle > DESPAWN_IDLE && rng.below(DESPAWN_ODDS) == 0))
         {
             gone.push(slot);
         }
     }
     // Removal swaps the last row into the hole: highest slots first.
-    gone.sort_unstable_by_key(|slot| std::cmp::Reverse(slot.0));
     let removal_start = (mc_item_perf::enabled() && !gone.is_empty()).then(|| {
         (
             std::time::Instant::now(),
@@ -814,7 +930,7 @@ fn despawn(
             gone.len(),
         )
     });
-    for slot in gone {
+    for slot in gone.drain(..).rev() {
         changes.entities_removed.push(state.entities.body(slot).id);
         state.remove_entity(slot);
     }
@@ -828,8 +944,7 @@ fn despawn(
             started.elapsed(),
         );
     }
-    slots.clear();
-    state.serial_entity_slots = slots;
+    state.serial_entity_slots = gone;
 }
 
 fn category_key(category: MobCategory) -> &'static str {
@@ -862,9 +977,16 @@ fn supported_entries<'a>(
 pub(crate) fn choose_spawn<'a>(
     registry: &'a crate::registry::CoreRegistry,
     entries: &'a [mc_data::biomes::BiomeSpawnEntry],
+    roll: u64,
+) -> Option<&'a mc_data::biomes::BiomeSpawnEntry> {
+    weighted_entry(supported_entries(registry, entries), roll)
+}
+
+fn weighted_entry<'a>(
+    entries: impl Iterator<Item = &'a mc_data::biomes::BiomeSpawnEntry>,
     mut roll: u64,
 ) -> Option<&'a mc_data::biomes::BiomeSpawnEntry> {
-    for entry in supported_entries(registry, entries) {
+    for entry in entries {
         let weight = u64::from(entry.weight);
         if roll < weight {
             return Some(entry);
@@ -874,19 +996,80 @@ pub(crate) fn choose_spawn<'a>(
     None
 }
 
-fn entries_at(
-    state: &TickState,
-    x: i32,
-    y: i32,
-    z: i32,
-    category: MobCategory,
-) -> &[mc_data::biomes::BiomeSpawnEntry] {
-    state.world.biome_at(x, y, z).map_or(&[], |biome| {
-        state
+/// The weight pass already resolves every entry. On a fully supported table
+/// the draw can walk the original slice without a second registry search.
+fn roll_spawn<'a>(
+    registry: &'a crate::registry::CoreRegistry,
+    entries: &'a [mc_data::biomes::BiomeSpawnEntry],
+    rng: &mut Rng,
+) -> Option<&'a mc_data::biomes::BiomeSpawnEntry> {
+    let mut total = 0;
+    let mut supported = 0;
+    for entry in supported_entries(registry, entries) {
+        total += u64::from(entry.weight);
+        supported += 1;
+    }
+    if total == 0 {
+        return None;
+    }
+    let roll = rng.below(total);
+    if supported == entries.len() {
+        weighted_entry(entries.iter(), roll)
+    } else {
+        choose_spawn(registry, entries, roll)
+    }
+}
+
+struct PackEntries<'a> {
+    list: &'a [mc_data::biomes::BiomeSpawnEntry],
+    fortress: bool,
+}
+
+impl PackEntries<'_> {
+    fn admits(&self, name: &str, min: u32, max: u32, from_fortress: bool) -> bool {
+        self.list.iter().any(|entry| {
+            // Across a structure boundary Java compares SpawnerData, not
+            // weights. A same-named biome group may have different counts.
+            entry.entity_type.as_str() == name
+                && (self.fortress == from_fortress
+                    || (entry.min_count == min && entry.max_count == max))
+        })
+    }
+}
+
+fn entries_at(state: &TickState, x: i32, y: i32, z: i32, category: MobCategory) -> PackEntries<'_> {
+    let Some(biome) = state.world.biome_at(x, y, z) else {
+        return PackEntries {
+            list: &[],
+            fortress: false,
+        };
+    };
+    if category == MobCategory::Monster && state.dimension == crate::dimensions::Dimension::Nether {
+        match state.world.fortresses.contains(x, y, z, || {
+            state.world.block_at(x, y - 1, z) == Some(state.registry.fortress.bricks)
+        }) {
+            Some(true) => {
+                return PackEntries {
+                    list: &state.registry.fortress.monsters,
+                    fortress: true,
+                };
+            }
+            None => {
+                return PackEntries {
+                    list: &[],
+                    fortress: false,
+                };
+            }
+            Some(false) => {}
+        }
+    }
+    PackEntries {
+        list: state
             .registry
             .biome_spawns
-            .exact_entries(biome, category_key(category))
-    })
+            .exact_entries(biome, category_key(category)),
+        fortress: false,
+    }
 }
 
 fn spawn_column(around: [f64; 3], category: MobCategory, rng: &mut Rng) -> [i32; 2] {
@@ -929,10 +1112,16 @@ fn spawn_height(
     {
         return spawn_floor(state, x, z, category);
     }
-    // Resolve membership once for the full-height reservoir scan, not once per
-    // candidate floor. This borrow ends with the read-only scan; later passes
-    // still observe direct mutations of TagsData::registries.
-    let leaves = leaves_for_support(state, category);
+    let wet = aquatic(category);
+    let low_only = matches!(
+        category,
+        MobCategory::Ambient | MobCategory::Axolotls | MobCategory::UndergroundWaterCreature
+    );
+    let leaves = if wet {
+        &[]
+    } else {
+        leaves_for_support(state, category)
+    };
     let mut picked = None;
     let mut seen = 0;
     let geometry = state.dimension.geometry();
@@ -941,30 +1130,20 @@ fn spawn_height(
     } else {
         geometry.max_y()
     };
+    // The previous head block is the next feet block. Still read every
+    // height, even above a habitat cutoff: a missing block aborts the scan.
+    let materials = &state.registry.materials;
+    let mut feet = materials.classify(state.world.block_at(x, geometry.min_y() + 1, z)?);
     for y in (geometry.min_y() + 1)..(ceiling - 2) {
-        let feet = state
-            .registry
-            .materials
-            .classify(state.world.block_at(x, y, z)?);
-        let above = state
-            .registry
-            .materials
-            .classify(state.world.block_at(x, y + 1, z)?);
-        let water = feet == BlockMaterial::Water && above == BlockMaterial::Water;
-        let land = feet == BlockMaterial::Air
-            && above == BlockMaterial::Air
-            && valid_support(state, x, y - 1, z, category, leaves);
-        let valid = if aquatic(category) {
-            water
-                && (!matches!(
-                    category,
-                    MobCategory::Axolotls | MobCategory::UndergroundWaterCreature
-                ) || y < 63)
-        } else if category == MobCategory::Ambient {
-            land && y < 63
-        } else {
-            land || water
-        };
+        let above = materials.classify(state.world.block_at(x, y + 1, z)?);
+        let valid = feet == above
+            && (!low_only || y < 63)
+            && match feet {
+                BlockMaterial::Water => category != MobCategory::Ambient,
+                BlockMaterial::Air => !wet && valid_support(state, x, y - 1, z, category, leaves),
+                _ => false,
+            };
+        feet = above;
         if valid {
             seen += 1;
             if rng.below(seen) == 0 {
@@ -1036,15 +1215,34 @@ fn valid_support(
         })
 }
 
-fn admitted(
+/// Patrol and insomnia spawners bypass biome pack admission. A passable
+/// anchor alone says nothing about water intersecting the proposed body.
+fn spawn_overlaps_water(
+    state: &TickState,
+    [x, y, z]: [f64; 3],
+    half_width: f64,
+    height: f64,
+) -> bool {
+    crate::fluids::body_overlaps_water(
+        state,
+        mc_physics::EntityBody {
+            position: mc_physics::Vec3::new(x, y, z),
+            velocity: mc_physics::Vec3::ZERO,
+            aabb: mc_physics::Aabb { half_width, height },
+            on_ground: false,
+        },
+    )
+}
+
+fn fits_habitat(
     state: &TickState,
     blueprint: &mc_blueprint::MobBlueprint,
     pos: [f64; 3],
-    rng: &mut Rng,
+    [x, y, z]: [i32; 3],
 ) -> bool {
-    let x = pos[0].floor() as i32;
-    let y = pos[1].floor() as i32;
-    let z = pos[2].floor() as i32;
+    if blueprint.name == "minecraft:drowned" {
+        return hostile::drowned_habitat(state, blueprint, [x, y, z]);
+    }
     let water = state
         .world
         .block_at(x, y, z)
@@ -1064,7 +1262,11 @@ fn admitted(
                 leaves_for_support(state, blueprint.category),
             )
     };
-    if invalid_habitat {
+    if invalid_habitat
+        || (state.dimension == crate::dimensions::Dimension::Nether
+            && crate::piglin::anger::zombified(blueprint.type_id)
+            && state.world.block_at(x, y - 1, z) == Some(state.registry.fortress.wart_block))
+    {
         return false;
     }
     let required = if water {
@@ -1095,6 +1297,16 @@ fn admitted(
             }
         }
     }
+    true
+}
+
+fn light_and_space_allow(
+    state: &TickState,
+    blueprint: &mc_blueprint::MobBlueprint,
+    pos: [f64; 3],
+    [x, y, z]: [i32; 3],
+    rng: &mut Rng,
+) -> bool {
     let Some((sky, block)) = state.world.light_at(x, y, z) else {
         return false;
     };
@@ -1127,10 +1339,24 @@ fn admitted(
                             || u64::from(brightness) > rng.below(8)
                     }
                     crate::dimensions::Dimension::Nether => {
-                        !blueprint.capabilities.ignores_nether_spawn_light && block > 11
+                        // Skeletons have an additional darkness check. Blaze
+                        // and zombified piglin still need a nonnegative walk
+                        // target value after the any-light placement check.
+                        if state
+                            .registry
+                            .fortress
+                            .skeletons
+                            .contains(&blueprint.type_id)
+                        {
+                            block > 7
+                        } else {
+                            !blueprint.capabilities.ignores_nether_spawn_light && block > 11
+                        }
                     }
                     crate::dimensions::Dimension::End => block > 7,
                 }
+                || (blueprint.name == "minecraft:drowned"
+                    && !hostile::drowned_roll(state, [x, y, z], rng))
             {
                 return false;
             }
@@ -1141,9 +1367,14 @@ fn admitted(
         MobCategory::Ambient if state.brightness(x, y, z) > 7 => return false,
         _ => {}
     }
-    !state
-        .spawn_census
-        .overlaps(&state.entities, pos, blueprint.half_width, blueprint.height)
+    // NATURAL draws the species rules (notably slime) before type clearance.
+    spawn_box::allows(state, blueprint.type_id, pos)
+        && !state.spawn_census.overlaps(
+            &state.entities,
+            pos,
+            blueprint.half_width,
+            blueprint.height,
+        )
 }
 
 /// Spawn one biome-selected pack against this tick's census and local counters.
@@ -1160,6 +1391,16 @@ pub(crate) fn spawn_group(
     spawn_group_in_column(state, players, column, category, room, rng, changes)
 }
 
+fn natural_cap(state: &TickState, category: MobCategory) -> usize {
+    if category == MobCategory::Monster
+        && state.dimension == crate::dimensions::Dimension::Overworld
+    {
+        usize::from(state.overworld_monster_cap.get())
+    } else {
+        category.max_instances_per_chunk() as usize
+    }
+}
+
 fn spawn_group_in_column(
     state: &mut TickState,
     players: &[[f64; 3]],
@@ -1172,19 +1413,27 @@ fn spawn_group_in_column(
     if room == 0 || category == MobCategory::Misc {
         return 0;
     }
-    debug_assert_eq!(state.spawn_census.tick, Some(state.tick));
-    debug_assert_eq!(state.spawn_census.local_counts.len(), players.len());
-    let Some(height) = spawn_height(state, column[0], column[1], category, rng) else {
+    let [x, z] = column;
+    let Some(y) = spawn_height(state, x, z, category, rng) else {
         return 0;
     };
-    let entries = entries_at(state, column[0], height, column[1], category);
-    let total: u64 = supported_entries(&state.registry, entries)
-        .map(|entry| u64::from(entry.weight))
-        .sum();
-    if total == 0 {
-        return 0;
-    }
-    let Some(entry) = choose_spawn(&state.registry, entries, rng.below(total)) else {
+    spawn_group_at(state, players, [x, y, z], category, room, rng, changes)
+}
+
+fn spawn_group_at(
+    state: &mut TickState,
+    players: &[[f64; 3]],
+    [origin_x, height, origin_z]: [i32; 3],
+    category: MobCategory,
+    room: usize,
+    rng: &mut Rng,
+    changes: &mut ChangeSet,
+) -> usize {
+    debug_assert_eq!(state.spawn_census.tick, Some(state.tick));
+    debug_assert_eq!(state.spawn_census.local_counts.len(), players.len());
+    let entries = entries_at(state, origin_x, height, origin_z, category);
+    let from_fortress = entries.fortress;
+    let Some(entry) = roll_spawn(&state.registry, entries.list, rng) else {
         return 0;
     };
     let Some(type_id) = state.registry.entity_types.id_of(&entry.entity_type) else {
@@ -1199,13 +1448,18 @@ fn spawn_group_in_column(
     let min = entry.min_count.min(entry.max_count).max(1);
     let max = entry.max_count.max(min);
     let size = u64::from(min) + rng.below(u64::from(max - min) + 1);
+    // The five skeleton attempts are not five guaranteed births.
+    let room = if from_fortress { room.min(4) } else { room };
+    let index = category_index(category).expect("natural category");
+    let cap = natural_cap(state, category);
+    let mut horses = None;
     let mut spawned = 0;
     for _ in 0..size {
         if spawned == room {
             break;
         }
-        let x = column[0] + rng.below(7) as i32 - 3;
-        let z = column[1] + rng.below(7) as i32 - 3;
+        let x = origin_x + rng.below(7) as i32 - 3;
+        let z = origin_z + rng.below(7) as i32 - 3;
         let y = if category == MobCategory::Creature && state.dimension.beds_work() {
             let Some(y) = spawn_floor(state, x, z, category) else {
                 continue;
@@ -1216,38 +1470,25 @@ fn spawn_group_in_column(
         };
         let pos = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
         let distance = nearest_sq(players, pos);
+        // Most uniform hostile samples lack a floor or clearance. Reject
+        // those before looking up the member biome, but never draw light
+        // or slime RNG until distance, local cap and exact biome all pass.
         if distance <= SPAWN_MIN * SPAWN_MIN
             || (!players.is_empty() && distance > f64::from(category.despawn_distance()).powi(2))
-            || !entries_at(state, x, y, z, category)
-                .iter()
-                .any(|entry| entry.entity_type.as_str() == name)
+            || state.spawn_census.local_cap_reached(pos, index, cap)
+            || !fits_habitat(state, blueprint, pos, [x, y, z])
+            || !entries_at(state, x, y, z, category).admits(name, min, max, from_fortress)
+            || !light_and_space_allow(state, blueprint, pos, [x, y, z], rng)
+            || !crate::dimensions::spawning::admitted(state, name, pos)
         {
-            continue;
-        }
-        let cap = category.max_instances_per_chunk() as usize;
-        if state.spawn_census.local_cap_reached(
-            pos,
-            category_index(category).expect("natural category"),
-            cap,
-        ) {
-            continue;
-        }
-        if !admitted(
-            state,
-            state
-                .registry
-                .blueprint(type_id)
-                .expect("selected blueprint"),
-            pos,
-            rng,
-        ) {
-            continue;
-        }
-        if !crate::dimensions::spawning::admitted(state, name, pos) {
             continue;
         }
         let id = state.spawn_mob(type_id, pos, health);
         let slot = state.entities.slot_of(id).expect("new spawn");
+        if name == mc_data::entity_types::HORSE {
+            let herd = horses.get_or_insert_with(|| crate::entity_loot::horse::Herd::new(rng));
+            herd.admit(state, slot, rng);
+        }
         crate::mob_equipment::natural(state, slot);
         observe_slot(state, slot);
         changes.entities_spawned.push(id);
@@ -1586,6 +1827,10 @@ impl Rng {
 mod parity_tests;
 
 #[cfg(test)]
+#[path = "natural_spawn_fortress_tests.rs"]
+mod fortress_tests;
+
+#[cfg(test)]
 #[path = "natural_spawn_audit_s12_tests.rs"]
 mod audit_s12_tests;
 
@@ -1595,15 +1840,4 @@ fn explicitly_retained(row: &crate::entities::ColdRow) -> bool {
             row.special_mob.as_deref(),
             Some(crate::special_mobs::Retained::Warden(_))
         )
-}
-
-/// Strict subset of despawn's "nothing to do" rows that needs no blueprint.
-/// Mounted-only retention is resolved by the final despawn decision: the fused
-/// clock sweep mutates rows and cannot consult the rest of the entity store.
-pub(crate) fn no_work_before_category(
-    row: &crate::entities::ColdRow,
-    peaceful_difficulty: bool,
-    no_players: bool,
-) -> bool {
-    !peaceful_difficulty && (no_players || row.no_action_time == 0 && explicitly_retained(row))
 }

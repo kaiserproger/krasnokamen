@@ -13,6 +13,7 @@ use crate::boundary::ChunkPos;
 
 /// Owned decode of one chunk's fallible block-entity records.
 struct Decoded {
+    gateway_clocks: Vec<(crate::boundary::BlockPos, crate::end_portals::GatewayAge)>,
     monster_spawners: crate::monster_spawner::Decoded,
     trial_spawners: crate::tick::CellRecords<crate::trial_spawner::Spawner>,
     vaults: crate::tick::CellRecords<mc_data::trial_nbt::VaultData>,
@@ -35,6 +36,7 @@ struct Decoded {
 fn decode(state: &TickState, chunk: &mc_world::Chunk) -> Result<Decoded, String> {
     let registry = &state.registry;
     let decoded = Decoded {
+        gateway_clocks: crate::end_portals::decode_clocks(state, chunk)?,
         monster_spawners: crate::monster_spawner::decode_chunk(registry, chunk)?,
         trial_spawners: crate::trial_spawner::decode_chunk(&state.trial_spawners, registry, chunk)?,
         vaults: crate::vault::decode_chunk(&state.vaults, registry, chunk)?,
@@ -84,9 +86,19 @@ pub(crate) fn sync_chunk_block_entities(state: &mut TickState) {
         let Some(chunk) = state.world.chunk(chunk_pos) else {
             continue;
         };
-        let decoded = decode(state, chunk);
         crate::sleep::seed_occupied_beds(state, chunk_pos, chunk, &mut stale_beds);
-        match decoded {
+        // No record can reach a block-entity owner here, but vanilla
+        // scheduled block work can exist without any block entities.
+        if chunk.block_entities.is_empty()
+            && chunk.chests.is_empty()
+            && chunk.furnaces.is_empty()
+            && chunk.hoppers.is_empty()
+            && chunk.brewing_stands.is_empty()
+        {
+            state.block_ticks.hydrate_chunk(chunk, state.tick);
+            continue;
+        }
+        match decode(state, chunk) {
             Ok(decoded) => apply(state, chunk_pos, decoded),
             Err(error) => state.world.reject_resident(chunk_pos, error),
         }
@@ -107,6 +119,7 @@ pub(crate) fn refuse_record(state: &mut TickState, pos: crate::boundary::BlockPo
 }
 
 fn apply(state: &mut TickState, chunk_pos: ChunkPos, decoded: Decoded) {
+    state.gateway_ages.extend(decoded.gateway_clocks);
     crate::monster_spawner::apply_chunk(
         &mut state.monster_spawners,
         chunk_pos,

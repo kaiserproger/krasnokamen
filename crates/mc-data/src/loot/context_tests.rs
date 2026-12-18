@@ -32,6 +32,141 @@ fn block_context<'a>(
 }
 
 #[test]
+fn nether_wart_hand_and_fortune_yields_follow_growth_stage() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../data/vanilla/26.3/data/minecraft/loot_table");
+    let loot = load_vanilla_subset(root).unwrap();
+    let wart = id("minecraft:nether_wart");
+    let hand = LootContextItem::empty();
+    let fortune = LootContextItem::new(id("minecraft:diamond_hoe"))
+        .try_with_enchantment(id("minecraft:fortune"), 3)
+        .unwrap();
+    for age in 0..=3 {
+        let properties = [("age".to_owned(), age.to_string())];
+        for (tool, maximum) in [(&hand, 4), (&fortune, 7)] {
+            let mut seen = std::collections::BTreeSet::new();
+            for seed in 0..256 {
+                let context = block_context(
+                    &wart,
+                    &properties,
+                    tool,
+                    Some("minecraft:blocks/nether_wart"),
+                    seed,
+                );
+                let drops = loot.evaluate_block(&context).unwrap().unwrap();
+                let [drop] = drops.as_slice() else {
+                    panic!("age {age}, seed {seed}: expected one wart stack, got {drops:?}");
+                };
+                assert_eq!(drop.item, wart);
+                let LootCount::Fixed(count) = drop.count else {
+                    panic!("unevaluated wart count");
+                };
+                seen.insert(count);
+            }
+            let expected = if age == 3 { 2..=maximum } else { 1..=1 };
+            assert_eq!(seen, expected.collect(), "age {age}, max {maximum}");
+        }
+    }
+}
+
+#[test]
+fn state_functions_keep_entry_order_and_pool_override() {
+    let table = load_block_table(
+        "crop",
+        r#"{"pools":[{"entries":[{"type":"minecraft:item","name":"minecraft:wheat",
+             "functions":[{"function":"minecraft:apply_bonus","enchantment":"minecraft:fortune",
+                "formula":"minecraft:binomial_with_bonus_count",
+                "parameters":{"probability":1,"extra":2},
+                "conditions":[{"condition":"minecraft:block_state_property",
+                  "block":"minecraft:crop","properties":{"age":"3"}}]},
+               {"function":"minecraft:set_count","count":5,
+                "conditions":[{"condition":"minecraft:block_state_property",
+                  "block":"minecraft:crop","properties":{"cut":"true"}}]}]}]},
+           {"entries":[{"type":"minecraft:item","name":"minecraft:wheat_seeds",
+             "functions":[{"function":"minecraft:apply_bonus","enchantment":"minecraft:fortune",
+                "formula":"minecraft:binomial_with_bonus_count",
+                "parameters":{"probability":1,"extra":2},
+                "conditions":[{"condition":"minecraft:block_state_property",
+                  "block":"minecraft:crop","properties":{"age":"3"}}]}]}],
+             "functions":[{"function":"minecraft:set_count","count":4}]}]}"#,
+    );
+    let crop = id("minecraft:crop");
+    let hand = LootContextItem::empty();
+    for (age, cut, expected) in [("0", "false", 1), ("3", "false", 3), ("3", "true", 5)] {
+        let properties = [("age".into(), age.into()), ("cut".into(), cut.into())];
+        let context = block_context(&crop, &properties, &hand, None, 1);
+        assert_eq!(
+            table.evaluate_block(&context).unwrap().unwrap(),
+            [
+                LootDrop::fixed(id("minecraft:wheat"), expected),
+                LootDrop::fixed(id("minecraft:wheat_seeds"), 4),
+            ]
+        );
+    }
+}
+
+#[test]
+fn crop_pool_functions_keep_json_order_and_parameters_after_entry_counts() {
+    let loot = load_block_table(
+        "crop",
+        r#"{"pools":[{"entries":[{"type":"minecraft:item","name":"minecraft:melon_seeds",
+          "functions":[{"function":"minecraft:set_count","count":9}]}],
+          "functions":[
+            {"function":"minecraft:apply_bonus","enchantment":"minecraft:fortune",
+             "formula":"minecraft:binomial_with_bonus_count","parameters":{"extra":4,"probability":1}},
+            {"function":"minecraft:set_count","count":{"type":"minecraft:binomial","n":5,"p":1}},
+            {"function":"minecraft:apply_bonus","enchantment":"minecraft:fortune",
+             "formula":"minecraft:uniform_bonus_count","parameters":{"bonusMultiplier":2},
+             "conditions":[{"condition":"minecraft:block_state_property",
+               "block":"minecraft:crop","properties":{"age":"2"}}]}
+          ]}]}"#,
+    );
+    let crop = id("minecraft:crop");
+    let tool = LootContextItem::new(id("minecraft:diamond_hoe"))
+        .try_with_enchantment(id("minecraft:fortune"), 2)
+        .unwrap();
+    for (age, max) in [("1", 5), ("2", 9)] {
+        let props = [("age".into(), age.into())];
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..64 {
+            let context = block_context(&crop, &props, &tool, None, seed);
+            let drops = loot.evaluate_block(&context).unwrap().unwrap();
+            let [drop] = drops.as_slice() else {
+                panic!("age {age}, seed {seed}: {drops:?}");
+            };
+            assert_eq!(drop.item, id("minecraft:melon_seeds"));
+            seen.insert(drop.count.try_sample(0).unwrap());
+        }
+        assert_eq!(seen, (5..=max).collect());
+    }
+}
+
+#[test]
+fn crop_binomial_plain_entry_zero_and_invalid_providers_never_mint_seeds() {
+    let crop = id("minecraft:crop");
+    let hand = LootContextItem::empty();
+    let context = block_context(&crop, &[], &hand, None, 0);
+    for (n, p, valid) in [
+        (0, 1.0, true),
+        (5, 0.0, true),
+        (-1, 0.5, false),
+        (2, 1.1, false),
+    ] {
+        let table = serde_json::json!({"pools":[{"entries":[{
+            "type":"minecraft:item","name":"minecraft:pumpkin_seeds",
+            "functions":[{"function":"minecraft:set_count",
+                "count":{"type":"minecraft:binomial","n":n,"p":p}}]
+        }]}]});
+        let loot = load_block_table("crop", &table.to_string());
+        assert_eq!(
+            loot.evaluate_block(&context).unwrap(),
+            valid.then(Vec::new),
+            "n={n}, p={p}"
+        );
+    }
+}
+
+#[test]
 fn vanilla_gravel_alternatives_choose_flint_and_preserve_silk_and_fortune() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../data/vanilla/26.3/data/minecraft/loot_table");

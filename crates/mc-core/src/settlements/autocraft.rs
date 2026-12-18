@@ -343,6 +343,7 @@ impl<'a> Planner<'a> {
 fn station_for(
     world: &TickState,
     settlement: SettlementId,
+    slot: crate::entities::EntitySlot,
     recipe: &WorkRecipe,
     order: &Order,
 ) -> Result<(ScriptSettlementBuildingRef, [i32; 3], [i32; 3]), Refusal> {
@@ -363,7 +364,7 @@ fn station_for(
                     if production::station_block(world, recipe, [x, y, z]).is_err() {
                         continue;
                     }
-                    if let Some(stand) = production::stand_at(world, [x, y, z], bounds) {
+                    if let Some(stand) = production::stand_at(world, slot, [x, y, z], bounds) {
                         let reference = ScriptSettlementBuildingRef::new(
                             "building".to_owned(),
                             building.id.0.to_string(),
@@ -391,7 +392,8 @@ pub(crate) fn plan(
     if order.count == 0 {
         return Err(Refusal::Admission(Failure::InvalidRequest));
     }
-    production::worker_slot(world, settlement, order.worker).map_err(Refusal::Admission)?;
+    let slot =
+        production::worker_slot(world, settlement, order.worker).map_err(Refusal::Admission)?;
     let target = production::recipe_of(world, &order.recipe)
         .map_err(|_| Refusal::UnknownRecipe(order.recipe.clone()))?;
     let (stock, held) = stock(world, settlement, order.worker).map_err(Refusal::Admission)?;
@@ -407,7 +409,8 @@ pub(crate) fn plan(
         .steps
         .into_iter()
         .map(|(recipe, portions)| -> Result<Step, Refusal> {
-            let (building, station, stand_at) = station_for(world, settlement, recipe, order)?;
+            let (building, station, stand_at) =
+                station_for(world, settlement, slot, recipe, order)?;
             Ok(Step {
                 recipe: recipe.id.to_string(),
                 count: u32::try_from(portions).map_err(|_| Refusal::TooLarge)?,

@@ -5,28 +5,160 @@ use super::*;
 type ContainerRecord<'a> = (&'a (i32, i32, i32), &'a crate::journal::ReplayBlockEntity);
 
 impl ChunkWorld {
-    /// Load dirty container custody before the caller freezes its live slots.
-    /// Clean evicted chunks stay unloaded; refused owners hold the WAL fence.
-    pub(crate) fn materialize_container_chunks(
+    /// Retire only the old image. A replacement installed later in this tick
+    /// must survive folding, and a cold base must be cleared before hydration.
+    pub(super) fn discard_storage(chunk: &mut Arc<Chunk>, cell: mc_world::BlockPos) -> bool {
+        if !(chunk.block_entities.contains_key(&cell)
+            || chunk.hoppers.contains_key(&cell)
+            || chunk.chests.contains_key(&cell)
+            || chunk.furnaces.contains_key(&cell)
+            || chunk.brewing_stands.contains_key(&cell))
+        {
+            return false;
+        }
+        let chunk = Arc::make_mut(chunk);
+        chunk.block_entities.remove(&cell);
+        chunk.hoppers.remove(&cell);
+        chunk.chests.remove(&cell);
+        chunk.furnaces.remove(&cell);
+        chunk.brewing_stands.remove(&cell);
+        true
+    }
+
+    pub(crate) fn same_storage_family(blocks: &BlockRegistry, from: u32, to: u32) -> bool {
+        blocks
+            .by_id(BlockStateId(from))
+            .zip(blocks.by_id(BlockStateId(to)))
+            .is_some_and(|(old, new)| {
+                old.block.id == new.block.id
+                    || crate::copper::same_family(&old.block.id, &new.block.id)
+            })
+    }
+
+    // Hydrated inventories outlive residency. Retain just the block ID for
+    // each such cell, never a second copy of its slots or of the whole chunk.
+    pub(super) fn remember_cold_owners(
         &mut self,
-        cells: impl Iterator<Item = (i32, i32, i32)>,
-    ) -> bool {
-        let mut complete = true;
-        for (x, _, z) in cells {
-            let pos = ChunkPos {
-                x: x.div_euclid(16),
-                z: z.div_euclid(16),
-            };
-            if self.chunks.contains_key(&pos) {
-                continue;
-            }
-            if self.failed.contains_key(&pos)
-                || (self.dirty_absent.contains(&pos) && !self.materialize(pos))
-            {
-                complete = false;
+        chunk: &Chunk,
+        owners: &crate::redstone::custody::BlockEntities,
+    ) {
+        if owners.is_empty() {
+            return;
+        }
+        let pos = chunk.pos;
+        for (x, y, z) in owners.cells_in_chunk(pos) {
+            if let Some(id) = chunk.get_block(x.rem_euclid(16) as u8, y, z.rem_euclid(16) as u8) {
+                self.cold_owners
+                    .entry(pos)
+                    .or_default()
+                    .insert(mc_world::BlockPos { x, y, z }, id.0);
             }
         }
-        complete
+    }
+
+    // Startup only. A WAL inventory can be present without a block edit or
+    // a resident column. Resolve its type once per column before the first
+    // serial write. A damaged column stays quarantined with its WAL intact.
+    pub(crate) fn restore_cold_owners(&mut self, owners: &crate::redstone::custody::BlockEntities) {
+        if owners.is_empty() {
+            return;
+        }
+        let columns: Vec<_> = self
+            .dirty_absent
+            .keys()
+            .copied()
+            .filter(|&pos| owners.cells_in_chunk(pos).next().is_some())
+            .collect();
+        for pos in columns {
+            match self.source.load_unlit(pos) {
+                Ok((chunk, _)) => self.remember_cold_owners(&chunk, owners),
+                Err(error) => self.record_load_error(error),
+            }
+        }
+    }
+
+    // Admission may run between a serial write and the block phase. Never
+    // hydrate storage from the old family into the new block in that window.
+    pub(super) fn discard_overlaid_storage(&mut self, chunk: &mut Arc<Chunk>) {
+        if self.overlay.is_empty() {
+            return;
+        }
+        let mut retired = Vec::new();
+        for &cell in chunk
+            .chests
+            .keys()
+            .chain(chunk.furnaces.keys())
+            .chain(chunk.hoppers.keys())
+            .chain(chunk.brewing_stands.keys())
+            .chain(chunk.block_entities.keys())
+        {
+            if let Some(&to) = self.overlay.get(&(cell.x, cell.y, cell.z))
+                && let Some(from) = chunk.get_block(
+                    cell.x.rem_euclid(16) as u8,
+                    cell.y,
+                    cell.z.rem_euclid(16) as u8,
+                )
+                && !Self::same_storage_family(&self.source.blocks, from.0, to)
+            {
+                retired.push(cell);
+            }
+        }
+        for cell in retired {
+            if Self::discard_storage(chunk, cell) {
+                // Admission retires only the physical base. It can run after
+                // the WAL cut, when a newer live inventory is already durable.
+                self.dirty.insert(chunk.pos);
+            }
+        }
+    }
+
+    pub(crate) fn remove_container_storage(&mut self, cell: mc_world::BlockPos) -> bool {
+        let pos = ChunkPos {
+            x: cell.x.div_euclid(16),
+            z: cell.z.div_euclid(16),
+        };
+        let opaque = if let Some(chunk) = self.chunks.get_mut(&pos) {
+            let opaque = chunk.block_entities.contains_key(&cell);
+            Self::discard_storage(chunk, cell);
+            opaque
+        } else {
+            self.dirty_absent.entry(pos).or_default().insert(cell);
+            false
+        };
+        self.mark_block_entity_dirty(cell);
+        opaque
+    }
+
+    /// A cold chunk loaded for a pending block write can have unrelated stored
+    /// inventories. Fold the write before hydration so a replaced container
+    /// disappears, but surviving ones reach the same freeze as the edit.
+    pub(crate) fn fold_checkpoint_blocks(&mut self) {
+        // A removal may have retired the last live owner. Walk dirty chunk
+        // keys, not just the surviving inventories. Admission drains each key.
+        let cold: Vec<_> = self.dirty_absent.keys().copied().collect();
+        for pos in cold {
+            self.materialize(pos);
+        }
+        if self.source.native.is_none() || self.overlay.is_empty() {
+            return;
+        }
+        // Block writes whose chunk is not resident (journal replay before the
+        // chunk loaded, or a chunk still loading off-tick) live only in the
+        // overlay. This checkpoint supersedes their journal records, so make
+        // those chunks resident and fold the writes before encoding.
+        let homeless: HashSet<ChunkPos> = self
+            .overlay
+            .keys()
+            .map(|(x, _, z)| ChunkPos {
+                x: x.div_euclid(16),
+                z: z.div_euclid(16),
+            })
+            .filter(|pos| !self.chunks.contains_key(pos))
+            .collect();
+        for pos in homeless {
+            self.materialize(pos);
+        }
+        self.fold_overlay();
     }
 
     /// List every quarantined chunk not yet in `known` and count its unsaved
@@ -270,35 +402,8 @@ impl ChunkWorld {
         if capture.source.native.is_none() {
             return capture;
         }
-        // Block writes whose chunk is not resident (journal replay before the
-        // chunk loaded, or a chunk still loading off-tick) live only in the
-        // overlay. This checkpoint supersedes their journal records, so make
-        // those chunks resident and fold the writes before encoding.
-        let homeless: HashSet<ChunkPos> = self
-            .overlay
-            .keys()
-            .map(|(x, _, z)| ChunkPos {
-                x: x.div_euclid(16),
-                z: z.div_euclid(16),
-            })
-            .filter(|pos| !self.chunks.contains_key(pos))
-            .collect();
-        for pos in homeless {
-            self.materialize(pos);
-        }
-        self.fold_overlay();
-        // Absent chunks with pending block-entity changes: make them
-        // resident through load-or-generate so the same write path persists
-        // them (their block base comes from disk or worldgen).
-        for pos in std::mem::take(&mut self.dirty_absent) {
-            if self.materialize(pos) {
-                self.dirty.insert(pos);
-            } else if !self.failed.contains_key(&pos) {
-                // A transient failure retries; a quarantined chunk is counted
-                // from `block_entity_dirty` instead.
-                self.dirty_absent.insert(pos);
-            }
-        }
+        // Direct world flushes (without a live tick owner) also fold writes.
+        self.fold_checkpoint_blocks();
         // Chunks that failed to load just now are quarantined too.
         self.quarantine(block_entities, &mut capture.refused);
         capture.load_error = capture.load_error.take().or_else(|| {

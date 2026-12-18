@@ -170,6 +170,14 @@ pub(crate) fn block_image(
         put(&mut fields, "Age", Tag::Long(clock.age));
     }
     if let Some(live) = state.block_entities.get(&key) {
+        // A materialized chest owns its slots even when a previous /data
+        // merge also left loot tags in the retained block NBT.
+        if matches!(
+            kind,
+            BlockEntityKind::Chest | BlockEntityKind::TrappedChest | BlockEntityKind::Barrel
+        ) {
+            fields.retain(|(key, _)| !matches!(key.as_str(), "LootTable" | "LootTableSeed"));
+        }
         if (kind.inventory_size().is_some() || kind == BlockEntityKind::ChiseledBookshelf)
             && !fields.iter().any(|(key, _)| key == "LootTable")
         {

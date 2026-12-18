@@ -4,6 +4,9 @@ mod entity_query_tests;
 #[path = "copper_bulb_tests.rs"]
 mod copper_bulb_tests;
 
+#[path = "cable_tests.rs"]
+mod cable_tests;
+
 #[path = "gap_tests.rs"]
 mod gap_tests;
 
@@ -32,6 +35,11 @@ fn state() -> TickState {
     state_in(None)
 }
 fn state_in(directory: Option<std::path::PathBuf>) -> TickState {
+    let mut state = unscanned_state_in(directory);
+    state.redstone.loaded.insert(ChunkPos { x: 0, z: 0 });
+    state
+}
+fn unscanned_state_in(directory: Option<std::path::PathBuf>) -> TickState {
     let registry = Arc::new(CoreRegistry::load(None).unwrap());
     let air = BlockStateId(registry.states.air);
     let generator: Arc<dyn mc_world::ChunkGenerator> = Arc::new(Empty { air });
@@ -59,7 +67,6 @@ fn state_in(directory: Option<std::path::PathBuf>) -> TickState {
     };
     world.set_opaque_block_entity(BlockPos { x: 0, y: 200, z: 0 }, None);
     let mut state = TickState::new(registry, world, 2, 512);
-    state.redstone.loaded.insert(ChunkPos { x: 0, z: 0 });
     state
         .tickets
         .insert("redstone-test".into(), (ChunkPos { x: 0, z: 0 }, 0));
@@ -159,6 +166,133 @@ fn hydrate_registers_and_scans_a_chunk_that_turns_resident_after_a_settled_pass(
         s.block_ticks.contains(repeater, &id, 0),
         "the initial scan schedules the reactive cell"
     );
+}
+
+#[test]
+fn settled_hydration_imports_late_queues_once_in_column_order() {
+    let mut s = state();
+    let left = ChunkPos { x: 0, z: 0 };
+    let right = ChunkPos { x: 1, z: 0 };
+    s.world
+        .ensure_blocking(&[(left, 0), (right, 0)].into_iter().collect());
+    crate::tick::sync_chunk_block_entities(&mut s);
+    hydrate(&mut s);
+    s.tick = 100;
+    for cp in [right, left] {
+        let pos = BlockPos {
+            x: cp.x * 16 + 1,
+            y: 71,
+            z: 1,
+        };
+        s.world.set_scheduled_block_ticks(
+            cp,
+            vec![ScheduledBlockTick::new(
+                pos,
+                mc_data::Identifier::parse("minecraft:repeater").unwrap(),
+                7,
+                0,
+            )],
+        );
+    }
+    hydrate(&mut s);
+    s.tick += 1;
+    crate::tick::sync_chunk_block_entities(&mut s);
+    hydrate(&mut s);
+    assert!(s.block_ticks.drain_ready(106, 10, |_| true).is_empty());
+    let due = s.block_ticks.drain_ready(107, 10, |_| true);
+    assert_eq!(due.iter().map(|t| t.pos.x).collect::<Vec<_>>(), [1, 17]);
+    hydrate(&mut s);
+    assert!(s.block_ticks.drain_ready(200, 10, |_| true).is_empty());
+}
+
+#[test]
+fn overdue_observers_skip_sleeping_columns_and_resume_in_order_after_wal() {
+    use crate::block_ticks::BlockTicks;
+    use crate::journal::{Replay, replay_batches};
+
+    let mut s = state();
+    let here = ChunkPos { x: 0, z: 0 };
+    let edge = ChunkPos { x: 1, z: 0 };
+    let cold = ChunkPos { x: -3, z: 0 };
+    s.world
+        .ensure_blocking(&[(here, 0), (edge, 0), (cold, 0)].into_iter().collect());
+    hydrate(&mut s);
+    s.tick = 100;
+    let powered = &[("powered", "true")];
+    let asleep = place(&mut s, -45, 200, 4, "observer", powered);
+    let first = place(&mut s, 19, 200, 4, "observer", powered);
+    let second = place(&mut s, 4, 200, 4, "observer", powered);
+    let id = at(&s, first).unwrap().block.id.clone();
+    let mut seed = BlockTicks::default();
+    // The cold observer follows a full turn of obsolete work in its column.
+    for i in 0..1024 {
+        let pos = BlockPos {
+            x: -48 + i % 16,
+            y: 100 + i / 256,
+            z: i / 16 % 16,
+        };
+        assert!(seed.schedule(ScheduledBlockTick::new(pos, id.clone(), 1, 4)));
+    }
+    for (pos, when, priority) in [
+        (asleep, 1, 4),
+        (first, 100, 4),
+        (second, 100, 4),
+        (second, 100, 0),
+        (first, 99, 0),
+        (second, 110, 4),
+        (BlockPos { y: 900, ..first }, 98, 4),
+    ] {
+        assert!(seed.schedule(ScheduledBlockTick::new(pos, id.clone(), when, priority)));
+    }
+    let base = seed.image();
+    s.world.set_block_only_chunks([edge].into_iter().collect());
+    // Cross both sparse projections (many demanded columns vs few). Compare
+    // individual identities across partial drains, not just the final count.
+    for width in [32, 1] {
+        s.world
+            .set_active_chunks((0..width).map(|z| ChunkPos { x: 0, z }).collect(), s.tick);
+        let mut old = BlockTicks::from_image(base.clone(), Some(&base));
+        let mut loaded = BlockTicks::from_image(base.clone(), Some(&base));
+        for limit in [0, 2, 1, 1024] {
+            let expected = old.drain_ready(s.tick, limit, |pos| {
+                s.world
+                    .is_block_active(pos.x.div_euclid(16), pos.z.div_euclid(16))
+                    && s.world.block_at(pos.x, pos.y, pos.z).is_some()
+            });
+            assert_eq!(loaded.drain_loaded(s.tick, limit, &s.world), expected);
+        }
+        assert_eq!(loaded.image(), old.image());
+    }
+
+    s.block_ticks = BlockTicks::from_image(base.clone(), Some(&base));
+    let mut writes = Vec::new();
+    run(&mut s, &mut writes, &mut Vec::new());
+    assert_eq!(
+        writes.iter().map(|w| w.0).collect::<Vec<_>>(),
+        [first, second]
+    );
+    assert_eq!(value(&s, first, "powered"), "false");
+    assert_eq!(value(&s, second, "powered"), "false");
+    assert_eq!(value(&s, asleep, "powered"), "true");
+    s.world.fold_overlay();
+    let mut entries = Vec::new();
+    s.block_ticks.journal_entries(&mut entries);
+    let replay = replay_batches(
+        Replay {
+            block_ticks: base.clone(),
+            ..Default::default()
+        },
+        &[(1, s.tick, entries)],
+    );
+    assert_eq!(replay.block_ticks, s.block_ticks.image());
+    s.block_ticks = BlockTicks::from_image(replay.block_ticks, Some(&base));
+    s.world
+        .set_block_only_chunks([edge, cold].into_iter().collect());
+    s.tick += 1;
+    advance(&mut s, 1);
+    assert_eq!(value(&s, asleep, "powered"), "true");
+    advance(&mut s, 1);
+    assert_eq!(value(&s, asleep, "powered"), "false");
 }
 
 #[test]

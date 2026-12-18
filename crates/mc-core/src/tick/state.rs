@@ -1,15 +1,41 @@
 //! Authoritative tick state's own construction, serial-pass block writes and
 //! reliable per-connection pushes. The `TickState` struct itself stays in
 //! `tick.rs` so its private fields remain visible to every tick module.
-//! Byte-exact move out of `tick.rs`; no behaviour change.
 
 use super::*;
 
 impl TickState {
+    /// A later pose or flag change publishes the whole living metadata image,
+    /// including HP. Keep it current even when the actor also gets SetHealth.
+    pub(crate) fn sync_living_health(&mut self, slot: EntitySlot, health: f32) {
+        let row = self.entities.row_mut(slot);
+        row.health = health;
+        if row.appearance.health != health {
+            Arc::make_mut(&mut row.appearance).health = health;
+            self.appearance_changed.push(self.entities.body(slot).id);
+        }
+    }
+
     /// Serial-pass block write: visible to later reads this tick and staged
     /// for the canonical block phase (neighbours, comparators, WAL).
     pub(crate) fn write_block(&mut self, pos: BlockPos, id: u32) {
-        self.world.set_block(pos.x, pos.y, pos.z, id);
+        let cell = (pos.x, pos.y, pos.z);
+        if self
+            .world
+            .write_block_tracking_custody(pos.x, pos.y, pos.z, id)
+            && self.block_entities.contains_key(&cell)
+            && !self
+                .merge_container_contents
+                .iter()
+                .any(|(old, _)| *old == cell)
+        {
+            // Staged breaks own their slots and furnace XP until commit. For
+            // direct replacements retire even a WAL-only owner here: admission
+            // can precede this write, and a new owner can precede block folding.
+            self.block_entities.remove(&cell);
+            self.block_entity_removed.push(cell);
+            self.world.mark_block_entity_dirty(pos);
+        }
         self.merge_block_writes.push((pos, id));
     }
 
@@ -41,6 +67,7 @@ impl TickState {
             max_airtime_ticks: 80,
             enable_command_block: false,
             spawn_protection: 16,
+            overworld_monster_cap: Default::default(),
             spawn_operators: Default::default(),
             brushing: Default::default(),
             allay_targets: Default::default(),
@@ -70,6 +97,7 @@ impl TickState {
             pending_removals: Vec::new(),
             plugin_interactions: HashMap::default(),
             outbox: HashMap::default(),
+            command_health: None,
             outbox_cap,
             mining_cracks: Default::default(),
             disconnects: Vec::new(),
@@ -93,6 +121,7 @@ impl TickState {
             merge_consumed_items: HashSet::default(),
             merge_spawns: Vec::new(),
             merge_life_drops: Vec::new(),
+            merge_breed_xp: Vec::new(),
             merge_gives: Vec::new(),
             fluid_ticks: crate::fluids::FluidTicks::default(),
             block_ticks: crate::block_ticks::BlockTicks::default(),
@@ -107,6 +136,7 @@ impl TickState {
             chunk_tickets: crate::chunk_tickets::ChunkTickets::default(),
             entity_phase_revision: 0,
             entity_phase_scratch: EntityPhaseScratch::default(),
+            companion_travel: companion_travel::Travel::default(),
             explosion_exposure: crate::explosion::ExposureCache::default(),
             last_swing: HashMap::default(),
             armor_stand_hits: HashMap::default(),
@@ -118,7 +148,7 @@ impl TickState {
             thunder_remaining_ticks: 0,
             clear_remaining_ticks: 0,
             thundering: false,
-            weather_chunks: Vec::new(),
+            weather_work: Default::default(),
             rain_level: 0.0,
             thunder_level: 0.0,
             journaled_climate: None,
@@ -131,7 +161,8 @@ impl TickState {
             block_entities: Default::default(),
             block_entity_removed: Vec::new(),
             open_containers: Default::default(),
-            container_animation_recipients: Vec::new(),
+            container_lids: Default::default(),
+            container_lid_scratch: Vec::new(),
             expired_container_openers: Vec::new(),
             vehicle_menus: crate::vehicles::VehicleMenus::default(),
             deferred_uses: Vec::new(),
@@ -179,6 +210,7 @@ impl TickState {
             bossbars_dirty: false,
             bossbars: Default::default(),
             dimension_globals: Default::default(),
+            route_scratch: Default::default(),
             villager_pois: Default::default(),
             smelting_cache: Default::default(),
             generated_entity_claims: Default::default(),
@@ -339,20 +371,7 @@ impl TickState {
     }
 
     pub(crate) fn stage_command_break(&mut self, pos: BlockPos, broken: u32) -> bool {
-        let drops =
-            if crate::command_rules::boolean(self, crate::command_rules::BoolRule::BLOCK_DROPS) {
-                crate::block_drop_context::roll(
-                    self,
-                    pos,
-                    broken,
-                    &mc_data::ItemStack::EMPTY,
-                    self.tick ^ ((pos.x as u64) << 40) ^ ((pos.z as u64) << 16) ^ pos.y as u64,
-                    false,
-                )
-            } else {
-                Ok(Vec::new())
-            };
-        let Some(drops) = crate::block_drop_context::admit(self, pos, drops) else {
+        let Some(drops) = self.admit_pop_block_loot(pos, broken) else {
             return false;
         };
         self.stage_container_removal(pos, !crate::block_drop_context::retains_contents(&drops));

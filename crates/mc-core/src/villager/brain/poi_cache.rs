@@ -3,6 +3,35 @@
 use super::*;
 
 impl PoiCache {
+    pub(in crate::villager) fn errand_available(&self, pos: BlockPos, owner: EntityId) -> bool {
+        self.errands.get(&pos).is_none_or(|id| *id == owner)
+    }
+
+    pub(super) fn errand_target(v: &VillagerState) -> Option<BlockPos> {
+        v.navigation_target.filter(|_| {
+            v.route_owner == RouteOwner::Errand && !v.sleeping && !v.navigation_path.is_empty()
+        })
+    }
+
+    pub(super) fn sync_errand(
+        &mut self,
+        owner: EntityId,
+        previous: Option<BlockPos>,
+        current: Option<BlockPos>,
+    ) {
+        if previous == current {
+            return;
+        }
+        if let Some(pos) = previous
+            && self.errands.get(&pos) == Some(&owner)
+        {
+            self.errands.remove(&pos);
+        }
+        if let Some(pos) = current {
+            self.errands.entry(pos).or_insert(owner);
+        }
+    }
+
     pub(super) fn admitted(&self, slot: EntitySlot) -> bool {
         // Direct transaction tests use an unscheduled cache. During tick every
         // existing slot has an explicit admission bit, including non-villagers.
@@ -184,6 +213,10 @@ impl PoiCache {
             }
             self.admit_band(1, capacity, state);
         }
+        // A still-walking resident keeps the approach across cadence skips.
+        // Rebuild during the existing execution walk, so a departed worker
+        // cannot leave a reservation behind and no second roster is needed.
+        self.errands.clear();
         self.execution_indices.clear();
         for word in 0..self.execution_bits.len() {
             let mut bits = self.execution_bits[word];
@@ -191,6 +224,15 @@ impl PoiCache {
                 let index = word * 64 + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
                 self.execution_indices.push(index);
+                if let Some(target) = state
+                    .entities
+                    .row(self.residents[index])
+                    .villager
+                    .as_deref()
+                    .and_then(Self::errand_target)
+                {
+                    self.errands.insert(target, self.resident_data[index].id);
+                }
             }
         }
     }
@@ -242,6 +284,9 @@ impl PoiCache {
                     self.full_brains[slot.0 as usize] = true;
                     self.execution_bits[index / 64] |= 1 << (index % 64);
                     brain.cadence.next = tick.saturating_add(brain.cadence.period);
+                    // A far resident can miss every exact 20-tick boundary.
+                    // Consume a crossed interval once at its next admission.
+                    brain.courtship_due = brain.last_full / 20 != tick / 20;
                     brain.last_full = tick;
                     self.brain_cursors[band] = Some(brain.id);
                     self.selected.push(slot);
@@ -634,6 +679,7 @@ impl PoiCache {
         brain.counted_near = previous.counted_near;
         brain.schedule_due = previous.schedule_due;
         brain.last_full = previous.last_full;
+        brain.courtship_due = previous.courtship_due;
         brain.wake = previous.wake
             || brain.claims != previous.claims
             || (brain.hurt_at != previous.hurt_at && brain.hurt_at.is_some())
@@ -802,6 +848,7 @@ impl PoiCache {
             };
             let Some(chunk) = state.world.chunk(pos) else {
                 self.chunks.remove(&pos);
+                self.presentation.replace_pois(pos, &[]);
                 self.home_poi_changed(state, pos);
                 continue;
             };
@@ -840,6 +887,7 @@ impl PoiCache {
             }
             entry.revision = state.world.chunk_revision(chunk.pos.x, chunk.pos.z);
             entry.queued = false;
+            self.presentation.replace_pois(chunk.pos, &entry.pois);
             self.chunks.insert(chunk.pos, entry);
             self.home_poi_changed(state, pos);
         }

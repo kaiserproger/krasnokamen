@@ -198,13 +198,13 @@ fn global_selector_uses_root_catalog_with_each_targets_native_dimension() {
     let registry = Arc::clone(&state.registry);
     let generator: Arc<dyn mc_world::ChunkGenerator> =
         Arc::new(mc_worldgen::NetherGenerator::try_new(42, Arc::clone(&registry.blocks)).unwrap());
-    let world = crate::world::ChunkWorld::new(
+    let world = crate::world::ChunkWorld::in_dimension(
         42,
+        crate::dimensions::Dimension::Nether,
         generator,
         &registry,
         mc_world::BlockStateId(registry.states.air),
         [8, 150, 8],
-        crate::dimensions::Dimension::Nether.geometry(),
     );
     let mut nether = TickState::new(registry, world, 0, 4096);
     nether.entities.set_next_wire_id(1000);

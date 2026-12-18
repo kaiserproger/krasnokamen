@@ -44,6 +44,7 @@ pub struct CarrierBlock {
     name: String,
     carrier: Identifier,
     pub drop_item: Identifier,
+    redstone_conductor: bool,
     states: Vec<u32>,
 }
 
@@ -109,6 +110,7 @@ impl CarrierBlocks {
                 name: declaration.name.clone(),
                 carrier,
                 drop_item,
+                redstone_conductor: declaration.redstone_conductor,
                 states: block.states.iter().map(|state| state.0).collect(),
             });
         }
@@ -123,6 +125,17 @@ impl CarrierBlocks {
         self.blocks
             .iter()
             .find(|block| block.states.contains(&state))
+    }
+
+    /// Admission bounds this lookup to the reserved palette, four states per block.
+    pub fn redstone_conductor(&self, state: u32) -> bool {
+        self.blocks
+            .iter()
+            .any(|block| block.redstone_conductor && block.states.contains(&state))
+    }
+
+    pub fn has_redstone_conductors(&self) -> bool {
+        self.blocks.iter().any(|block| block.redstone_conductor)
     }
 
     /// Whether `block` stores a custom block and so may only be placed by its own item.
@@ -153,10 +166,15 @@ impl CarrierBlocks {
             .blocks
             .iter()
             .map(|block| {
-                format!(
+                // Keep pre-capability world identities byte-for-byte for passive blocks.
+                let mut identity = format!(
                     "{}|{}|{}|{}",
                     block.id, block.name, block.carrier, block.drop_item
-                )
+                );
+                if block.redstone_conductor {
+                    identity.push_str("|redstone_conductor");
+                }
+                identity
             })
             .collect::<Vec<_>>();
         identity.sort_unstable();

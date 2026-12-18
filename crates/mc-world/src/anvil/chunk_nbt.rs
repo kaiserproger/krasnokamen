@@ -1491,7 +1491,8 @@ pub fn decode_furnace(
     Ok(furnace)
 }
 
-fn decode_chest(
+/// Decode stored slots or retain an unopened loot source without rolling it.
+pub fn decode_chest(
     cmp: &[(String, Tag)],
     items: &ItemRegistry,
 ) -> Result<ChestBlockEntity, ChunkNbtError> {

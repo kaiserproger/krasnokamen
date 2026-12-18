@@ -208,6 +208,25 @@ fn chunk_batch_admission_rechecks_last_ack_between_plan_and_send() {
 }
 
 #[test]
+fn chunk_batch_nonfinal_ack_rechecks_the_lowered_rate_at_admission() {
+    let state = batch_state();
+    let frames = vec![bytes::Bytes::from_static(b"x"); 6];
+    let (tx, mut rx) = world_queue(12, 128);
+    state.lock().acknowledge(4.0);
+    for _ in 0..2 {
+        assert_eq!(state.lock().allowance(), 4);
+        tx.try_send_chunk_batch(&frames, 4, &state).unwrap();
+        while rx.try_recv().is_ok() {}
+    }
+    assert_eq!(state.lock().allowance(), 4);
+    state.lock().acknowledge(1.0); // one other group still awaits its own ACK
+    assert!(tx.try_send_chunk_batch(&frames, 4, &state).is_err());
+    assert!(rx.is_empty());
+    tx.try_send_chunk_batch(&frames[..3], 1, &state).unwrap();
+    assert_eq!(rx.len(), 3);
+}
+
+#[test]
 fn chunk_batch_fractional_fence_refunds_only_unacknowledged_group() {
     let state = batch_state();
     let frames = vec![bytes::Bytes::from_static(b"x"); 3];

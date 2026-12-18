@@ -33,6 +33,7 @@ pub const ITEM_COMPONENT_CODECS: &[(&str, i32)] = &[
     ("minecraft:writable_book_content", 56),
     ("minecraft:written_book_content", 57),
     ("minecraft:trim", 58),
+    ("minecraft:bucket_entity_data", 61),
     ("minecraft:ominous_bottle_amplifier", 65),
     ("minecraft:fireworks", 71),
     ("minecraft:profile", 72),
@@ -89,6 +90,7 @@ pub const SUSPICIOUS_STEW_EFFECTS: i32 = 55;
 pub const WRITABLE_BOOK_CONTENT: i32 = 56;
 pub const WRITTEN_BOOK_CONTENT: i32 = 57;
 pub const TRIM: i32 = 58;
+pub const BUCKET_ENTITY_DATA: i32 = 61;
 pub const OMINOUS_BOTTLE_AMPLIFIER: i32 = 65;
 pub const FIREWORKS: i32 = 71;
 pub const PROFILE: i32 = 72;

@@ -282,6 +282,66 @@ pub fn shaped_recipe_matches(
     false
 }
 
+/// Assign one source per recipe cell, in ingredient order. Only the first
+/// `ingredients.len()` indices are used. A grid slot supplies one cell; a
+/// recipe-book stack kind can supply several complete cells at a given depth.
+#[must_use]
+pub fn assign_ingredients<I, S>(
+    ingredients: &[I],
+    sources: &[S],
+    capacity: impl Fn(&S) -> usize,
+    accepts: impl Fn(&I, &S) -> bool,
+) -> Option<[usize; 9]> {
+    // Prefer free stock in source order. If every match is taken, follow an
+    // augmenting path through earlier cells. Only commit a path on success;
+    // each of the at most nine cells is visited once per new ingredient.
+    fn find_source(
+        cell: usize,
+        picks: &mut [usize],
+        visited: &mut [bool; 9],
+        source_count: usize,
+        capacity: &impl Fn(usize) -> usize,
+        accepts: &impl Fn(usize, usize) -> bool,
+    ) -> Option<usize> {
+        visited[cell] = true;
+        for source in 0..source_count {
+            let available = capacity(source);
+            if available > 0
+                && picks.iter().filter(|&&pick| pick == source).count() < available
+                && accepts(cell, source)
+            {
+                return Some(source);
+            }
+        }
+        for other in 0..picks.len() {
+            if !visited[other]
+                && accepts(cell, picks[other])
+                && let Some(next) =
+                    find_source(other, picks, visited, source_count, capacity, accepts)
+            {
+                return Some(std::mem::replace(&mut picks[other], next));
+            }
+        }
+        None
+    }
+
+    let mut picks = [0; 9];
+    if ingredients.len() > picks.len() {
+        return None;
+    }
+    for cell in 0..ingredients.len() {
+        picks[cell] = find_source(
+            cell,
+            &mut picks[..cell],
+            &mut [false; 9],
+            sources.len(),
+            &|source| capacity(&sources[source]),
+            &|cell, source| accepts(&ingredients[cell], &sources[source]),
+        )?;
+    }
+    Some(picks)
+}
+
 #[must_use]
 pub fn shapeless_recipe_matches(
     items: &crate::items::ItemRegistry,
@@ -290,25 +350,16 @@ pub fn shapeless_recipe_matches(
     input: &[crate::ItemStack; 9],
     shapeless: &ShapelessRecipe,
 ) -> bool {
-    let stacks: Vec<_> = input.iter().filter(|stack| !stack.is_empty()).collect();
-    if stacks.len() != shapeless.ingredients.len() {
-        return false;
-    }
-    let mut used = vec![false; shapeless.ingredients.len()];
-    for stack in stacks {
-        let Some((idx, _)) = shapeless
-            .ingredients
-            .iter()
-            .enumerate()
-            .find(|(idx, ingredient)| {
-                !used[*idx] && ingredient_accepts_stack(items, item_facts, tags, stack, ingredient)
-            })
-        else {
-            return false;
-        };
-        used[idx] = true;
-    }
-    true
+    input.iter().filter(|stack| !stack.is_empty()).count() == shapeless.ingredients.len()
+        && assign_ingredients(
+            &shapeless.ingredients,
+            input,
+            |stack| usize::from(!stack.is_empty()),
+            |ingredient, stack| {
+                ingredient_accepts_stack(items, item_facts, tags, stack, ingredient)
+            },
+        )
+        .is_some()
 }
 
 #[must_use]

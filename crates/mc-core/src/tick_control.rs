@@ -12,10 +12,13 @@
 //! * `frozen` ticks (no pending `step`) still run the input, chunk, merge and
 //!   commit pipeline, so players move, build and chat, but gate autonomous
 //!   simulation through [`TickControl::runs_normally`]: non-player entities,
-//!   random/scheduled block updates, spawning, time and weather. Tick-keyed
-//!   absolute deadlines (mob timers, scheduled block ticks) are *not* paused: the
-//!   WAL tick number must stay contiguous, so they fire on resume.
+//!   random/scheduled block updates, spawning, time and weather. Native-only
+//!   deadlines (e.g. scheduled blocks) can fire on resume. Fluid queues use
+//!   running time but still publish absolute native deadlines at each cut.
 //! * `sprint` skips the inter-tick wait and reports the achieved rate.
+
+mod flow;
+pub(crate) use flow::BASE_FLOW_VISITS;
 
 use std::time::Duration;
 
@@ -57,11 +60,14 @@ pub(crate) struct TickControl {
     /// Ticks that did not simulate (frozen, unstepped): vanilla game time and
     /// every tick-driven clock stand still for them.
     held_ticks: u64,
+    /// The recovered native frame already includes all holds through this cut.
+    held_at_open: u64,
     held_since: Option<u64>,
     /// Native boundary already decided, even before TickState increments.
     clock_tick: u64,
     sim_debt_anchored_since: u64,
     sprint: Option<Sprint>,
+    flow: flow::FlowControl,
     samples: [u32; SAMPLES],
     cursor: usize,
     filled: usize,
@@ -75,10 +81,12 @@ impl Default for TickControl {
             steps: 0,
             runs_normally: true,
             held_ticks: 0,
+            held_at_open: 0,
             held_since: None,
             clock_tick: 0,
             sim_debt_anchored_since: 0,
             sprint: None,
+            flow: flow::FlowControl::default(),
             samples: [0; SAMPLES],
             cursor: 0,
             filled: 0,
@@ -190,6 +198,17 @@ impl TickControl {
         tick.saturating_sub(self.held_ticks)
     }
 
+    pub(crate) fn held_since_open(&self) -> u64 {
+        self.held_ticks - self.held_at_open
+    }
+
+    /// Running time anchored at the recovered native frame. Inputs and block
+    /// work precede commit; cross-world command commits can also follow it.
+    /// Both must see the same already-decided output boundary.
+    pub(crate) fn session_tick(&self, committed: u64) -> u64 {
+        self.clock_tick.max(committed) - self.held_since_open()
+    }
+
     /// Persisted form of the simulated clock at global tick `tick`, taken
     /// between ticks.
     pub(crate) fn clock_image(&self, tick: u64) -> GameClockImage {
@@ -237,6 +256,7 @@ impl TickControl {
         tick: u64,
     ) -> Result<(), CoreError> {
         self.held_ticks = image.held_ticks(tick)?;
+        self.held_at_open = self.held_ticks;
         self.held_since = match image {
             GameClockImage::Running { .. } => None,
             GameClockImage::Held { held_since, .. } => held_since,
@@ -249,6 +269,7 @@ impl TickControl {
     /// `TickRateManager.tick` plus `checkShouldSprintThisTick`. Returns the
     /// report of a sprint that completed with the previous tick.
     pub(crate) fn begin_tick(&mut self, output_tick: u64) -> Option<SprintReport> {
+        self.flow.begin();
         self.clock_tick = output_tick;
         self.runs_normally = !self.frozen || self.steps > 0;
         if self.runs_normally {
@@ -273,6 +294,7 @@ impl TickControl {
 
     /// Record one finished tick's wall time (`TickTimes::wall_us`).
     pub(crate) fn record_tick(&mut self, wall_us: u64) {
+        self.flow.record(wall_us);
         let micros = u32::try_from(wall_us).unwrap_or(u32::MAX);
         self.samples[self.cursor] = micros;
         self.cursor = (self.cursor + 1) % SAMPLES;
@@ -341,6 +363,15 @@ pub(crate) fn begin_tick(state: &mut TickState) {
 fn announce_state_if_changed(state: &mut TickState, was_frozen: bool) {
     if was_frozen != state.tick_control.frozen() {
         announce_state(state);
+    }
+}
+
+/// The daylight cycle's client rate, independent of the simulation freeze packet.
+pub(crate) fn day_time_rate(state: &TickState) -> f32 {
+    if crate::command_rules::boolean(state, crate::command_rules::BoolRule::ADVANCE_TIME) {
+        1.0
+    } else {
+        0.0
     }
 }
 

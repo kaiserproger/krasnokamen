@@ -7,7 +7,7 @@ use mc_domain::EntityId;
 async fn explosions_deliver_or_explicitly_close_under_queue_pressure() {
     // A closed world receiver models a competing producer taking the planned
     // capacity: sends fail even though the credit read still reports free slots.
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     for world_pressure in ["slots", "bytes", "send-refused"] {
         for reliable_full in [false, true] {
@@ -136,13 +136,12 @@ async fn explosions_deliver_or_explicitly_close_under_queue_pressure() {
         }
     }
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
 async fn six_hundred_explosions_coalesce_knockback_without_disconnect() {
     for visual_only in [false, true] {
-        let (server, dir) = fixture();
+        let (server, _dir) = fixture();
         let server = Arc::new(server);
         let id = server.connections.joining_id();
         let (reliable_tx, mut reliable_rx) = mpsc::channel(crate::fanout::RELIABLE_QUEUE_BOUND);
@@ -227,13 +226,12 @@ async fn six_hundred_explosions_coalesce_knockback_without_disconnect() {
         );
         server.connections.remove(id);
         server.hub.shutdown();
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 
 #[tokio::test]
 async fn broadcast_lag_closes_only_recipients_of_skipped_knockback() {
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     let (lost, _lost_rx) = register(&server, "Lost", false);
     let (current, _current_rx) = register(&server, "Current", false);
@@ -322,7 +320,6 @@ async fn broadcast_lag_closes_only_recipients_of_skipped_knockback() {
         server.connections.remove(id);
     }
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// The pump also skips an output that waited past its queue budget while a
@@ -333,7 +330,7 @@ async fn broadcast_lag_closes_only_recipients_of_skipped_knockback() {
 /// snapshot.
 #[tokio::test]
 async fn stale_skip_closes_only_recipients_of_skipped_knockback() {
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     let (lost, _lost_rx) = register(&server, "Lost", false);
     let (current, _current_rx) = register(&server, "Current", false);
@@ -457,7 +454,6 @@ async fn stale_skip_closes_only_recipients_of_skipped_knockback() {
         server.connections.remove(id);
     }
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
@@ -469,7 +465,7 @@ async fn same_tick_dimension_switch_discards_only_old_world_knockback() {
 async fn dimension_switch_knockback(destination_impulse: bool) {
     use mc_core::boundary::PlayerChange;
     use mc_core::dimensions::Dimension;
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     let (id, mut reliable_rx) = register(&server, "Traveler", false);
     let (close, mut closed) = tokio::sync::oneshot::channel();
@@ -541,13 +537,11 @@ async fn dimension_switch_knockback(destination_impulse: bool) {
                 teleport_id: 2,
                 dimension: Dimension::Nether,
                 position: [8.0, 64.0, 8.0],
-                yaw: 0.0,
-                pitch: 0.0,
+                rotation: mc_core::boundary::TravelRotation::Absolute([0.0; 2]),
                 game_mode: 0,
                 portal_cooldown: 10,
             }],
         )],
-        &mut Arc::from([]),
     );
     assert_eq!(viewers[&id].dimension, Dimension::Nether);
     assert!(!reliable_rx.is_empty(), "dimension reset was not routed");
@@ -625,7 +619,6 @@ async fn dimension_switch_knockback(destination_impulse: bool) {
     );
     reliable_rx.close();
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 async fn publication_command(core: &Core, text: String) {
@@ -639,7 +632,7 @@ async fn publication_command(core: &Core, text: String) {
 
 #[tokio::test]
 async fn published_knockback_epochs_count_ticks_and_fence_delayed_queue_registration() {
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     let mut outputs = server.hub.subscribe();
     let connection = server.connections.joining_id();
@@ -809,7 +802,6 @@ async fn published_knockback_epochs_count_ticks_and_fence_delayed_queue_registra
     );
     assert_eq!(closed.try_recv().unwrap(), "skipped-explosion-knockback");
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 async fn next_impulse(
@@ -837,7 +829,7 @@ async fn next_impulse(
 
 #[tokio::test]
 async fn first_processed_output_after_registration_still_closes_a_skipped_impulse() {
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     let (id, _rx) = register(&server, "FirstLagged", false);
     let (close, mut closed) = tokio::sync::oneshot::channel();
@@ -882,7 +874,6 @@ async fn first_processed_output_after_registration_still_closes_a_skipped_impuls
     );
     assert_eq!(closed.try_recv().unwrap(), "skipped-explosion-knockback");
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 async fn join_impulse_observer(
@@ -966,7 +957,7 @@ async fn registration_before_publication_delivers_the_impulse_exactly_once() {
 }
 
 async fn synchronized_registration_publication(publication_first: bool) {
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     let mut outputs = server.hub.subscribe();
     let connection = server.connections.joining_id();
@@ -1142,14 +1133,13 @@ async fn synchronized_registration_publication(publication_first: bool) {
         Err(tokio::sync::oneshot::error::TryRecvError::Empty)
     ));
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
 async fn dimension_reset_fences_queued_old_world_explosions_at_real_writer() {
     use mc_core::boundary::PlayerChange;
     use mc_core::dimensions::Dimension;
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     let id = server.connections.joining_id();
     let (reliable_tx, mut reliable_rx) = mpsc::channel(64);
@@ -1223,8 +1213,7 @@ async fn dimension_reset_fences_queued_old_world_explosions_at_real_writer() {
                     teleport_id: 2,
                     dimension: Dimension::Nether,
                     position: [8.0, 64.0, 8.0],
-                    yaw: 0.0,
-                    pitch: 0.0,
+                    rotation: mc_core::boundary::TravelRotation::Absolute([0.0; 2]),
                     game_mode: 0,
                     portal_cooldown: 10,
                 },
@@ -1234,7 +1223,6 @@ async fn dimension_reset_fences_queued_old_world_explosions_at_real_writer() {
                 },
             ],
         )],
-        &mut Arc::from([]),
     );
     let destination = TickOutput {
         tick: 2,
@@ -1353,5 +1341,4 @@ async fn dimension_reset_fences_queued_old_world_explosions_at_real_writer() {
     assert!(task.await.unwrap_err().is_cancelled());
     server.connections.remove(id);
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }

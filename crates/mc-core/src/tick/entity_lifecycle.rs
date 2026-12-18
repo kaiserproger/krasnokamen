@@ -11,6 +11,9 @@ impl TickState {
         self.open_containers.remove(&id);
         let kind = body.kind;
         let movement = body.movement;
+        if body.alive && matches!(kind, EntityKind::Mob { .. }) {
+            crate::vehicles::carriage::release_animal(self, slot);
+        }
         self.allay_targets.remove(&id);
         if self.entities.row(slot).projectile.is_some()
             || movement == mc_blueprint::MovementClass::Projectile
@@ -19,6 +22,7 @@ impl TickState {
             crate::physical_attacks::drop_projectile(self, uuid);
         }
         self.armor_stand_hits.remove(&id);
+        crate::maps::evict_removed_frame(self, slot);
         if let EntityKind::Player { .. } = kind
             && let Some(connection) = self.connections.entity_connection(id)
         {

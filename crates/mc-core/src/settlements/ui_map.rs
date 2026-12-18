@@ -630,15 +630,16 @@ fn features(ctx: &Ctx, state: &TickState, record: &SettlementRecord) -> Vec<Feat
         )
         .ok();
         let paused = status.as_ref().is_some_and(|snapshot| {
-            snapshot.state.as_str() == "paused" || snapshot.pause_reason.is_some()
+            matches!(snapshot.state.as_str(), "paused" | "committed")
+                || snapshot.pause_reason.is_some()
         });
         let caption = match &status {
             Some(snapshot) => {
-                let phase = super::project_phase(ctx, snapshot.state.as_str());
-                snapshot
-                    .pause_reason
-                    .as_ref()
-                    .map_or_else(|| phase.to_owned(), |reason| format!("{phase}: {reason}"))
+                let phase = super::project_phase(state, ctx, project, snapshot.state.as_str());
+                match &snapshot.pause_reason {
+                    Some(reason) => format!("{phase}: {reason}"),
+                    None => phase.into_owned(),
+                }
             }
             None => match ctx.lang {
                 super::Lang::En => "Construction state unavailable; cause unknown".to_owned(),

@@ -199,11 +199,12 @@ fn submit(state: &mut TickState, merchant: EntityId) -> bool {
             skip_existing_chunks: true,
             referenced,
             reply: Box::new(move |state, hit| complete(state, merchant, hit)),
-            on_failure: Some(Box::new(move |state| {
+            on_failure: Some(Box::new(move |state, _| {
                 state.maps.pending_trades.remove(&merchant);
             })),
         },
     )
+    .is_ok()
 }
 fn complete(state: &mut TickState, merchant: EntityId, hit: Option<mc_world::BlockPos>) {
     let Some(mut pending) = state.maps.pending_trades.remove(&merchant) else {

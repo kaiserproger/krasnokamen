@@ -127,6 +127,161 @@ async fn refused_atomic_chunk_group_stops_later_camera_frame_without_ack_debt() 
     server.hub.shutdown();
 }
 
+#[tokio::test]
+async fn death_respawn_alone_fences_the_old_batch_only_when_replacing_the_level() {
+    use mc_core::boundary::PlayerChange;
+    use mc_core::dimensions::Dimension;
+    use mc_protocol::frame::{Compression, try_decode_frame};
+    use mc_protocol::packets::play::ClientboundRespawn;
+
+    let root = tempfile::tempdir().unwrap();
+    let server = roster_seed_tests::test_server(root.path());
+    for destination in [Dimension::Overworld, Dimension::End] {
+        let (control, mut reliable) = mpsc::channel(16);
+        let (world, rx) = world_queue(8, WORLD_QUEUE_BYTES);
+        let mut writer = rx.for_play();
+        let handles = ConnectionHandles::new(control, world, crate::plan::CHUNKS_PER_TICK);
+        let mut viewer =
+            crate::plan::ViewerState::new(ConnectionId(1), EntityId(1), [8.0, 64.0, 8.0]);
+        viewer.loaded_chunks.insert((0, 0), 1);
+        let bytes = bytes::Bytes::from_static;
+        assert_eq!(handles.chunk_batches.lock().allowance(), 9);
+        handles
+            .world_tx
+            .try_send_chunk_batch(
+                &[bytes(b"["), bytes(b"old"), bytes(b"]")],
+                1,
+                &handles.chunk_batches,
+            )
+            .unwrap();
+        // The writer has observed a complete old group but has not started
+        // writing it. A dead player transfers without DimensionChanged.
+        assert!(writer.ready().await);
+        assert!(route_changes(
+            &[PlayerChange::Respawned {
+                teleport_id: 2,
+                dimension: destination,
+                position: [24.0, 64.0, 8.0],
+                yaw: 0.0,
+                pitch: 0.0,
+                game_mode: 0,
+            }],
+            &mut viewer,
+            &handles,
+            &server,
+        ));
+        handles.world_tx.try_send(bytes(b"new")).unwrap();
+        let mut batch = Vec::new();
+        let mut seen_world = Vec::new();
+        let mut respawn = None;
+        while let Some(control) = writer.append_next(&mut reliable, &mut batch) {
+            if control {
+                let mut wire = bytes::BytesMut::from(batch.as_slice());
+                let frame = try_decode_frame(&mut wire, Compression::Threshold(256))
+                    .unwrap()
+                    .unwrap();
+                if frame.id == ClientboundRespawn::ID {
+                    respawn = Some(ClientboundRespawn::decode(&mut frame.body.as_ref()).unwrap());
+                }
+            } else {
+                assert!(respawn.is_some());
+                seen_world.extend_from_slice(&batch);
+            }
+            batch.clear();
+        }
+        assert_eq!(respawn.unwrap().dimension_name.as_str(), destination.name());
+        assert_eq!(viewer.dimension, destination);
+        if destination == Dimension::Overworld {
+            assert_eq!(seen_world.as_slice(), b"[old]new");
+            assert!(viewer.loaded_chunks.contains_key(&(0, 0)));
+            assert_eq!(handles.chunk_batches.lock().allowance(), 0);
+        } else {
+            assert_eq!(seen_world.as_slice(), b"new");
+            assert!(viewer.loaded_chunks.is_empty());
+            assert_eq!(handles.chunk_batches.lock().allowance(), 9);
+        }
+    }
+    server.hub.shutdown();
+}
+
+#[tokio::test]
+async fn refused_border_and_window_forgets_retry_only_the_unqueued_suffix() {
+    use crate::fanout::publish;
+    use mc_protocol::frame::{Compression, try_decode_frame};
+    use mc_protocol::packets::play::{ClientboundInitializeBorder, ForgetLevelChunk};
+
+    let root = tempfile::tempdir().unwrap();
+    let server = roster_seed_tests::test_server(root.path());
+    // Refuse the border, the first forget, then the second forget. Don't
+    // move the camera or edit the snapshot to induce a retry.
+    for accepted in 0..=2 {
+        let id = ConnectionId(2);
+        let (control, _reliable) = mpsc::channel(32);
+        let (world, mut rx) = world_queue(8, WORLD_QUEUE_BYTES);
+        let handles = ConnectionHandles::new(control, world, crate::plan::CHUNKS_PER_TICK);
+        let mut connections = HashMap::from([(id, handles)]);
+        let mut viewer = crate::plan::ViewerState::new(id, EntityId(2), [8.0, 64.0, 8.0]);
+        let _ = publish(&empty_output(), [&mut viewer].into_iter(), 4);
+        viewer.loaded_chunks.extend([((2, 0), 1), ((3, 0), 2)]);
+        let mut viewers = HashMap::from([(id, viewer)]);
+        let mut output = empty_output();
+        Arc::get_mut(&mut output.snapshot).unwrap().border.center_x = 87.0;
+        let mut borders = Vec::new();
+        let mut forgotten = Vec::new();
+        for attempt in 0..3 {
+            // Earlier viewers contribute frames to the same addressed list.
+            let mut earlier = crate::plan::ViewerState::new(ConnectionId(1), EntityId(1), [0.0; 3]);
+            let packets = publish(
+                &output,
+                [&mut earlier, viewers.get_mut(&id).unwrap()].into_iter(),
+                1,
+            );
+            if attempt == 0 {
+                for _ in accepted..8 {
+                    connections[&id]
+                        .world_tx
+                        .try_send(bytes::Bytes::from_static(b"busy"))
+                        .unwrap();
+                }
+            }
+            route_planned_packets(&server, &mut viewers, &mut connections, packets);
+            if attempt == 0 {
+                for _ in accepted..8 {
+                    assert_eq!(rx.try_recv().unwrap().as_ref(), b"busy");
+                }
+            }
+            while let Ok(data) = rx.try_recv() {
+                let mut wire = bytes::BytesMut::from(data.as_ref());
+                let frame = try_decode_frame(&mut wire, Compression::Threshold(256))
+                    .unwrap()
+                    .unwrap();
+                match frame.id {
+                    ClientboundInitializeBorder::ID => {
+                        let border =
+                            ClientboundInitializeBorder::decode(&mut frame.body.as_ref()).unwrap();
+                        borders.push(border.center_x);
+                    }
+                    ForgetLevelChunk::ID => {
+                        let chunk = ForgetLevelChunk::decode(&mut frame.body.as_ref()).unwrap();
+                        forgotten.push((chunk.chunk_x, chunk.chunk_z));
+                    }
+                    _ => {}
+                }
+            }
+            if attempt == 0 {
+                assert_eq!(borders.len() + forgotten.len(), accepted);
+                assert_eq!(viewers[&id].loaded_chunks.len(), 2 - forgotten.len());
+            } else {
+                assert_eq!(borders, [87.0]);
+                forgotten.sort_unstable();
+                assert_eq!(forgotten, [(2, 0), (3, 0)]);
+                assert!(viewers[&id].loaded_chunks.is_empty());
+            }
+        }
+    }
+    server.hub.shutdown();
+}
+
 /// The pump's routing view is kept between ticks and only refreshed when the
 /// registry generation moves, which happens when the session's lifecycle ends.
 /// In that window a session whose writer already released the receivers answers

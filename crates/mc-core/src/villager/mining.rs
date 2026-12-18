@@ -107,6 +107,16 @@ pub(super) fn near(state: &TickState, slot: EntitySlot, pos: BlockPos, reach: f6
         <= reach * reach
 }
 
+pub(super) fn at_container(state: &TickState, slot: EntitySlot, pos: BlockPos) -> bool {
+    near(state, slot, pos, 2.5)
+        && crate::tick::navigation::interaction_clear(
+            &state.world,
+            &state.registry,
+            state.entities.pos(slot),
+            pos,
+        )
+}
+
 pub(super) fn needs_deposit(v: &VillagerState) -> bool {
     v.inventory
         .iter()
@@ -221,7 +231,7 @@ pub(super) fn deposit_with_protected(
             y: position[1],
             z: position[2],
         };
-        if !near(state, slot, pos, 2.5) {
+        if !at_container(state, slot, pos) {
             let p = state.entities.pos(slot);
             let distance = (p[0] - f64::from(pos.x)).powi(2)
                 + (p[1] - f64::from(pos.y)).powi(2)
@@ -981,17 +991,9 @@ pub(super) fn work(
         if hostile {
             return None;
         }
-        // Walk toward the cell to dig once beside the open end: the route's
-        // one-cell arrival tolerance around `current` always lies inside dig
-        // reach, while tolerance around `previous` can strand the miner
-        // diagonally out of reach. Far away, walk to the known-reachable open
-        // end first: a route to the solid cell falls back to the closest
-        // reachable point, which can be a pocket beneath it.
-        return Some(if near(state, slot, previous, 2.0) {
-            current
-        } else {
-            previous
-        });
+        // The next cut can be behind the stair's solid face. Walk into
+        // the last open cell, not toward a block we cannot interact with.
+        return Some(previous);
     }
     v.mining_progress.stalled_since = 0;
     v.harvest_at = state.tick + PERIOD;

@@ -13,7 +13,7 @@ async fn chunk_batch_edge_ack_validates_before_mutation_and_is_connection_local(
         let handles = ConnectionHandles::new(reliable, world, crate::plan::CHUNKS_PER_TICK);
         let state = Arc::clone(&handles.chunk_batches);
         assert_eq!(state.lock().allowance(), 9);
-        state.lock().sent(9);
+        state.lock().sent(9, 900);
         server.connections.register(id, handles, || 0).unwrap();
         states.push((id, state));
         receivers.push((rx, world_rx));
@@ -39,7 +39,7 @@ async fn chunk_batch_edge_ack_validates_before_mutation_and_is_connection_local(
             .unwrap()
     );
     assert_eq!(first.lock().allowance(), 1);
-    first.lock().sent(1);
+    first.lock().sent(1, 100);
     assert_eq!(
         first.lock().allowance(),
         0,

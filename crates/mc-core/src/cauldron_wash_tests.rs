@@ -142,8 +142,10 @@ fn dyed_chestplate_loses_its_color_for_one_water_level() {
     let (mut state, entity) = fixture(3);
     let dirty = dyed_chestplate(&state);
     give(&mut state, entity, dirty);
+    let due = state.world.hydro.atmosphere.step + 1_200;
     let _ = run_tick(&mut state, &[use_input()]);
     assert_eq!(level(&state), 2);
+    assert_eq!(state.world.hydro.vapour.get(due), Some(16_000));
     let held = state.players[&entity].inventory.slots[0].clone();
     assert!(
         !held

@@ -269,10 +269,11 @@ pub(crate) async fn handle_configuration_with_horizon(
         }
         _ => None,
     };
-    crate::resource_pack::negotiate(conn, resource_pack, &mut prefs).await?;
+    let pack_loaded = crate::resource_pack::negotiate(conn, resource_pack, &mut prefs).await?;
 
     // Step 4: tell the client we are done configuring.
     conn.send_packet(&FinishConfiguration).await?;
+    conn.awaiting_ack(true);
 
     // Step 5: wait for AcknowledgeFinishConfiguration, ignoring anything else.
     ignored = 0;
@@ -294,6 +295,12 @@ pub(crate) async fn handle_configuration_with_horizon(
         }
     }
 
+    conn.awaiting_ack(false);
+    conn.set_item_models(crate::vanilla_items::presentation(
+        resource_pack,
+        pack_loaded,
+        loader_session.is_some(),
+    ));
     Ok(ConfigOutcome {
         client_view_distance: prefs.view_distance,
         client_language: prefs.language,

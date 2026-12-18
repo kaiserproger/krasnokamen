@@ -278,7 +278,7 @@ fn an_immature_field_leaves_only_its_seed() {
     let wheat = item_of(&state, "wheat");
     let young = block(&state, "minecraft:wheat", &[("age", "0")]);
     let ripe = block(&state, "minecraft:wheat", &[("age", "7")]);
-    let young = crop_drops(&state, young);
+    let young = crop_drops(&state, [0, FLOOR + 1, 0], young);
     assert_eq!(
         young
             .iter()
@@ -287,7 +287,7 @@ fn an_immature_field_leaves_only_its_seed() {
         vec![(seed, 1)],
         "an unripe plant gives the seed back"
     );
-    let ripe = crop_drops(&state, ripe);
+    let ripe = crop_drops(&state, [0, FLOOR + 1, 0], ripe);
     assert!(
         ripe.iter()
             .any(|stack| stack.item_id == wheat && stack.count == 1)
@@ -449,15 +449,28 @@ fn farmland_removal_conserves_the_harvest() {
         crops,
         "every crop is a clear-stage cell"
     );
+    let [x, y, z] = crops[0];
+    let treated = mc_world::BlockPos { x, y, z };
+    state.world.set_fertilized(treated, true);
     let loot: Vec<_> = crops
         .iter()
-        .flat_map(|&at| crop_drops(&state, state.world.block_at(at[0], at[1], at[2]).unwrap()))
+        .flat_map(|&at| {
+            crop_drops(
+                &state,
+                at,
+                state.world.block_at(at[0], at[1], at[2]).unwrap(),
+            )
+        })
         .map(|stack| (stack.item_id, stack.count))
         .collect();
-    assert!(
+    let grain = item_of(&state, "wheat");
+    assert_eq!(
         loot.iter()
-            .any(|&(item, count)| item == item_of(&state, "wheat") && count >= 1),
-        "a mature field yields wheat: {loot:?}"
+            .filter(|(item, _)| *item == grain)
+            .map(|(_, count)| *count)
+            .sum::<i32>(),
+        crops.len() as i32 + 1,
+        "one treated plant in a mature field: {loot:?}"
     );
     // The same plan executes: the clear stage banks the harvest, the build
     // stage retires the field to the soil it is made of. The site search is
@@ -503,7 +516,12 @@ fn farmland_removal_conserves_the_harvest() {
         .filter(|stack| stack.item_id == item_of(&state, "wheat"))
         .map(|stack| stack.count)
         .sum();
-    assert!(stored >= 1, "the harvest reached settlement storage");
+    assert!(!state.world.fertilized(treated));
+    assert_eq!(
+        stored,
+        crops.len() as i32 + 1,
+        "the entire harvest reached settlement storage"
+    );
 }
 
 fn item_of(state: &TickState, name: &str) -> u32 {
@@ -722,7 +740,7 @@ fn a_two_block_flower_crop_is_reaped_once_and_leaves_its_seed() {
         vec![[x, FLOOR + 1, z]],
         "a two-block plant is one crop: only its lower half is reaped"
     );
-    let loot = crop_drops(&state, lower);
+    let loot = crop_drops(&state, [x, FLOOR + 1, z], lower);
     let pods = loot
         .iter()
         .filter(|stack| stack.item_id == item_of(&state, "pitcher_pod"))
@@ -741,7 +759,7 @@ fn a_two_block_flower_crop_is_reaped_once_and_leaves_its_seed() {
 fn a_mature_torchflower_crop_leaves_seeds_not_the_flower() {
     let (state, _, _) = fixture();
     let crop = block(&state, "minecraft:torchflower_crop", &[("age", "1")]);
-    let loot = crop_drops(&state, crop);
+    let loot = crop_drops(&state, [0, FLOOR + 1, 0], crop);
     let seeds = item_of(&state, "torchflower_seeds");
     assert_eq!(
         loot.iter()

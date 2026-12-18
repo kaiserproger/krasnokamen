@@ -292,13 +292,10 @@ fn bundle_selection_input_uses_open_menu_mapping_and_invalid_clears() {
 fn auth_gate_competing_claimants_cannot_read_or_replace_saved_player() {
     let (mut state, entity) = fixture(false);
     let uuid = uuid::Uuid::from_u128(1);
-    state
-        .players
-        .get_mut(&entity)
-        .unwrap()
-        .vitals
-        .experience
-        .level = 37;
+    let player = state.players.get_mut(&entity).unwrap();
+    player.vitals.experience.level = 37;
+    player.inventory.slots.swap(0, 4);
+    player.select_slot(4);
     let record = crate::core::player_record_for(&state, entity, 1).unwrap();
     apply(
         &mut state,
@@ -332,10 +329,28 @@ fn auth_gate_competing_claimants_cannot_read_or_replace_saved_player() {
         );
         assert_eq!(state.players[&pending].vitals.experience.level, 0);
         assert!(crate::core::player_record_for(&state, pending, 2).is_none());
+        assert!(state.outbox[&connection].iter().any(|change| matches!(
+            change,
+            PlayerChange::Joined {
+                selected_slot: 0,
+                ..
+            }
+        )));
     }
     assert_eq!(state.offline_players[&uuid].inventory, record.inventory);
-    unlock_session(&mut state, ConnectionId(2));
-    let winner = state.connections.entity_of(ConnectionId(2)).unwrap();
+    let authenticated = ConnectionId(2);
+    state.outbox.get_mut(&authenticated).unwrap().clear();
+    unlock_session(&mut state, authenticated);
+    let changes = &state.outbox[&authenticated];
+    let inventory = changes
+        .iter()
+        .position(|change| matches!(change, PlayerChange::MenuContents { window: 0, .. }))
+        .expect("restored player inventory");
+    assert!(
+        changes[..inventory].contains(&PlayerChange::HeldSlot { slot: 4 }),
+        "the saved selection must be sent before its restored inventory"
+    );
+    let winner = state.connections.entity_of(authenticated).unwrap();
     assert!(!state.session_locked(ConnectionId(2)));
     assert_eq!(state.players[&winner].inventory.slots, record.inventory);
     assert_eq!(state.players[&winner].vitals.experience.level, 37);
@@ -656,7 +671,8 @@ fn auth_gate_config_off_and_unlock_restore_inventory_and_movement_inputs() {
             }],
         );
         assert!(!intents.is_empty(), "dig resumes after login");
-        let (intents, _) = apply(
+        let stock = state.players[&entity].inventory.slots[0].count;
+        crate::tick::run_tick(
             &mut state,
             &[PlayerInput::UseItemOn {
                 connection: SESSION,
@@ -667,7 +683,12 @@ fn auth_gate_config_off_and_unlock_restore_inventory_and_movement_inputs() {
                 sequence: 2,
             }],
         );
-        assert!(!intents.is_empty(), "placement resumes after login");
+        assert_eq!(
+            state.world.block_at(block.x, block.y + 1, block.z),
+            Some(state.registry.states.dirt),
+            "placement resumes after login"
+        );
+        assert_eq!(state.players[&entity].inventory.slots[0].count, stock - 1);
         let mob_type = state
             .registry
             .entity_types

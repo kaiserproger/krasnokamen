@@ -1,5 +1,6 @@
 use super::*;
-use crate::boundary::{ChangeSet, EntityEvent};
+use crate::boundary::EntityEvent;
+use crate::fluids::{Fluid, hydro};
 use mc_data::{Identifier, ItemStack};
 
 fn item_id(state: &TickState, name: &str) -> u32 {
@@ -15,6 +16,9 @@ fn fixture(level: Option<u8>, count: i32) -> (TickState, EntityId, BlockPos) {
     let block = level.map_or(state.registry.states.air, |level| {
         state.registry.states.water_levels[level as usize]
     });
+    state
+        .world
+        .set_block(pos.x, Y - 1, pos.z, state.registry.states.stone);
     place(&mut state, pos, block);
     let slot = state.entities.slot_of(actor).unwrap();
     state.entities.set_pos(
@@ -82,13 +86,15 @@ fn named(state: &TickState, name: &str, level: u8) -> u32 {
 }
 
 #[test]
-fn bottle_use_item_source_fills_water_potion_without_draining_and_publishes_authority() {
+fn bottle_use_item_source_pays_one_third_and_publishes_authority() {
     let (mut state, actor, pos) = fixture(Some(0), 1);
-    let source = state.registry.states.water;
     let (out, reliable, _) = run_tick(&mut state, &[use_item(Hand::Main, 90.0)]);
     assert!(water(&state.players[&actor].inventory.slots[0], &state));
     assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
-    assert_eq!(state.world.block_at(pos.x, pos.y, pos.z), Some(source));
+    assert_eq!(hydro::free(&state, pos, Fluid::Water), Some(32_000));
+    assert!(out.changes.blocks.iter().any(|edit| {
+        edit.position == pos && edit.state == state.registry.states.water_levels[3]
+    }));
     assert!(
         reliable
             .iter()
@@ -110,10 +116,11 @@ fn bottle_use_item_source_fills_water_potion_without_draining_and_publishes_auth
 }
 
 #[test]
-fn bottle_use_item_air_flowing_lava_and_blocked_source_do_not_consume() {
+fn bottle_use_item_air_falling_lava_and_blocked_source_do_not_consume() {
     for (level, lava, blocked) in [
         (None, false, false),
-        (Some(1), false, false),
+        (Some(8), false, false),
+        (Some(6), false, false),
         (None, true, false),
         (Some(0), false, true),
     ] {
@@ -316,15 +323,8 @@ fn source_water_filling_consumes_only_unreserved_bottles() {
         "glass_bottle",
         1,
     );
-    let mut changes = ChangeSet::default();
-    assert!(crate::bottles::use_item(
-        &mut state,
-        actor,
-        Hand::Main,
-        0.0,
-        90.0,
-        &mut changes
-    ));
+    run_tick(&mut state, &[use_item(Hand::Main, 90.0)]);
+    assert_eq!(hydro::free(&state, pos, Fluid::Water), Some(32_000));
     assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
     assert!(
         state.players[&actor]
@@ -334,22 +334,22 @@ fn source_water_filling_consumes_only_unreserved_bottles() {
             .any(|stack| water(stack, &state))
     );
     let before = state.players[&actor].inventory.slots.clone();
-    let mut refused = ChangeSet::default();
-    assert!(crate::bottles::use_item(
-        &mut state,
-        actor,
-        Hand::Main,
-        0.0,
-        90.0,
-        &mut refused
-    ));
+    let (refused, updates, _) = run_tick(&mut state, &[use_item(Hand::Main, 90.0)]);
     assert_eq!(state.players[&actor].inventory.slots, before);
-    assert!(refused.entity_events.is_empty());
-    assert!(refused.entities_spawned.is_empty());
-    assert_eq!(
-        state.world.block_at(pos.x, pos.y, pos.z),
-        Some(state.registry.states.water)
+    assert!(
+        !refused
+            .changes
+            .entity_events
+            .iter()
+            .any(|event| matches!(event, EntityEvent::Bottle { .. }))
     );
+    assert!(refused.changes.entities_spawned.is_empty());
+    assert!(
+        updates
+            .iter()
+            .any(|(_, changes)| changes.contains(&state.players[&actor].inventory_contents()))
+    );
+    assert_eq!(hydro::free(&state, pos, Fluid::Water), Some(32_000));
 }
 
 #[test]
@@ -370,18 +370,22 @@ fn cauldron_exchange_floor_refusal_preserves_both_physical_owners() {
             1,
         );
         let before = state.players[&actor].inventory.slots.clone();
-        let mut refused = ChangeSet::default();
-        assert!(crate::bottles::use_on(
-            &mut state,
-            actor,
-            Hand::Main,
-            pos,
-            &mut refused
-        ));
+        let (refused, updates, _) = run_tick(&mut state, &[click(pos)]);
+        assert!(
+            updates
+                .iter()
+                .any(|(_, changes)| changes.contains(&state.players[&actor].inventory_contents()))
+        );
         assert_eq!(state.players[&actor].inventory.slots, before);
         assert_eq!(state.world.block_at(pos.x, pos.y, pos.z), Some(cauldron));
-        assert!(refused.entity_events.is_empty());
-        assert!(refused.entities_spawned.is_empty());
+        assert!(
+            !refused
+                .changes
+                .entity_events
+                .iter()
+                .any(|event| matches!(event, EntityEvent::Bottle { .. }))
+        );
+        assert!(refused.changes.entities_spawned.is_empty());
         crate::plugin_inventories::invalidate_player(&mut state, actor);
     }
 }

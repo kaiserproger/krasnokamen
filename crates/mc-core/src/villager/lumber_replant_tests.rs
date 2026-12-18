@@ -17,6 +17,56 @@ fn replant_settled(state: &mut TickState, changes: &mut ChangeSet, worker: &mut 
 }
 
 #[test]
+fn sowing_waits_for_a_receiver_inside_the_camp_before_spending_a_sapling() {
+    use crate::fluids::{Fluid, hydro};
+    let (mut state, _, mut worker) =
+        crate::villager::mining_tests::fixture(buildings::BuildingKind::LumberCamp);
+    open_plan(&mut state);
+    let zone = ScriptWorldBounds::new([2, 200, 2], [3, 201, 2]).unwrap();
+    let root = BlockPos { x: 2, y: 201, z: 2 };
+    let east = BlockPos { x: 3, ..root };
+    let dirt = block(&state, "minecraft:dirt", &[]);
+    state.world.set_block(2, 200, 2, dirt);
+    state
+        .world
+        .set_block(3, 201, 2, state.registry.states.stone);
+    let item = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:oak_sapling").unwrap())
+        .unwrap();
+    worker.inventory[0] = Some(ItemStack::new(item, 1));
+    let mut changes = ChangeSet::default();
+    hydro::write(&mut state, root, Fluid::Water, 5999, &mut Vec::new());
+    crate::settlements::construction::tests::fresh_site_budget(&mut state);
+    plant_zone(&mut state, &mut changes, &mut worker, zone);
+    assert!(changes.blocks.is_empty());
+    assert_eq!(worker.inventory[0].as_ref().unwrap().count, 1);
+    assert_eq!(hydro::free(&state, root, Fluid::Water), Some(5999));
+    state.world.set_block(3, 201, 2, state.registry.states.air);
+    hydro::write(&mut state, east, Fluid::Water, 1, &mut Vec::new());
+    for _ in 0..32 {
+        crate::settlements::construction::tests::fresh_site_budget(&mut state);
+        plant_zone(&mut state, &mut changes, &mut worker, zone);
+        if worker.inventory[0].is_none() {
+            break;
+        }
+    }
+    assert!(worker.inventory[0].is_none());
+    assert_eq!(
+        state.world.block_at(2, 201, 2),
+        Some(block(&state, "minecraft:oak_sapling", &[]))
+    );
+    assert_eq!(state.world.hydro.cells.get(root), None);
+    assert_eq!(hydro::free(&state, east, Fluid::Water), Some(hydro::LAYER));
+    assert!(
+        changes.blocks.iter().any(
+            |edit| edit.position == east && edit.state == state.registry.states.water_levels[7]
+        )
+    );
+}
+
+#[test]
 fn replanting_respects_the_future_crown_around_an_active_house() {
     for (dx, dz, planted) in [
         (-1, 2, false),

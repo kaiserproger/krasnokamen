@@ -93,7 +93,7 @@ impl GridMemo {
 }
 
 struct ChunkMemo {
-    corners: GridMemo,
+    corners: Option<GridMemo>,
     flat: GridMemo,
 }
 
@@ -198,9 +198,17 @@ impl<'a> DensitySampler<'a> {
             (runtime.min_y + runtime.height - 1).div_euclid(height) + 1,
             max_z.div_euclid(width) + 1,
         ];
+        let mut sampler = Self::for_lattice(runtime, min, max);
+        sampler.chunk.as_mut().unwrap().corners = Some(GridMemo::new(runtime, min, max, false));
+        sampler
+    }
+
+    /// Lattice mode reads flat fields, but never enters interpolation.
+    fn for_lattice(runtime: &'a DensityRuntime, min: [i32; 3], max: [i32; 3]) -> Self {
+        let width = runtime.cell_width;
         let mut sampler = Self::new(runtime);
         sampler.chunk = Some(ChunkMemo {
-            corners: GridMemo::new(runtime, min, max, false),
+            corners: None,
             flat: GridMemo::new(
                 runtime,
                 [
@@ -325,7 +333,7 @@ impl Cache for DensitySampler<'_> {
     }
     #[inline]
     fn corner(&self, id: Id, position: Position) -> Option<f32> {
-        self.chunk.as_ref()?.corners.get(
+        self.chunk.as_ref()?.corners.as_ref()?.get(
             id,
             [
                 position.x.div_euclid(self.runtime.cell_width),
@@ -336,8 +344,8 @@ impl Cache for DensitySampler<'_> {
     }
     #[inline]
     fn put_corner(&mut self, id: Id, position: Position, value: f32) {
-        if let Some(chunk) = &mut self.chunk {
-            chunk.corners.put(
+        if let Some(corners) = self.chunk.as_mut().and_then(|chunk| chunk.corners.as_mut()) {
+            corners.put(
                 id,
                 [
                     position.x.div_euclid(self.runtime.cell_width),

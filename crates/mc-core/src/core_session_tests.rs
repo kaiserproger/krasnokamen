@@ -201,6 +201,33 @@ fn session_drop_preserves_new_same_uuid_owner() {
 }
 
 #[test]
+fn smallest_configured_queue_accepts_a_complete_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = CoreConfig::new(dir.path().join("world"), 42);
+    config.vanilla_data_dir =
+        Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"));
+    config.input_queue_cap = 4;
+    config.view_distance = 2;
+    config.simulation_distance = 0;
+    let core = Core::open(config).unwrap();
+    let session = core
+        .join_session(
+            ConnectionId(1),
+            uuid::Uuid::from_u128(1),
+            "SmallQueue".into(),
+            0,
+            ClientSettings {
+                view_distance: 2,
+                locale: "en_us".into(),
+                chat_visibility: ChatVisibility::Full,
+            },
+        )
+        .expect("a fresh server must have credit for the first session including Leave");
+    drop(session);
+    core.shutdown();
+}
+
+#[test]
 fn session_drop_allows_immediate_rejoin_with_saved_inventory() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = CoreConfig::new(dir.path().join("world"), 42);

@@ -21,6 +21,7 @@ fn motion_owned(body: &Body, row: &ColdRow) -> bool {
         && row.falling.is_none()
         && row.tnt.is_none()
         && row.entity_life.vehicle.is_none()
+        && !row.appearance.wagon_passenger
         && !row
             .villager
             .as_ref()

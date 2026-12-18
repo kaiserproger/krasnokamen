@@ -129,6 +129,15 @@ pub(super) fn write_manifest(
     store: &NativeStore,
     manifest: &CheckpointManifest,
 ) -> Result<(), CoreError> {
+    write_manifest_with_fluids(config, store, manifest, None)
+}
+
+pub(super) fn write_manifest_with_fluids(
+    config: &CoreConfig,
+    store: &NativeStore,
+    manifest: &CheckpointManifest,
+    overworld: Option<&mc_core::fluids::FluidTicksImage>,
+) -> Result<(), CoreError> {
     let registry = CoreRegistry::load(config.vanilla_data_dir.as_deref())?;
     let mut image = store.read_checkpoint().map_err(storage)?;
     let mut manifest = manifest.clone();
@@ -149,6 +158,30 @@ pub(super) fn write_manifest(
     for child in manifest.dimensions.values_mut() {
         child.tick = manifest.tick;
         child.domain_versions = domain_versions();
+    }
+    for dimension in Dimension::ALL {
+        let owner = if dimension == Dimension::Overworld {
+            &mut manifest
+        } else {
+            manifest.dimensions.get_mut(&dimension).unwrap().as_mut()
+        };
+        let prior;
+        let queue = if let Some(queue) = overworld.filter(|_| dimension == Dimension::Overworld) {
+            queue
+        } else if owner.tick != image.tick && owner.fluid_ticks != Default::default() {
+            prior = mc_core::fluids::FluidTicksImage::load(
+                owner.fluid_ticks,
+                dimension,
+                image.tick,
+                &image.globals,
+            )?;
+            &prior
+        } else {
+            continue;
+        };
+        let prefix = format!("fluid_ticks/{}/", dimension.name());
+        image.globals.retain(|key, _| !key.starts_with(&prefix));
+        owner.fluid_ticks = queue.store(dimension, owner.tick, 0, &mut image.globals)?;
     }
     for global in image.globals.values_mut() {
         global.captured_tick = manifest.tick;

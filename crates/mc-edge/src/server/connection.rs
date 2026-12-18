@@ -1,6 +1,27 @@
 //! Per-connection lifecycle: accept, login/config/play handling, play writer.
 
 use super::*;
+use crate::connection::{Connection, Stopping};
+use mc_protocol::packets::configuration::ConfigurationDisconnect;
+use mc_protocol::packets::login::LoginDisconnect;
+use mc_protocol::packets::play::PlayDisconnect;
+
+fn shutdown_reason() -> serde_json::Value {
+    serde_json::json!({"translate":"multiplayer.disconnect.server_shutdown"})
+}
+
+fn shutdown_packet() -> anyhow::Result<PlayDisconnect> {
+    Ok(PlayDisconnect {
+        reason_nbt: EdgeServer::disconnect_component(&shutdown_reason())?,
+    })
+}
+
+async fn stop_configuration(conn: &mut Connection) -> anyhow::Result<()> {
+    conn.send_packet(&ConfigurationDisconnect {
+        reason_nbt: EdgeServer::disconnect_component(&shutdown_reason())?,
+    })
+    .await
+}
 
 impl EdgeServer {
     /// Queue handles for one Play connection, paced by
@@ -149,6 +170,92 @@ impl Drop for PrePlayPermit<'_> {
     }
 }
 
+fn pre_play_permit<'a>(
+    stream: &TcpStream,
+    server: &'a EdgeServer,
+) -> anyhow::Result<Option<PrePlayPermit<'a>>> {
+    if server.velocity.is_some() {
+        return Ok(None);
+    }
+    let ip = stream.peer_addr()?.ip();
+    if !server.pre_play_addresses.admit(ip) {
+        warn!(%ip, "too many simultaneous pre-play connections from this address");
+        anyhow::bail!("Too many simultaneous pre-play connections from this address");
+    }
+    Ok(Some(PrePlayPermit {
+        limiter: &server.pre_play_addresses,
+        ip,
+    }))
+}
+
+async fn login_handshake(
+    conn: &mut Connection,
+    server: &EdgeServer,
+    peer: &str,
+    id: ConnectionId,
+) -> anyhow::Result<Option<crate::handshake::HandshakeOutcome>> {
+    let Some(handshake) = crate::handshake::read_handshake(
+        conn,
+        server.cfg.server.accepts_transfers,
+        Some(&server.protocols),
+    )
+    .await
+    .inspect_err(|error| {
+        warn!(%peer, connection = id.0, stage = "handshake", %error, "connection closed");
+    })?
+    else {
+        warn!(%peer, connection = id.0, stage = "handshake", "handshake refused (disconnect packet sent); connection closed");
+        return Ok(None);
+    };
+    if handshake.next == crate::handshake::NextState::Status {
+        crate::status::handle_status(
+            conn,
+            &server.cfg.server.motd,
+            server.cfg.server.max_players,
+            server.connections.len(),
+            handshake.status_version,
+        )
+        .await
+        .inspect_err(|error| {
+            warn!(%peer, connection = id.0, stage = "status", %error, "connection closed");
+        })?;
+        return Ok(None);
+    }
+    Ok(Some(handshake))
+}
+
+/// Connections accepted during startup or the final checkpoint never enter
+/// authentication, configuration or gameplay. Preserve Status, protocol and
+/// transfer checks, both address limits and the shared pre-play budget.
+pub(super) async fn handle_transition(
+    stream: TcpStream,
+    server: Arc<EdgeServer>,
+    _slot: pre_play_limit::PrePlaySlot,
+) -> anyhow::Result<()> {
+    let permit = pre_play_permit(&stream, &server)?;
+    let peer = stream.peer_addr()?.to_string();
+    let mut conn = Connection::new(stream);
+    let id = server.connections.alloc_id();
+    let login = tokio::time::timeout(
+        crate::connection::PRE_PLAY_TOTAL_TIMEOUT,
+        login_handshake(&mut conn, &server, &peer, id),
+    )
+    .await??;
+    if login.is_some() {
+        let reason = if *server.stop.borrow() {
+            shutdown_reason()
+        } else {
+            serde_json::json!({"text":"Server is still starting"})
+        };
+        conn.send_packet(&LoginDisconnect {
+            reason_json: reason.to_string(),
+        })
+        .await?;
+    }
+    drop(permit);
+    Ok(())
+}
+
 /// Per-connection pipeline. Status connections return after the ping;
 /// Play connections run until disconnect or overflow. `pre_play` is the
 /// server-wide slot taken by the accept loop and released at the Play handoff.
@@ -191,58 +298,15 @@ async fn run_connection(
     lifecycle: &mut ConnectionLifecycle<'_>,
     pre_play_slot: crate::server::pre_play_limit::PrePlaySlot,
 ) -> anyhow::Result<()> {
-    let permit = if server.velocity.is_none() {
-        let ip = stream.peer_addr()?.ip();
-        if !server.pre_play_addresses.admit(ip) {
-            warn!(%ip, "too many simultaneous pre-play connections from this address");
-            anyhow::bail!("Too many simultaneous pre-play connections from this address");
-        }
-        Some(PrePlayPermit {
-            limiter: &server.pre_play_addresses,
-            ip,
-        })
-    } else {
-        None
-    };
-    let mut conn = crate::connection::Connection::new(stream);
+    let permit = pre_play_permit(&stream, &server)?;
+    let mut conn = Connection::new(stream);
     let pre_play = async {
-        // --- Handshake: route to status or login. Every `?` below logs the
-        // --- peer + stage + reason first: a silent TCP close is undebuggable.
-        let Some(handshake) = (match crate::handshake::read_handshake(
-            &mut conn,
-            server.cfg.server.accepts_transfers,
-            Some(&server.protocols),
-        )
-        .await
-        {
-            Ok(next) => next,
-            Err(error) => {
-                warn!(%peer, connection = id.0, stage = "handshake", %error, "connection closed");
-                return Err(error);
-            }
-        }) else {
-            warn!(%peer, connection = id.0, stage = "handshake", "handshake refused (disconnect packet sent); connection closed");
+        let Some(handshake) = login_handshake(&mut conn, &server, &peer, id).await? else {
             return Ok(None);
         };
-        let next_state = handshake.next;
-        if next_state == crate::handshake::NextState::Status {
-            let motd = server.cfg.server.motd.clone();
-            let max = server.cfg.server.max_players;
-            let online = server.connections.len();
-            if let Err(error) = crate::status::handle_status(
-                &mut conn,
-                &motd,
-                max,
-                online,
-                handshake.status_version,
-            )
-            .await
-            {
-                warn!(%peer, connection = id.0, stage = "status", %error, "connection closed");
-                return Err(error);
-            }
-            return Ok(None);
-        }
+        // A valid Login handshake is the first point at which a Minecraft
+        // Disconnect has a defined codec. Keep this watch through Play.
+        conn.watch_stop(server.stop.subscribe());
 
         // --- Login (offline, or online verification when configured). ---
         let peer_ip = stream_peer_ip(&peer);
@@ -255,18 +319,22 @@ async fn run_connection(
             },
             server.online_authentication.as_ref(),
             peer_ip,
-            |uuid, ip| {
-                if *server.stop.borrow() {
-                    return Some(
-                        serde_json::json!({"translate":"multiplayer.disconnect.server_shutdown"}),
-                    );
-                }
-                server.admin.admission(uuid, ip, false)
-            },
+            |uuid, ip| server.admin.admission(uuid, ip, false),
         )
         .await
         {
             Ok(outcome) => outcome,
+            Err(error) if error.is::<Stopping>() => {
+                if conn.finish_stop() {
+                    stop_configuration(&mut conn).await?;
+                } else {
+                    conn.send_packet(&LoginDisconnect {
+                        reason_json: shutdown_reason().to_string(),
+                    })
+                    .await?;
+                }
+                return Ok(None);
+            }
             Err(error) => {
                 warn!(%peer, connection = id.0, stage = "login", %error, "connection closed");
                 return Err(error);
@@ -295,6 +363,10 @@ async fn run_connection(
         return Ok(());
     };
 
+    if *server.stop.borrow() {
+        conn.finish_stop();
+        return stop_configuration(&mut conn).await;
+    }
     // Vanilla `verifyLoginAndFinishConnectionSetup` runs `canPlayerLogin` (server full) before
     // `disconnectAllPlayersWithProfile`: a full server refuses a same-profile login and the
     // session in Play is not kicked.
@@ -352,6 +424,13 @@ async fn run_connection(
     .await
     {
         Ok(outcome) => outcome,
+        Err(error) if error.is::<Stopping>() => {
+            return if conn.finish_stop() {
+                conn.send_packet(&shutdown_packet()?).await
+            } else {
+                stop_configuration(&mut conn).await
+            };
+        }
         Err(error) => {
             warn!(%peer, connection = id.0, stage = "configuration", name = %outcome.name, %error, "connection closed");
             return Err(error);
@@ -401,14 +480,26 @@ async fn run_connection(
         .remote_address
         .or(stream_peer_ip(&peer))
         .ok_or_else(|| anyhow::anyhow!("cannot admit player {peer}: remote IP unavailable"))?;
-    lifecycle.native = Some(admit_native_session(
-        &server, id, outcome.uuid, outcome.name.clone(), outcome.properties, ip,
+    // The pump may already plan this connection's first snapshot during Join.
+    conn.publish_item_models(id);
+    let admission = admit_native_session(
+        &server,
+        id,
+        outcome.uuid,
+        outcome.name.clone(),
+        outcome.properties,
+        ip,
         mc_core::boundary::ClientSettings {
             view_distance: view_distance as u8,
             locale: config_outcome.client_language.clone(),
             chat_visibility: config_outcome.client_chat_visibility,
         },
-    ).await.inspect_err(|error| {
+    );
+    let Ok(admitted) = conn.while_running(admission).await else {
+        conn.finish_stop();
+        return conn.send_packet(&shutdown_packet()?).await;
+    };
+    lifecycle.native = Some(admitted.inspect_err(|error| {
         warn!(%peer, connection = id.0, stage = "join-submit", name = %outcome.name, %error, "native session refused; connection closed");
     })?);
 
@@ -419,19 +510,25 @@ async fn run_connection(
         position: spawn,
         rotation,
         game_mode,
+        selected_slot,
         dimension,
-    } = match wait_for_join(
-        &server,
-        id,
-        recorder,
-        config_outcome.client_view_distance,
-        &config_outcome.client_language,
-        config_outcome.client_chat_visibility,
-    )
-    .await
+    } = match conn
+        .while_running(wait_for_join(
+            &server,
+            id,
+            recorder,
+            config_outcome.client_view_distance,
+            &config_outcome.client_language,
+            config_outcome.client_chat_visibility,
+        ))
+        .await
     {
-        Ok(joined) => joined,
-        Err(error) => {
+        Ok(Ok(joined)) => joined,
+        Err(_) => {
+            conn.finish_stop();
+            return conn.send_packet(&shutdown_packet()?).await;
+        }
+        Ok(Err(error)) => {
             warn!(%peer, connection = id.0, stage = "join-wait", name = %outcome.name, %error, "connection closed");
             // Vanilla `handleConfigurationFinished` has already switched its outbound
             // protocol to Play when it refuses a duplicate login, so the refusal is a Play
@@ -446,13 +543,6 @@ async fn run_connection(
         }
     };
 
-    if config_outcome.loader_session.is_none() {
-        // A client without the Loader cannot resolve plugin item models: it sees
-        // the carrier item instead of the vanilla missing-model cube.
-        crate::vanilla_items::mark(id);
-        conn.show_vanilla_item_models();
-    }
-
     if config_outcome.loader_session.is_some() {
         // The input follows Join on the same reliable authority queue. It is
         // never inferred from declared bundles or a client-provided brand.
@@ -465,7 +555,6 @@ async fn run_connection(
 
     // --- Join burst (compressed from here on). ---
     let simulation_distance = i32::from(server.cfg.server.simulation_distance);
-    let latest = latest_output(&server);
     let burst_op_level = if server.hub.session_locked(id) {
         0
     } else {
@@ -481,7 +570,6 @@ async fn run_connection(
     if let Err(error) = crate::play::send_join_burst(crate::play::JoinBurst {
         conn: &mut conn,
         data: &server.data,
-        out: &latest,
         viewer_entity: entity,
         dimension,
         pos: spawn,
@@ -489,6 +577,7 @@ async fn run_connection(
         view_distance,
         simulation_distance,
         game_mode,
+        selected_slot,
         recipes: &recipes,
         op_level: burst_op_level,
         plugin_commands: server.hub.plugin_commands(),
@@ -496,43 +585,28 @@ async fn run_connection(
     })
     .await
     {
+        if error.is::<Stopping>() {
+            conn.finish_stop();
+            return conn.send_packet(&shutdown_packet()?).await;
+        }
         warn!(%peer, connection = id.0, stage = "join-burst", name = %outcome.name, %error, "connection closed");
         return Err(error);
     }
 
-    // --- Register outbound queues; then replay the stashed pre-join burst:
-    // --- the pump may have drained the Join tick before registration, in
-    // --- which case `route_outbox` stashed the whole ordered reliable list
-    // --- (Joined + menus/health/experience/...) for this connection.
-    // --- Replay it in order through the same `plan_player_changes` mapping
-    // --- so a rejoining player gets the authoritative inventory/XP sync.
+    // The pump replays this connection's stashed changes on the same viewer
+    // that will plan its first world snapshot.
     let (reliable_tx, reliable_rx) =
         mpsc::channel::<bytes::Bytes>(crate::fanout::RELIABLE_QUEUE_BOUND);
     let (world_tx, world_rx) = world_queue_for(&server.cfg.recorder, recorder);
-    let operator_guard = server.operator_updates.lock().await;
-    let stashed = server.connections.register(
-        id,
-        server.connection_handles(reliable_tx, world_tx),
-        || server.hub.published_knockback_count(id),
-    )?;
-    if !stashed.is_empty() {
-        // Adopt the Joined entity id if stashed (matches the pump path).
-        let joined_entity = stashed.iter().find_map(|change| match change {
-            mc_core::boundary::PlayerChange::Joined { entity, .. } => Some(*entity),
-            _ => None,
-        });
-        let mut replay_viewer = configured_viewer(
-            &server,
-            id,
-            joined_entity.unwrap_or(entity),
-            spawn,
-            dimension,
-        );
-        if let Err(error) = replay_join_tail(&server.connections, id, stashed, &mut replay_viewer) {
-            warn!(%peer, connection = id.0, stage = "join-replay", name = %outcome.name, %error, "stashed join burst failed; connection closed");
-            return Ok(());
-        }
-    }
+    let Ok(operator_guard) = conn.while_running(server.operator_updates.lock()).await else {
+        conn.finish_stop();
+        return conn.send_packet(&shutdown_packet()?).await;
+    };
+    server
+        .connections
+        .register(id, server.connection_handles(reliable_tx, world_tx), || {
+            server.hub.published_knockback_count(id)
+        })?;
     server.connections.set_name(id, outcome.name.clone());
     refresh_join_permission_tree(&server, id, burst_op_level)?;
     drop(operator_guard);
@@ -543,12 +617,6 @@ async fn run_connection(
         id,
         mc_core::settlements::welcome(Some(&config_outcome.client_language)),
     )?;
-    if *server.stop.borrow() {
-        server.kick(
-            id,
-            serde_json::json!({"translate":"multiplayer.disconnect.server_shutdown"}),
-        )?;
-    }
     // Far-terrain LOD: only the negotiated native client is told about it and
     // may ask for tiles (`[lod]`).
     let native_client = config_outcome
@@ -690,164 +758,175 @@ async fn run_connection(
                         break 'play_loop "read-frame";
                     }
                 };
-                if !admitted && !packet_limiter.allow(frame.id) {
-                    warn!(%peer, connection = id.0, stage = "play-rate-limit", name = %outcome.name, packet = frame.id, "play packet rate limit exceeded");
+                if !admitted && !packet_limiter.allow(&frame) {
+                    let packet = match &frame {
+                        Serverbound::Frame(frame) => Some(frame.id),
+                        Serverbound::LegacySwing(_) => None,
+                    };
+                    warn!(%peer, connection = id.0, stage = "play-rate-limit", name = %outcome.name, ?packet, "play packet rate limit exceeded");
                     if let Err(error) = server.kick(id, serde_json::json!({"text":"Too many packets of this type"})) {
                         warn!(%peer, connection = id.0, %error, "rate-limit kick undeliverable; connection closed");
                         break 'play_loop "rate-limit-kick";
                     }
                     continue;
                 }
-                if frame.id == mc_protocol::packets::play::ServerboundKeepAlive::ID {
-                    if let Err(stage) = forward_keepalive(&frame.body, &keepalive_tx) {
-                        break 'play_loop stage;
+                match frame {
+                    Serverbound::LegacySwing(hand) => {
+                        inputs.push(PlayerInput::LegacySwing { connection: id, hand });
                     }
-                    continue;
-                }
-                match server.handle_edge_frame(id, frame.id, &frame.body).await {
-                    Ok(true) => continue,
-                    Ok(false) => {}
-                    Err(error) => {
-                        warn!(%error, connection = id.0, "edge command decode/delivery failed");
-                        break 'play_loop "edge-command-error";
-                    }
-                }
-                if let Some(voice) = &voice
-                    && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
-                {
-                    match crate::voice_service::payload(&frame.body) {
-                        Ok(Some(payload)) => {
-                            voice.receive(&payload);
-                            continue;
-                        }
-                        Ok(None) => {}
-                        Err(error) => {
-                            warn!(%error, connection = id.0, "voice packet malformed");
-                            break 'play_loop "voice-decode";
-                        }
-                    }
-                }
-                if let Some(svc) = &svc
-                    && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
-                    && let Some((channel, payload)) = crate::svc_service::payload(&frame.body)
-                {
-                    svc.receive(&channel, &payload);
-                    continue;
-                }
-                if let Some(screen) = &screen
-                    && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
-                {
-                    match crate::screen_service::payload(&frame.body) {
-                        Ok(Some(payload)) => {
-                            screen.receive(&payload);
-                            continue;
-                        }
-                        Ok(None) => {}
-                        Err(error) => {
-                            warn!(%error, connection = id.0, "screen packet malformed");
-                            break 'play_loop "screen-decode";
-                        }
-                    }
-                }
-                if let Some(computer) = &computer
-                    && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
-                {
-                    match crate::computer::payload(&frame.body) {
-                        Ok(Some(payload)) => {
-                            if let Err(error) = computer.receive(&payload) {
-                                warn!(%error, connection = id.0, "computer input refused");
-                                break 'play_loop "computer-input";
+                    Serverbound::Frame(frame) => {
+                        if frame.id == mc_protocol::packets::play::ServerboundKeepAlive::ID {
+                            if let Err(stage) = forward_keepalive(&frame.body, &keepalive_tx) {
+                                break 'play_loop stage;
                             }
                             continue;
                         }
-                        Ok(None) => {}
-                        Err(error) => {
-                            warn!(%error, connection = id.0, "computer packet malformed");
-                            break 'play_loop "computer-decode";
+                        match server.handle_edge_frame(id, frame.id, &frame.body).await {
+                            Ok(true) => continue,
+                            Ok(false) => {}
+                            Err(error) => {
+                                warn!(%error, connection = id.0, "edge command decode/delivery failed");
+                                break 'play_loop "edge-command-error";
+                            }
+                        }
+                        if let Some(voice) = &voice
+                            && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
+                        {
+                            match crate::voice_service::payload(&frame.body) {
+                                Ok(Some(payload)) => {
+                                    voice.receive(&payload);
+                                    continue;
+                                }
+                                Ok(None) => {}
+                                Err(error) => {
+                                    warn!(%error, connection = id.0, "voice packet malformed");
+                                    break 'play_loop "voice-decode";
+                                }
+                            }
+                        }
+                        if let Some(svc) = &svc
+                            && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
+                            && let Some((channel, payload)) = crate::svc_service::payload(&frame.body)
+                        {
+                            svc.receive(&channel, &payload);
+                            continue;
+                        }
+                        if let Some(screen) = &screen
+                            && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
+                        {
+                            match crate::screen_service::payload(&frame.body) {
+                                Ok(Some(payload)) => {
+                                    screen.receive(&payload);
+                                    continue;
+                                }
+                                Ok(None) => {}
+                                Err(error) => {
+                                    warn!(%error, connection = id.0, "screen packet malformed");
+                                    break 'play_loop "screen-decode";
+                                }
+                            }
+                        }
+                        if let Some(computer) = &computer
+                            && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
+                        {
+                            match crate::computer::payload(&frame.body) {
+                                Ok(Some(payload)) => {
+                                    if let Err(error) = computer.receive(&payload) {
+                                        warn!(%error, connection = id.0, "computer input refused");
+                                        break 'play_loop "computer-input";
+                                    }
+                                    continue;
+                                }
+                                Ok(None) => {}
+                                Err(error) => {
+                                    warn!(%error, connection = id.0, "computer packet malformed");
+                                    break 'play_loop "computer-decode";
+                                }
+                            }
+                        }
+                        if server.cfg.horizon_lod.enabled
+                            && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
+                            && let Some(payload) = crate::horizon_lod::payload(&frame.body)
+                        {
+                            let horizon = horizon_lod.get_or_insert_with(|| {
+                                crate::horizon_lod::Connection::new(
+                                    spawn,
+                                    entity,
+                                    server.hub.subscribe(),
+                                    dimension == mc_core::dimensions::Dimension::Overworld,
+                                )
+                            });
+                            horizon.request(&server, id, &payload);
+                            continue;
+                        }
+                        if let Some(dh) = &dh
+                            && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
+                            && let Some(payload) = crate::dh::payload(&frame.body)
+                        {
+                            dh.receive(payload);
+                            continue;
+                        }
+                        if let Some(lod) = &mut lod
+                            && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
+                            && let Some(payload) = crate::lod::request_payload(&frame.body)
+                        {
+                            if let Err(error) = lod.request(&server, id, &payload) {
+                                warn!(%peer, connection = id.0, stage = "lod-request", name = %outcome.name, %error, "connection closed");
+                                break 'play_loop "lod-request-decode";
+                            }
+                            continue;
+                        }
+                        // A Loader view request is admitted only from the connection
+                        // that completed Configuration negotiation. It bypasses the
+                        // generic decoder so the same custom payload is never decoded
+                        // twice, while other Loader action-channel messages remain
+                        // intentionally inert until their native authorities land.
+                        let handled_loader = if config_outcome.loader_session.is_some()
+                            && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
+                        {
+                            match loader_view_ingress(
+                                server
+                                    .loader_manifest
+                                    .as_ref()
+                                    .expect("negotiated Loader session retains its manifest"),
+                                id,
+                                &frame.body,
+                            ) {
+                                Ok(LoaderViewIngress::NotLoader) => false,
+                                Ok(LoaderViewIngress::Discard) => true,
+                                Ok(LoaderViewIngress::Request(input)) => {
+                                    inputs.push(input);
+                                    true
+                                }
+                                Err(error) => {
+                                    warn!(%peer, connection = id.0, stage = "loader-view-decode", name = %outcome.name, %error, "connection closed");
+                                    break 'play_loop "loader-view-decode";
+                                }
+                            }
+                        } else {
+                            false
+                        };
+                        if !handled_loader
+                            && let Err(reason) = crate::decode::decode_play_frame(
+                                id,
+                                frame.id,
+                                &frame.body,
+                                &mut decode_state,
+                                &mut inputs,
+                            )
+                        {
+                            warn!(%peer, connection = id.0, stage = "play-decode", name = %outcome.name, frame = frame.id, reason = %reason, "connection closed");
+                            if reason == crate::decode::ILLEGAL_CHAT_CHARACTERS {
+                                server.kick(id, serde_json::json!({"translate":"multiplayer.disconnect.illegal_characters"}))?;
+                                if let Ok((stage, _)) = (&mut *writer_task).await {
+                                    writer_recorded = ConnectionRegistry::close_cause_counts(stage);
+                                }
+                                writer_finished = true;
+                                break 'play_loop "illegal-chat-characters";
+                            }
+                            break 'play_loop "decode-error";
                         }
                     }
-                }
-                if server.cfg.horizon_lod.enabled
-                    && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
-                    && let Some(payload) = crate::horizon_lod::payload(&frame.body)
-                {
-                    let horizon = horizon_lod.get_or_insert_with(|| {
-                        crate::horizon_lod::Connection::new(
-                            spawn,
-                            entity,
-                            server.hub.subscribe(),
-                            dimension == mc_core::dimensions::Dimension::Overworld,
-                        )
-                    });
-                    horizon.request(&server, id, &payload);
-                    continue;
-                }
-                if let Some(dh) = &dh
-                    && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
-                    && let Some(payload) = crate::dh::payload(&frame.body)
-                {
-                    dh.receive(payload);
-                    continue;
-                }
-                if let Some(lod) = &mut lod
-                    && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
-                    && let Some(payload) = crate::lod::request_payload(&frame.body)
-                {
-                    if let Err(error) = lod.request(&server, id, &payload) {
-                        warn!(%peer, connection = id.0, stage = "lod-request", name = %outcome.name, %error, "connection closed");
-                        break 'play_loop "lod-request-decode";
-                    }
-                    continue;
-                }
-                // A Loader view request is admitted only from the connection
-                // that completed Configuration negotiation. It bypasses the
-                // generic decoder so the same custom payload is never decoded
-                // twice, while other Loader action-channel messages remain
-                // intentionally inert until their native authorities land.
-                let handled_loader = if config_outcome.loader_session.is_some()
-                    && frame.id == mc_protocol::packets::play::ServerboundCustomPayload::ID
-                {
-                    match loader_view_ingress(
-                        server
-                            .loader_manifest
-                            .as_ref()
-                            .expect("negotiated Loader session retains its manifest"),
-                        id,
-                        &frame.body,
-                    ) {
-                        Ok(LoaderViewIngress::NotLoader) => false,
-                        Ok(LoaderViewIngress::Discard) => true,
-                        Ok(LoaderViewIngress::Request(input)) => {
-                            inputs.push(input);
-                            true
-                        }
-                        Err(error) => {
-                            warn!(%peer, connection = id.0, stage = "loader-view-decode", name = %outcome.name, %error, "connection closed");
-                            break 'play_loop "loader-view-decode";
-                        }
-                    }
-                } else {
-                    false
-                };
-                if !handled_loader
-                    && let Err(reason) = crate::decode::decode_play_frame(
-                        id,
-                        frame.id,
-                        &frame.body,
-                        &mut decode_state,
-                        &mut inputs,
-                    )
-                {
-                    warn!(%peer, connection = id.0, stage = "play-decode", name = %outcome.name, frame = frame.id, reason = %reason, "connection closed");
-                    if reason == crate::decode::ILLEGAL_CHAT_CHARACTERS {
-                        server.kick(id, serde_json::json!({"translate":"multiplayer.disconnect.illegal_characters"}))?;
-                        if let Ok((stage, _)) = (&mut *writer_task).await {
-                            writer_recorded = ConnectionRegistry::close_cause_counts(stage);
-                        }
-                        writer_finished = true;
-                        break 'play_loop "illegal-chat-characters";
-                    }
-                    break 'play_loop "decode-error";
                 }
                 if inputs.iter().any(|input| matches!(input, PlayerInput::Respawn { .. }))
                     && let Some(dh) = &dh
@@ -957,7 +1036,9 @@ async fn run_connection(
         // Wait for the cancelled writer to drop its socket half, so the
         // session's end (which re-opens accept after fd exhaustion) really
         // means the socket is released.
-        writer_task.abort();
+        if !*server.stop.borrow() {
+            writer_task.abort();
+        }
         if let Ok((stage, _)) = writer_task.await {
             // The writer finished before the abort: it may have counted its own
             // abnormal stage, so the loop must not add a second cause.
@@ -978,7 +1059,7 @@ const PENDING_PLAY_BYTES: usize = 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct PendingPlayFrames {
-    frames: std::collections::VecDeque<mc_protocol::frame::RawFrame>,
+    frames: std::collections::VecDeque<Serverbound>,
     bytes: usize,
 }
 
@@ -991,11 +1072,15 @@ struct PendingPlayOverflow;
 struct PendingPlayRateLimit;
 
 impl PendingPlayFrames {
-    fn cost(frame: &mc_protocol::frame::RawFrame) -> usize {
-        std::mem::size_of_val(frame) + frame.body.len()
+    fn cost(frame: &Serverbound) -> usize {
+        std::mem::size_of_val(frame)
+            + match frame {
+                Serverbound::Frame(frame) => frame.body.len(),
+                Serverbound::LegacySwing(_) => 0,
+            }
     }
 
-    fn push(&mut self, frame: mc_protocol::frame::RawFrame) -> Result<(), PendingPlayOverflow> {
+    fn push(&mut self, frame: Serverbound) -> Result<(), PendingPlayOverflow> {
         let cost = Self::cost(&frame);
         if cost > PENDING_PLAY_BYTES - self.bytes {
             return Err(PendingPlayOverflow);
@@ -1005,7 +1090,7 @@ impl PendingPlayFrames {
         Ok(())
     }
 
-    pub(super) fn pop_front(&mut self) -> Option<mc_protocol::frame::RawFrame> {
+    pub(super) fn pop_front(&mut self) -> Option<Serverbound> {
         let frame = self.frames.pop_front()?;
         self.bytes -= Self::cost(&frame);
         Some(frame)
@@ -1044,10 +1129,12 @@ pub(super) async fn await_play_operation<F: Future>(
             completed = &mut operation => return Ok(completed),
             frame = reader.read_frame() => {
                 let frame = frame?;
-                if !limiter.allow(frame.id) {
+                if !limiter.allow(&frame) {
                     return Err(PendingPlayRateLimit.into());
                 }
-                if frame.id == mc_protocol::packets::play::ServerboundKeepAlive::ID {
+                if let Serverbound::Frame(frame) = &frame
+                    && frame.id == mc_protocol::packets::play::ServerboundKeepAlive::ID
+                {
                     forward_keepalive(&frame.body, keepalive).map_err(anyhow::Error::msg)?;
                 } else {
                     pending.push(frame)?;
@@ -1130,10 +1217,20 @@ async fn write_play(
 ) -> (&'static str, Option<String>) {
     let PlayReceivers {
         reliable: mut reliable_rx,
-        world: mut world_rx,
+        world,
         dh: mut dh_rx,
         keepalive: mut keepalive_rx,
     } = receivers;
+    let mut world_rx = world.for_play();
+    let stopping = writer.stop.take();
+    let stop = async move {
+        if let Some(mut stop) = stopping {
+            let _ = stop.wait_for(|stopping| *stopping).await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+    tokio::pin!(stop);
     // Vanilla Play KeepAlive: the server pings every 15 s and the client
     // kicks after ~30 s of silence. Without this a parked-but-live
     // connection looks dead to vanilla even while the pump is healthy.
@@ -1151,6 +1248,24 @@ async fn write_play(
         let mut reliable = false;
         tokio::select! {
             biased;
+            _ = &mut stop => {
+                // Finish the finite reliable prefix (including /stop feedback),
+                // not stale world traffic. The terminal write does not need
+                // queue credit and cannot be overtaken by a new publication.
+                let result = async {
+                    for _ in 0..reliable_rx.len() {
+                        let bytes = reliable_rx.try_recv()?;
+                        writer.write_bytes(&bytes).await?;
+                        net_counters.bytes_written.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+                    }
+                    writer.send_packet(&shutdown_packet()?).await
+                }.await;
+                if let Err(error) = result {
+                    warn!(%error, connection = id.0, "shutdown disconnect write failed");
+                    return ("reliable-write-failed", None);
+                }
+                return ("core-disconnect", Some(shutdown_reason().to_string()));
+            }
             _ = tokio::time::sleep_until(reply_deadline), if pending.is_some() => {
                 return ("keepalive-timeout", None);
             }
@@ -1184,14 +1299,17 @@ async fn write_play(
                 }
                 continue;
             }
+            // Observe the world head first, without claiming it. The same
+            // ordered drain below applies to wakeups and subsequent frames.
+            ready = world_rx.ready() => {
+                if (!ready || reliable_rx.is_closed()) && reliable_rx.is_empty() {
+                    return ("pump-closed", None);
+                }
+            }
             msg = reliable_rx.recv() => {
                 let Some(bytes) = msg else { return ("pump-closed", None) };
                 batch.extend_from_slice(&bytes);
                 reliable = true;
-            }
-            msg = world_rx.recv() => {
-                let Some(bytes) = msg else { return ("pump-closed", None) };
-                batch.extend_from_slice(&bytes);
             }
             msg = dh_rx.recv(), if !dh_rx.is_closed() || !dh_rx.is_empty() => {
                 if let Some(message) = msg {
@@ -1206,23 +1324,15 @@ async fn write_play(
                 continue;
             }
         }
-        loop {
-            // A batch already taken from the world queue precedes every
-            // later reliable reset, even when it exceeds the write target.
-            while let Some(bytes) = world_rx.next_in_batch() {
-                batch.extend_from_slice(&bytes);
-            }
-            if batch.len() >= WRITE_BATCH_BYTES {
+        while batch.len() < WRITE_BATCH_BYTES {
+            let Some(control) = world_rx.append_next(&mut reliable_rx, &mut batch) else {
                 break;
-            }
-            if let Ok(bytes) = reliable_rx.try_recv() {
-                batch.extend_from_slice(&bytes);
-                reliable = true;
-            } else if let Ok(bytes) = world_rx.try_recv() {
-                batch.extend_from_slice(&bytes);
-            } else {
-                break;
-            }
+            };
+            reliable |= control;
+        }
+        if batch.is_empty() {
+            // Only stale world groups were ready.
+            continue;
         }
         if let Err(error) = writer.write_bytes(&batch).await {
             warn!(%error, connection = id.0, reliable, bytes = batch.len(), "play write failed");
@@ -1254,30 +1364,4 @@ async fn write_play(
             return ("core-disconnect", Some(reason));
         }
     }
-}
-
-/// Replay the authoritative join tail after outbound registration.
-pub(super) fn replay_join_tail(
-    registry: &ConnectionRegistry,
-    id: ConnectionId,
-    stashed: Vec<mc_core::boundary::PlayerChange>,
-    viewer: &mut crate::plan::ViewerState,
-) -> anyhow::Result<()> {
-    let handles = registry
-        .get(id)
-        .ok_or_else(|| anyhow::anyhow!("connection closed before join replay"))?;
-    // The join burst already sent teleport id 1 and initial presentation.
-    // Replay only the authoritative tail, not another Joined/reset.
-    let tail: Vec<_> = stashed
-        .into_iter()
-        .skip_while(|change| !matches!(change, mc_core::boundary::PlayerChange::Joined { .. }))
-        .skip(1)
-        .collect();
-    for planned in crate::plan::plan_player_changes(&tail, viewer) {
-        anyhow::ensure!(
-            handles.reliable_tx.try_send(planned.data).is_ok(),
-            "stashed join burst overflows outbound queue"
-        );
-    }
-    Ok(())
 }

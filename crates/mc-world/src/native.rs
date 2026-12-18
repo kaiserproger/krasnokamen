@@ -7,7 +7,9 @@ mod checkpoint;
 mod checkpoint_validation;
 mod codec;
 mod dictionary;
+pub mod fluid_queue;
 mod maintenance;
+mod opening;
 mod pack;
 mod state;
 mod structure_starts;
@@ -55,7 +57,7 @@ const APPLIED: TableDefinition<&[u8], u64> = TableDefinition::new("applied_lsn")
 /// regenerable. Created on first use in an existing world; absent means empty.
 const GENERATED: TableDefinition<&[u8], ()> = TableDefinition::new("generated_baselines");
 /// Independent of the unchanged vanilla-like WORLDGEN_REVISION.
-pub const NATIVE_PROTOTYPE_SCHEMA: u32 = 3;
+pub const NATIVE_PROTOTYPE_SCHEMA: u32 = 4;
 /// Store path relative to the world directory every native world uses.
 pub const NATIVE_DATABASE: &str = "native/state.redb";
 const DB_CACHE_BYTES: usize = 16 * 1024 * 1024;
@@ -671,26 +673,7 @@ impl NativeStore {
         if cache_bytes == 0 {
             return Err(NativeError::Invalid("database cache must be positive"));
         }
-        let backend = NativeFile::acquire(OpenOptions::new().read(true).write(true).open(path)?)?;
-        if backend.0.metadata()?.len() == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "empty native database",
-            )
-            .into());
-        }
-        let file = std::sync::Arc::clone(&backend.0);
-        let database = db(database_builder(cache_bytes).create_with_backend(backend))?;
-        let store_uuid = {
-            let transaction = db(database.begin_read())?;
-            validate_header(&transaction, identity)?
-        };
-        Ok(Self {
-            database,
-            identity,
-            store_uuid,
-            file,
-        })
+        opening::open(path, cache_bytes, Some(identity))
     }
 
     /// Open a store whose identity the caller does not yet know and return what
@@ -706,29 +689,9 @@ impl NativeStore {
         if cache_bytes == 0 {
             return Err(NativeError::Invalid("database cache must be positive"));
         }
-        let backend = NativeFile::acquire(OpenOptions::new().read(true).write(true).open(path)?)?;
-        if backend.0.metadata()?.len() == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "empty native database",
-            )
-            .into());
-        }
-        let file = std::sync::Arc::clone(&backend.0);
-        let database = db(database_builder(cache_bytes).create_with_backend(backend))?;
-        let (identity, store_uuid) = {
-            let transaction = db(database.begin_read())?;
-            validate_header_shape(&transaction)?
-        };
-        Ok((
-            Self {
-                database,
-                identity,
-                store_uuid,
-                file,
-            },
-            identity,
-        ))
+        let store = opening::open(path, cache_bytes, None)?;
+        let identity = store.identity;
+        Ok((store, identity))
     }
 
     /// Offline inspection never opens the database for writing or repairs it.

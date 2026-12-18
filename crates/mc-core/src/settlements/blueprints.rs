@@ -129,6 +129,9 @@ impl BlueprintLevel {
 pub struct RotatedLevel {
     pub blocks: Vec<([i8; 3], BlockStateId)>,
     pub removals: Vec<[i8; 3]>,
+    /// Certificate floor supplied by the site, not the authored level image.
+    /// An upgrade has no terrain stage and cannot fill these positions.
+    pub(super) ground: Box<[[i8; 3]]>,
     pub size: [u8; 3],
     pub entrance: [i8; 3],
     cert_min: [i8; 3],
@@ -582,6 +585,8 @@ fn load_blueprint(registry: &CoreRegistry, raw: RawBlueprint) -> Result<Blueprin
         let prev = n.checked_sub(1).map(|p| &grids[p]);
         let mut placed: Vec<([i32; 3], BlockStateId)> = Vec::new();
         let mut removals: Vec<[i32; 3]> = Vec::new();
+        let mut ground = Vec::new();
+        let cert = level.cert.map(i32::from);
         let span: [usize; 3] =
             std::array::from_fn(|i| grid.size[i].max(prev.map_or(0, |p| p.size[i])));
         for y in 0..span[1] as i32 {
@@ -611,6 +616,11 @@ fn load_blueprint(registry: &CoreRegistry, raw: RawBlueprint) -> Result<Blueprin
                     match (new, old) {
                         (Some(n), o) if Some(n) != o => placed.push(([x, y, z], n)),
                         (None, Some(_)) => removals.push([x, y, z]),
+                        (None, None)
+                            if y == 0 && x < cert[0] && z < cert[2] && kind.needs_floor() =>
+                        {
+                            ground.push([x, y, z]);
+                        }
                         _ => {}
                     }
                 }
@@ -626,7 +636,6 @@ fn load_blueprint(registry: &CoreRegistry, raw: RawBlueprint) -> Result<Blueprin
             }
         }
         let size = grid.size.map(|s| s as i32);
-        let cert = level.cert.map(i32::from);
         let mut rotated = Vec::new();
         for turns in 0..4_usize {
             let map = |[x, y, z]: [i32; 3]| -> Result<[i8; 3], String> {
@@ -652,6 +661,7 @@ fn load_blueprint(registry: &CoreRegistry, raw: RawBlueprint) -> Result<Blueprin
             rotated.push(RotatedLevel {
                 blocks,
                 removals: removals.iter().map(|r| map(*r)).collect::<Result<_, _>>()?,
+                ground: ground.iter().copied().map(map).collect::<Result<_, _>>()?,
                 size: [
                     u8::try_from(extent_max.0 - extent_min.0 + 1).map_err(|_| "size")?,
                     grid.size[1] as u8,
@@ -710,3 +720,7 @@ mod tests;
 #[cfg(test)]
 #[path = "blueprints_function_tests.rs"]
 mod function_tests;
+
+#[cfg(test)]
+#[path = "blueprints_house_tests.rs"]
+mod house_tests;

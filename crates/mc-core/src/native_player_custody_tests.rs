@@ -37,6 +37,7 @@ fn player_entry(uuid: uuid::Uuid, player: &ReplayPlayer, tick: u64) -> JournalEn
         current_impulse_impact_pos: player.current_impulse_impact_pos,
         fall_flying: player.fall_flying,
         burn_ticks: player.burn_ticks,
+        fire_contact_ticks: player.fire_contact_ticks,
         portal: player.portal,
         tick,
     }

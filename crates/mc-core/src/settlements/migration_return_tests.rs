@@ -3,7 +3,7 @@
 use super::*;
 use crate::boundary::{ChangeSet, ChunkPos};
 use crate::settlements::{allocator, buildings, households};
-use crate::tick::TickState;
+use crate::tick::{TickState, navigation};
 use mc_domain::EntityId;
 use std::sync::Arc;
 
@@ -178,7 +178,7 @@ fn relocated_family_walks_two_hundred_blocks_to_native_roofed_beds_in_daylight()
             state.entities.pos(slot)
         );
         assert_eq!(v.settlement, Some(destination));
-        let cell = allocator::at(state.entities.pos(slot));
+        let cell = navigation::at(state.entities.pos(slot));
         assert!(
             state
                 .settlements
@@ -222,7 +222,7 @@ fn homeless_edge_entry_inside_large_sphere_still_approaches_remote_bed() {
         "edge member remains unhoused at {:?}",
         state.entities.pos(slot)
     );
-    assert!(allocator::distance(state.entities.pos(slot), [8.5, 64.0, 8.5]) < 48.0 * 48.0);
+    assert!(navigation::distance(state.entities.pos(slot), [8.5, 64.0, 8.5]) < 48.0 * 48.0);
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn real_daughter_handover_and_outside_builder_preserve_native_work_and_people() 
                 construction::tick(&mut state);
                 crate::villager::brain::tick(&mut state, &mut changes);
                 state.world.fold_overlay();
-                let pos = allocator::at(state.entities.pos(builder));
+                let pos = navigation::at(state.entities.pos(builder));
                 let id = state.entities.body(builder).id;
                 outside_builder |= !state
                     .settlements

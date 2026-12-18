@@ -1,6 +1,8 @@
 //! Tick-owned pet ownership, trust and horse temperament.
 use crate::entities::{ColdRow, EntitySlot};
+use crate::entity_loot::max_health;
 use crate::tick::TickState;
+use mc_blueprint::TamingProfile;
 use mc_data::entity_data_value::EntityDataValue;
 use mc_domain::EntityId;
 use serde::{Deserialize, Serialize};
@@ -8,6 +10,10 @@ use uuid::Uuid;
 
 const TAMABLE_FLAGS: u8 = 18;
 const SITTING_FLAG: i8 = 1;
+
+/// Maximum health of a tamed (vanilla) wolf. The wild blueprint maximum is
+/// 8; taming raises both the attribute and current health.
+pub(crate) const TAMED_WOLF_MAX_HEALTH: f32 = 40.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -55,16 +61,11 @@ pub enum Action {
 }
 
 pub fn horse(name: &str) -> bool {
-    matches!(
-        name,
-        "minecraft:horse"
-            | "minecraft:donkey"
-            | "minecraft:mule"
-            | "minecraft:llama"
-            | "minecraft:trader_llama"
-            | "minecraft:zombie_horse"
-            | crate::mounts::SKELETON_HORSE_ID
-    )
+    TamingProfile::vanilla(name).equine()
+        || matches!(
+            name,
+            "minecraft:zombie_horse" | crate::mounts::SKELETON_HORSE_ID
+        )
 }
 
 pub(crate) fn food(state: &TickState, food: Option<mc_blueprint::MobFood>, item: u32) -> bool {
@@ -101,11 +102,10 @@ pub(crate) fn action(
     actor: Uuid,
     body: &crate::entities::Body,
     row: &ColdRow,
-    profile: mc_blueprint::TamingProfile,
+    profile: TamingProfile,
     held: &str,
     food: bool,
 ) -> Option<Action> {
-    use mc_blueprint::TamingProfile;
     let pet = &row.entity_life.taming;
     if pet.owner.is_none()
         && ((profile == TamingProfile::BonePet && held == "minecraft:bone")
@@ -137,7 +137,7 @@ pub(crate) fn action(
     }
     if profile.collared() && row.entity_life.tamed && food {
         let maximum = if profile == TamingProfile::BonePet {
-            40.0
+            TAMED_WOLF_MAX_HEALTH
         } else {
             max_health(state, body, row)
         };
@@ -160,12 +160,7 @@ pub(crate) fn action(
             });
         }
     }
-    if matches!(
-        profile,
-        TamingProfile::BonePet | TamingProfile::FishPet | TamingProfile::SeedPet
-    ) && pet.owner == Some(actor)
-        && !food
-    {
+    if profile.pet() && pet.owner == Some(actor) && !food {
         return Some(Action::Sit);
     }
     if profile.equine() {
@@ -217,22 +212,11 @@ pub(crate) fn roll(row: &mut ColdRow, bound: u32) -> u32 {
 pub(crate) fn roll_at(row: &ColdRow, tick: u64, bound: u32) -> u32 {
     mix(row.uuid.as_u128(), tick, bound)
 }
-fn max_health(state: &TickState, body: &crate::entities::Body, row: &ColdRow) -> f32 {
-    let base = crate::mounts::type_id(body)
-        .and_then(|id| state.registry.blueprint(id))
-        .map_or(20.0, |blueprint| blueprint.params.max_health);
-    crate::entity_loot::effective_attribute(
-        &state.registry.item_rules(),
-        row,
-        "minecraft:max_health",
-        f64::from(base),
-    ) as f32
-}
 pub(crate) fn apply(state: &mut TickState, slot: EntitySlot, actor: Uuid, action: &Action) {
     let maximum = max_health(state, state.entities.body(slot), state.entities.row(slot));
     let wolf = crate::mounts::type_id(state.entities.body(slot))
         .and_then(|key| state.registry.blueprint(key))
-        .is_some_and(|bp| bp.capabilities.taming == mc_blueprint::TamingProfile::BonePet);
+        .is_some_and(|bp| bp.capabilities.taming == TamingProfile::BonePet);
     let mut half_width = None;
     let (body, row) = state.entities.parts_mut(slot);
     let event = match *action {
@@ -244,8 +228,12 @@ pub(crate) fn apply(state: &mut TickState, slot: EntitySlot, actor: Uuid, action
                 row.entity_life.sitting = true;
                 row.persistent = true;
                 if wolf {
-                    row.health = 40.0;
-                    wolf_health(row);
+                    row.health = TAMED_WOLF_MAX_HEALTH;
+                    crate::entity_loot::set_base(
+                        &mut row.loot,
+                        "max_health",
+                        f64::from(TAMED_WOLF_MAX_HEALTH),
+                    );
                 }
             }
             Some(if success { 7 } else { 6 })
@@ -329,24 +317,39 @@ pub(crate) fn sync(state: &mut TickState, slot: EntitySlot) {
         .map_or("", |contract| contract.name);
     let bone_pet = key
         .and_then(|key| state.registry.blueprint(key))
-        .is_some_and(|bp| bp.capabilities.taming == mc_blueprint::TamingProfile::BonePet);
+        .is_some_and(|bp| bp.capabilities.taming == TamingProfile::BonePet);
     let row = state.entities.row_mut(slot);
     restore(row, name, bone_pet);
     state.appearance_changed.push(state.entities.body(slot).id);
 }
 pub(crate) fn restore(row: &mut ColdRow, name: &str, bone_pet: bool) {
     if bone_pet && row.entity_life.tamed {
-        wolf_health(row);
+        // Inherited and older pets may not have a retained maximum yet.
+        // Neither sitting nor reopening should reset an authored base or heal.
+        let maximum = f64::from(TAMED_WOLF_MAX_HEALTH);
+        if !row
+            .loot
+            .attributes
+            .iter()
+            .any(|a| a.id == "minecraft:max_health")
+        {
+            crate::entity_loot::set_base(&mut row.loot, "max_health", maximum);
+        }
+        // Java derives tail pitch from current / maximum health. The tame
+        // flag alone does not replace the client's wild maximum.
+        crate::entity_loot::publish_attributes(row, [("max_health", maximum)]);
     }
     let life = &row.entity_life;
     let appearance = std::sync::Arc::make_mut(&mut row.appearance);
-    if matches!(
-        name,
-        "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
-    ) {
-        let collar = if name == "minecraft:cat" { 23 } else { 21 };
+    let presentation = TamingProfile::vanilla(name);
+    if presentation.pet() {
+        let collar = if presentation == TamingProfile::FishPet {
+            23
+        } else {
+            21
+        };
         appearance.extra.retain(|(i, _)| {
-            *i != TAMABLE_FLAGS && *i != 19 && (name == "minecraft:parrot" || *i != collar)
+            *i != TAMABLE_FLAGS && *i != 19 && (!presentation.collared() || *i != collar)
         });
         let sitting = if life.sitting { SITTING_FLAG } else { 0 };
         let tame = if life.tamed { 4 } else { 0 };
@@ -357,7 +360,7 @@ pub(crate) fn restore(row: &mut ColdRow, name: &str, bone_pet: bool) {
             19,
             EntityDataValue::OptionalLivingEntityReference(life.taming.owner),
         ));
-        if name != "minecraft:parrot" {
+        if presentation.collared() {
             appearance.extra.push((
                 collar,
                 EntityDataValue::VarInt(i32::from(life.taming.collar)),
@@ -377,12 +380,14 @@ pub(crate) fn restore(row: &mut ColdRow, name: &str, bone_pet: bool) {
     }
 }
 
-/// Water suppresses a cat's wire pose, not the owner's persisted sit order.
-pub(crate) fn reconcile_cat_sitting(state: &mut TickState, changed: &mut Vec<EntityId>) {
+/// Re-evaluate after movement and dimension transfers. Only the pose is
+/// projected here; `Sitting` remains the owner's order, including in water.
+pub(crate) fn reconcile_companion_sitting(state: &mut TickState, changed: &mut Vec<EntityId>) {
     let updates: Vec<_> = state
         .entities
         .mob_slots(*crate::cat::TYPE)
-        .filter_map(|slot| cat_sit_update(state, slot))
+        .chain(state.entities.mob_slots(*crate::hostile::wolves::TYPE))
+        .filter_map(|slot| sit_update(state, slot))
         .collect();
     for (slot, index, flags) in updates {
         let row = state.entities.row_mut(slot);
@@ -391,10 +396,11 @@ pub(crate) fn reconcile_cat_sitting(state: &mut TickState, changed: &mut Vec<Ent
     }
 }
 
-fn cat_sit_update(state: &TickState, slot: EntitySlot) -> Option<(EntitySlot, usize, i8)> {
+fn sit_update(state: &TickState, slot: EntitySlot) -> Option<(EntitySlot, usize, i8)> {
     let body = state.entities.body(slot);
     let row = state.entities.row(slot);
-    if !body.alive || !row.entity_life.tamed || !row.entity_life.sitting {
+    let life = &row.entity_life;
+    if !body.alive || !life.tamed {
         return None;
     }
     let (index, &(_, EntityDataValue::Byte(current))) = row
@@ -406,8 +412,40 @@ fn cat_sit_update(state: &TickState, slot: EntitySlot) -> Option<(EntitySlot, us
     else {
         return None;
     };
+    let sitting = if life.sitting {
+        !in_water(state, slot)
+    } else {
+        life.taming
+            .owner
+            .and_then(|id| state.entities.slot_of_uuid(id))
+            .is_none()
+            && can_wait_for_owner(state, slot)
+    };
+    let flags = if sitting {
+        current | SITTING_FLAG
+    } else {
+        current & !SITTING_FLAG
+    };
+    (flags != current).then_some((slot, index, flags))
+}
+
+/// SitWhenOrderedToGoal also owns MOVE on dry ground when the owner
+/// cannot be resolved in this level. A local spectator is still present.
+pub(crate) fn can_wait_for_owner(state: &TickState, slot: EntitySlot) -> bool {
+    let body = state.entities.body(slot);
+    let row = state.entities.row(slot);
+    state.entities.ground(slot)
+        && !row.controls.no_ai
+        && !crate::battle::battle_row(body.faction)
+        && !suppress_ai(&state.entities, row)
+        && crate::mounts::vehicle(state, body.id).is_none()
+        && !in_water(state, slot)
+}
+
+fn in_water(state: &TickState, slot: EntitySlot) -> bool {
+    let body = state.entities.body(slot);
     let [x, y, z] = state.entities.pos(slot);
-    let in_water = crate::fluids::body_overlaps_water(
+    crate::fluids::body_overlaps_water(
         state,
         mc_physics::EntityBody {
             position: mc_physics::Vec3::new(x, y, z),
@@ -418,32 +456,9 @@ fn cat_sit_update(state: &TickState, slot: EntitySlot) -> Option<(EntitySlot, us
             },
             on_ground: false,
         },
-    );
-    let flags = if in_water {
-        current & !SITTING_FLAG
-    } else {
-        current | SITTING_FLAG
-    };
-    (flags != current).then_some((slot, index, flags))
+    )
 }
-fn wolf_health(row: &mut ColdRow) {
-    if let Some(attribute) = row
-        .loot
-        .attributes
-        .iter_mut()
-        .find(|a| a.id == "minecraft:max_health")
-    {
-        attribute.base = 40.0;
-    } else {
-        row.loot
-            .attributes
-            .push(crate::entity_loot::EntityAttribute {
-                id: "minecraft:max_health".into(),
-                base: 40.0,
-                modifiers: Vec::new(),
-            });
-    }
-}
+
 pub(crate) fn inherit(
     state: &TickState,
     first: EntityId,

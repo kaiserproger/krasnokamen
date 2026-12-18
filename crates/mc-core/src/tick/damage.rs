@@ -24,6 +24,7 @@ impl TickState {
     pub(crate) fn commit_damage(
         &mut self,
         mut observer: Option<DamageObserver<'_>>,
+        mut pending_health: Option<&mut HashSet<EntityId>>,
     ) -> (Vec<EntityId>, Vec<EntityEvent>, Vec<EntityId>) {
         let mut deaths = Vec::new();
         let mut events = Vec::new();
@@ -77,6 +78,9 @@ impl TickState {
                 if !accepted {
                     return false;
                 }
+                if *raw == 0.0 {
+                    return true;
+                }
                 if let Some(source) = piece.source {
                     let target = self.entities.body(*slot).id;
                     projectile_followups.extend(crate::projectiles::payloads::accepted_hit(
@@ -117,6 +121,7 @@ impl TickState {
                         &mut deaths,
                         &mut events,
                         &mut spawned,
+                        pending_health.as_deref_mut(),
                     );
                 }
                 true
@@ -132,6 +137,7 @@ impl TickState {
                             &mut deaths,
                             &mut events,
                             &mut spawned,
+                            pending_health.as_deref_mut(),
                         );
                     }
                     pieces.push(admitted);
@@ -162,6 +168,7 @@ impl TickState {
                             &mut deaths,
                             &mut events,
                             &mut spawned,
+                            pending_health.as_deref_mut(),
                         );
                     }
                     accepted
@@ -202,6 +209,7 @@ impl TickState {
                     &mut deaths,
                     &mut events,
                     &mut spawned,
+                    pending_health.as_deref_mut(),
                 );
             }
             if let Some((_, pieces)) = damaged.iter_mut().find(|(target, _)| *target == slot) {
@@ -214,7 +222,22 @@ impl TickState {
             if (slot.0 as usize) >= self.entities.len() {
                 continue;
             }
-            let total: f32 = pieces.iter().map(|(piece, _)| piece.amount).sum();
+            // An admitted 0-HP snowball plays the hurt sound, but cannot
+            // participate in armor wear, HP accounting or kill attribution.
+            let mut snowball_reacted = false;
+            let mut total = 0.0;
+            pieces.retain(|(piece, (raw, _))| {
+                if *raw == 0.0 {
+                    snowball_reacted = true;
+                    false
+                } else {
+                    total += piece.amount;
+                    true
+                }
+            });
+            if snowball_reacted {
+                events.extend(sounds::hurt(self, slot));
+            }
             if total <= 0.0 {
                 continue;
             }
@@ -438,6 +461,9 @@ impl TickState {
                 if killed {
                     crate::statistics::kill(self, statistics_killer, id);
                     crate::raids::killed(self, id, player_hit);
+                    if let Some((_, Some(source))) = lethal_damage {
+                        crate::piglin::anger::vehicle_destroyed(self, slot, source);
+                    }
                 }
                 if !killed {
                     crate::entity_loot::restore(self, slot);
@@ -518,7 +544,8 @@ impl TickState {
                         let pos = self.entities.pos(slot);
                         crate::experience_orbs::award(self, pos, xp, &mut spawned);
                     }
-                } else if health > 0.0
+                } else if !snowball_reacted
+                    && health > 0.0
                     && health < previous_health
                     && body.hurt_at() == Some(self.tick)
                 {
@@ -536,6 +563,7 @@ impl TickState {
         deaths: &mut Vec<EntityId>,
         events: &mut Vec<EntityEvent>,
         spawned: &mut Vec<EntityId>,
+        pending_health: Option<&mut HashSet<EntityId>>,
     ) {
         let id = self.entities.body(slot).id;
         let (piece, amounts) = admitted;
@@ -743,11 +771,16 @@ impl TickState {
             self.appearance_changed.push(id);
         }
         if died && self.entities.body(slot).alive {
+            // A same-batch respawn can reuse the entity ID.
+            if let Some(changed) = &mut self.command_health {
+                changed.remove(&id);
+            }
             self.entities.body_mut(slot).alive = false;
             crate::statistics::kill(self, statistics_killer, id);
             deaths.push(id);
             crate::plugin_inventories::invalidate_player(self, id);
             crate::plugin::player_died(self, id);
+            crate::piglin::anger::player_died(self, slot);
             events.push(EntityEvent::Death { entity: id });
             crate::effects_trigger::death(self, id, spawned);
             crate::scoreboard::automatic(self, &[id], &[]);
@@ -832,11 +865,8 @@ impl TickState {
             if let Some(grave) = grave {
                 crate::plugin::player_grave_created(self, id, &grave);
             }
-        } else if health_changed
-            && let Some(connection) = self.connections.entity_connection(id)
-            && let Some(player) = self.players.get(&id)
-        {
-            self.push_player(connection, player.health_change());
+        } else if health_changed {
+            self.publish_damage_health(id, source.as_ref(), pending_health);
         }
         if armor_changed
             && !died
@@ -855,6 +885,11 @@ impl TickState {
         events: &mut Vec<EntityEvent>,
         spawned: &mut Vec<EntityId>,
     ) -> bool {
+        if matches!(self.entities.body(slot).kind, EntityKind::Mob { type_id } if type_id == *crate::vehicles::carriage::TYPE_ID)
+            && !crate::vehicles::carriage::can_break(self, slot, piece.source)
+        {
+            return false;
+        }
         // Vanilla `hurtServer` refuses a body that is already dead or dying.
         if !self.entities.body(slot).alive {
             return false;
@@ -880,6 +915,12 @@ impl TickState {
             && !self.players.contains_key(&attacker)
             && let Some(actor) = self.entities.slot_of(attacker)
         {
+            // A sit order or a new alliance can commit after goal selection.
+            if piece.kind == mc_survival::DamageKind::Melee
+                && !crate::hostile::wolves::permits_strike(self, actor, slot)
+            {
+                return false;
+            }
             let mut from = self.entities.pos(actor);
             let mut to = self.entities.pos(slot);
             from[1] += self.entities.body(actor).height * 0.85;
@@ -891,8 +932,19 @@ impl TickState {
         if self.entity_session_locked(self.entities.body(slot).id) {
             return false;
         }
-        if crate::physical_defense::impact_from_piece(self, slot, piece)
-            .is_some_and(|impact| crate::plugin_npcs::absorb_deployed_impact(self, slot, impact))
+        let snowball_contact = piece.amount == 0.0
+            && piece.kind == mc_survival::DamageKind::Projectile
+            && matches!(self.entities.body(slot).kind, EntityKind::Mob { .. })
+            && matches!(
+                piece.source,
+                Some(crate::intent::DamageSource::Projectile { direct_type_id, .. })
+                    if mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(direct_type_id)
+                        .is_some_and(|contract| contract.name == "minecraft:snowball")
+            );
+        if !snowball_contact
+            && crate::physical_defense::impact_from_piece(self, slot, piece).is_some_and(|impact| {
+                crate::plugin_npcs::absorb_deployed_impact(self, slot, impact)
+            })
         {
             return false;
         }
@@ -911,7 +963,9 @@ impl TickState {
         }
         if matches!(self.entities.body(slot).kind, EntityKind::Player { .. }) {
             let rule = match piece.kind {
-                mc_survival::DamageKind::Fall => Some(crate::command_rules::BoolRule::FALL_DAMAGE),
+                mc_survival::DamageKind::Fall | mc_survival::DamageKind::EnderPearl => {
+                    Some(crate::command_rules::BoolRule::FALL_DAMAGE)
+                }
                 mc_survival::DamageKind::Drowning => {
                     Some(crate::command_rules::BoolRule::DROWNING_DAMAGE)
                 }
@@ -920,7 +974,6 @@ impl TickState {
                 | mc_survival::DamageKind::Lava
                 | mc_survival::DamageKind::HotFloor
                 | mc_survival::DamageKind::Fireball
-                | mc_survival::DamageKind::Lightning
                 | mc_survival::DamageKind::Campfire => {
                     Some(crate::command_rules::BoolRule::FIRE_DAMAGE)
                 }
@@ -937,7 +990,6 @@ impl TickState {
                 | mc_survival::DamageKind::Lava
                 | mc_survival::DamageKind::HotFloor
                 | mc_survival::DamageKind::Fireball
-                | mc_survival::DamageKind::Lightning
                 | mc_survival::DamageKind::Campfire
         ) {
             let body = self.entities.body(slot);
@@ -975,6 +1027,16 @@ impl TickState {
                 return false;
             }
         }
+        // LivingEntity.hurtServer wakes before blocking, hurt cooldown or
+        // absorption, but after invulnerability and source rejection.
+        if !self.sleepers.is_empty() && piece.amount > 0.0 {
+            let row = self.entities.row(slot);
+            if piece.kind.bypasses_invulnerability()
+                || (!row.controls.invulnerable && self.tick >= row.protected_until)
+            {
+                crate::sleep::wake(self, victim);
+            }
+        }
         if self.commit_shield_block(slot, piece, events) {
             let victim = self.entities.body(slot).id;
             crate::advancements::damage(
@@ -988,27 +1050,39 @@ impl TickState {
             );
             return false;
         }
-        if crate::physical_defense::block_damage(self, slot, piece) {
+        if !snowball_contact && crate::physical_defense::block_damage(self, slot, piece) {
             return false;
         }
-        let fresh = self.entities.body(slot).hurt_at().is_none_or(|at| {
-            self.tick.saturating_sub(at) >= crate::entities::HURT_INVULNERABLE_TICKS
-        });
+        let previous = self.entities.body(slot).hurt_at();
         piece.amount = self
             .entities
             .land_hit(slot, self.tick, piece.amount, piece.kind);
-        if piece.amount <= 0.0 {
+        // A fresh hit alone moves the window, including zero-damage snowballs.
+        // Bypass damage never moves it but retains normal event suppression.
+        let fresh = if piece.kind.bypasses_invulnerability() {
+            self.entities.hit_is_fresh(slot, self.tick)
+        } else {
+            self.entities.body(slot).hurt_at() != previous
+        };
+        if piece.amount <= 0.0 && !(snowball_contact && fresh) {
             return false;
         }
         let id = self.entities.body(slot).id;
-        if !crate::physical_defense::reduce_damage(self, slot, piece) {
+        if !snowball_contact && !crate::physical_defense::reduce_damage(self, slot, piece) {
             return false;
         }
         if fresh && !piece.kind.bypasses_invulnerability() {
-            if let Some(source) = piece.source
-                && piece.kind != mc_survival::DamageKind::Thorns
-            {
-                self.commit_hit_knockback(slot, source, mc_survival::combat::HIT_KNOCKBACK);
+            // Java 26.3 no_impact excludes drowning. A sourceless hit
+            // still dirties tracker velocity; it does not push the body.
+            if !matches!(
+                piece.kind,
+                mc_survival::DamageKind::Thorns | mc_survival::DamageKind::Drowning
+            ) {
+                if let Some(source) = piece.source {
+                    self.commit_hit_knockback(slot, source, mc_survival::combat::HIT_KNOCKBACK);
+                } else if let Some(player) = self.players.get_mut(&id) {
+                    player.travel.mark_hit();
+                }
             }
             events.push(EntityEvent::Hurt { entity: id });
         }
@@ -1039,24 +1113,46 @@ impl TickState {
         // hit inside the hurt window changes health (journaled through the
         // appearance post-image) without a new client hurt animation.
         if fresh {
+            let source_type_id = crate::intent::hit_type_id(
+                piece.kind,
+                piece.source,
+                cause.is_some_and(|id| self.players.contains_key(&id)),
+            );
+            let source_position = match piece.source {
+                Some(crate::intent::DamageSource::Command {
+                    direct: None,
+                    position,
+                    ..
+                }) => position,
+                _ => None,
+            };
+            // The outbox precedes world fanout. Publish to the victim now,
+            // before applying this piece can enqueue Health or Died.
+            if let Some(connection) = self.connections.entity_connection(id) {
+                self.push_player(
+                    connection,
+                    PlayerChange::Damage {
+                        source_type_id,
+                        cause,
+                        direct,
+                        source_position,
+                    },
+                );
+            }
             events.push(EntityEvent::Damage {
-                entity: self.entities.body(slot).id,
-                source_type_id: crate::intent::hit_type_id(
-                    piece.kind,
-                    piece.source,
-                    cause.is_some_and(|id| self.players.contains_key(&id)),
-                ),
+                entity: id,
+                source_type_id,
                 cause,
                 direct,
-                source_position: match piece.source {
-                    Some(crate::intent::DamageSource::Command {
-                        direct: None,
-                        position,
-                        ..
-                    }) => position,
-                    _ => None,
-                },
+                source_position,
             });
+        }
+        crate::hostile::wolves::accepted_hit(self, slot, piece, cause);
+        if snowball_contact {
+            if let Some(attacker) = cause {
+                crate::hostile::retaliate(self, slot, attacker);
+            }
+            return true;
         }
         crate::enderman::hurt(self, slot, piece);
         if matches!(
@@ -1105,6 +1201,19 @@ impl TickState {
         crate::enchantment_thorns::accepted_hit(self, slot, piece);
         crate::mace::accepted_hit(self, slot, piece.source);
         crate::effects_trigger::accepted_hit(self, slot, spawned);
+        // Charge the primary player hit once, never a swing or a sweep victim.
+        if piece.kind == mc_survival::DamageKind::Melee
+            && piece.physical.is_none()
+            && let Some(
+                crate::intent::DamageSource::Melee { attacker, .. }
+                | crate::intent::DamageSource::Mace { attacker, .. },
+            ) = piece.source
+            && let Some(player) = self.players.get_mut(&attacker)
+            && !player.creative()
+            && !player.spectator()
+        {
+            player.vitals.add_exhaustion(mc_survival::ATTACK_EXHAUSTION);
+        }
         true
     }
 
@@ -1294,13 +1403,18 @@ impl TickState {
             crate::intent::DamageSource::Projectile { velocity, .. } => {
                 ([-velocity[0], -velocity[1]], 0.0, 0.0)
             }
-            crate::intent::DamageSource::Command { position, .. } => (
-                position.map_or([0.0; 2], |position| {
-                    [position[0] - pos[0], position[2] - pos[2]]
-                }),
-                0.0,
-                0.0,
-            ),
+            crate::intent::DamageSource::Command {
+                position: Some(position),
+                ..
+            } => ([position[0] - pos[0], position[2] - pos[2]], 0.0, 0.0),
+            crate::intent::DamageSource::Command { position: None, .. } => {
+                // An absent origin is not a coincident attacker. The tracker
+                // still sends the player's existing travel on a fresh hit.
+                if let Some(player) = self.players.get_mut(&self.entities.body(slot).id) {
+                    player.travel.mark_hit();
+                }
+                return;
+            }
             crate::intent::DamageSource::Explosion { .. } => return,
         };
         // Vanilla randomizes a coincident source. A tick/id-derived angle

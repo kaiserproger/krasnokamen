@@ -23,7 +23,7 @@ fn incomplete_registry_never_falls_back_to_another_dimension() {
     );
 }
 
-use mc_core::boundary::PlayerChange;
+use mc_core::boundary::{PlayerChange, TravelRotation};
 use mc_domain::{ConnectionId, EntityId};
 use mc_protocol::packets::Packet;
 use std::sync::Arc;
@@ -69,8 +69,7 @@ fn travel_and_death_use_exact_registry_ids_and_distinct_data_retention() {
                     teleport_id: 2,
                     dimension,
                     position: [8.0, 150.0, 8.0],
-                    yaw: 12.0,
-                    pitch: 3.0,
+                    rotation: TravelRotation::Absolute([12.0, 3.0]),
                     game_mode: 1,
                     portal_cooldown: 10,
                 }
@@ -97,10 +96,59 @@ fn travel_and_death_use_exact_registry_ids_and_distinct_data_retention() {
                 }
             );
             assert_eq!(decoded.data_to_keep, if death { 0 } else { 3 });
+            let sync = position_after_respawn(&packets);
+            assert_eq!((sync.yaw, sync.pitch, sync.relative_flags), (12.0, 3.0, 0));
             if !death || dimension != Dimension::Overworld {
                 assert!(viewer.loaded_chunks.is_empty() && viewer.tracked_entities.is_empty());
             }
         }
+    }
+}
+
+fn position_after_respawn(
+    packets: &[crate::plan::PlannedPacket],
+) -> mc_protocol::packets::play::SynchronizePlayerPosition {
+    use mc_protocol::packets::play::{ClientboundRespawn, SynchronizePlayerPosition};
+    let mut syncs = packets
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.id == SynchronizePlayerPosition::ID);
+    let (index, packet) = syncs.next().unwrap();
+    assert!(packet.reliable && syncs.next().is_none());
+    assert_eq!(packets[index - 1].id, ClientboundRespawn::ID);
+    let mut bytes = body(packet);
+    let sync = SynchronizePlayerPosition::decode(&mut bytes).unwrap();
+    assert!(bytes.is_empty());
+    sync
+}
+
+#[test]
+fn only_portal_entry_rotates_retained_movement_at_the_end_platform() {
+    let ids = registry_ids(&mc_data::krasnokamen_required_data()).unwrap();
+    for (rotation, pitch, flags) in [
+        (TravelRotation::EndPortal { pitch: 30.0 }, 0.0, 0x1f0),
+        (TravelRotation::Absolute([90.0, 30.0]), 30.0, 0),
+    ] {
+        let mut viewer =
+            crate::plan::ViewerState::new(ConnectionId(7), EntityId(7), [34.5, 69.0, 42.9]);
+        viewer.dimension_type_ids = ids;
+        let change = PlayerChange::DimensionChanged {
+            teleport_id: 4,
+            dimension: Dimension::End,
+            position: [100.5, 49.0, 0.5],
+            rotation,
+            game_mode: 0,
+            portal_cooldown: 10,
+        };
+        let packets = crate::plan::plan_player_changes(&[change], &mut viewer);
+        let sync = position_after_respawn(&packets);
+        assert_eq!(sync.teleport_id, 4);
+        assert_eq!([sync.x, sync.y, sync.z], [100.5, 49.0, 0.5]);
+        assert_eq!([sync.dx, sync.dy, sync.dz], [0.0; 3]);
+        assert_eq!(
+            (sync.yaw, sync.pitch, sync.relative_flags),
+            (90.0, pitch, flags)
+        );
     }
 }
 

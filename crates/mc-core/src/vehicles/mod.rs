@@ -1,4 +1,5 @@
-//! Tick-owned boats and rail vehicles. Containers have one durable custody image.
+//! Tick-owned boats, rail vehicles and draft wagons. Each has one durable custody image.
+pub(crate) mod carriage;
 mod containers;
 mod loot;
 pub(crate) mod motion;
@@ -21,18 +22,21 @@ pub use containers::VehicleMenus;
 pub(crate) use containers::{
     click, container_slots_for_player, insert_one, is_open, pull_into_hopper, select_bundle_item,
 };
-pub(crate) use persistence::{from_record, to_fields, validate_replay};
+pub(crate) use persistence::{from_record, to_fields, validate_replay, validate_wagons};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VehicleKind {
     Boat,
     Minecart,
+    Wagon,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "persistence::VehicleImage")]
 pub struct VehicleState {
     pub kind: VehicleKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wagon_owner: Option<uuid::Uuid>,
     pub slots: Vec<ItemStack>,
     pub loot_table: Option<Identifier>,
     pub loot_seed: i64,
@@ -51,6 +55,7 @@ impl VehicleState {
     fn new(name: &str) -> Option<Self> {
         Some(Self {
             kind: name_kind(name)?,
+            wagon_owner: None,
             slots: vec![ItemStack::EMPTY; container_size(name)],
             loot_table: None,
             loot_seed: 0,
@@ -67,6 +72,9 @@ impl VehicleState {
     }
 }
 fn name_kind(name: &str) -> Option<VehicleKind> {
+    if name == carriage::WAGON {
+        return Some(VehicleKind::Wagon);
+    }
     let path = name.strip_prefix("minecraft:")?;
     if path.ends_with("_boat") || path == "bamboo_raft" || path == "bamboo_chest_raft" {
         Some(VehicleKind::Boat)
@@ -86,7 +94,8 @@ fn name_kind(name: &str) -> Option<VehicleKind> {
 }
 /// Container slots a vehicle kind owns; non-container vehicles answer 0.
 pub(crate) fn container_size(name: &str) -> usize {
-    if name.contains("chest_boat")
+    if name == carriage::WAGON
+        || name.contains("chest_boat")
         || name == "minecraft:bamboo_chest_raft"
         || name == "minecraft:chest_minecart"
     {
@@ -101,6 +110,9 @@ pub(crate) fn name(state: &TickState, slot: EntitySlot) -> Option<&'static str> 
     let EntityKind::Mob { type_id } = state.entities.body(slot).kind else {
         return None;
     };
+    if type_id == *carriage::TYPE_ID {
+        return Some(carriage::WAGON);
+    }
     mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(type_id).map(|c| c.name)
 }
 pub(crate) fn kind(state: &TickState, slot: EntitySlot) -> Option<VehicleKind> {
@@ -130,7 +142,11 @@ pub(crate) fn restore(state: &mut TickState, slot: EntitySlot) {
     let (body, row) = state.entities.parts_mut(slot);
     body.movement = mc_blueprint::MovementClass::Stationary;
     row.persistent = true;
-    sync_metadata(state, slot);
+    if kind(state, slot) == Some(VehicleKind::Wagon) {
+        carriage::metadata(state, slot);
+    } else {
+        sync_metadata(state, slot);
+    }
 }
 fn sync_metadata(state: &mut TickState, slot: EntitySlot) {
     let Some(v) = state.entities.row(slot).entity_life.vehicle.as_ref() else {
@@ -176,96 +192,152 @@ pub(crate) fn extend_blueprints(
         };
         out.push((
             type_id,
-            mc_blueprint::MobBlueprint {
-                name: c.name.to_owned(),
+            blueprint(
+                c.name,
                 type_id,
-                movement: mc_blueprint::MovementClass::Stationary,
-                goals: Vec::new(),
-                sensors: mc_blueprint::Sensors {
-                    sight_range: 0.0,
-                    attack_reach: 0.0,
-                },
-                params: mc_blueprint::MobParams {
-                    max_health: 4.0,
-                    speed: 0.0,
-                    attack_damage: 0.0,
-                    pickup_delay: 0,
-                    breed_cooldown: 0,
-                    armor: 0.0,
-                    knockback_resistance: 0.0,
-                },
-                half_width: facts.dimensions.half_width(),
-                height: facts.dimensions.height,
-                offspring: None,
-                breed_food: Vec::new(),
-                loot_table: None,
-                category: mc_data::entity_types::MobCategory::Misc,
-                wool: false,
-                spawn_weight: 0,
-                capabilities: mc_blueprint::Capabilities::default(),
-            },
+                facts.dimensions.half_width(),
+                facts.dimensions.height,
+            ),
         ));
     }
 }
 
-/// Placement is serialized on the native input owner: reserve no copies of held custody.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn use_on(
+fn blueprint(name: &str, type_id: u32, half_width: f64, height: f64) -> mc_blueprint::MobBlueprint {
+    mc_blueprint::MobBlueprint {
+        name: name.to_owned(),
+        type_id,
+        movement: mc_blueprint::MovementClass::Stationary,
+        goals: Vec::new(),
+        sensors: mc_blueprint::Sensors {
+            sight_range: 0.0,
+            attack_reach: 0.0,
+        },
+        params: mc_blueprint::MobParams {
+            max_health: 4.0,
+            speed: 0.0,
+            attack_damage: 0.0,
+            pickup_delay: 0,
+            breed_cooldown: 0,
+            armor: 0.0,
+            knockback_resistance: 0.0,
+        },
+        half_width,
+        height,
+        offspring: None,
+        breed_food: Vec::new(),
+        loot_table: None,
+        category: mc_data::entity_types::MobCategory::Misc,
+        wool: false,
+        spawn_weight: 0,
+        capabilities: mc_blueprint::Capabilities::default(),
+    }
+}
+
+/// BoatItem.use clips ANY fluid, including flowing water, with no packet
+/// prediction buffer. A solid outline in front of the water wins the ray.
+fn boat_target(
+    state: &TickState,
+    actor: EntityId,
+    slot: EntitySlot,
+    yaw: f32,
+    pitch: f32,
+) -> Option<[f64; 3]> {
+    let reach = state.players[&actor]
+        .effective_attribute("block_interaction_range")?
+        .clamp(0.0, 64.0);
+    let eye = crate::tick::bucket_eye(state, slot);
+    let hit = crate::pov_ray::clip(
+        state,
+        eye,
+        yaw,
+        pitch,
+        crate::pov_ray::FluidClip::Any,
+        reach,
+    )?;
+    if !crate::plugin_player::allows_block(state, actor, hit.pos) {
+        return None;
+    }
+    Some(hit.location)
+}
+
+/// Minecarts and wagons consume UseItemOn. Boats consume only the following
+/// UseItem, which also arrives on open water without a preceding block hit.
+pub(crate) fn place(
     state: &mut TickState,
     actor: EntityId,
     hand: Hand,
-    clicked: BlockPos,
-    face: u8,
+    target: Option<(BlockPos, u8)>,
     changes: &mut ChangeSet,
 ) -> bool {
     let Some(player) = state.players.get(&actor) else {
         return false;
     };
-    let index = if hand == Hand::Off {
-        mc_inventory::OFF_HAND
-    } else {
-        usize::from(player.inventory.selected.min(8))
-    };
+    let index = crate::tick::held_slot_index(player, hand);
     let held = &player.inventory.slots[index];
+    if held.is_empty() {
+        return false;
+    }
     let Some(item) = state.registry.items.name_of(held.item_id) else {
         return false;
     };
-    let name = item.as_str();
+    let wagon = target.is_some() && carriage::placement(state, held);
+    let name = if wagon {
+        carriage::WAGON
+    } else {
+        item.as_str()
+    };
     let Some(kind) = name_kind(name) else {
         return false;
     };
-    if held.is_empty() || player.spectator() || player.vitals.is_dead() {
+    if (kind == VehicleKind::Boat) != target.is_none() {
+        return false;
+    }
+    if player.spectator() || player.vitals.is_dead() {
         return true;
     }
-    let Some(type_id) = state.registry.entity_types.id_of(item) else {
+    let Some(actor_slot) = state.entities.slot_of(actor) else {
         return true;
     };
-    let offset = mc_placement::Face::from_code(face).offset();
-    let pos = if kind == VehicleKind::Minecart {
-        let Some(rail) = motion::rail_at(state, clicked) else {
-            return true;
-        };
-        rail.point(0.5)
+    let [yaw, pitch, _] = state.entities.rot(actor_slot);
+    let type_id = if wagon {
+        *carriage::TYPE_ID
+    } else if let Some(id) = state.registry.entity_types.id_of(item) {
+        id
     } else {
-        let Some(block) = state.world.block_at(clicked.x, clicked.y, clicked.z) else {
-            return true;
-        };
-        let water = state
-            .registry
-            .blocks
-            .by_id(mc_world::BlockStateId(block))
-            .is_some_and(|b| b.block.id.path() == "water");
-        [
-            f64::from(clicked.x + if water { 0 } else { offset[0] }) + 0.5,
-            f64::from(clicked.y + if water { 0 } else { offset[1] })
-                + if water { 0.8 } else { 0.0 },
-            f64::from(clicked.z + if water { 0 } else { offset[2] }) + 0.5,
-        ]
+        return true;
+    };
+    let pos = match target {
+        Some((clicked, face)) if wagon => {
+            if face != 1 || crate::mounts::vehicle(state, actor).is_some() {
+                return true;
+            }
+            [
+                f64::from(clicked.x) + 0.5,
+                f64::from(clicked.y) + 1.0,
+                f64::from(clicked.z) + 0.5,
+            ]
+        }
+        Some((clicked, _)) => {
+            let Some(rail) = motion::rail_at(state, clicked) else {
+                return true;
+            };
+            rail.point(0.5)
+        }
+        None => {
+            let Some(hit) = boat_target(state, actor, actor_slot, yaw, pitch) else {
+                return true;
+            };
+            hit
+        }
     };
     let Some(bp) = state.registry.blueprint(type_id) else {
         return true;
     };
-    if !motion::clear(state, pos, bp.half_width, bp.height)
+    if wagon {
+        if !carriage::can_place(state, actor, pos, yaw) {
+            return true;
+        }
+    } else if !motion::clear(state, pos, bp.half_width, bp.height)
         || state.entities.slots().any(|slot| {
             let body = state.entities.body(slot);
             let p = state.entities.pos(slot);
@@ -285,15 +357,22 @@ pub(crate) fn use_on(
     }
     let custom_name = held.custom_name_value();
     let item_id = held.item_id;
-    let yaw = state
-        .entities
-        .slot_of(actor)
-        .map(|slot| state.entities.rot(slot)[0])
-        .unwrap_or(0.0);
     let id = state.spawn_mob(type_id, pos, 4.0);
-    if let Some(slot) = state.entities.slot_of(id) {
-        state.entities.set_rot(slot, yaw, 0.0);
-        Arc::make_mut(&mut state.entities.row_mut(slot).appearance).custom_name = custom_name;
+    let slot = state.entities.slot_of(id).expect("just spawned vehicle");
+    state.entities.set_rot(slot, yaw, 0.0);
+    Arc::make_mut(&mut state.entities.row_mut(slot).appearance).custom_name = custom_name;
+    if wagon {
+        let owner = state.entities.row(actor_slot).uuid;
+        state.entities.set_ground(slot, true);
+        let vehicle = state
+            .entities
+            .row_mut(slot)
+            .entity_life
+            .vehicle
+            .as_mut()
+            .expect("initialized wagon");
+        vehicle.wagon_owner = Some(owner);
+        vehicle.on_ground = true;
     }
     let player = state.players.get_mut(&actor).expect("same input owner");
     if !player.creative() {
@@ -304,6 +383,14 @@ pub(crate) fn use_on(
     let connection = player.connection;
     state.push_player(connection, contents);
     changes.entities_spawned.push(id);
+    if kind == VehicleKind::Boat {
+        crate::vibration::emit(
+            state,
+            pos,
+            crate::vibration::GameEvent::EntityPlace,
+            Some(actor),
+        );
+    }
     true
 }
 
@@ -331,8 +418,18 @@ pub(crate) fn interact(
     {
         return true;
     }
+    let player = &state.players[&actor];
+    let held = &player.inventory.slots[crate::tick::held_slot_index(player, hand)];
+    if carriage::handles(state, name, held) {
+        // Let mounts plan this use in the same ordered stream as lead changes.
+        return false;
+    }
     if container_size(name) > 0
-        && (name.ends_with("minecart") || secondary || crate::mounts::rider(state, slot).is_some())
+        && (name == carriage::WAGON
+            || name.ends_with("minecart")
+            || secondary
+            || state.entities.row(slot).entity_life.mount.boat_eye_in_water
+            || crate::mounts::rider(state, slot).is_some())
     {
         containers::open(state, actor, target, changes);
         return true;
@@ -517,16 +614,21 @@ pub(crate) fn death(state: &mut TickState, slot: EntitySlot, spawned: &mut Vec<E
         })
         .unwrap_or_default();
     if crate::command_rules::boolean(state, crate::command_rules::BoolRule::ENTITY_DROPS) {
-        if let Some(item) = state
-            .registry
-            .items
-            .id_of(&Identifier::parse(name).unwrap())
-        {
-            spawned.push(crate::tick::spawn_item_entity(
-                state,
-                pos,
-                ItemStack::new(item, 1),
-            ));
+        let key = Identifier::parse(name).expect("vehicle id");
+        let drop = if name == carriage::WAGON {
+            Some(
+                mc_inventory::custom_stack(&state.registry.item_facts, &state.registry.items, &key)
+                    .expect("registered wagon carrier"),
+            )
+        } else {
+            state
+                .registry
+                .items
+                .id_of(&key)
+                .map(|id| ItemStack::new(id, 1))
+        };
+        if let Some(stack) = drop {
+            spawned.push(crate::tick::spawn_item_entity(state, pos, stack));
         }
         for stack in slots.into_iter().filter(|s| !s.is_empty()) {
             spawned.push(crate::tick::spawn_item_entity(state, pos, stack));
@@ -544,8 +646,9 @@ pub(crate) fn run(
     // Admission is the exact vehicle type-membership list (`name_kind`
     // classifier); only the dynamic alive filter stays per slot.
     let owned: Vec<EntitySlot> = state.entities.mob_slots_matching(|type_id| {
-        mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(type_id)
-            .is_some_and(|contract| name_kind(contract.name).is_some())
+        type_id == *carriage::TYPE_ID
+            || mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(type_id)
+                .is_some_and(|contract| name_kind(contract.name).is_some())
     });
     for slot in owned {
         if !state.entities.body(slot).alive {
@@ -556,6 +659,10 @@ pub(crate) fn run(
             (pos[0].floor() as i32).div_euclid(16),
             (pos[2].floor() as i32).div_euclid(16),
         ) {
+            continue;
+        }
+        if kind(state, slot) == Some(VehicleKind::Wagon) {
+            motion::step(state, slot, intents);
             continue;
         }
         let old_fuse = state

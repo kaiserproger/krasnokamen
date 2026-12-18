@@ -39,11 +39,11 @@ pub(super) mod site_refusals;
 // The funded site search and the off-cadence step live beside the sweeps they
 // drive (code-health ratchet, 2026-11-26); the planner, `start_build` and the
 // tick read them through these names.
-use site_refusals::{FundedSite, ScanRequest, SitePass, scan_sites, site_project, step_sites};
+use site_refusals::{FundedSite, ScanRequest, scan_sites, site_project, step_sites};
 
 #[path = "construction_site_turn.rs"]
 pub(super) mod site_turn;
-use site_turn::plan_order;
+use site_turn::{OrderTurn, plan_order};
 pub(crate) use site_turn::{replant_verdict, tick};
 
 #[path = "construction_replant.rs"]
@@ -223,7 +223,7 @@ fn start_order(
     }
     match order.building {
         Some(building) => start_upgrade(state, id, building),
-        None => start_build(state, id, &order.blueprint, attempts),
+        None => start_build(state, id, order, attempts),
     }
 }
 
@@ -285,14 +285,20 @@ fn submit_order(
         Err("Busy.".to_owned())
     } else {
         match order.building {
-            Some(building) => upgrade::upgradable(state, id, building).map(|()| READY),
-            None => {
-                buildable(state, id, &order.blueprint).map(|()| site_refusals::WAITING_FOR_SITE)
+            Some(building) => {
+                upgrade::upgradable(state, id, building).map(|(bp, origin, turns)| {
+                    let level = bp.level(order.level).expect("upgradable level");
+                    let rotated = level.rotated(Rotation::from_quarter_turns(turns));
+                    preparation::floor_gap(state, rotated, origin)
+                        .map_or_else(|| READY.to_owned(), |gap| gap.queued_reason())
+                })
             }
+            None => buildable(state, id, &order.blueprint)
+                .map(|()| site_refusals::WAITING_FOR_SITE.to_owned()),
         }
     };
     let (reason, turn) = match admitted {
-        Ok(reason) => (reason.to_owned(), true),
+        Ok(reason) => (reason, true),
         Err(reason) if reason == "Busy." => ("busy".to_owned(), false),
         Err(reason) if reason.starts_with("not enough:") => (reason, false),
         Err(error) => return Err(error),
@@ -315,8 +321,9 @@ pub(crate) fn cancel_pending(state: &mut TickState, id: SettlementId) -> Result<
         .settlements
         .get_mut(id)
         .ok_or("Settlement not found.")?;
-    access::take_head_order(record).ok_or("No pending construction order.")?;
+    let order = access::take_head_order(record).ok_or("No pending construction order.")?;
     record.revision = record.revision.saturating_add(1);
+    site_refusals::capacity::cancel(state, id, &order);
     state.settlements.site_watch.remove(&id);
     Ok(())
 }
@@ -334,9 +341,10 @@ pub(crate) fn cancel_pending_at(
         .settlements
         .get_mut(id)
         .ok_or("Settlement not found.")?;
-    access::take_order(record, index)
+    let order = access::take_order(record, index)
         .ok_or_else(|| format!("No pending construction order #{}.", index + 1))?;
     record.revision = record.revision.saturating_add(1);
+    site_refusals::capacity::cancel(state, id, &order);
     state.settlements.site_watch.remove(&id);
     Ok(())
 }
@@ -723,25 +731,7 @@ pub(crate) fn other_active_bill(
     id: SettlementId,
     except: &str,
 ) -> Option<Vec<(u32, u32)>> {
-    let mut total: Vec<(u32, u32)> = Vec::new();
-    for handle in access::projects_of(&state.settlements, id)
-        .map(|project| project.structure.clone())
-        .collect::<Vec<_>>()
-    {
-        if handle == except {
-            continue;
-        }
-        // An unreadable active bill proves nothing: skipping it would let a
-        // haul spend materials another project already needs (SOL-3b).
-        let bill = project_bill(state, id, &handle)?;
-        for (item, count) in bill {
-            match total.iter_mut().find(|(known, _)| *known == item) {
-                Some((_, sum)) => *sum = sum.saturating_add(count),
-                None => total.push((item, count)),
-            }
-        }
-    }
-    Some(total)
+    active_bills(state, id, Some(except))
 }
 
 /// The joint proof for a site that is not itself a project yet: the candidate
@@ -803,34 +793,35 @@ pub(crate) fn candidate_funded_by_delivery(
     id: SettlementId,
     carry: &[Option<mc_data::ItemStack>],
 ) -> bool {
-    let Some(record) = state.settlements.get(id) else {
-        return false;
-    };
     if carry.iter().all(Option::is_none) {
         return false;
     }
-    let mut images = executor::source_images(state, id);
-    let active_bill = joint_active_bill(state, id).filter(|bill| !bill.is_empty());
-    let funded = |images: &[super::inventory::Image]| {
-        if access::projects(record).next().is_some() {
-            active_bill
-                .as_ref()
-                .is_some_and(|bill| super::construction_crafting::can_fund(state, bill, images))
-        } else {
-            funded_candidate(state, record, images)
-        }
+    let Some(record) = state.settlements.get(id) else {
+        return false;
     };
+    // An active project supersedes all candidates. An unreadable or fully
+    // carried bill cannot be closed by this delivery, whatever is in storage.
+    let active = if access::projects(record).next().is_some() {
+        let Some(bill) = joint_active_bill(state, id).filter(|bill| !bill.is_empty()) else {
+            return false;
+        };
+        Some(bill)
+    } else {
+        None
+    };
+    let funded = |images: &[super::inventory::Image]| match &active {
+        Some(bill) => super::construction_crafting::can_fund(state, bill, images),
+        None => funded_candidate(state, record, images),
+    };
+    let mut images = executor::source_images(state, id);
     // The partial load must close a shortfall, not interrupt harvesting every
     // time an already-funded candidate is still waiting for a legal site.
-    if funded(&images) {
+    if images.is_empty() || funded(&images) {
         return false;
     }
-    let Some(chest) = images.first_mut() else {
-        return false;
-    };
     // This is a read-only funding probe; only the regular inventory authority
     // can transfer the actual carry to the real container.
-    chest.slots.extend(carry.iter().flatten().cloned());
+    images[0].slots.extend(carry.iter().flatten().cloned());
     funded(&images)
 }
 
@@ -893,47 +884,11 @@ fn buildable(state: &TickState, id: SettlementId, blueprint: &str) -> Result<(),
 fn start_build(
     state: &mut TickState,
     id: SettlementId,
-    blueprint: &str,
+    order: &OwnerOrder,
     attempts: u32,
 ) -> Result<String, String> {
-    buildable(state, id, blueprint)?;
-    let registry = std::sync::Arc::clone(&state.registry);
-    let blueprint = blueprints::get(&registry, blueprint).ok_or("Unknown blueprint.")?;
-    let images = executor::source_images(state, id);
-    let mut sweeps = state.settlements.site_sweep.remove(&id).unwrap_or_default();
-    let pass = {
-        let record = state.settlements.get(id).expect("claimed settlement");
-        site_project(
-            state,
-            record,
-            std::iter::once(blueprint),
-            &mut sweeps,
-            record.construction_cursor,
-            attempts,
-            &images,
-        )
-    };
-    // An owner order's own scan never arms the stepping flag (review round 2
-    // N2): `step_sites` repeats only the autonomous scan, and this very state
-    // (a pending order, a storehouse wait) is what blocks that scan, so arming
-    // here would step a walk the settlement cannot admit from. The settlement's
-    // own planner pass owns the flag.
-    state.settlements.site_sweep.insert(id, sweeps);
-    let SitePass {
-        site,
-        cursor,
-        report,
-        running,
-        ..
-    } = pass;
-    let Some(mut site) = site else {
-        let record = state.settlements.get_mut(id).expect("planned settlement");
-        record.construction_cursor = cursor;
-        record.revision = record.revision.saturating_add(1);
-        // Every examined slice belongs to the refusal watch's sweep total.
-        site_refusals::observe(state, id, &blueprint.id, report);
-        return Err(site_refusals::miss(running));
-    };
+    buildable(state, id, &order.blueprint)?;
+    let (mut site, cursor) = site_refusals::ordered_site(state, id, order, attempts)?;
     site.project.ordered = true;
     // The admitted project's own handle is the authority, not a search by
     // blueprint: two parallel houses share a blueprint (D8 review P2-3).
@@ -960,11 +915,9 @@ fn start_upgrade(
     id: SettlementId,
     building: BuildingId,
 ) -> Result<String, String> {
-    upgrade::upgradable(state, id, building)?;
+    let (blueprint, origin, rotation) = upgrade::upgradable(state, id, building)?;
     let record = state.settlements.get(id).expect("claimed settlement");
     let building = &record.buildings[&building];
-    let (blueprint, origin, rotation) =
-        upgrade_blueprint(state, id, building).expect("upgradable building");
     let level = building.level + 1;
     let images = executor::source_images(state, id);
     let (species, color) = funded_variant(
@@ -1426,20 +1379,22 @@ pub(crate) fn begin_cells(
     if !cells.is_sorted_by_key(|cell| cell.portion) {
         cells.sort_by_key(|cell| cell.portion);
     }
-    let site = blueprints::get(&state.registry, &project.blueprint)
-        .map(|blueprint| {
-            let size = blueprint.footprint(Rotation::from_quarter_turns(project.rotation));
-            ScriptWorldBounds::new(
-                [
-                    project.origin[0],
-                    bounds.min[1].min(project.origin[1]),
-                    project.origin[2],
-                ],
-                std::array::from_fn(|axis| project.origin[axis] + i32::from(size[axis]) - 1),
-            )
-            .expect("authored lot bounds")
-        })
-        .unwrap_or(bounds);
+    let site = if let Some(mut lot) = super::forestry::lot_bounds(state, &project) {
+        // Includes upgrades of sites certified before the full-volume check.
+        // The executor reservation can extend to an access path or tree crown;
+        // those have separate permissions, not a larger building footprint.
+        let record = state
+            .settlements
+            .get(project.settlement)
+            .expect("planned settlement");
+        if !record.encloses(lot, record.radius) && !founding::owns_project(record, &project) {
+            return false;
+        }
+        lot.min[1] = bounds.min[1].min(lot.min[1]);
+        lot
+    } else {
+        bounds
+    };
     let Ok(handle) = executor::prepare(
         state,
         project.settlement,
@@ -1573,16 +1528,24 @@ pub(super) fn surface_y_for_lot(
 
 pub(super) use preparation::liquid::surface_y_between;
 
-/// Street work for the buildings already standing: the first unpaved road
-/// stretch on a walk from the plaza to a door, then a funded lamp post along
-/// those walks. Roads cost no materials; a lamp is two fences and a torch.
+#[cfg(test)]
+#[path = "construction_road_tests.rs"]
+mod road_tests;
+
+/// Existing doors always need access; only forecast an unbuilt approach
+/// when the settlement qualifies for a new gate.
+pub(super) fn gate_approaches_due(state: &TickState, record: &SettlementRecord) -> bool {
+    state.settlements.member_count(record.id) >= FORTIFY_RESIDENTS
+}
+
+/// Repair a broken grade before paving a reached stretch or funding a lamp.
+/// Only reshaping existing soil is free. Do not spend another project's stock.
 fn street_site(
     state: &TickState,
     record: &SettlementRecord,
     images: &[super::inventory::Image],
 ) -> Option<FundedSite> {
     let mut network = layout::Network::walk(state, record);
-    let served = network.served();
     let project = |kind: &str, bounds: ScriptWorldBounds, axis: u8| Project {
         settlement: record.id,
         blueprint: kind.to_owned(),
@@ -1595,9 +1558,27 @@ fn street_site(
         builder: None,
         order_seq: None,
     };
+    let gates = gate_approaches_due(state, record);
+    if let Some(work) = network.graded_work(gates, |work| {
+        !executor::area_held(state, work.bounds)
+            && !executor::expedition_reserved(state, work.bounds, None)
+            && cell_bill(state, &work.cells).is_some_and(|bill| {
+                bill.is_empty()
+                    || (jointly_fundable(state, record.id, &bill)
+                        && super::construction_crafting::can_fund(state, &bill, images))
+            })
+    }) {
+        return Some(FundedSite {
+            project: project(layout::ROAD, work.bounds, 0),
+            bounds: work.bounds,
+            cells: work.cells,
+        });
+    }
+    let served = network.served();
     for tile in &served {
         if let Some(work) = network.road_work(tile)
             && !executor::area_held(state, work.bounds)
+            && !executor::expedition_reserved(state, work.bounds, None)
         {
             return Some(FundedSite {
                 project: project(layout::ROAD, work.bounds, tile.axis),
@@ -1681,6 +1662,7 @@ fn plan_pass_observed(
     // end of the scan sets it again when the pass leaves a holding walk.
     if let Some(sweeps) = state.settlements.site_sweep.get_mut(&id) {
         sweeps.stepping = false;
+        sweeps.meadow_blocker = None;
     }
     // Pending orders permit an existing expedition's handover or cancellation,
     // never admission or construction of another outpost.
@@ -1696,8 +1678,18 @@ fn plan_pass_observed(
     if furnace::plan(state, id) {
         finish!("furnace", false);
     }
-    if plan_order(state, id, budget) {
-        finish!("owner_order", false);
+    match plan_order(state, id, budget) {
+        OrderTurn::Empty => {}
+        OrderTurn::Claimed => finish!("owner_order", false),
+        OrderTurn::Unfunded(images) => {
+            let Some(site) = site_turn::queued_meadow(state, id, &images) else {
+                finish!("owner_order", false);
+            };
+            finish!(
+                "meadow",
+                begin_cells(state, site.project, site.bounds, site.cells)
+            );
+        }
     }
     let images = executor::source_images(state, id);
     if let Some(started) = storage::plan(state, id, budget, &images, diagnostic.as_deref_mut()) {
@@ -1716,7 +1708,7 @@ fn plan_pass_observed(
     if claim_slot(state, id).is_err() {
         finish!("no_slot", false);
     }
-    if unbound_project(&state.settlements, id).is_some() {
+    if unbound_project(state, id).is_some() {
         finish!("unbound", false);
     }
     if !builder_free(state, id) {
@@ -1757,7 +1749,10 @@ fn plan_pass_observed(
         scan.running,
         scan.waiting,
     );
-    state.settlements.site_sweep.insert(id, sweeps);
+    let local = scan.complete || search_waiting || scan.deferred;
+    if site_refusals::capacity::publish(state, id, sweeps, local) {
+        finish!("capacity_growth", false);
+    }
     if let Some(site) = house {
         finish!(
             "priority_house_site",
@@ -1779,13 +1774,16 @@ fn plan_pass_observed(
     // A kind's sweep is still running and already holds a legal candidate: its
     // cheapest lot is decided only after the last one, so the slot waits. An
     // unfinished sweep with nothing legal yet must not hold it.
-    if search_running && search_waiting {
+    if scan.deferred || (search_running && search_waiting) {
         if !funded_kinds {
             let record = state.settlements.get_mut(id).expect("planned settlement");
             if record.construction_cursor != house_cursor {
                 record.construction_cursor = house_cursor;
                 record.revision = record.revision.saturating_add(1);
             }
+        }
+        if scan.deferred {
+            finish!("site_budget", false);
         }
         finish!("sweep_waiting", false);
     }
@@ -1841,7 +1839,9 @@ fn plan_pass_observed(
     let Some(record) = state.settlements.get(id) else {
         finish!("missing_town_after_upgrade", false);
     };
-    if let Some(site) = meadow_site(state, record, residents, &images) {
+    if meadow_needed(state, record, &images)
+        && let Some(site) = meadow_site(state, record)
+    {
         finish!(
             "meadow",
             begin_cells(state, site.project, site.bounds, site.cells)
@@ -1855,10 +1855,7 @@ fn plan_pass_observed(
     // 2026-11-24 perimeter gate stood still for 1580 s with a staffed Miner (a
     // certified natural Mine) while 768 cobblestone waited in storage.
     if let Some(site) = fortification_site(state, record, residents, &images) {
-        finish!(
-            "infrastructure",
-            begin_cells(state, site.project, site.bounds, site.cells)
-        );
+        finish!("infrastructure", fortification::start(state, site));
     }
     // An active source may need another staffing pass. Starting an optional
     // street in that gap can bind the available recruit as a Builder instead.
@@ -1881,96 +1878,53 @@ fn plan_pass_observed(
         begin_cells(state, site.project, site.bounds, site.cells)
     )
 }
-/// The next funded piece of the perimeter wall, its gates or the well, from
-/// [`FORTIFY_RESIDENTS`] residents. Each wall stretch, gatehouse or well is a
-/// project of its own, bought from real stock like a lamp post; the world, not
-/// a saved plan, says what is already standing.
-fn fortification_site(
-    state: &TickState,
-    record: &SettlementRecord,
-    residents: usize,
-    images: &[super::inventory::Image],
-) -> Option<FundedSite> {
-    if residents < FORTIFY_RESIDENTS {
-        return None;
-    }
-    for (kind, mut work) in layout::fortification(state, record) {
-        if executor::area_held(state, work.bounds) {
-            continue;
-        }
-        let Some(bill) = cell_bill(state, &work.cells) else {
-            continue;
-        };
-        // A wall never funds itself out of an active project's materials.
-        if !jointly_fundable(state, record.id, &bill) {
-            continue;
-        }
-        let Some(species) = select_species(state, &bill, images, false) else {
-            continue;
-        };
-        if apply_species(state, &mut work.cells, species).is_none() {
-            continue;
-        }
-        return Some(FundedSite {
-            project: Project {
-                settlement: record.id,
-                blueprint: kind.to_owned(),
-                level: 1,
-                origin: work.bounds.min,
-                rotation: 0,
-                building: None,
-                structure: String::new(),
-                ordered: false,
-                builder: None,
-                order_seq: None,
-            },
-            bounds: work.bounds,
-            cells: work.cells,
-        });
-    }
-    None
+
+#[path = "construction_fortification.rs"]
+mod fortification;
+use fortification::fortification_site;
+
+fn has_farm(record: &SettlementRecord) -> bool {
+    record.buildings.values().any(|building| {
+        building.kind == BuildingKind::Workshop(Profession::Farmer) && !building.natural_zone
+    })
 }
 
-/// The first Farm's wheat cells cost seeds that only a farm produces. While
-/// the stock is short of them, Builders clear seed-bearing grass near the bell
-/// (vanilla: short grass drops a wheat seed one time in eight), the same way
-/// they clear any plant: free work, loot credited to storage.
-fn meadow_site(
+/// The first Farm can pay for its wheat cells with grass drops. Distinguish
+/// having no seed demand from an actual, unsuccessful meadow search.
+fn meadow_needed(
     state: &TickState,
     record: &SettlementRecord,
-    residents: usize,
     images: &[super::inventory::Image],
-) -> Option<FundedSite> {
-    let farmer = BuildingKind::Workshop(Profession::Farmer);
-    if !needed_kinds(record, residents).any(|kind| kind == farmer) {
-        return None;
+) -> bool {
+    if has_farm(record) {
+        return false;
     }
-    let is_seed = |item: u32| {
-        state
-            .registry
-            .items
-            .name_of(item)
-            .is_some_and(|name| matches!(name.path(), "wheat_seeds"))
+    let farmer = BuildingKind::Workshop(Profession::Farmer);
+    let Some(&(seed, need)) = catalog(state, record)
+        .find(|blueprint| blueprint.kind == farmer)
+        .and_then(|blueprint| blueprint.level(1))
+        .and_then(|level| {
+            level.materials.iter().find(|&&(item, _)| {
+                state
+                    .registry
+                    .items
+                    .name_of(item)
+                    .is_some_and(|name| name.as_str() == "minecraft:wheat_seeds")
+            })
+        })
+    else {
+        return false;
     };
-    let mut catalog = catalog(state, record);
-    let level = catalog
-        .find(|blueprint| blueprint.kind == farmer)?
-        .level(1)?;
-    let need: u64 = level
-        .materials
-        .iter()
-        .filter(|(item, _)| is_seed(*item))
-        .map(|(_, count)| u64::from(*count))
-        .sum();
     let have: u64 = images
         .iter()
         .flat_map(|image| &image.slots)
-        .filter(|stack| is_seed(stack.item_id))
+        .filter(|stack| stack.item_id == seed)
         .map(|stack| stack.count.max(0) as u64)
         .sum();
-    if have >= need {
-        return None;
-    }
+    have < u64::from(need)
+}
+
+fn meadow_site(state: &TickState, record: &SettlementRecord) -> Option<FundedSite> {
     let work = layout::meadow_work(state, record)?;
     Some(FundedSite {
         project: Project {
@@ -2010,7 +1964,7 @@ fn reaches_storage(
     state: &TickState,
     id: SettlementId,
     slot: crate::entities::EntitySlot,
-    cache: &mut super::allocator::PoiCache,
+    cache: &mut crate::tick::navigation::RouteScratch,
     path: &mut Vec<crate::boundary::BlockPos>,
 ) -> bool {
     let Some(chest) = buildings::storage_points(state, id).first().copied() else {
@@ -2024,7 +1978,7 @@ fn reaches_storage(
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);
     let (width, height) = (body.half_width, body.height);
-    let from = super::allocator::at(pos);
+    let from = crate::tick::navigation::at(pos);
     let horizontal = from
         .x
         .abs_diff(target.x)
@@ -2037,7 +1991,7 @@ fn reaches_storage(
     // planning pass runs, which refused every candidate and left the project
     // without a builder. A fresh allowance bounds each probe at its own search.
     let mut budget = crate::tick_budget::Budget::default();
-    let mut ctx = super::allocator::RouteCtx {
+    let mut ctx = crate::tick::navigation::RouteCtx {
         world: &state.world,
         registry: &state.registry,
         dimension: state.dimension,
@@ -2046,7 +2000,17 @@ fn reaches_storage(
     };
     ctx.admit()
         && super::allocator::find_path_ctx(
-            &mut ctx, cache, pos, target, width, height, path, false, horizontal, vertical, true,
+            &mut ctx,
+            cache,
+            pos,
+            target,
+            width,
+            height,
+            path,
+            false,
+            horizontal,
+            vertical,
+            usize::MAX,
         )
 }
 
@@ -2104,7 +2068,7 @@ fn release_trapped_builder(state: &mut TickState, id: SettlementId) -> bool {
             .villager
             .as_ref()
             .is_some_and(|v| crate::villager::building::working(state, v));
-        let mut cache = super::allocator::PoiCache::default();
+        let mut cache = crate::tick::navigation::RouteScratch::default();
         let mut path = Vec::new();
         if resident_simulated(state, slot)
             && (!on_shift || probe_storage(state, id, slot, &mut cache, &mut path))
@@ -2428,10 +2392,8 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
         .ok()
         .flatten();
     if next.is_none()
-        && executor::status(state, id, &project.structure).is_ok_and(|status| {
-            status.state == ScriptStructureState::Committed
-                && status.current_stage_index as usize >= status.stages.len()
-        })
+        && snapshot.state == ScriptStructureState::Committed
+        && snapshot.current_stage_index as usize >= snapshot.stages.len()
         && let Some(missing) = certificate_missing(state, project)
     {
         // Pure query only: naming the missing requirement must not disturb the settlement (calling
@@ -2649,7 +2611,7 @@ pub(crate) fn retry_preparation(
 }
 
 fn resident_simulated(state: &TickState, slot: crate::entities::EntitySlot) -> bool {
-    let at = super::allocator::at(state.entities.pos(slot));
+    let at = crate::tick::navigation::at(state.entities.pos(slot));
     state
         .world
         .is_active(at.x.div_euclid(16), at.z.div_euclid(16))
@@ -2777,7 +2739,7 @@ fn drain_carry_duties(state: &mut TickState, id: SettlementId) {
 
 /// A resident that still owes storage is not hired for another project until
 /// the debt is closed, so its new load is never mistaken for the old one.
-fn carry_debtor(state: &TickState, id: SettlementId, uuid: uuid::Uuid) -> bool {
+pub(crate) fn carry_debtor(state: &TickState, id: SettlementId, uuid: uuid::Uuid) -> bool {
     state
         .settlements
         .get(id)
@@ -2833,7 +2795,7 @@ fn planner_tick(state: &mut TickState, budget: &mut site_turn::SiteBudget) {
                 state.tick,
                 id.0,
                 needed_gatherer(state, id),
-                waiting(state, id),
+                waiting_with(state, id, |_, _, gap| gap),
                 state
                     .settlements
                     .get(id)
@@ -2995,9 +2957,7 @@ pub(crate) fn finish_project(state: &mut TickState, id: SettlementId, structure:
     if executor::recover(state, id, &project.structure) != Ok(false) {
         return false;
     }
-    if !executor::status(state, id, &project.structure)
-        .is_ok_and(|snapshot| snapshot.state == ScriptStructureState::Committed)
-    {
+    if !executor::committed(state, id, &project.structure) {
         tracing::warn!(
             settlement = id.0,
             structure = %project.structure,
@@ -3058,6 +3018,7 @@ pub(crate) fn finish_project(state: &mut TickState, id: SettlementId, structure:
     // A refusal is not logged here: `watch_project` names the same requirement once per shift
     // (`certificate_incomplete`), and this path runs on every builder tick that has no cell.
     let Ok(building) = buildings::certify(state, id, blueprint.kind, bounds) else {
+        builders::await_certificate(state, &project);
         return false;
     };
     if project
@@ -3075,6 +3036,7 @@ pub(crate) fn finish_project(state: &mut TickState, id: SettlementId, structure:
     if project.level > 1
         && let Err(error) = buildings::upgrade(state, building)
     {
+        builders::await_certificate(state, &project);
         tracing::warn!(
             settlement = id.0,
             blueprint = %project.blueprint,
@@ -3111,11 +3073,19 @@ pub(crate) fn finish_project(state: &mut TickState, id: SettlementId, structure:
 
 /// One needed blueprint kind whose level-one bill the settlement cannot fund.
 #[derive(Debug)]
-pub(crate) struct WaitingKind {
+pub(crate) struct WaitingKind<Need = WaitingNeed> {
     #[cfg(test)]
     pub(crate) blueprint: String,
     /// Unfunded bill entries, in bill order.
-    pub(crate) needs: Vec<WaitingNeed>,
+    pub(crate) needs: Vec<Need>,
+}
+
+/// The phase log reports stock, not a recipe search for each missing item's source.
+#[derive(Debug)]
+struct StockGap<'a> {
+    item: &'a str,
+    have: u64,
+    total: u64,
 }
 
 /// One unfunded bill entry of [`WaitingKind`].
@@ -3125,7 +3095,7 @@ pub(crate) struct WaitingNeed {
     pub(crate) have: u64,
     pub(crate) total: u64,
     pub(crate) source_item: Option<String>,
-    pub(crate) no_source: Option<SourceReason>,
+    pub(crate) source_reason: Option<SourceReason>,
 }
 
 /// One project's remaining bill, net of the carry of the builder bound to it.
@@ -3137,18 +3107,19 @@ pub(crate) fn project_bill(
 ) -> Option<Vec<(u32, u32)>> {
     let project =
         access::projects_of(&state.settlements, id).find(|project| project.structure == handle)?;
-    let snapshot = executor::status(state, id, &project.structure).ok()?;
-    let mut bill: Vec<_> = snapshot
-        .remaining
-        .into_iter()
-        .map(|material| {
-            let name = mc_data::Identifier::parse(&material.resource).ok()?;
-            Some((
-                state.registry.items.id_of(&name)?,
-                u32::try_from(material.quantity).ok()?,
-            ))
-        })
-        .collect::<Option<_>>()?;
+    let mut bill = executor::with_remaining(state, id, &project.structure, |materials| {
+        materials
+            .iter()
+            .map(|material| {
+                let name = mc_data::Identifier::parse(&material.resource).ok()?;
+                Some((
+                    state.registry.items.id_of(&name)?,
+                    u32::try_from(material.quantity).ok()?,
+                ))
+            })
+            .collect::<Option<Vec<_>>>()
+    })
+    .ok()??;
     if let Some((bound, _)) = project.builder
         && let Some(slot) =
             residents(state, id).find(|slot| state.entities.row(*slot).uuid == bound)
@@ -3167,20 +3138,22 @@ pub(crate) fn project_bill(
 /// Every active project's bill, summed per item: the demand every worker query
 /// uses once a settlement builds more than one project at a time.
 pub(crate) fn joint_active_bill(state: &TickState, id: SettlementId) -> Option<Vec<(u32, u32)>> {
-    let mut total: Vec<(u32, u32)> = Vec::new();
-    for handle in access::projects_of(&state.settlements, id)
-        .map(|project| project.structure.clone())
-        .collect::<Vec<_>>()
-    {
-        // A project whose ledger cannot be read might still owe materials:
-        // fail closed rather than under-count the joint bill.
-        let bill = project_bill(state, id, &handle)?;
-        for (item, count) in bill {
-            match total.iter_mut().find(|(known, _)| *known == item) {
-                Some((_, sum)) => *sum = sum.saturating_add(count),
-                None => total.push((item, count)),
-            }
+    active_bills(state, id, None)
+}
+
+fn active_bills(
+    state: &TickState,
+    id: SettlementId,
+    except: Option<&str>,
+) -> Option<Vec<(u32, u32)>> {
+    let mut total = Vec::new();
+    for project in access::projects_of(&state.settlements, id) {
+        if Some(project.structure.as_str()) == except {
+            continue;
         }
+        // Never spend a neighbour's stock on an unreadable ledger (SOL-3b).
+        let bill = project_bill(state, id, &project.structure)?;
+        total = with_joint(total, &bill);
     }
     Some(total)
 }
@@ -3189,32 +3162,28 @@ pub(crate) fn joint_active_bill(state: &TickState, id: SettlementId) -> Option<V
 /// whose stock was spent or withdrawn after admission.
 pub(crate) fn needed_gatherer(state: &TickState, id: SettlementId) -> Option<Profession> {
     let record = state.settlements.get(id)?;
-    let images = executor::source_images(state, id);
     if access::projects(record).next().is_some() {
         let bill = joint_active_bill(state, id)?;
         if bill.is_empty() {
             return None;
         }
+        let images = executor::source_images(state, id);
         super::construction_crafting::needed_gatherer(state, &bill, &images)
     } else {
-        gatherer_demand(state, record, &images)
+        gatherer_demand(state, record, &executor::source_images(state, id))
     }
 }
 
 /// The active blueprint's fixed wood family while it needs more logs.
 pub(crate) fn active_project_wood(state: &TickState, id: SettlementId) -> Option<&str> {
     let bill = joint_active_bill(state, id)?;
-    if bill.is_empty() {
-        return None;
-    }
+    let wood = bill
+        .iter()
+        .find_map(|&(item, _)| wood_species(state, item))?;
     let images = executor::source_images(state, id);
-    if super::construction_crafting::needed_gatherer(state, &bill, &images)
-        != Some(Profession::Lumberjack)
-    {
-        return None;
-    }
-    bill.into_iter()
-        .find_map(|(item, _)| wood_species(state, item))
+    (super::construction_crafting::needed_gatherer(state, &bill, &images)
+        == Some(Profession::Lumberjack))
+    .then_some(wood)
 }
 
 /// The extraction worker the settlement's next bill needs: a pending owner
@@ -3252,6 +3221,26 @@ fn gatherer_demand(
     })
 }
 
+/// Provisioning looks at gross outstanding materials, unlike the strict
+/// net-of-builder-carry bill that authorizes spending.
+fn project_materials(
+    state: &TickState,
+    id: SettlementId,
+    project: &Project,
+) -> Option<Vec<(u32, u32)>> {
+    executor::with_remaining(state, id, &project.structure, |materials| {
+        materials
+            .iter()
+            .filter_map(|material| {
+                let name = mc_data::Identifier::parse(&material.resource).ok()?;
+                let item = state.registry.items.id_of(&name)?;
+                Some((item, u32::try_from(material.quantity).unwrap_or(u32::MAX)))
+            })
+            .collect()
+    })
+    .ok()
+}
+
 /// Current bounded construction target, before subtracting the iron pipeline.
 /// A pending owner order takes priority. Otherwise the larger of the active
 /// project and the largest single autonomous candidate (not the sum of
@@ -3272,20 +3261,12 @@ pub(crate) fn iron_demand(
     else {
         return 0;
     };
-    let shears_id = state
-        .registry
-        .items
-        .id_of(&mc_data::Identifier::parse("minecraft:shears").expect("identifier"));
-    let detached_shears = detached.is_some_and(|villager| {
-        villager
-            .inventory
-            .iter()
-            .flatten()
-            .any(|stack| Some(stack.item_id) == shears_id && stack.count > 0)
-    });
     let images = executor::source_images(state, id);
+    let has_shears = std::cell::OnceCell::new();
     let demand = |bill: &[(u32, u32)]| {
-        let shears = !detached_shears && availability::needs_shears(state, id, bill, &images);
+        let shears = availability::wool_relevant(state, bill)
+            && !*has_shears.get_or_init(|| availability::has_shears(state, id, detached, &images))
+            && availability::needs_wool(state, bill, &images);
         let direct = bill
             .iter()
             .filter(|(item, _)| *item == iron)
@@ -3299,25 +3280,10 @@ pub(crate) fn iron_demand(
             .map_or(0, |bill| demand(&bill));
     }
     // Every active project's bill asks for its own iron (D8).
-    let mut active: u32 = 0;
-    for project in access::projects(record) {
-        active = active.saturating_add(
-            executor::status(state, id, &project.structure)
-                .ok()
-                .map_or(0, |snapshot| {
-                    let bill: Vec<_> = snapshot
-                        .remaining
-                        .iter()
-                        .filter_map(|material| {
-                            let name = mc_data::Identifier::parse(&material.resource).ok()?;
-                            let item = state.registry.items.id_of(&name)?;
-                            Some((item, u32::try_from(material.quantity).unwrap_or(u32::MAX)))
-                        })
-                        .collect();
-                    demand(&bill)
-                }),
-        );
-    }
+    let active = access::projects(record)
+        .filter_map(|project| project_materials(state, id, project))
+        .map(|bill| demand(&bill))
+        .fold(0u32, u32::saturating_add);
     let catalog = catalog(state, record);
     candidate_kinds(state, record, &images)
         .filter_map(|kind| catalog.clone().find(|blueprint| blueprint.kind == kind))
@@ -3327,57 +3293,40 @@ pub(crate) fn iron_demand(
         .fold(active, u32::max)
 }
 
-/// A current construction bill still needs wool, directly or through a bed.
-/// Uses the same stock and recipe proof as shears/iron provisioning.
-pub(crate) fn wool_demand(state: &TickState, id: SettlementId) -> bool {
-    let Some(record) = state.settlements.get(id) else {
-        return false;
-    };
-    let images = executor::source_images(state, id);
-    for project in access::projects(record) {
-        let active_wool = executor::status(state, id, &project.structure)
-            .ok()
-            .is_some_and(|snapshot| {
-                let bill: Vec<_> = snapshot
-                    .remaining
-                    .iter()
-                    .filter_map(|material| {
-                        let item = state
-                            .registry
-                            .items
-                            .id_of(&mc_data::Identifier::parse(&material.resource).ok()?)?;
-                        Some((item, u32::try_from(material.quantity).unwrap_or(u32::MAX)))
-                    })
-                    .collect();
-                availability::needs_wool(state, &bill, &images)
-            });
-        if active_wool {
-            return true;
-        }
-    }
-    if let Some(order) = access::head_order(record) {
-        return blueprints::get(&state.registry, &order.blueprint)
-            .and_then(|blueprint| blueprint.level(order.level))
-            .and_then(|level| selected_bed_bill(state, id, &level.materials, &images))
-            .is_some_and(|bill| availability::needs_wool(state, &bill, &images));
-    }
-    let catalog = catalog(state, record);
-    candidate_kinds(state, record, &images)
-        .filter_map(|kind| catalog.clone().find(|blueprint| blueprint.kind == kind))
-        .filter_map(|blueprint| blueprint.level(1))
-        .filter_map(|level| selected_bed_bill(state, id, &level.materials, &images))
-        .any(|bill| availability::needs_wool(state, &bill, &images))
+/// A real shortage can have no dye (e.g. a wool-consuming grid result
+/// other than a bed). It still admits workers from other professions.
+pub(crate) struct WoolDemand {
+    pub(crate) color: Option<u8>,
 }
 
-/// Color of the concrete unmet bed bill, for the worker that supplies it.
-pub(crate) fn wool_color(state: &TickState, id: SettlementId) -> Option<u8> {
+/// Decide eligibility and color from the same stock, in project order then
+/// FIFO head or autonomous priority. Never keep the stock across decisions.
+pub(crate) fn wool_demand(state: &TickState, id: SettlementId) -> Option<WoolDemand> {
     let record = state.settlements.get(id)?;
-    let images = executor::source_images(state, id);
-    let color_for = |bill: &[(u32, u32)]| {
-        if !availability::needs_wool(state, bill, &images) {
-            return None;
+    let stock = std::cell::OnceCell::new();
+    let images = || {
+        stock
+            .get_or_init(|| executor::source_images(state, id))
+            .as_slice()
+    };
+    let mut demand = None;
+    let mut consider = |materials: &[(u32, u32)], choose_bed: bool| {
+        if !availability::wool_relevant(state, materials) {
+            return false;
         }
-        bill.iter().find_map(|(item, _)| {
+        let bill = if choose_bed {
+            let Some(bill) = selected_bed_bill(state, id, materials, images()) else {
+                return false;
+            };
+            bill
+        } else {
+            // Active projects have already committed their exact variants.
+            std::borrow::Cow::Borrowed(materials)
+        };
+        if !availability::needs_wool(state, &bill, images()) {
+            return false;
+        }
+        let color = bill.iter().find_map(|(item, _)| {
             let name = state.registry.items.name_of(*item)?;
             let color = name
                 .path()
@@ -3387,38 +3336,36 @@ pub(crate) fn wool_color(state: &TickState, id: SettlementId) -> Option<u8> {
                 .iter()
                 .position(|candidate| *candidate == color)
                 .map(|index| index as u8)
-        })
+        });
+        demand = Some(WoolDemand { color });
+        // The first unmet bill may be colorless. Keep looking for the
+        // first concrete request without forgetting that demand.
+        color.is_some()
     };
-    // Every active project's bed decides its own colour (D8).
-    for project in access::projects(record) {
-        let Ok(snapshot) = executor::status(state, id, &project.structure) else {
-            continue;
-        };
-        let bill: Vec<_> = snapshot
-            .remaining
-            .iter()
-            .filter_map(|material| {
-                let item = state
-                    .registry
-                    .items
-                    .id_of(&mc_data::Identifier::parse(&material.resource).ok()?)?;
-                Some((item, u32::try_from(material.quantity).unwrap_or(u32::MAX)))
-            })
-            .collect();
-        if let Some(color) = color_for(&bill) {
-            return Some(color);
-        }
+    if access::projects(record)
+        .filter_map(|project| project_materials(state, id, project))
+        .any(|bill| consider(&bill, false))
+    {
+        return demand;
     }
     if let Some(order) = access::head_order(record) {
-        let level = blueprints::get(&state.registry, &order.blueprint)?.level(order.level)?;
-        return color_for(&selected_bed_bill(state, id, &level.materials, &images)?);
+        if let Some(level) = blueprints::get(&state.registry, &order.blueprint)
+            .and_then(|blueprint| blueprint.level(order.level))
+        {
+            consider(&level.materials, true);
+        }
+    } else {
+        let catalog = catalog(state, record);
+        for level in candidate_kinds(state, record, images())
+            .filter_map(|kind| catalog.clone().find(|blueprint| blueprint.kind == kind))
+            .filter_map(|blueprint| blueprint.level(1))
+        {
+            if consider(&level.materials, true) {
+                break;
+            }
+        }
     }
-    let catalog = catalog(state, record);
-    candidate_kinds(state, record, &images)
-        .filter_map(|kind| catalog.clone().find(|blueprint| blueprint.kind == kind))
-        .filter_map(|blueprint| blueprint.level(1))
-        .filter_map(|level| selected_bed_bill(state, id, &level.materials, &images))
-        .find_map(|bill| color_for(&bill))
+    demand
 }
 
 /// Whether the planner can fund at least one of its current candidates (test oracle: the
@@ -3459,64 +3406,76 @@ fn funded_candidate(
 /// Needed authored kinds the settlement cannot fund yet, one entry per kind.
 /// Formatting (translation, per-line cap) belongs to the dialog.
 pub(crate) fn waiting(state: &TickState, id: SettlementId) -> Vec<WaitingKind> {
+    waiting_with(state, id, |sources, item, gap| {
+        let missing = if gap.item == "minecraft:wheat_seeds"
+            && let Some(reason) = site_turn::meadow_reason(state, sources.record)
+        {
+            Some((item, reason))
+        } else {
+            sources.missing_explanation(item)
+        };
+        WaitingNeed {
+            item: gap.item.to_owned(),
+            have: gap.have,
+            total: gap.total,
+            source_item: missing
+                .filter(|(leaf, _)| *leaf != item)
+                .and_then(|(leaf, _)| state.registry.items.name_of(leaf))
+                .map(ToString::to_string),
+            source_reason: missing.map(|(_, reason)| reason),
+        }
+    })
+}
+
+fn waiting_with<'a, Need>(
+    state: &'a TickState,
+    id: SettlementId,
+    describe: impl Fn(&availability::Sources<'_>, u32, StockGap<'a>) -> Need,
+) -> Vec<WaitingKind<Need>> {
     let Some(record) = state.settlements.get(id) else {
         return Vec::new();
     };
     let images = executor::source_images(state, id);
-    let catalog = catalog(state, record);
-    let active: Vec<&str> = access::projects(record)
-        .map(|project| project.blueprint.as_str())
-        .collect();
-    let mut kinds = Vec::new();
-    let pending = access::head_order(record);
-    let queued = pending.and_then(|order| {
-        blueprints::get(&state.registry, &order.blueprint).map(|blueprint| (blueprint, order.level))
-    });
-    let autonomous = candidate_kinds(state, record, &images)
-        .filter(|_| pending.is_none())
-        .filter_map(|kind| catalog.clone().find(|blueprint| blueprint.kind == kind))
-        .filter(|blueprint| !active.contains(&blueprint.id.as_str()))
-        .map(|blueprint| (blueprint, 1));
-    for (blueprint, level) in queued.into_iter().chain(autonomous) {
-        let Some(level) = blueprint.level(level) else {
-            continue;
-        };
-        if funded_variant(state, id, &level.materials, &images).is_some() {
-            continue;
+    let sources = availability::Sources::new(state, record, &images);
+    let mut stock = None;
+    let mut report = |blueprint: &blueprints::Blueprint, level| {
+        let materials = &blueprint.level(level)?.materials;
+        if funded_variant(state, id, materials, &images).is_some() {
+            return None;
         }
-        let Some(bill) = selected_bill(state, id, &level.materials, &images) else {
-            continue;
-        };
+        let bill = selected_bill(state, id, materials, &images)?;
+        let totals = stock
+            .get_or_insert_with(|| super::construction_crafting::SlotTotals::from_images(&images));
         let mut needs = Vec::new();
-        for (item, count) in super::construction_crafting::missing_base(state, &bill, &images) {
+        for (item, have, total) in totals.gaps(&bill) {
             if let Some(name) = state.registry.items.name_of(item) {
-                let total = bill
-                    .iter()
-                    .find(|(id, _)| *id == item)
-                    .map_or(u64::from(count), |(_, total)| u64::from(*total));
-                let missing = availability::missing_explanation(state, id, item, &images);
-                needs.push(WaitingNeed {
-                    item: name.to_string(),
-                    have: total.saturating_sub(u64::from(count)),
-                    total,
-                    source_item: missing.and_then(|(leaf, _)| {
-                        (leaf != item)
-                            .then(|| state.registry.items.name_of(leaf).map(ToString::to_string))
-                            .flatten()
-                    }),
-                    no_source: missing.map(|(_, reason)| reason),
-                });
+                let gap = StockGap {
+                    item: name.as_str(),
+                    have: u64::from(have),
+                    total: u64::from(total),
+                };
+                needs.push(describe(&sources, item, gap));
             }
         }
-        if !needs.is_empty() {
-            kinds.push(WaitingKind {
-                #[cfg(test)]
-                blueprint: blueprint.id.clone(),
-                needs,
-            });
-        }
+        (!needs.is_empty()).then(|| WaitingKind {
+            #[cfg(test)]
+            blueprint: blueprint.id.clone(),
+            needs,
+        })
+    };
+    // A queued bill needs neither the autonomous catalog nor a faction survey.
+    if let Some(order) = access::head_order(record) {
+        return blueprints::get(&state.registry, &order.blueprint)
+            .and_then(|blueprint| report(blueprint, order.level))
+            .into_iter()
+            .collect();
     }
-    kinds
+    let catalog = catalog(state, record);
+    candidate_kinds(state, record, &images)
+        .filter_map(|kind| catalog.clone().find(|blueprint| blueprint.kind == kind))
+        .filter(|blueprint| !access::projects(record).any(|p| p.blueprint == blueprint.id))
+        .filter_map(|blueprint| report(blueprint, 1))
+        .collect()
 }
 
 /// Plain-text waiting lines for [`project_status`] diagnostics only.
@@ -3530,10 +3489,11 @@ fn waiting_materials(state: &TickState, id: SettlementId, lines: &mut Vec<String
                 need.item,
                 need.total - need.have,
                 need.source_item.as_deref().unwrap_or(&need.item),
-                if need.no_source.is_some() {
-                    "no source"
-                } else {
-                    "awaiting production"
+                match need.source_reason {
+                    Some(SourceReason::Meadow) => "collecting seeds by clearing grass",
+                    Some(SourceReason::MeadowPending) => "waiting for a meadow search",
+                    Some(_) => "no source",
+                    None => "awaiting production",
                 },
             ));
         }
@@ -3716,6 +3676,10 @@ mod culture_tests;
 #[cfg(test)]
 #[path = "construction_fencing_tests.rs"]
 mod fencing_tests;
+
+#[cfg(test)]
+#[path = "construction_floor_tests.rs"]
+pub(super) mod floor_tests;
 
 #[cfg(test)]
 #[path = "construction_durability_tests.rs"]

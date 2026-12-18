@@ -7,8 +7,17 @@ use crate::tick::{TickState, run_tick};
 use mc_domain::{ConnectionId, EntityId, Hand};
 use std::sync::Arc;
 
+#[path = "hoglin_growth_tests.rs"]
+mod hoglin_growth;
+
 fn fixture() -> (TickState, EntityId, [f64; 3]) {
-    let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
+    fixture_with_registry(crate::registry::CoreRegistry::load(None).unwrap())
+}
+
+fn fixture_with_registry(
+    registry: crate::registry::CoreRegistry,
+) -> (TickState, EntityId, [f64; 3]) {
+    let registry = Arc::new(registry);
     let world = crate::horde_bench::flat_world(&registry);
     let mut state = TickState::new(registry, world, 2, 512);
     run_tick(
@@ -659,6 +668,214 @@ fn passive_gap_held_food_lures_without_feeding_in_both_hands() {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+enum BankLane {
+    Open,
+    Occluded,
+    Pier,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum BankStimulus {
+    Food,
+    WrongFood,
+    NoAi,
+}
+
+#[derive(Debug)]
+struct BankRun {
+    arrival: Option<usize>,
+    max_x: f64,
+}
+
+fn bank_run(
+    species: &str,
+    food: &str,
+    depth: i32,
+    lane: BankLane,
+    stimulus: BankStimulus,
+) -> BankRun {
+    let (mut state, actor, pos) = fixture_with_registry(crate::tick_tests::full_registry());
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    let [x, y, z] = pos.map(mc_physics::mth::floor_i32);
+    let stone = state.registry.states.stone;
+    let water = state
+        .registry
+        .blocks
+        .block(&mc_data::Identifier::parse("minecraft:water").unwrap())
+        .unwrap()
+        .default
+        .0;
+    let bank_x = f64::from(x + 4);
+    for bx in x - 2..x + 4 {
+        for bz in z - 2..=z + 2 {
+            state.world.set_block(bx, y - depth - 1, bz, stone);
+            for by in y - depth..y {
+                state.world.set_block(bx, by, bz, water);
+            }
+        }
+    }
+    match lane {
+        BankLane::Open => {}
+        // Behind the intended arrival, so LOS is genuinely blocked without
+        // walling off the bank where the animal can stop.
+        BankLane::Occluded => {
+            for by in y..y + 3 {
+                state.world.set_block(x + 6, by, z, stone);
+            }
+        }
+        // A solid pier on the direct line, with a navigable gap on each side.
+        BankLane::Pier => {
+            for by in y - depth..y + 3 {
+                state.world.set_block(x + 3, by, z, stone);
+            }
+        }
+    }
+    state.world.fold_overlay();
+    let player_slot = state.entities.slot_of(actor).unwrap();
+    state
+        .entities
+        .set_pos(player_slot, [pos[0] + 7.0, pos[1], pos[2]]);
+    let immersion = if matches!(lane, BankLane::Pier) {
+        f64::from(depth)
+    } else {
+        0.3_f64.min(f64::from(depth))
+    };
+    let start = [pos[0], pos[1] - immersion, pos[2]];
+    let mob = spawn(&mut state, species, start);
+    let slot = state.entities.slot_of(mob).unwrap();
+    let half_width = body(&state, mob).half_width;
+    let height = body(&state, mob).height;
+    match stimulus {
+        BankStimulus::Food => hold(&mut state, actor, food, 1),
+        BankStimulus::WrongFood => hold(&mut state, actor, "stick", 1),
+        BankStimulus::NoAi => {
+            hold(&mut state, actor, food, 1);
+            state.entities.row_mut(slot).controls.no_ai = true;
+        }
+    }
+    let sees = |state: &TickState| {
+        crate::hostile::sees(
+            &state.world,
+            &state.registry,
+            &state.entities,
+            slot,
+            player_slot,
+        )
+    };
+    let wet = |state: &TickState| {
+        let p = state.entities.pos(slot);
+        mc_physics::body_overlaps_fluid(
+            mc_physics::EntityBody {
+                position: mc_physics::Vec3::new(p[0], p[1], p[2]),
+                velocity: mc_physics::Vec3::ZERO,
+                aabb: mc_physics::Aabb { half_width, height },
+                on_ground: state.entities.ground(slot),
+            },
+            &crate::tick::TickSampler {
+                world: &state.world,
+                registry: &state.registry,
+            },
+        )
+    };
+    assert_eq!(wet(&state), depth > 0, "{species}: starting immersion");
+    assert_eq!(
+        sees(&state),
+        matches!(lane, BankLane::Open),
+        "{species}: line of sight at start in {lane:?}, depth={depth}"
+    );
+    let mut result = BankRun {
+        arrival: None,
+        max_x: start[0],
+    };
+    let mut max_y = start[1];
+    for tick in 1..=120 {
+        run_tick(&mut state, &[]);
+        let p = state.entities.pos(slot);
+        result.max_x = result.max_x.max(p[0]);
+        max_y = max_y.max(p[1]);
+        if matches!(tick, 1 | 10 | 30 | 60 | 120) {
+            eprintln!(
+                "{species} {depth} {lane:?} {stimulus:?} t={tick}: pos={p:?} vel={:?} rot={:?} wet={} sees={} ground={}",
+                state.entities.vel(slot),
+                state.entities.rot(slot),
+                wet(&state),
+                sees(&state),
+                state.entities.ground(slot),
+            );
+        }
+        if p[0] - half_width >= bank_x
+            && p[1] >= f64::from(y)
+            && state.entities.ground(slot)
+            && !wet(&state)
+        {
+            result.arrival = Some(tick);
+            break;
+        }
+    }
+    eprintln!(
+        "{species} {depth} {lane:?} {stimulus:?}: {result:?}; gain_x={:.3} rise={:.3} final_pos={:?}",
+        result.max_x - start[0],
+        max_y - start[1],
+        state.entities.pos(slot),
+    );
+    result.max_x -= start[0];
+    result
+}
+
+#[test]
+fn passive_bank_food_leads_land_animals_out_of_water() {
+    let mut missing = Vec::new();
+    for (species, food) in [
+        ("cow", "wheat"),
+        ("sheep", "wheat"),
+        ("chicken", "wheat_seeds"),
+    ] {
+        for (depth, lane) in [
+            (0, BankLane::Open),
+            (1, BankLane::Open),
+            (4, BankLane::Open),
+            (4, BankLane::Occluded),
+        ] {
+            let result = bank_run(species, food, depth, lane, BankStimulus::Food);
+            if result.arrival.is_none() {
+                missing.push((species, depth, lane, result));
+            }
+        }
+        for (lane, stimulus) in [
+            (BankLane::Open, BankStimulus::WrongFood),
+            (BankLane::Occluded, BankStimulus::WrongFood),
+            (BankLane::Open, BankStimulus::NoAi),
+        ] {
+            let result = bank_run(species, food, 4, lane, stimulus);
+            assert!(
+                result.arrival.is_none() && result.max_x < 3.0,
+                "{species}: {lane:?} {stimulus:?} {result:?}"
+            );
+        }
+    }
+    assert!(missing.is_empty(), "did not reach dry bank: {missing:?}");
+}
+
+#[test]
+fn passive_bank_food_leads_land_animals_around_a_pier() {
+    let mut missing = Vec::new();
+    for (species, food) in [
+        ("cow", "wheat"),
+        ("sheep", "wheat"),
+        ("chicken", "wheat_seeds"),
+    ] {
+        let result = bank_run(species, food, 4, BankLane::Pier, BankStimulus::Food);
+        if result.arrival.is_none() {
+            missing.push((species, result));
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "did not round pier and reach dry bank: {missing:?}"
+    );
+}
+
 #[test]
 fn passive_gap_baby_follows_adult_without_food() {
     let (mut state, _, pos) = fixture();
@@ -765,6 +982,395 @@ fn passive_gap_temptation_respects_sitting_no_ai_and_spectator() {
         }
         assert!(state.entities.pos(slot)[0] > pos[0] + 4.5, "mode={mode}");
     }
+}
+
+#[test]
+fn live_birth_rewards_once_with_or_without_mob_drops() {
+    use mc_data::statistics::CustomStat::AnimalsBred;
+
+    for value in ["false", "true"] {
+        let (mut state, player, pos) = fixture_with_registry(crate::tick_tests::full_registry());
+        state.gamerules.insert("mob_drops".into(), value.into());
+        state.gamerules.insert("spawn_mobs".into(), "false".into());
+        let first = spawn(&mut state, "cow", [pos[0], pos[1], pos[2] + 1.0]);
+        let second = spawn(&mut state, "cow", [pos[0] + 1.0, pos[1], pos[2] + 1.0]);
+        let cow_type = body(&state, first).kind;
+        let find_calves = |state: &TickState| {
+            state
+                .entities
+                .slots()
+                .filter(|&slot| {
+                    state.entities.body(slot).kind == cow_type
+                        && state.entities.row(slot).appearance.baby
+                })
+                .count()
+        };
+        let orb = |state: &TickState, id| {
+            let slot = state.entities.slot_of(id)?;
+            let (xp, count) = state.entities.row(slot).appearance.experience_orb?;
+            Some((state.entities.pos(slot), xp, count))
+        };
+        let stat = |state: &TickState| state.players[&player].statistics.get_custom(AnimalsBred);
+        hold(&mut state, player, "wheat", 2);
+        run_tick(&mut state, &[use_animal(first)]);
+        run_tick(&mut state, &[use_animal(second)]);
+        assert!(state.players[&player].inventory.slots[0].is_empty());
+        assert_eq!(stat(&state), 0, "feeding must not award breeding credit");
+
+        let (mut birth_count, mut birth_tick) = (0, None);
+        for _ in 0..90 {
+            let (out, _, _) = run_tick(&mut state, &[]);
+            birth_count = find_calves(&state);
+            if birth_count != 0 {
+                birth_tick = Some(out.changes);
+                break;
+            }
+            assert!(
+                !out.changes
+                    .entities_spawned
+                    .iter()
+                    .any(|&id| orb(&state, id).is_some())
+            );
+        }
+        let birth = birth_tick.expect("the fed cows must produce a live calf");
+        assert_eq!(birth_count, 1, "mob_drops={value}: exactly one calf");
+        let xp: Vec<_> = birth
+            .entities_spawned
+            .iter()
+            .filter_map(|&id| orb(&state, id))
+            .collect();
+        assert_eq!(
+            xp.len(),
+            usize::from(value == "true"),
+            "mob_drops={value}: {xp:?}"
+        );
+        if let [(origin, amount, count)] = xp.as_slice() {
+            assert!(
+                (1..=7).contains(amount) && *count == 1,
+                "single breeding orb: {xp:?}"
+            );
+            assert!(
+                [first, second].into_iter().any(|id| {
+                    state.entities.pos(state.entities.slot_of(id).unwrap()) == *origin
+                }),
+                "orb must spawn at a parent, not between the cows: {origin:?}"
+            );
+        }
+        assert_eq!(stat(&state), 1);
+        let first_breed = "minecraft:husbandry/breed_an_animal";
+        let all_breeds = "minecraft:husbandry/bred_all_animals";
+        let progress = Arc::clone(&state.players[&player].advancement_progress);
+        assert_eq!(progress[first_breed]["done"], true);
+        assert!(
+            progress[all_breeds]["criteria"]["minecraft:cow"].is_string(),
+            "the vanilla cow criterion requires the actual live child"
+        );
+
+        for _ in 0..12 {
+            let (out, _, _) = run_tick(&mut state, &[]);
+            assert!(
+                !out.changes
+                    .entities_spawned
+                    .iter()
+                    .any(|&id| orb(&state, id).is_some()),
+                "no repeated breeding orb"
+            );
+            assert_eq!(find_calves(&state), 1, "no second calf");
+            assert_eq!(stat(&state), 1, "no second breeding credit");
+            for id in [first_breed, all_breeds] {
+                assert_eq!(
+                    state.players[&player].advancement_progress[id],
+                    progress[id]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn nest_rewards_sniffer_once_from_food_through_hatch() {
+    nest_rewards("sniffer", "torchflower_seeds", "sniffer_egg", true, 6);
+}
+
+#[test]
+fn nest_rewards_turtle_once_from_food_through_hatch() {
+    nest_rewards("turtle", "seagrass", "turtle_egg", true, 0);
+}
+
+#[test]
+fn nest_rewards_frog_once_from_food_through_hatch() {
+    nest_rewards("frog", "slime_ball", "frogspawn", true, 1);
+}
+
+#[test]
+fn nest_rewards_mob_drops_off_still_credits_the_breeder() {
+    for (species, food, egg, offset) in [
+        ("sniffer", "torchflower_seeds", "sniffer_egg", 6),
+        ("turtle", "seagrass", "turtle_egg", 0),
+        ("frog", "slime_ball", "frogspawn", 1),
+    ] {
+        nest_rewards(species, food, egg, false, offset);
+    }
+}
+
+fn nest_rewards(species: &str, food: &str, egg: &str, mob_drops: bool, offset: i32) {
+    use crate::boundary::BlockPos;
+    use mc_data::statistics::CustomStat::AnimalsBred;
+
+    let (mut state, player, start) = fixture_with_registry(crate::tick_tests::full_registry());
+    for (rule, value) in [
+        ("mob_drops", if mob_drops { "true" } else { "false" }),
+        ("spawn_mobs", "false"),
+        ("random_tick_speed", "0"),
+    ] {
+        state.gamerules.insert(rule.into(), value.into());
+    }
+    let home = [start[0], start[1], start[2] + 1.0];
+    let [x, y, z] = home.map(|v| v.floor() as i32);
+    let nest = BlockPos {
+        x: x + offset,
+        y,
+        z,
+    };
+    let support = match species {
+        "turtle" => {
+            state
+                .registry
+                .blocks
+                .block(&mc_data::Identifier::parse("minecraft:sand").unwrap())
+                .unwrap()
+                .default
+                .0
+        }
+        "frog" => state.registry.states.water_levels[0],
+        _ => state.registry.states.stone,
+    };
+    state
+        .world
+        .set_block(nest.x, y - 2, z, state.registry.states.stone);
+    state.world.set_block(nest.x, y - 1, z, support);
+    state.world.fold_overlay();
+
+    let a = spawn(&mut state, species, home);
+    let b = spawn(&mut state, species, [home[0], home[1], home[2] + 0.5]);
+    let stat = |state: &TickState| state.players[&player].statistics.get_custom(AnimalsBred);
+    let criterion = format!("minecraft:{species}");
+    let all_animals = "minecraft:husbandry/bred_all_animals";
+    let first_animal = "minecraft:husbandry/breed_an_animal";
+    let baby_species = if species == "frog" {
+        "tadpole"
+    } else {
+        species
+    };
+    let babies = |state: &TickState| {
+        state
+            .entities
+            .slots()
+            .filter(|&slot| {
+                matches!(state.entities.body(slot).kind, EntityKind::Mob { type_id }
+                    if state.registry.blueprint(type_id).is_some_and(|bp| bp.name.strip_prefix("minecraft:") == Some(baby_species)))
+                    && (species == "frog" || state.entities.row(slot).appearance.baby)
+            })
+            .count()
+    };
+    let orb_value = |state: &TickState, id: EntityId| {
+        state
+            .entities
+            .slot_of(id)
+            .and_then(|slot| state.entities.row(slot).appearance.experience_orb)
+    };
+    let nest_state = |state: &TickState| {
+        state
+            .world
+            .block_at(nest.x, y, z)
+            .map(mc_world::BlockStateId)
+            .filter(|&id| {
+                state
+                    .registry
+                    .blocks
+                    .by_id(id)
+                    .is_some_and(|block| block.block.id.path() == egg)
+            })
+    };
+    hold(&mut state, player, food, 2);
+    run_tick(&mut state, &[use_animal(a)]);
+    assert_eq!(stat(&state), 0, "feeding one parent is not courtship");
+    run_tick(&mut state, &[use_animal(b)]);
+    assert!(
+        state.players[&player].inventory.slots[0].is_empty(),
+        "{species} must eat both foods"
+    );
+    assert_eq!(stat(&state), 0, "feeding two parents is not breeding yet");
+
+    let mut bred = None;
+    for _ in 0..90 {
+        let (out, _, _) = run_tick(&mut state, &[]);
+        if row(&state, a).breed_cooldown > 0 {
+            bred = Some(out.changes);
+            break;
+        }
+    }
+    let born = bred.expect("the fed pair must complete courtship");
+    let xp: Vec<_> = born
+        .entities_spawned
+        .iter()
+        .filter_map(|&id| orb_value(&state, id))
+        .collect();
+    let progress = &state.players[&player].advancement_progress;
+    assert_eq!(
+        (
+            stat(&state),
+            progress[first_animal]["done"].as_bool(),
+            progress[all_animals]["criteria"][&criterion].is_string(),
+            xp.len(),
+        ),
+        (1, Some(true), true, usize::from(mob_drops)),
+        "{species}: courtship must grant credit and XP immediately (or only credit with mob_drops off)",
+    );
+    if let [(value, count)] = xp.as_slice() {
+        assert!((1..=7).contains(value), "{species} breeding XP: {value}");
+        assert_eq!(*count, 1);
+    }
+    assert_eq!(babies(&state), 0, "courtship must not spawn a live child");
+    if !mob_drops {
+        return;
+    }
+    let credited = Arc::clone(progress);
+    let step = |state: &mut TickState, inputs: &[PlayerInput]| {
+        let (out, _, _) = run_tick(state, inputs);
+        assert!(
+            !out.changes
+                .entities_spawned
+                .iter()
+                .any(|&id| orb_value(state, id).is_some()),
+            "{species}: breeding XP must not recur at laying or hatching",
+        );
+        assert_eq!(stat(state), 1, "{species}: repeated breeding credit");
+        for id in [first_animal, all_animals] {
+            assert_eq!(
+                state.players[&player].advancement_progress[id],
+                credited[id]
+            );
+        }
+    };
+
+    if species == "sniffer" {
+        let egg_id = item(&state, egg);
+        let drops: Vec<_> = born
+            .entities_spawned
+            .iter()
+            .filter_map(|&id| {
+                row(&state, id)
+                    .item
+                    .as_ref()
+                    .filter(|stack| stack.item_id == egg_id)
+                    .map(|stack| (id, stack.count))
+            })
+            .collect();
+        let [(drop, 1)] = drops.as_slice() else {
+            panic!("the pair must drop exactly one sniffer egg: {drops:?}");
+        };
+        let player_slot = state.entities.slot_of(player).unwrap();
+        for _ in 0..30 {
+            let Some(slot) = state.entities.slot_of(*drop) else {
+                break;
+            };
+            state
+                .entities
+                .set_pos(player_slot, state.entities.pos(slot));
+            step(&mut state, &[]);
+        }
+        assert_eq!(
+            state.players[&player].inventory.slots[0].item_id, egg_id,
+            "the breeder picked up the actual egg"
+        );
+        assert_eq!(
+            state.players[&player].advancement_progress["minecraft:husbandry/obtain_sniffer_egg"]["done"],
+            true,
+            "picking up the egg has its own advancement, independent of breeding"
+        );
+        // Place away from the adult sniffers' wide collision boxes.
+        state.entities.set_pos(
+            player_slot,
+            [f64::from(nest.x) + 0.5, f64::from(y), f64::from(z) - 0.5],
+        );
+        step(
+            &mut state,
+            &[PlayerInput::UseItemOn {
+                connection: ConnectionId(1),
+                hand: Hand::Main,
+                position: BlockPos { y: y - 1, ..nest },
+                face: 1,
+                cursor: [0.5, 1.0, 0.5],
+                sequence: 1,
+            }],
+        );
+        assert!(
+            state.players[&player].inventory.slots[0].is_empty(),
+            "placing the actual egg consumes it"
+        );
+    } else {
+        for _ in 0..400 {
+            if nest_state(&state).is_some() {
+                break;
+            }
+            step(&mut state, &[]);
+        }
+    }
+    let laid = nest_state(&state).expect("the breeding result must become an egg block");
+    assert_eq!(babies(&state), 0, "laying still has no live child");
+    let count = match species {
+        "turtle" => {
+            let eggs = state
+                .registry
+                .blocks
+                .by_id(laid)
+                .unwrap()
+                .properties
+                .iter()
+                .find(|(key, _)| key == "eggs")
+                .unwrap()
+                .1
+                .parse::<usize>()
+                .unwrap();
+            state
+                .gamerules
+                .insert("random_tick_speed".into(), "4096".into());
+            state.day_time = 15_000;
+            for _ in 0..1_500 {
+                step(&mut state, &[]);
+                if nest_state(&state).is_none() {
+                    break;
+                }
+            }
+            eggs..=eggs
+        }
+        _ => {
+            let phases = if species == "sniffer" { 3 } else { 1 };
+            for _ in 0..phases {
+                crate::tick_tests::warp_to_block_tick(&mut state, nest);
+                step(&mut state, &[]);
+            }
+            if species == "sniffer" { 1..=1 } else { 2..=5 }
+        }
+    };
+    assert_eq!(
+        state.world.block_at(nest.x, y, z),
+        Some(state.registry.states.air)
+    );
+    let hatched = babies(&state);
+    assert!(
+        count.contains(&hatched),
+        "{species}: {hatched} babies from one egg block, expected {count:?}"
+    );
+    for _ in 0..12 {
+        step(&mut state, &[]);
+    }
+    assert_eq!(
+        babies(&state),
+        hatched,
+        "{species}: removed nest cannot hatch again"
+    );
 }
 
 #[test]
@@ -1117,6 +1723,18 @@ fn axolotl_tropical_fish_bucket_returns_a_water_bucket() {
 }
 
 #[test]
+fn axolotl_creative_feeding_keeps_the_fish_and_water_in_hand() {
+    let (mut state, actor, pos) = fixture();
+    let id = spawn(&mut state, "axolotl", [pos[0], pos[1], pos[2] + 1.0]);
+    state.players.get_mut(&actor).unwrap().game_mode = crate::commands::GameMode::Creative;
+    hold(&mut state, actor, "tropical_fish_bucket", 1);
+    let before = state.players[&actor].inventory.slots.clone();
+    run_tick(&mut state, &[use_animal(id)]);
+    assert!(row(&state, id).love > 0);
+    assert_eq!(state.players[&actor].inventory.slots, before);
+}
+
+#[test]
 fn axolotl_stacked_fish_buckets_keep_a_water_bucket_remainder() {
     let (mut state, actor, pos) = fixture();
     let id = spawn(&mut state, "axolotl", [pos[0], pos[1], pos[2] + 1.0]);
@@ -1139,7 +1757,9 @@ fn axolotl_stacked_fish_buckets_keep_a_water_bucket_remainder() {
 }
 
 #[test]
-fn pandas_without_nearby_bamboo_cannot_breed() {
+fn pandas_without_any_bamboo_cannot_breed() {
+    // Separate negative control: without a single bamboo block the pair
+    // cannot breed (the fixture clears the area to air).
     let (mut state, _, pos) = fixture();
     let a = spawn(&mut state, "panda", pos);
     let b = spawn(&mut state, "panda", [pos[0] + 1.0, pos[1], pos[2]]);
@@ -1148,39 +1768,9 @@ fn pandas_without_nearby_bamboo_cannot_breed() {
         let row = state.entities.row_mut(slot);
         row.love = 540;
     }
-    assert!(!entity_life::can_breed(
-        &state,
-        body(&state, a),
-        row(&state, a)
-    ));
-    // Seven blocks are insufficient; eight within five blocks are required.
-    let bamboo = state
-        .registry
-        .blocks
-        .block(&mc_data::Identifier::parse("minecraft:bamboo").unwrap())
-        .unwrap()
-        .default
-        .0;
-    let cell = [
-        pos[0].floor() as i32,
-        pos[1].floor() as i32,
-        pos[2].floor() as i32,
-    ];
-    for dx in -3..=3 {
-        state
-            .world
-            .set_block(cell[0] + dx, cell[1], cell[2] + 2, bamboo);
-    }
-    state.world.fold_overlay();
-    assert!(!entity_life::can_breed(
-        &state,
-        body(&state, a),
-        row(&state, a)
-    ));
-    state
-        .world
-        .set_block(cell[0] + 4, cell[1], cell[2] + 2, bamboo);
-    state.world.fold_overlay();
+    // Species prerequisites pass: feeding into love is not bamboo-gated in
+    // Java. The birth gate is what fails without a plant, in both
+    // orientations.
     assert!(entity_life::can_breed(
         &state,
         body(&state, a),
@@ -1190,27 +1780,153 @@ fn pandas_without_nearby_bamboo_cannot_breed() {
         EntityKind::Mob { type_id } => type_id,
         _ => unreachable!(),
     };
-    assert!(entity_life::breeding::valid(&state, a, b, type_id));
+    assert!(!entity_life::breeding::valid(&state, a, b, type_id));
+    assert!(!entity_life::breeding::valid(&state, b, a, type_id));
 }
 
 #[test]
-fn fed_pandas_need_eight_bamboo_blocks_to_produce_a_cub() {
+fn pandas_need_one_bamboo_within_seven_blocks_to_breed() {
+    // Java 26.3 stock (`Panda.PandaBreedGoal.canFindBamboo` in server-26.3.jar):
+    // the first bamboo block at dx,dz in [-7, 7] and dy in [0, 2] from the
+    // panda's block position makes the goal usable — there is no count of
+    // eight (that is the Bedrock rule: eight plants within five blocks).
+    let (mut state, _, pos) = fixture();
+    let a = spawn(&mut state, "panda", pos);
+    let b = spawn(&mut state, "panda", [pos[0] + 1.0, pos[1], pos[2]]);
+    for id in [a, b] {
+        let slot = state.entities.slot_of(id).unwrap();
+        let row = state.entities.row_mut(slot);
+        row.love = 540;
+    }
+    let bamboo = state
+        .registry
+        .blocks
+        .block(&mc_data::Identifier::parse("minecraft:bamboo").unwrap())
+        .unwrap()
+        .default
+        .0;
+    let air = state.registry.states.air;
+    let cell = [
+        pos[0].floor() as i32,
+        pos[1].floor() as i32,
+        pos[2].floor() as i32,
+    ];
+    let place = |state: &mut TickState, offsets: &[[i32; 3]]| {
+        for offset in offsets {
+            state.world.set_block(
+                cell[0] + offset[0],
+                cell[1] + offset[1],
+                cell[2] + offset[2],
+                bamboo,
+            );
+        }
+        state.world.fold_overlay();
+    };
+    let clear = |state: &mut TickState, offsets: &[[i32; 3]]| {
+        for offset in offsets {
+            state.world.set_block(
+                cell[0] + offset[0],
+                cell[1] + offset[1],
+                cell[2] + offset[2],
+                air,
+            );
+        }
+        state.world.fold_overlay();
+    };
+    let type_id = match body(&state, a).kind {
+        EntityKind::Mob { type_id } => type_id,
+        _ => unreachable!(),
+    };
+    // Java asks the breeding goal's own panda (`PandaBreedGoal.canUse`):
+    // only the actor's surroundings gate the birth, in either orientation.
+    let valid_ab = |state: &TickState| entity_life::breeding::valid(state, a, b, type_id);
+    let valid_ba = |state: &TickState| entity_life::breeding::valid(state, b, a, type_id);
+
+    // 0 blocks: no bamboo anywhere near — neither orientation breeds.
+    assert!(!valid_ab(&state) && !valid_ba(&state));
+    // 1 block at the first panda's own cell: the stock minimum suffices.
+    place(&mut state, &[[0, 0, 0]]);
+    assert!(valid_ab(&state));
+    clear(&mut state, &[[0, 0, 0]]);
+    // 7 blocks (the original test's arrangement): still suffices in Java.
+    let seven: [[i32; 3]; 7] = [
+        [-3, 0, 2],
+        [-2, 0, 2],
+        [-1, 0, 2],
+        [0, 0, 2],
+        [1, 0, 2],
+        [2, 0, 2],
+        [3, 0, 2],
+    ];
+    place(&mut state, &seven);
+    assert!(valid_ab(&state));
+    // 8 blocks: original quantity, kept as a control — still breeds.
+    place(&mut state, &[[4, 0, 2]]);
+    assert!(valid_ab(&state));
+    clear(&mut state, &seven);
+    clear(&mut state, &[[4, 0, 2]]);
+    // Boundary corner dx=7, dy=2, dz=7 for the actor: inside, breeds.
+    place(&mut state, &[[7, 2, 7]]);
+    assert!(valid_ab(&state));
+    clear(&mut state, &[[7, 2, 7]]);
+    // Bamboo only within the actor's scan (dx=-7 for a is -8 for b): the
+    // a-actor birth succeeds, the b-actor birth does not.
+    place(&mut state, &[[-7, 0, -7]]);
+    assert!(valid_ab(&state));
+    assert!(!valid_ba(&state));
+    clear(&mut state, &[[-7, 0, -7]]);
+    // Mirror orientation: bamboo only within b's scan (dx=8 for a).
+    place(&mut state, &[[8, 0, 0]]);
+    assert!(!valid_ab(&state));
+    assert!(valid_ba(&state));
+    clear(&mut state, &[[8, 0, 0]]);
+    // One block further out on z: outside both scans.
+    place(&mut state, &[[0, 0, 8]]);
+    assert!(!valid_ab(&state) && !valid_ba(&state));
+    clear(&mut state, &[[0, 0, 8]]);
+    // Below feet (dy=-1): the stock scan only looks at dy 0..=2.
+    place(&mut state, &[[0, -1, 0]]);
+    assert!(!valid_ab(&state) && !valid_ba(&state));
+    clear(&mut state, &[[0, -1, 0]]);
+    // Three above (dy=3): outside the stock scan.
+    place(&mut state, &[[0, 3, 0]]);
+    assert!(!valid_ab(&state) && !valid_ba(&state));
+    clear(&mut state, &[[0, 3, 0]]);
+    // The bamboo gate must not bypass the other breeding conditions: with
+    // a valid plant for the actor, each broken condition still refuses.
+    place(&mut state, &[[0, 0, 0]]);
+    assert!(valid_ab(&state));
+    let b_slot = state.entities.slot_of(b).unwrap();
+    state.entities.row_mut(b_slot).love = 0;
+    assert!(!valid_ab(&state));
+    state.entities.row_mut(b_slot).love = 540;
+    let a_slot = state.entities.slot_of(a).unwrap();
+    state.entities.row_mut(a_slot).breed_cooldown = 1;
+    assert!(!valid_ab(&state));
+    state.entities.row_mut(a_slot).breed_cooldown = 0;
+    state
+        .entities
+        .set_pos(b_slot, [pos[0] + 3.0, pos[1], pos[2]]);
+    assert!(!valid_ab(&state));
+    state
+        .entities
+        .set_pos(b_slot, [pos[0] + 1.0, pos[1], pos[2]]);
+    assert!(valid_ab(&state));
+}
+
+/// Fed-panda scenario shared by the 0/1/8-block tests: settle the pair for
+/// 90 ticks, place bamboo at the given offsets from the first panda's
+/// actual cell, bring the partner and the player next to it, and feed both
+/// pandas — asserting the held bamboo is spent and love starts (Java
+/// feeding is not bamboo-gated) — then run 90 more ticks. Returns whether
+/// a cub was produced.
+fn fed_pandas_cub_with_bamboo_at(offsets: &[[i32; 3]]) -> bool {
     let (mut state, actor, pos) = fixture();
     let a = spawn(&mut state, "panda", [pos[0], pos[1], pos[2] + 1.0]);
     let b = spawn(&mut state, "panda", [pos[0] + 1.0, pos[1], pos[2] + 1.0]);
-    hold(&mut state, actor, "bamboo", 2);
-    run_tick(&mut state, &[use_animal(a)]);
-    run_tick(&mut state, &[use_animal(b)]);
     for _ in 0..90 {
         run_tick(&mut state, &[]);
     }
-    assert_eq!((row(&state, a).love, row(&state, b).love), (0, 0));
-    assert!(
-        !state
-            .entities
-            .slots()
-            .any(|slot| state.entities.row(slot).entity_life.child_ticks > 0)
-    );
     let bamboo = state
         .registry
         .blocks
@@ -1224,12 +1940,13 @@ fn fed_pandas_need_eight_bamboo_blocks_to_produce_a_cub() {
         p[1].floor() as i32,
         p[2].floor() as i32,
     ];
-    for dy in 0..4 {
-        for dx in 1..=2 {
-            state
-                .world
-                .set_block(cell[0] + dx, cell[1] + dy, cell[2] + 1, bamboo);
-        }
+    for offset in offsets {
+        state.world.set_block(
+            cell[0] + offset[0],
+            cell[1] + offset[1],
+            cell[2] + offset[2],
+            bamboo,
+        );
     }
     state.world.fold_overlay();
     let b_slot = state.entities.slot_of(b).unwrap();
@@ -1239,15 +1956,44 @@ fn fed_pandas_need_eight_bamboo_blocks_to_produce_a_cub() {
     hold(&mut state, actor, "bamboo", 2);
     run_tick(&mut state, &[use_animal(a)]);
     run_tick(&mut state, &[use_animal(b)]);
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 0);
+    assert!(row(&state, a).love > 0 && row(&state, b).love > 0);
     for _ in 0..90 {
         run_tick(&mut state, &[]);
     }
-    assert!(
-        state
-            .entities
-            .slots()
-            .any(|slot| state.entities.row(slot).entity_life.child_ticks > 0)
-    );
+    state
+        .entities
+        .slots()
+        .any(|slot| state.entities.row(slot).entity_life.child_ticks > 0)
+}
+
+#[test]
+fn fed_pandas_without_bamboo_enter_love_but_produce_no_cub() {
+    // Java: bamboo is spent and both pandas enter love, but with no plant
+    // in the breeding panda's scan no cub is born.
+    assert!(!fed_pandas_cub_with_bamboo_at(&[]));
+}
+
+#[test]
+fn fed_pandas_with_one_bamboo_block_produce_a_cub() {
+    // Stock minimum end to end.
+    assert!(fed_pandas_cub_with_bamboo_at(&[[1, 0, 1]]));
+}
+
+#[test]
+fn fed_pandas_with_eight_bamboo_blocks_produce_a_cub() {
+    // Original quantity and arrangement, kept as a control.
+    let eight: [[i32; 3]; 8] = [
+        [1, 0, 1],
+        [1, 1, 1],
+        [1, 2, 1],
+        [1, 3, 1],
+        [2, 0, 1],
+        [2, 1, 1],
+        [2, 2, 1],
+        [2, 3, 1],
+    ];
+    assert!(fed_pandas_cub_with_bamboo_at(&eight));
 }
 
 #[test]

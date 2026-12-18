@@ -60,6 +60,11 @@ pub fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     let dx = b[0] - a[0];
     let dy = b[1] - a[1];
     let dz = b[2] - a[2];
+    length(dx, dy, dz)
+}
+
+#[inline(always)]
+fn length(dx: f64, dy: f64, dz: f64) -> f64 {
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
@@ -145,7 +150,7 @@ impl<'a> TargetGrid<'a> {
             batch.start = self.candidates.len();
             let radius = batch.radius;
             let side = 2 * i64::from(radius) + 1;
-            if self.cells.is_empty() || side * side >= self.table.len() as i64 {
+            if self.cells.is_empty() || side.saturating_mul(side) >= self.table.len() as i64 {
                 self.candidates
                     .extend(
                         self.table
@@ -216,7 +221,7 @@ impl<'a> TargetGrid<'a> {
             return best;
         }
         let side = 2 * i64::from(radius) + 1;
-        if self.cells.is_empty() || side * side >= self.table.len() as i64 {
+        if self.cells.is_empty() || side.saturating_mul(side) >= self.table.len() as i64 {
             for (index, target) in self.table.iter().enumerate() {
                 if let Some(value) = score(target)
                     && best.is_none_or(|(_, lowest)| value < lowest)
@@ -254,9 +259,17 @@ impl<'a> TargetGrid<'a> {
         range: f64,
         accept: impl Fn(&Target) -> bool,
     ) -> Option<(usize, f64)> {
+        // Keep ties: indexed iteration can encounter the earlier table entry last.
+        // A farther candidate cannot win, so skip expensive visibility predicates.
+        let mut limit = range;
         self.nearest(from, range, |target| {
             let dist = distance(from, target.1);
-            (dist <= range && accept(target)).then_some(dist)
+            if dist <= limit && accept(target) {
+                limit = dist;
+                Some(dist)
+            } else {
+                None
+            }
         })
     }
 
@@ -270,7 +283,7 @@ impl<'a> TargetGrid<'a> {
     ) -> bool {
         let radius = ((reach / 16.0).ceil() as i32).max(0);
         let side = 2 * i64::from(radius) + 1;
-        if self.cells.is_empty() || side * side >= self.table.len() as i64 {
+        if self.cells.is_empty() || side.saturating_mul(side) >= self.table.len() as i64 {
             return self.table.iter().any(accepts);
         }
         let (cx, cz) = cell(from);
@@ -291,10 +304,121 @@ impl<'a> TargetGrid<'a> {
     }
 }
 
+const LANES: usize = 8;
+// Bound per-worker stack use. Other sizes keep the existing exact grid scan.
+const MAX_RANKED: usize = 128;
+
+/// Transpose the grid's existing indices on the stack. Neither padded lanes nor
+/// unordered distances pass the mask. Keep the scalar subtraction, sum order
+/// and sqrt: comparing squared distances can change a rounded tie.
+fn score_packet(
+    table: &[Target],
+    members: &[u32],
+    from: [f64; 3],
+    range: f64,
+) -> ([f64; LANES], u8) {
+    let mut x = [0.0; LANES];
+    let mut y = [0.0; LANES];
+    let mut z = [0.0; LANES];
+    for (lane, &member) in members.iter().enumerate() {
+        [x[lane], y[lane], z[lane]] = table[member as usize].1;
+    }
+    let mut distances = [0.0; LANES];
+    let mut mask = 0u8;
+    for lane in 0..LANES {
+        let dx = x[lane] - from[0];
+        let dy = y[lane] - from[1];
+        let dz = z[lane] - from[2];
+        let d = length(dx, dy, dz);
+        distances[lane] = d;
+        mask |= u8::from(d <= range) << lane;
+    }
+    (distances, mask & (u8::MAX >> (LANES - members.len())))
+}
+
+#[inline(never)]
+fn ranked_visible(
+    table: &[Target],
+    members: &[u32],
+    from: [f64; 3],
+    range: f64,
+    accept: impl Fn(&Target) -> bool,
+) -> Nearest {
+    // The scalar sqrt of a sum of squares is nonnegative (including +0).
+    // After the range mask removed NaNs, unsigned bits therefore sort in
+    // exactly distance order, with the original table index breaking ties.
+    let mut hits = [(0u64, 0u32); MAX_RANKED];
+    let mut count = 0;
+    let mut first = 0;
+    for packet in members.chunks(LANES) {
+        let (distances, mut mask) = score_packet(table, packet, from, range);
+        while mask != 0 {
+            let lane = mask.trailing_zeros() as usize;
+            let hit = (distances[lane].to_bits(), packet[lane]);
+            hits[count] = hit;
+            if hit < hits[first] {
+                first = count;
+            }
+            count += 1;
+            mask &= mask - 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    // Open sight needs one ray and no sort. If blocked, remove the rejected
+    // minimum before ranking the rest. NaNs never enter the compacted prefix.
+    let (distance, index) = hits[first];
+    let target = &table[index as usize];
+    if accept(target) {
+        return Some((*target, f64::from_bits(distance)));
+    }
+    hits.swap(first, count - 1);
+    let remaining = &mut hits[..count - 1];
+    remaining.sort_unstable();
+    for &(distance, index) in remaining.iter() {
+        let target = &table[index as usize];
+        if accept(target) {
+            return Some((*target, f64::from_bits(distance)));
+        }
+    }
+    None
+}
+
 /// Running nearest across target classes visited in chain order.
 pub type Nearest = Option<(Target, f64)>;
 
 impl TargetGrid<'_> {
+    /// Like `consider`, but only for **pure**, order-independent visibility
+    /// predicates. No RNG, observation budgets or mutable world reads. Generic
+    /// callbacks retain their original visitation order through `consider`.
+    #[inline]
+    pub fn consider_visible(
+        &self,
+        best: &mut Nearest,
+        from: [f64; 3],
+        range: f64,
+        accept: impl Fn(&Target) -> bool,
+    ) {
+        if self.table.len() >= LANES
+            && let Some(batch) = self.batches.get(&cell(from))
+            && (LANES..=MAX_RANKED).contains(&batch.len)
+            && ((range / 16.0).ceil() as i32).max(0) <= batch.radius
+        {
+            #[cfg(any(test, all(feature = "test-helpers", debug_assertions)))]
+            self.queries
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let members = &self.candidates[batch.start..batch.start + batch.len];
+            if let Some(hit) = ranked_visible(self.table, members, from, range, accept)
+                && best.is_none_or(|(_, distance)| hit.1 < distance)
+            {
+                *best = Some(hit);
+            }
+        } else {
+            self.consider(best, from, range, accept);
+        }
+    }
+
     /// Fold this class into `best`: a later class only replaces an earlier
     /// hit when strictly nearer, so ties keep chain order then table order,
     /// exactly like one linear strict-`<` scan over the concatenated tables.

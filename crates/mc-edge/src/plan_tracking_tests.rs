@@ -173,6 +173,9 @@ fn contract_intervals_one_two_twenty_and_max_are_not_cow_special_cases() {
         viewer.loaded_chunks.insert((0, 0), 0);
         let mut tracked = entity(20, [8.0, 64.0, 8.0]);
         tracked.type_id = type_id;
+        if name == "player" {
+            list_player(&mut viewer, &tracked);
+        }
         plan_viewer(
             &output(vec![], vec![tracked.clone()], ChangeSet::default()),
             &mut viewer,

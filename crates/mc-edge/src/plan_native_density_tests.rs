@@ -141,6 +141,7 @@ fn edge_plan_native_density_bench() {
         let (anchor_x, anchor_z) = region_center(n);
         let mut own = entity(n + 1, [anchor_x, 64.0, anchor_z]);
         own.type_id = player_type;
+        own.uuid = uuid::Uuid::from_u128(own.id.0 as u128);
         own.appearance = Arc::clone(&shared_appearance);
         entities.push(own);
     }
@@ -149,6 +150,9 @@ fn edge_plan_native_density_bench() {
         .map(|n: i32| {
             let (anchor_x, anchor_z) = region_center(n);
             let mut viewer = viewer_at(n as u64 + 1, [anchor_x, 64.0, anchor_z]);
+            viewer
+                .player_profiles
+                .extend((1..=100).map(|id| (EntityId(id), uuid::Uuid::from_u128(id as u128))));
             let (chunk_x, chunk_z) = entity_chunk(viewer.position);
             for dx in -6..=6 {
                 for dz in -6..=6 {
@@ -353,6 +357,9 @@ fn edge_plan_native_delta_bench() {
         .map(|n: i32| {
             let (anchor_x, anchor_z) = region_center(n);
             let mut viewer = viewer_at(n as u64 + 1, [anchor_x, 64.0, anchor_z]);
+            viewer
+                .player_profiles
+                .extend((1..=100).map(|id| (EntityId(id), uuid::Uuid::from_u128(id as u128))));
             let (chunk_x, chunk_z) = entity_chunk(viewer.position);
             for dx in -6..=6 {
                 for dz in -6..=6 {

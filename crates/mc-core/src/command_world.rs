@@ -10,6 +10,9 @@ use mc_data::Identifier;
 use mc_domain::{ConnectionId, EntityId};
 use mc_world::{BlockRegistry, BlockStateId};
 
+#[path = "command_hydro.rs"]
+mod hydro;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockSpec {
     pub name: Identifier,
@@ -50,6 +53,7 @@ pub enum CloneMode {
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum WorldCommand {
+    Hydro(Option<[Coord; 3]>),
     SetBlock {
         position: [Coord; 3],
         block: BlockSpec,
@@ -211,6 +215,10 @@ fn rotation(words: &[&str]) -> Option<[Coord; 2]> {
 
 pub fn parse(root: &str, args: &[&str]) -> Result<WorldCommand, CommandError> {
     match root {
+        "hydro" if args.is_empty() => Ok(WorldCommand::Hydro(None)),
+        "hydro" => coords(args)
+            .map(|pos| WorldCommand::Hydro(Some(pos)))
+            .ok_or(CommandError::Usage("hydro [<x> <y> <z>]")),
         "setblock" => {
             let usage = CommandError::Usage("setblock <pos> <block> [destroy|keep|replace]");
             if !(4..=5).contains(&args.len()) {
@@ -456,6 +464,15 @@ fn execute_inner(
     let (base, base_rotation) = crate::command_console::pose(state, executor)
         .ok_or_else(|| message("Command source is unavailable"))?;
     match command {
+        WorldCommand::Hydro(coords) => {
+            let pos = coords
+                .map(|p| position(state, p, base, base_rotation, state.dimension.geometry()))
+                .transpose()?;
+            Ok((
+                hydro::snapshot(state, pos)?,
+                crate::command_execution::CommandResult::Completed,
+            ))
+        }
         WorldCommand::SetBlock {
             position: pos,
             block,

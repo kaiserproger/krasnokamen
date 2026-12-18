@@ -5,6 +5,40 @@ fn charge(budget: &mut Budget, dimension: Dimension, consumer: Consumer, kind: K
 }
 
 #[test]
+fn denied_site_work_keeps_its_turn_until_the_next_brain_run() {
+    use Dimension::{End, Nether, Overworld};
+    let mut budget = Budget::default();
+    budget.reset(0);
+    assert!(budget.site_slices.take(Overworld));
+    assert!(budget.site_slices.take(Overworld));
+    assert!(!budget.site_slices.take(Nether));
+    assert!(!budget.site_slices.take(End));
+    budget.reset(0);
+    assert!(
+        !budget.site_slices.take(Overworld),
+        "same tick does not refill"
+    );
+    for tick in 1..=32 {
+        budget.reset(tick);
+        assert!(budget.site_slices.take(Overworld));
+        assert!(!budget.site_slices.take(Overworld));
+        if tick == 32 {
+            assert!(
+                budget.site_slices.take(Nether),
+                "sparse brain gets its retry"
+            );
+        }
+        budget.finish(Nether, Consumer::Brain);
+        assert_eq!(budget.site_slices.take(End), tick < 32);
+    }
+    budget.reset(33);
+    assert!(budget.site_slices.take(Overworld));
+    assert!(!budget.site_slices.take(Overworld));
+    budget.finish(Nether, Consumer::Brain);
+    assert!(budget.site_slices.take(End));
+}
+
+#[test]
 fn every_dimension_and_owner_spends_the_same_allowance() {
     let mut budget = Budget::default();
     budget.reset(7);

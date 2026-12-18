@@ -7,9 +7,14 @@ use mc_protocol::codec::{ReadMc, WriteMc};
 mod camera_tests;
 
 const PACKETS: &str = r#"{
- "login":{"clientbound":{"minecraft:login_finished":{"protocol_id":2}},"serverbound":{"minecraft:login_acknowledged":{"protocol_id":3}}},
- "configuration":{"clientbound":{"minecraft:finish_configuration":{"protocol_id":3},"minecraft:registry_data":{"protocol_id":7}},"serverbound":{"minecraft:finish_configuration":{"protocol_id":3}}},
- "play":{"clientbound":{"minecraft:login":{"protocol_id":1},"minecraft:block_update":{"protocol_id":9},"minecraft:light_update":{"protocol_id":10},"minecraft:level_particles":{"protocol_id":11}},"serverbound":{"minecraft:keep_alive":{"protocol_id":5},"minecraft:set_creative_mode_slot":{"protocol_id":57},"minecraft:accept_teleportation":{"protocol_id":45}}}
+ "login":{"clientbound":{"minecraft:login_finished":{"protocol_id":2},"minecraft:login_compression":{"protocol_id":3}},"serverbound":{"minecraft:hello":{"protocol_id":0},"minecraft:login_acknowledged":{"protocol_id":3}}},
+ "configuration":{"clientbound":{
+    "minecraft:custom_payload":{"protocol_id":1},"minecraft:disconnect":{"protocol_id":2},
+    "minecraft:finish_configuration":{"protocol_id":3},"minecraft:registry_data":{"protocol_id":7},
+    "minecraft:update_enabled_features":{"protocol_id":13},"minecraft:update_tags":{"protocol_id":14},
+    "minecraft:select_known_packs":{"protocol_id":15}
+ },"serverbound":{"minecraft:finish_configuration":{"protocol_id":3},"minecraft:select_known_packs":{"protocol_id":7}}},
+ "play":{"clientbound":{"minecraft:login":{"protocol_id":1},"minecraft:block_update":{"protocol_id":9},"minecraft:light_update":{"protocol_id":10},"minecraft:level_particles":{"protocol_id":11},"minecraft:disconnect":{"protocol_id":32}},"serverbound":{"minecraft:keep_alive":{"protocol_id":5},"minecraft:set_creative_mode_slot":{"protocol_id":57},"minecraft:accept_teleportation":{"protocol_id":45}}}
 }"#;
 
 fn measured_step(upper: i32, lower: i32, from_state: u32, to_state: u32) -> Step {
@@ -53,14 +58,190 @@ fn frame(id: i32, body: &[u8]) -> RawFrame {
     }
 }
 
-fn enter_play(session: &mut Session) {
-    assert_eq!(session.serverbound(frame(3, &[])).unwrap().unwrap().id, 3);
-    assert_eq!(session.serverbound(frame(3, &[])).unwrap().unwrap().id, 3);
+fn translated_frame(session: &mut Session, frame: RawFrame) -> RawFrame {
+    session
+        .serverbound(frame)
+        .unwrap()
+        .unwrap()
+        .into_frame()
+        .unwrap()
 }
 
-fn geyser_step(upper: i32, lower: i32) -> Step {
+fn enter_play(session: &mut Session) {
+    assert_eq!(translated_frame(session, frame(3, &[])).id, 3);
+    assert_eq!(translated_frame(session, frame(3, &[])).id, 3);
+}
+
+/// Use the adjacent-route fixture on real sockets. Hold the two client ACKs,
+/// not the server's writers. LoginSuccess and ConfigurationDisconnect share
+/// id 2; translating the latter as a 775 profile used to truncate its NBT.
+#[tokio::test]
+async fn terminal_disconnect_before_ack_on_both_legacy_routes() {
+    use mc_protocol::packets::Packet;
+    use mc_protocol::packets::configuration::{
+        ClientboundKnownPacks, ConfigurationDisconnect, FinishConfiguration, ServerboundKnownPacks,
+    };
+    use mc_protocol::packets::handshake::{Handshake, NextState};
+    use mc_protocol::packets::login::{
+        LoginAcknowledged, LoginStart, LoginSuccess, SetCompression,
+    };
+    use mc_protocol::packets::play::PlayDisconnect;
+    use mc_vanilla::wire_client::Client;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = crate::console::tests::server(dir.path());
+    server.protocols.profiles = [775, 776]
+        .map(|protocol| {
+            session(
+                vec![
+                    measured_step(777, 776, 90, 40),
+                    measured_step(776, 775, 40, 7),
+                ],
+                777,
+                protocol,
+            )
+            .profile
+        })
+        .into();
+    let server = Arc::new(server);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let first_tick = server.hub.subscribe_tick_times();
+    server.hub.subscribe_tick_times().recv().await.unwrap();
+    let serving = tokio::spawn(crate::server::serve_with_console(
+        listener,
+        Arc::clone(&server),
+        false,
+        first_tick,
+    ));
+    let wait = Duration::from_secs(3);
+    let mut clients = Vec::new();
+    for protocol in [775, 776] {
+        for finish in [false, true] {
+            let mut client = Client::connect(addr).await.unwrap();
+            client
+                .write_packet(&Handshake {
+                    protocol_version: protocol,
+                    server_address: "127.0.0.1".into(),
+                    server_port: addr.port(),
+                    next_state: NextState::Login,
+                })
+                .await
+                .unwrap();
+            client
+                .write_packet(&LoginStart {
+                    name: format!("Ack{protocol}{finish}"),
+                    player_uuid: uuid::Uuid::nil(),
+                })
+                .await
+                .unwrap();
+            let compression = client.read_typed::<SetCompression>().await.unwrap();
+            client.set_compression(Compression::Threshold(compression.threshold as usize));
+            assert_eq!(
+                client.read_frame_with_timeout(wait).await.unwrap().id,
+                LoginSuccess::ID
+            );
+            if finish {
+                client.write_packet(&LoginAcknowledged).await.unwrap();
+                let mut known = client
+                    .wait_for_frame_id_with_timeout(ClientboundKnownPacks::ID, wait)
+                    .await
+                    .unwrap();
+                let packs = ClientboundKnownPacks::decode(&mut known.body)
+                    .unwrap()
+                    .packs;
+                client
+                    .write_packet(&ServerboundKnownPacks { packs })
+                    .await
+                    .unwrap();
+                client
+                    .wait_for_frame_id_with_timeout(FinishConfiguration::ID, wait)
+                    .await
+                    .unwrap();
+            }
+            clients.push((protocol, finish, client));
+        }
+    }
+    server.request_stop();
+    for (protocol, finish, mut client) in clients {
+        let id = if finish {
+            PlayDisconnect::ID
+        } else {
+            ConfigurationDisconnect::ID
+        };
+        let frame = client
+            .wait_for_frame_id_with_timeout(id, wait)
+            .await
+            .unwrap_or_else(|error| panic!("{protocol} before ACK (finish={finish}): {error}"));
+        let mut body = frame.body.as_ref();
+        assert_eq!(
+            mc_nbt::read_network(&mut body).unwrap(),
+            mc_nbt::Tag::Compound(vec![(
+                "translate".into(),
+                mc_nbt::Tag::String("multiplayer.disconnect.server_shutdown".into())
+            )])
+        );
+        assert!(body.is_empty());
+    }
+    serving.await.unwrap().unwrap();
+}
+
+#[test]
+fn both_legacy_routes_keep_the_hand_and_reject_malformed_swing() {
+    let reports = |protocol| {
+        let mut packets: serde_json::Value = serde_json::from_str(PACKETS).unwrap();
+        // 775/777 packet reports and 776 GameProtocols registration order.
+        let (name, id) = match protocol {
+            775 => ("minecraft:swing", 63),
+            776 => ("minecraft:swing", 56),
+            777 => ("minecraft:punch", 46),
+            _ => unreachable!(),
+        };
+        packets["play"]["serverbound"][name] = serde_json::json!({"protocol_id": id});
+        Reports::parse(&packets.to_string(), "{}", "{}").unwrap()
+    };
+    let step = |upper, lower| Step {
+        upper,
+        lower,
+        factory: Box::new(adjacent::test_profile(Tables {
+            formats: Formats { upper, lower },
+            packets: Packets::new(&reports(upper), &reports(lower)),
+            ..Tables::default()
+        })),
+    };
+    for (protocol, id) in [(775, 63), (776, 56)] {
+        let mut s = session(vec![step(777, 776), step(776, 775)], 777, protocol);
+        enter_play(&mut s);
+        for (wire, hand) in [(0, Hand::Main), (1, Hand::Off)] {
+            assert!(
+                matches!(
+                    s.serverbound(frame(id, &[wire])).unwrap(),
+                    Some(Serverbound::LegacySwing(translated)) if translated == hand
+                ),
+                "protocol {protocol}: hand {hand:?} was lost"
+            );
+        }
+        for malformed in [&[][..], &[2], &[0, 0], &[0x80]] {
+            assert!(
+                s.serverbound(frame(id, malformed)).is_err(),
+                "protocol {protocol}: {malformed:?}"
+            );
+        }
+    }
+}
+
+fn particle_step(upper: i32, lower: i32) -> Step {
     use adjacent::tables::IdMap;
-    let reports = Reports::parse(PACKETS, "{}", "{}").unwrap();
+    let reports = |version| {
+        let mut packets: serde_json::Value = serde_json::from_str(PACKETS).unwrap();
+        // Endpoint packet reports; 776 uses the shared fixture's intermediate id.
+        if version != 776 {
+            packets["play"]["clientbound"]["minecraft:level_particles"]["protocol_id"] =
+                serde_json::json!(if version == 777 { 0x30 } else { 0x2f });
+        }
+        Reports::parse(&packets.to_string(), "{}", "{}").unwrap()
+    };
     let mut names = vec![String::new(); 81];
     for (name, id) in [
         ("geyser", 7),
@@ -108,7 +289,7 @@ fn geyser_step(upper: i32, lower: i32) -> Step {
         lower,
         factory: Box::new(adjacent::test_profile(Tables {
             formats: Formats { upper, lower },
-            packets: Packets::new(&reports, &reports),
+            packets: Packets::new(&reports(upper), &reports(lower)),
             particle_names: names,
             particles: IdMap::by_name(source, target, |_| None),
             block_states: IdMap::by_name(
@@ -122,6 +303,108 @@ fn geyser_step(upper: i32, lower: i32) -> Step {
 }
 
 #[test]
+fn particle_command_reaches_only_the_in_range_viewer_on_native_and_legacy_wire() {
+    use crate::plan::{ViewerState, plan_player_changes};
+    use mc_core::boundary::PlayerInput;
+    use mc_core::registry::CoreRegistry;
+    use mc_core::tick::{TickState, run_tick};
+    use mc_domain::ConnectionId;
+    use mc_protocol::frame::try_decode_frame;
+
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    let registry = Arc::new(CoreRegistry::load(Some(&data)).unwrap());
+    let world = mc_core::world::ChunkWorld::new(
+        42,
+        Arc::new(mc_worldgen::TerrainGenerator::new(
+            42,
+            Arc::clone(&registry.blocks),
+        )),
+        &registry,
+        mc_world::BlockStateId(registry.states.air),
+        [8, 150, 8],
+        mc_world::OVERWORLD_GEOMETRY,
+    );
+    let mut state = TickState::new(registry, world, 0, 512);
+    let players = [(11, 7.875), (22, 8.125)];
+    let uuid = |id: u64| uuid::Uuid::from_u128(u128::from(id));
+    run_tick(
+        &mut state,
+        &players.map(|(id, _)| PlayerInput::Join {
+            connection: ConnectionId(id),
+            uuid: uuid(id),
+            name: format!("viewer{id}"),
+            permission_level: 4,
+        }),
+    );
+    // Both raw positions are inside both radii. Only viewer 22's block
+    // is inside 32 to the east, and only viewer 11's inside 512 to the west.
+    for (id, x) in players {
+        let slot = state.entities.slot_of_uuid(uuid(id)).unwrap();
+        state.entities.set_pos(slot, [x, 150.0, 8.5]);
+    }
+    let (_, outboxes, _) = run_tick(
+        &mut state,
+        &[
+            "39.5 150.5 8.5 0 0 0 0.25 130 normal",
+            "-503.5 150.5 8.5 0 0 0 0.25 130 force",
+        ]
+        .map(|args| PlayerInput::Command {
+            connection: ConnectionId(11),
+            permission_level: 4,
+            command: format!("particle minecraft:poof {args} @a"),
+        }),
+    );
+    let compression = Compression::Threshold(256);
+    let mut delivered = Vec::new();
+    for (connection, changes) in outboxes {
+        let entity = state.connections.entity_of(connection).unwrap();
+        let slot = state.entities.slot_of_uuid(uuid(connection.0)).unwrap();
+        let mut viewer = ViewerState::new(connection, entity, state.entities.pos(slot));
+        let mut legacy = session(
+            vec![particle_step(777, 776), particle_step(776, 775)],
+            777,
+            775,
+        );
+        enter_play(&mut legacy);
+        for packet in plan_player_changes(&changes, &mut viewer) {
+            if packet.id != 0x30 {
+                continue;
+            }
+            assert_eq!(packet.connection, connection);
+            delivered.push(connection.0);
+            let (x, force) = match connection.0 {
+                11 => (-503.5_f64, 1),
+                22 => (39.5_f64, 0),
+                _ => panic!("unexpected particle viewer {connection:?}"),
+            };
+            // Stock ClientboundLevelParticlesPacket: poof, overrideLimiter,
+            // alwaysShow; VarInt count 130 and DEFAULT randomization at the end.
+            let mut native = BytesMut::from(packet.data.as_ref());
+            let frame = try_decode_frame(&mut native, compression).unwrap().unwrap();
+            assert!(native.is_empty());
+            assert_eq!(frame.id, 0x30);
+            assert_eq!(&frame.body[..3], &[69, force, 0]);
+            assert_eq!(&frame.body[3..11], &x.to_be_bytes());
+            assert_eq!(&frame.body[51..], &[0x82, 1, 0]);
+
+            let mut translated = legacy
+                .clientbound_frames(&packet.data, compression)
+                .unwrap();
+            let frame = try_decode_frame(&mut translated, compression)
+                .unwrap()
+                .unwrap();
+            assert!(translated.is_empty());
+            assert_eq!(frame.id, 0x2f);
+            assert_eq!(&frame.body[..2], &[force, 0]);
+            assert_eq!(&frame.body[2..10], &x.to_be_bytes());
+            assert_eq!(&frame.body[38..], &[0x3e, 0x80, 0, 0, 0, 0, 0, 130, 59]);
+        }
+    }
+    delivered.sort_unstable();
+    assert_eq!(delivered, [11, 22]);
+}
+
+#[test]
 fn full_chain_geyser_options_translate_and_session_remains_usable() {
     for (kind, target, options) in [
         (7, 70, vec![0, 0, 0, 3]),
@@ -129,7 +412,11 @@ fn full_chain_geyser_options_translate_and_session_remains_usable() {
         (9, 59, vec![0, 0, 0, 3, 0x3f, 0x80, 0, 0]),
         (10, 70, vec![0, 0, 0, 3]),
     ] {
-        let mut session = session(vec![geyser_step(777, 776), geyser_step(776, 775)], 777, 775);
+        let mut session = session(
+            vec![particle_step(777, 776), particle_step(776, 775)],
+            777,
+            775,
+        );
         enter_play(&mut session);
         let mut input = vec![kind];
         input.extend(options);
@@ -141,7 +428,7 @@ fn full_chain_geyser_options_translate_and_session_remains_usable() {
             input.write_f32(value);
         }
         input.extend([2, 0]);
-        let (_, actual) = session.clientbound(11, &input).unwrap().unwrap();
+        let (_, actual) = session.clientbound(0x30, &input).unwrap().unwrap();
         let mut expected = vec![1, 0];
         for value in [1.0, 2.0, 3.0] {
             expected.write_f64(value);
@@ -240,11 +527,11 @@ impl StepSession for Marker {
         &mut self,
         direction: Direction,
         mut frame: RawFrame,
-    ) -> Result<Option<RawFrame>> {
+    ) -> Result<Option<Serverbound>> {
         let mut body = frame.body.to_vec();
         body.push(self.0 + if direction == Direction::Up { 20 } else { 30 });
         frame.body = body.into();
-        Ok(Some(frame))
+        Ok(Some(Serverbound::Frame(frame)))
     }
     fn split(&self) -> Box<dyn StepSession> {
         Box::new(self.clone())
@@ -270,21 +557,13 @@ fn newer_client_on_older_canonical_uses_up_codecs_and_reverse_serverbound_order(
     let mut up = session(steps(), 775, 777);
     assert_eq!(up.clientbound(9, &[0]).unwrap().unwrap().1, [0, 11, 12]);
     assert_eq!(
-        up.serverbound(frame(9, &[0]))
-            .unwrap()
-            .unwrap()
-            .body
-            .as_ref(),
+        translated_frame(&mut up, frame(9, &[0])).body.as_ref(),
         &[0, 22, 21]
     );
     let mut down = session(steps(), 777, 775);
     assert_eq!(down.clientbound(9, &[0]).unwrap().unwrap().1, [0, 2, 1]);
     assert_eq!(
-        down.serverbound(frame(9, &[0]))
-            .unwrap()
-            .unwrap()
-            .body
-            .as_ref(),
+        translated_frame(&mut down, frame(9, &[0])).body.as_ref(),
         &[0, 31, 32]
     );
     assert_eq!(
@@ -517,13 +796,13 @@ fn unchanged_bodies_and_login_uuid_trimming_retain_frame_storage_across_steps() 
     enter_play(&mut session);
     let keepalive = Bytes::from_static(&[8; 8]);
     let pointer = keepalive.as_ptr();
-    let translated = session
-        .serverbound(RawFrame {
+    let translated = translated_frame(
+        &mut session,
+        RawFrame {
             id: 5,
             body: keepalive,
-        })
-        .unwrap()
-        .unwrap();
+        },
+    );
     assert_eq!(translated.body.as_ptr(), pointer);
     assert_eq!(translated.body.as_ref(), &[8; 8]);
 }
@@ -568,13 +847,13 @@ fn production_factory_upgrades_776_to_777_through_login_configuration_and_play()
         session.clientbound(2, &[4; 36]).unwrap().unwrap().1,
         [4; 36]
     );
-    session.serverbound(frame(3, &[])).unwrap().unwrap();
+    translated_frame(&mut session, frame(3, &[]));
     assert_eq!(
         session.clientbound(7, &[1, 2, 3]).unwrap().unwrap().1,
         [1, 2, 3]
     );
     session.clientbound(3, &[]).unwrap().unwrap();
-    session.serverbound(frame(3, &[])).unwrap().unwrap();
+    translated_frame(&mut session, frame(3, &[]));
 
     let mut prefix = Vec::new();
     prefix.write_i32(7);
@@ -615,10 +894,7 @@ fn production_factory_upgrades_776_to_777_through_login_configuration_and_play()
         teleport.write_f32(0.0);
     }
     assert_eq!(
-        session
-            .serverbound(frame(45, &teleport))
-            .unwrap()
-            .unwrap()
+        translated_frame(&mut session, frame(45, &teleport))
             .body
             .as_ref(),
         [11]
@@ -633,10 +909,7 @@ fn production_factory_upgrades_776_to_777_through_login_configuration_and_play()
     );
     unavailable_item[3] = 0;
     assert_eq!(
-        session
-            .serverbound(frame(57, &unavailable_item))
-            .unwrap()
-            .unwrap()
+        translated_frame(&mut session, frame(57, &unavailable_item))
             .body
             .as_ref(),
         unavailable_item

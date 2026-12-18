@@ -1,4 +1,5 @@
 use super::*;
+use crate::fluids::{Fluid, hydro};
 use crate::journal::{JournalEntry, JournalWriter, Replay, replay_batches};
 
 fn cell(x: i32, z: i32) -> BlockPos {
@@ -116,8 +117,15 @@ fn complete_26_3_registry_reactions_match_the_native_server_oracle() {
             "piston",
             &[("facing", "east")],
         );
+        // The registry cases are independent; empty the previous pop's sink.
+        let sink = BlockPos {
+            y: head.y - 1,
+            ..head
+        };
+        put(&mut s, sink, "air");
         put(&mut s, head, path);
         put(&mut s, destination, "air");
+        let releases = reaction == "POPPED" && at(&s, head).unwrap().has_fluid();
         let unextended_piston = matches!(path, "piston" | "sticky_piston");
         let blocked = (block_entity && path != "comparator")
             || negative_hardness
@@ -137,10 +145,231 @@ fn complete_26_3_registry_reactions_match_the_native_server_oracle() {
                     path
                 };
             assert_eq!(name(&s, destination), expected, "{path}");
+            if releases {
+                let kind = if path == "lava" {
+                    Fluid::Lava
+                } else {
+                    Fluid::Water
+                };
+                assert_eq!(hydro::free(&s, sink, kind), Some(hydro::BUCKET), "{path}");
+            }
         }
         count += 1;
     }
     assert_eq!(count, 1286);
+}
+
+#[test]
+fn sticky_stroke_shares_one_sink_across_branches_and_transports_each_wet_block_once() {
+    let mut s = state();
+    let base = place(&mut s, 4, 200, 4, "sticky_piston", &[("facing", "east")]);
+    put(&mut s, cell(5, 4), "slime_block");
+    let slab = place(
+        &mut s,
+        5,
+        201,
+        4,
+        "oak_slab",
+        &[("waterlogged", "true"), ("type", "top")],
+    );
+    let sponge = place(&mut s, 5, 200, 5, "wet_sponge", &[]);
+    let originals = [slab, sponge].map(|p| at(&s, p).unwrap().id);
+    let [a, b] = [slab, sponge].map(|p| offset(p, (1, 0, 0)).unwrap());
+    let sink = BlockPos {
+        y: 201,
+        ..cell(6, 5)
+    };
+    // The other shared neighbour is air, but will be occupied by the slime.
+    for p in [
+        BlockPos { y: 202, ..a },
+        BlockPos { z: 3, ..a },
+        BlockPos { x: 7, ..a },
+        BlockPos { y: 199, ..b },
+        cell(6, 6),
+        cell(7, 5),
+    ] {
+        put(&mut s, p, "obsidian");
+    }
+    for (p, q) in [(a, 13001), (b, 4999), (sink, 30001)] {
+        hydro::write(&mut s, p, Fluid::Water, q, &mut Vec::new());
+    }
+    put(&mut s, offset(base, (0, -1, 0)).unwrap(), "redstone_block");
+    wake(&mut s, base);
+    advance(&mut s, 1);
+    assert_eq!(value(&s, base, "extended"), "false");
+    assert_eq!(name(&s, cell(5, 4)), "slime_block");
+    assert_eq!([slab, sponge].map(|p| at(&s, p).unwrap().id), originals);
+    assert_eq!(
+        [a, b, sink].map(|p| hydro::free(&s, p, Fluid::Water)),
+        [Some(13001), Some(4999), Some(30001)]
+    );
+    assert!(s.entities.is_empty());
+
+    // Only the exact quantity changes, not the projected block ID.
+    hydro::write(&mut s, sink, Fluid::Water, 30000, &mut Vec::new());
+    power_cycle_edge(&mut s, base, true);
+    assert_eq!(name(&s, cell(6, 4)), "slime_block");
+    assert_eq!([a, b].map(|p| at(&s, p).unwrap().id), originals);
+    assert_eq!([slab, sponge].map(|p| name(&s, p)), ["air", "air"]);
+    assert_eq!(hydro::free(&s, sink, Fluid::Water), Some(hydro::BUCKET));
+    power_cycle_edge(&mut s, base, false);
+    assert_eq!([slab, sponge].map(|p| at(&s, p).unwrap().id), originals);
+    assert_eq!(
+        [a, b].map(|p| hydro::free(&s, p, Fluid::Water)),
+        [Some(0), Some(0)]
+    );
+    assert_eq!(hydro::free(&s, sink, Fluid::Water), Some(hydro::BUCKET));
+    assert!(s.entities.is_empty());
+}
+
+#[test]
+fn two_powered_heads_share_the_same_fractional_pool_through_block_settlement() {
+    let mut s = state();
+    let sink = cell(6, 4);
+    for (x, facing, head, q) in [(4, "east", cell(5, 4), 7001), (8, "west", cell(7, 4), 8002)] {
+        let base = place(&mut s, x, 200, 4, "piston", &[("facing", facing)]);
+        put(&mut s, offset(base, (0, -1, 0)).unwrap(), "redstone_block");
+        for d in [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)] {
+            put(&mut s, offset(head, d).unwrap(), "stone");
+        }
+        hydro::write(&mut s, head, Fluid::Water, q, &mut Vec::new());
+        wake(&mut s, base);
+    }
+    crate::tick::run_tick(&mut s, &[]);
+    assert_eq!(
+        [cell(5, 4), cell(7, 4)].map(|p| name(&s, p)),
+        ["piston_head"; 2]
+    );
+    assert_eq!(hydro::free(&s, sink, Fluid::Water), Some(15003));
+}
+
+#[test]
+fn waterlogged_pop_needs_a_whole_bucket_before_activation_or_loot() {
+    let mut s = state_with_loot();
+    let base = place(&mut s, 4, 200, 4, "piston", &[("facing", "east")]);
+    let head = place(&mut s, 5, 200, 4, "candle", &[("waterlogged", "true")]);
+    let sink = cell(6, 4);
+    for d in [(0, -1, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)] {
+        put(&mut s, offset(head, d).unwrap(), "stone");
+    }
+    hydro::write(&mut s, sink, Fluid::Water, 1, &mut Vec::new());
+    put(&mut s, offset(base, (0, -1, 0)).unwrap(), "redstone_block");
+    wake(&mut s, base);
+    advance(&mut s, 2);
+    assert_eq!(value(&s, base, "extended"), "false");
+    assert_eq!(value(&s, head, "waterlogged"), "true");
+    assert_eq!(hydro::free(&s, sink, Fluid::Water), Some(1));
+    assert!(s.entities.is_empty());
+
+    hydro::write(&mut s, sink, Fluid::Water, 0, &mut Vec::new());
+    power_cycle_edge(&mut s, base, true);
+    assert_eq!(name(&s, head), "piston_head");
+    assert_eq!(hydro::free(&s, sink, Fluid::Water), Some(hydro::BUCKET));
+    let drops: Vec<_> = s
+        .entities
+        .slots()
+        .filter_map(|slot| {
+            s.entities
+                .row(slot)
+                .item
+                .as_ref()
+                .map(|item| item.full_stack())
+        })
+        .collect();
+    assert_eq!(drops, [crate::crafter::tests::stack(&s, "candle", 1)]);
+}
+
+#[test]
+fn a_protected_or_cold_neighbour_cannot_take_lava_from_the_piston_head() {
+    let mut s = state();
+    let base = place(&mut s, 14, 200, 4, "piston", &[("facing", "east")]);
+    let head = cell(15, 4);
+    let protected = cell(15, 3);
+    let cold = cell(16, 4);
+    let edge = ChunkPos { x: 1, z: 0 };
+    s.world.ensure_blocking(&[(edge, 1)].into_iter().collect());
+    s.plugins.set_domain(
+        "towns",
+        "player-zones",
+        serde_json::json!({
+            "claim": {
+                "dimension": "minecraft:overworld",
+                "minimum": [protected.x, protected.y, protected.z],
+                "maximum": [protected.x, protected.y, protected.z],
+                "allowed_actors": [uuid::Uuid::nil().to_string()],
+                "public_use": true
+            }
+        }),
+    );
+    crate::plugin_player::restore(&mut s).unwrap();
+    for d in [(0, -1, 0), (0, 1, 0), (0, 0, 1)] {
+        put(&mut s, offset(head, d).unwrap(), "stone");
+    }
+    hydro::write(&mut s, head, Fluid::Lava, 12003, &mut Vec::new());
+    put(&mut s, offset(base, (0, -1, 0)).unwrap(), "redstone_block");
+    wake(&mut s, base);
+    advance(&mut s, 1);
+    assert_eq!(value(&s, base, "extended"), "false");
+    assert_eq!(hydro::free(&s, head, Fluid::Lava), Some(12003));
+    assert_eq!(
+        [protected, cold].map(|p| hydro::free(&s, p, Fluid::Lava)),
+        [Some(0), Some(0)]
+    );
+
+    s.world.set_block_only_chunks([edge].into_iter().collect());
+    power_cycle_edge(&mut s, base, true);
+    assert_eq!(name(&s, head), "piston_head");
+    assert_eq!(hydro::free(&s, head, Fluid::Lava), None);
+    assert_eq!(
+        [protected, cold].map(|p| hydro::free(&s, p, Fluid::Lava)),
+        [Some(0), Some(12003)]
+    );
+}
+
+#[test]
+fn piston_kelp_pop_reserves_the_exact_short_segment_once() {
+    let mut s = state_with_loot();
+    let base = place(&mut s, 4, 200, 4, "piston", &[("facing", "east")]);
+    let head = cell(5, 4);
+    let sink = cell(6, 4);
+    for d in [(0, -1, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)] {
+        put(&mut s, offset(head, d).unwrap(), "stone");
+    }
+    hydro::write(&mut s, head, Fluid::Water, 6_001, &mut Vec::new());
+    place(&mut s, 5, 200, 4, "kelp", &[("age", "1")]);
+    hydro::write(&mut s, sink, Fluid::Water, 42_000, &mut Vec::new());
+    move_now(&mut s, base, true).unwrap();
+    assert_eq!(name(&s, head), "kelp");
+    assert_eq!(hydro::free(&s, sink, Fluid::Water), Some(42_000));
+    assert!(s.entities.is_empty());
+    hydro::write(&mut s, sink, Fluid::Water, 41_999, &mut Vec::new());
+    move_now(&mut s, base, true).unwrap();
+    assert_eq!(name(&s, head), "piston_head");
+    assert_eq!(hydro::free(&s, sink, Fluid::Water), Some(48_000));
+    assert_eq!(s.world.hydro.cells.get(head), None);
+    let drops: Vec<_> = s
+        .entities
+        .slots()
+        .filter_map(|slot| s.entities.row(slot).item.as_ref())
+        .map(|item| item.full_stack())
+        .collect();
+    assert_eq!(drops, [crate::crafter::tests::stack(&s, "kelp", 1)]);
+}
+
+#[test]
+fn piston_releases_both_halves_of_a_water_plant_without_counting_the_partner_as_space() {
+    let mut s = state();
+    let base = place(&mut s, 4, 200, 4, "piston", &[("facing", "east")]);
+    let lower = place(&mut s, 5, 200, 4, "tall_seagrass", &[("half", "lower")]);
+    let upper = place(&mut s, 5, 201, 4, "tall_seagrass", &[("half", "upper")]);
+    let sink = cell(6, 4);
+    for d in [(0, -1, 0), (0, 0, 1), (0, 0, -1)] {
+        put(&mut s, offset(lower, d).unwrap(), "stone");
+    }
+    power_cycle_edge(&mut s, base, true);
+    assert_eq!(name(&s, lower), "piston_head");
+    assert_eq!(hydro::free(&s, upper, Fluid::Water), Some(hydro::BUCKET));
+    assert_eq!(hydro::free(&s, sink, Fluid::Water), Some(hydro::BUCKET));
 }
 
 #[test]
@@ -606,7 +835,7 @@ fn advance_mixed_arena(state: &mut TickState, ticks: u64) {
 
 #[test]
 fn mixed_arena_water_is_not_piston_loss_and_pending_overlap_survives_checkpoint() {
-    for contained in [false, true] {
+    for (contained, guided) in [(false, false), (true, false), (false, true)] {
         let directory = tempfile::tempdir().unwrap();
         let mut original = state_in(Some(directory.path().to_owned()));
         original
@@ -628,8 +857,7 @@ fn mixed_arena_water_is_not_piston_loss_and_pending_overlap_survives_checkpoint(
                     original.world.set_block(x, y - 1, z, stone);
                 }
             }
-            // Within one flat spread (<= 7 cells) of the piston lane, so the
-            // open variant floods it under shortest-descent flow.
+            // One bucket per floor. The lower two targets are five and seven steps away.
             original.world.set_block(20, y + 4, 12, water);
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 for py in (if contained { y } else { y + 4 })..=y + 4 {
@@ -637,8 +865,23 @@ fn mixed_arena_water_is_not_piston_loss_and_pending_overlap_survives_checkpoint(
                 }
             }
         }
-        // MIX-21's roof catches the upper MIX-04 water spills. They flow
-        // back over its west wall, creating a new falling column at x23.
+        if guided {
+            // Eight supported cells: west from (20,12) to (17,12), then south
+            // to (17,16). Both strokes complete the west side before the pour lands.
+            for x in 17..=20 {
+                original.world.set_block(x, 64, 11, glass);
+            }
+            for x in 18..=20 {
+                original.world.set_block(x, 64, 13, glass);
+            }
+            for z in 14..=16 {
+                original.world.set_block(18, 64, z, glass);
+            }
+            for (x, z) in [(16, 12), (16, 13), (21, 12), (17, 17)] {
+                original.world.set_block(x, 64, z, glass);
+            }
+        }
+        // Retain the MIX-21 roof and western barrier above the arena.
         for z in -16..=32 {
             for y in 64..=69 {
                 original.world.set_block(24, y, z, barrier);
@@ -701,24 +944,37 @@ fn mixed_arena_water_is_not_piston_loss_and_pending_overlap_survives_checkpoint(
         // and the pending second stroke through the normal durable queues.
         let tick = original.tick;
         let absent_blocks = original.block_ticks.checkpoint(&mut original.world, tick);
-        let absent_fluids = original.fluid_ticks.checkpoint(&mut original.world, tick);
         let mut capture = original.world.capture_dirty(&Default::default());
         original
             .world
             .capture_scheduled_block_ticks(&mut capture, absent_blocks);
         original
             .world
-            .capture_scheduled_fluid_ticks(&mut capture, absent_fluids);
-        capture.write().unwrap();
+            .capture_scheduled_fluid_ticks(&mut capture, &original.fluid_ticks);
+        let config = crate::CoreConfig::new(directory.path().to_owned(), 1);
+        let dimension = crate::dimensions::Dimension::Overworld;
+        let mut manifest = crate::native_checkpoint::tests::read_manifest(&config).unwrap();
+        manifest.tick = tick;
+        let image = original.fluid_ticks.image();
+        crate::native_checkpoint::tests::write_capture_with_fluids(
+            &config,
+            &manifest,
+            &[(dimension, &image)],
+            Some(&capture),
+        )
+        .unwrap();
         let mut restored = state_in(Some(directory.path().to_owned()));
         restored.tickets = original.tickets.clone();
         restored.world.ensure_blocking(&restored.desired_chunks());
         restored.tick = tick;
         restored.block_ticks = crate::block_ticks::BlockTicks::default();
-        restored.fluid_ticks = crate::fluids::FluidTicks::default();
+        let saved = crate::native_checkpoint::tests::read_fluids(&config, dimension);
+        assert_eq!(saved, image);
+        restored.fluid_ticks = crate::fluids::FluidTicks::from_image(saved, Some(&image));
         for pos in restored.desired_chunks().keys() {
             let chunk = restored.world.chunk(*pos).unwrap();
             restored.block_ticks.hydrate_chunk(chunk, tick);
+            assert!(chunk.scheduled_fluid_ticks().is_empty());
             restored.fluid_ticks.hydrate(chunk, tick);
         }
         assert!(
@@ -732,6 +988,31 @@ fn mixed_arena_water_is_not_piston_loss_and_pending_overlap_survives_checkpoint(
         );
         advance_mixed_arena(&mut original, 1000);
         advance_mixed_arena(&mut restored, 1000);
+        for y in [64, 72, 80, 88] {
+            let mut total = 0_u32;
+            let mut wet = 0;
+            for x in 12..=24 {
+                for z in 0..=20 {
+                    let p = BlockPos { x, y, z };
+                    let q = hydro::free(&original, p, Fluid::Water);
+                    assert_eq!(q, hydro::free(&restored, p, Fluid::Water), "{p:?}");
+                    if let Some(q) = q.filter(|&q| q != 0) {
+                        assert_eq!(q, if contained { 48_000 } else { 6_000 }, "{p:?}");
+                        if guided && y == 64 {
+                            assert!(
+                                (z == 12 && (17..=20).contains(&x))
+                                    || (x == 17 && (13..=16).contains(&z)),
+                                "{p:?}"
+                            );
+                        }
+                        wet += 1;
+                        total += u32::from(q);
+                    }
+                }
+            }
+            assert_eq!(wet, if contained { 1 } else { 8 });
+            assert_eq!(total, 48_000);
+        }
         for z in [14, 16] {
             for x in 14..=17 {
                 for y in 64..=65 {
@@ -745,7 +1026,7 @@ fn mixed_arena_water_is_not_piston_loss_and_pending_overlap_survives_checkpoint(
             let final_cell = BlockPos { x: 17, y: 64, z };
             assert_eq!(
                 name(&restored, final_cell),
-                if contained { "air" } else { "water" }
+                if guided { "water" } else { "air" }
             );
         }
         assert_eq!(

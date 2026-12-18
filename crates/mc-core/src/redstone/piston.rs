@@ -11,6 +11,9 @@ use mc_world::{BlockPos, BlockRegistry, BlockState, BlockStateId};
 use super::blocks::{NEIGHBOURS, facing_delta, offset};
 use super::planning::Settle;
 use super::planning::{BlockPlanningRead, block_state_property};
+use crate::fluids::{Fluid, hydro};
+use crate::tick::TickState;
+use crate::tick::displacement::{Receiver, apply_displacement, displacement, reserve};
 
 /// Vanilla push limit, shared by the entire attached structure.
 pub(super) const MAX_PUSH_DISTANCE: usize = 12;
@@ -58,22 +61,117 @@ pub(super) fn plan_move<R: BlockPlanningRead + ?Sized>(
     }
 }
 
+fn holds_liquid(block: &BlockState) -> bool {
+    block.has_fluid()
+        || matches!(
+            block.block.id.path(),
+            "wet_sponge" | "water_cauldron" | "lava_cauldron"
+        )
+}
+
+/// `publish` translates every moving block by the same step, clearing all
+/// sources first. A wet block must arrive with its *exact* preimage. Only
+/// popped carriers release water; open liquid is displaced independently.
+fn liquid_plan(
+    state: &TickState,
+    cells: &mut Vec<(BlockPos, u32)>,
+    step: (i32, i32, i32),
+) -> Option<Vec<Receiver>> {
+    let mut wet = false;
+    for i in 0..cells.len() {
+        let (pos, new) = cells[i];
+        let blocks = &state.registry.blocks;
+        let old = super::at(state, pos)?;
+        // A wet destination must also have a real source *inside* this
+        // stroke, including when consecutive blocks have identical states.
+        if holds_liquid(blocks.by_id(BlockStateId(new))?) {
+            let from = offset(pos, (-step.0, -step.1, -step.2))?;
+            if !cells.iter().any(|&(p, _)| p == from) || super::at(state, from)?.id.0 != new {
+                return None;
+            }
+        }
+        let carrier = holds_liquid(old);
+        wet |= carrier || state.world.hydro.cells.get(pos).is_some();
+        if carrier && !destroys_on_push(old.block.id.path()) {
+            if !cells.contains(&(offset(pos, step)?, old.id.0)) {
+                return None;
+            }
+            continue;
+        }
+        if let Some((other, _)) = mc_placement::other_half(blocks, pos, old.id.0)
+            && !cells.iter().any(|&(p, _)| p == other)
+            && let Some(partner) = super::at(state, other)
+            && (carrier || partner.has_fluid())
+            && mc_placement::paired(blocks, pos, old.id.0, other, partner.id.0)
+        {
+            wet = true;
+            let states = &state.registry.states;
+            cells.push((
+                other,
+                if partner.has_fluid() {
+                    states.water
+                } else {
+                    states.air
+                },
+            ));
+        }
+    }
+    if !wet {
+        return Some(Vec::new());
+    }
+    if !cells.iter().all(|&(pos, _)| hydro::active(state, pos)) {
+        return None;
+    }
+    let mut receivers = displacement(state, None, cells)?;
+    for &(pos, new) in cells.iter() {
+        let old = super::at(state, pos)?;
+        let path = old.block.id.path();
+        if old.has_fluid()
+            && !matches!(path, "water" | "lava")
+            && destroys_on_push(path)
+            && new != state.registry.states.water
+        {
+            reserve(
+                state,
+                None,
+                cells,
+                pos,
+                Fluid::Water,
+                hydro::carried_water(state, pos, old.id.0)?,
+                &mut receivers,
+            )?;
+        }
+    }
+    Some(receivers)
+}
+
 /// Retire source claims against the whole preimage before publishing the move.
 pub(super) fn apply_edits(
-    state: &mut crate::tick::TickState,
+    state: &mut TickState,
     writes: &mut Vec<(BlockPos, u32)>,
     spawned: &mut Vec<mc_domain::EntityId>,
     edits: Vec<super::planning::BlockEdit>,
     motion: Option<super::piston_motion::Motion>,
 ) {
-    // Roll every destroyed block against the preimage before committing any
-    // part of the structure. Moving blocks themselves never produce loot.
+    let Some(motion) = motion else {
+        return;
+    };
+    // Settle coalesces the clears and destinations into unique postimages.
+    let mut cells: Vec<_> = edits
+        .into_iter()
+        .map(|edit| (edit.pos, edit.new_state.0))
+        .collect();
+    let struck = cells.len();
+    let Some(receivers) = liquid_plan(state, &mut cells, motion.step) else {
+        return;
+    };
+    // Roll against the preimage. A released partner is not a second hit.
     let mut drops = Vec::new();
     if crate::command_rules::boolean(state, crate::command_rules::BoolRule::BLOCK_DROPS) {
-        for edit in &edits {
+        for &(pos, _) in &cells[..struck] {
             let old = state
                 .world
-                .block_at(edit.pos.x, edit.pos.y, edit.pos.z)
+                .block_at(pos.x, pos.y, pos.z)
                 .expect("validated piston preimage remains resident during atomic apply");
             if state
                 .registry
@@ -83,32 +181,31 @@ pub(super) fn apply_edits(
             {
                 match crate::block_drop_context::roll(
                     state,
-                    edit.pos,
+                    pos,
                     old,
                     &mc_data::ItemStack::EMPTY,
                     state.tick,
                     false,
                 ) {
                     Ok(stacks) => {
-                        drops.extend(stacks.into_iter().map(|stack| (edit.pos, stack)));
+                        drops.extend(stacks.into_iter().map(|stack| (pos, stack)));
                     }
                     Err(error) => {
-                        crate::block_drop_context::reject(state, edit.pos, error);
+                        crate::block_drop_context::reject(state, pos, error);
                         return;
                     }
                 }
             }
         }
     }
-    if let Some(motion) = motion {
-        super::piston_motion::apply(state, motion);
+    super::piston_motion::apply(state, motion);
+    for &(pos, _) in &cells {
+        crate::plugin_inventories::invalidate_block(state, pos);
     }
-    for edit in &edits {
-        crate::plugin_inventories::invalidate_block(state, edit.pos);
+    for (pos, new) in cells {
+        super::set(state, writes, pos, new);
     }
-    for edit in edits {
-        super::set(state, writes, edit.pos, edit.new_state.0);
-    }
+    apply_displacement(state, receivers, writes);
     for (pos, stack) in drops {
         spawned.push(crate::tick::spawn_item_entity(
             state,

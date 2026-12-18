@@ -19,6 +19,7 @@ pub(super) fn image(
 pub(super) fn ticks(
     chunk: &mut Chunk,
     manifest: &mut CheckpointManifest,
+    fluids: &mut mc_core::fluids::FluidTicksImage,
     registry: &mc_core::registry::CoreRegistry,
 ) -> Result<(), CoreError> {
     let key = [chunk.pos.x, chunk.pos.z];
@@ -56,32 +57,24 @@ pub(super) fn ticks(
             chunk: key,
             ticks: block,
         });
-    manifest.fluid_ticks.covered.push(key);
-    for tick in &mut chunk.scheduled_fluid_ticks {
+    fluids.covered.push(key);
+    for tick in std::mem::take(&mut chunk.scheduled_fluid_ticks) {
         if mc_world::ScheduledFluidTick::fluid_kind(&tick.fluid).is_none() {
             return Err(fail(format!("unknown scheduled fluid {}", tick.fluid)));
         }
-        let sequence = manifest.fluid_ticks.next_sequence;
-        manifest.fluid_ticks.next_sequence = sequence
+        let sequence = fluids.next_sequence;
+        fluids.next_sequence = sequence
             .checked_add(1)
             .ok_or_else(|| fail("fluid tick sequence overflow"))?;
-        manifest
-            .fluid_ticks
+        fluids
             .due
-            .push(mc_core::fluids::FluidTickImage {
+            .push(mc_world::native::fluid_queue::FluidTickImage {
                 pos: [tick.pos.x, tick.pos.y, tick.pos.z],
-                fluid: tick.fluid.clone(),
+                fluid: tick.fluid,
                 deadline: tick.trigger_tick,
                 priority: tick.priority,
                 sequence,
             });
-        *tick = mc_world::ScheduledFluidTick::from_storage(
-            tick.pos,
-            tick.fluid.clone(),
-            tick.trigger_tick,
-            tick.priority,
-            sequence,
-        );
     }
     Ok(())
 }

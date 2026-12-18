@@ -35,6 +35,7 @@ mod auth;
 pub(crate) use auth::unlock_session;
 pub(crate) mod blocks;
 mod book_actions;
+mod companion_travel;
 mod connections;
 pub use connections::Connections;
 mod container_access;
@@ -47,15 +48,18 @@ mod elytra;
 mod entity_lifecycle;
 mod entity_phase;
 pub(crate) use entity_phase::coreperf_block_region;
+pub(crate) use entity_phase::sounds::warden_roar;
 mod hydration;
 mod residency;
 pub(crate) use hydration::{refuse_record, sync_chunk_block_entities};
 mod input;
 pub(crate) mod merchant;
 pub(crate) mod mining;
+pub(crate) mod navigation;
 mod passive_follow;
 pub(crate) mod phase_laps;
 mod sampling;
+pub(crate) mod solid_contact;
 pub(crate) mod spectator;
 mod state;
 mod stations;
@@ -268,6 +272,7 @@ pub struct TickState {
     pub(crate) max_airtime_ticks: u32,
     pub(crate) enable_command_block: bool,
     pub(crate) spawn_protection: u32,
+    pub(crate) overworld_monster_cap: crate::config::OverworldMonsterCap,
     pub(crate) spawn_operators: std::collections::BTreeSet<uuid::Uuid>,
     pub(crate) brushing: crate::brushing::Brushing,
     /// Allay search results are transient and revalidated against live item rows.
@@ -308,6 +313,8 @@ pub struct TickState {
     pub(crate) plugin_interactions: HashMap<(EntityId, u32), mc_script::ScriptEvent>,
     /// Per-connection reliable outbox (bounded; overflow disconnects).
     pub outbox: HashMap<ConnectionId, Vec<PlayerChange>>,
+    /// Owned by this world's input phase until its player step takes the set.
+    command_health: Option<HashSet<EntityId>>,
     pub outbox_cap: usize,
     pub(crate) mining_cracks: mining::CrackProjection,
     /// Connections to drop after this tick's publish: (connection, tick the
@@ -360,6 +367,8 @@ pub struct TickState {
     pub merge_spawns: Vec<MergeSpawn>,
     /// Animal harvest drops, journaled with all other committed spawns.
     pub merge_life_drops: Vec<([f64; 3], mc_data::ItemStack)>,
+    /// Accepted matings award XP at the initiating parent, with or without a live birth.
+    pub(crate) merge_breed_xp: Vec<[f64; 3]>,
     /// Buckets filled/emptied out of a stack: (actor, new bucket item).
     pub merge_gives: Vec<(EntityId, u32)>,
     /// Scheduled water/lava ticks.
@@ -388,6 +397,7 @@ pub struct TickState {
     pub entity_phase_revision: u64,
     /// Reused, non-authoritative entity-phase buffers; empty between ticks.
     entity_phase_scratch: EntityPhaseScratch,
+    pub(crate) companion_travel: companion_travel::Travel,
     /// Reused per-tick explosion line-of-sight results; never persists or
     /// changes the ordered explosion application.
     pub(crate) explosion_exposure: crate::explosion::ExposureCache,
@@ -404,8 +414,8 @@ pub struct TickState {
     pub(crate) thunder_remaining_ticks: i64,
     pub(crate) clear_remaining_ticks: i64,
     pub(crate) thundering: bool,
-    /// Reused precipitation worklist; only active resident columns are sampled.
-    pub(crate) weather_chunks: Vec<ChunkPos>,
+    /// Retained precipitation worklists and overlay scratch; never persists.
+    pub(crate) weather_work: crate::weather::SettleWork,
     /// Retained client fade levels, independent of the target and cycle clock.
     pub(crate) rain_level: f32,
     pub(crate) thunder_level: f32,
@@ -429,7 +439,8 @@ pub struct TickState {
     pub block_entity_removed: Vec<(i32, i32, i32)>,
     /// Menu and timed native container openers; owns visual and redstone counts.
     pub open_containers: crate::redstone::custody::OpenContainers,
-    pub(crate) container_animation_recipients: Vec<ConnectionId>,
+    container_lids: Arc<crate::boundary::ContainerLids>,
+    container_lid_scratch: Vec<crate::boundary::OpenContainerLid>,
     pub(crate) expired_container_openers: Vec<EntityId>,
     pub(crate) vehicle_menus: crate::vehicles::VehicleMenus,
     /// Client-predicted block uses and respawns wait for native world admission.
@@ -495,6 +506,7 @@ pub struct TickState {
     pub(crate) team_names: Arc<Vec<String>>,
     pub bossbars_dirty: bool,
     pub(crate) dimension_globals: crate::dimensions::globals::Globals,
+    pub(crate) route_scratch: navigation::RouteScratch,
     pub(crate) villager_pois: crate::settlements::allocator::PoiCache,
     pub(crate) smelting_cache: crate::villager::smelting::Cache,
     pub(crate) generated_entity_claims: std::collections::BTreeSet<String>,
@@ -650,6 +662,7 @@ fn hydrate_player(
     player.active_effects = record.active_effects.clone();
     player.current_impulse_impact_pos = record.current_impulse_impact_pos;
     player.fall_flying = record.fall_flying;
+    player.fire_contact_ticks = record.fire_contact_ticks;
     player.warden_warning = record.warden_warning;
     player.enchantment_seed = record.enchantment_seed;
     player.enchantment_offer_seed = record.enchantment_offer_seed;
@@ -678,17 +691,23 @@ pub fn run_tick(
     let phase_start = std::env::var_os("MC_CORE_PHASE_LOG")
         .is_some()
         .then(std::time::Instant::now);
+    let mut phase = crate::profiling::Scope::new("plugin_pump");
     crate::plugin::pump(state);
+    phase.next("tick_control");
     crate::tick_control::begin_tick(state);
     let pump_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
+    phase.next("dimensions");
     let dimensions_start = std::time::Instant::now();
     let mut result = crate::dimensions::run_tick(state, inputs);
     let dimensions_time = dimensions_start.elapsed();
     let wrapper_tail_start = std::time::Instant::now();
     let dimensions_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
+    phase.next("build_previews");
     crate::build_precommit::answer_previews(state);
     let previews_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
+    phase.next("observe_players");
     crate::plugin::observe_players(state);
+    drop(phase);
     result.2.plugins_us = dimensions_start.duration_since(wrapper_start).as_micros() as u64
         + wrapper_tail_start.elapsed().as_micros() as u64;
     // This envelope includes routing/travel/globals and destruction of local
@@ -729,7 +748,7 @@ pub(crate) fn refresh_player_attributes(state: &mut TickState, dirty_only: bool)
                 return None;
             }
             let connection = state.connections.entity_connection(entity)?;
-            let change = player.equipment_attributes(
+            let (change, clamped) = player.refresh_attributes(
                 &state.registry.item_rules(),
                 &state
                     .entities
@@ -737,13 +756,7 @@ pub(crate) fn refresh_player_attributes(state: &mut TickState, dirty_only: bool)
                     .loot
                     .attributes,
             )?;
-            let max_health = player.effective_attribute("max_health").unwrap_or(20.0) as f32;
-            let health = if player.vitals.health > max_health {
-                player.vitals.health = max_health;
-                Some((max_health, player.health_change()))
-            } else {
-                None
-            };
+            let health = clamped.map(|value| (value, player.health_change()));
             Some((entity, connection, change, health))
         })
         .collect();
@@ -751,10 +764,7 @@ pub(crate) fn refresh_player_attributes(state: &mut TickState, dirty_only: bool)
         state.push_player(connection, change);
         if let Some((health, health_change)) = health {
             if let Some(slot) = state.entities.slot_of(entity) {
-                let row = state.entities.row_mut(slot);
-                row.health = health;
-                Arc::make_mut(&mut row.appearance).health = health;
-                state.appearance_changed.push(entity);
+                state.sync_living_health(slot, health);
             }
             state.push_player(connection, health_change);
         }
@@ -875,6 +885,11 @@ pub(crate) fn furnace_slot_to_stack(slot: &mc_world::FurnaceSlot) -> mc_data::It
         stew_effects: slot.stew_effects.clone(),
         components: slot.components.clone(),
     }
+}
+
+#[cfg(test)]
+pub(crate) fn test_item_motion_phase(state: &mut TickState) {
+    let _ = run_entity_phase(state, true);
 }
 
 /// Spawn one item entity immediately (input-step effect, not merge: the

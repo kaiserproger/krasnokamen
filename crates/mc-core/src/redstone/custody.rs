@@ -3,7 +3,7 @@
 //! transition records its position. Conservative mutable borrows are cheap;
 //! signal recomputation still compares the resulting level before waking cells.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Deref;
 
 use crate::boundary::ChunkPos;
@@ -13,6 +13,23 @@ use crate::tick::BlockEntityState;
 use mc_domain::EntityId;
 
 type Cell = (i32, i32, i32);
+
+// The primary map is in stable (x, y, z) journal order. A range by x
+// alone visits every distant column with the same longitude.
+#[derive(Debug, Default)]
+struct ColumnCells(BTreeSet<(i32, i32, Cell)>);
+
+impl ColumnCells {
+    fn key(cell: Cell) -> (i32, i32, Cell) {
+        (cell.0.div_euclid(16), cell.2.div_euclid(16), cell)
+    }
+
+    fn cells(&self, chunk: ChunkPos) -> impl Iterator<Item = Cell> + '_ {
+        let start = (chunk.x, chunk.z, (i32::MIN, i32::MIN, i32::MIN));
+        let end = (chunk.x, chunk.z, (i32::MAX, i32::MAX, i32::MAX));
+        self.0.range(start..=end).map(|&(_, _, cell)| cell)
+    }
+}
 
 #[derive(Debug, Default)]
 struct DirtyPositions(Vec<Cell>);
@@ -42,6 +59,7 @@ pub(crate) struct FurnaceBatch {
 #[derive(Debug, Default)]
 pub struct BlockEntities {
     records: BTreeMap<Cell, BlockEntityState>,
+    columns: ColumnCells,
     furnace_batches: BTreeMap<Cell, FurnaceBatch>,
     dirty: DirtyPositions,
     /// Journal consumer of the same custody marks (drained by the WAL writer).
@@ -66,22 +84,35 @@ impl BlockEntities {
     pub fn insert(&mut self, cell: Cell, record: BlockEntityState) -> Option<BlockEntityState> {
         self.touch(cell);
         self.forget_furnace_batch(&cell);
-        self.records.insert(cell, record)
+        let old = self.records.insert(cell, record);
+        if old.is_none() {
+            self.columns.0.insert(ColumnCells::key(cell));
+        }
+        old
     }
 
     pub fn remove(&mut self, cell: &Cell) -> Option<BlockEntityState> {
         let record = self.records.remove(cell)?;
+        self.columns.0.remove(&ColumnCells::key(*cell));
         self.touch(*cell);
         self.forget_furnace_batch(cell);
         Some(record)
     }
 
-    pub fn entry(
+    pub(crate) fn get_or_insert_with(
         &mut self,
         cell: Cell,
-    ) -> std::collections::btree_map::Entry<'_, Cell, BlockEntityState> {
+        record: impl FnOnce() -> BlockEntityState,
+    ) -> &mut BlockEntityState {
         self.touch(cell);
-        self.records.entry(cell)
+        self.records.entry(cell).or_insert_with(|| {
+            self.columns.0.insert(ColumnCells::key(cell));
+            record()
+        })
+    }
+
+    pub(crate) fn cells_in_chunk(&self, chunk: ChunkPos) -> impl Iterator<Item = Cell> + '_ {
+        self.columns.cells(chunk)
     }
 
     /// Hydration must not acquire mutable live custody on an occupied entry.
@@ -90,6 +121,7 @@ impl BlockEntities {
             self.dirty.mark_dirty(cell);
             self.journal.push(cell);
             entry.insert(record());
+            self.columns.0.insert(ColumnCells::key(cell));
         }
     }
 
@@ -98,6 +130,7 @@ impl BlockEntities {
             if keep(cell, record) {
                 true
             } else {
+                self.columns.0.remove(&ColumnCells::key(*cell));
                 self.furnace_batches.remove(cell);
                 self.dirty.mark_dirty(*cell);
                 self.external.push(*cell);
@@ -156,12 +189,15 @@ impl BlockEntities {
     pub(crate) fn mark_chunk_dirty(&mut self, chunk: ChunkPos) {
         let x = chunk.x.saturating_mul(16);
         let z = chunk.z.saturating_mul(16);
+        let xs = x.saturating_sub(1)..=x.saturating_add(16);
         let zs = z.saturating_sub(1)..=z.saturating_add(16);
-        for (&cell, _) in self.records.range(
-            (x.saturating_sub(1), i32::MIN, i32::MIN)..=(x.saturating_add(16), i32::MAX, i32::MAX),
-        ) {
-            if zs.contains(&cell.2) {
-                self.dirty.mark_dirty(cell);
+        for x in xs.start().div_euclid(16)..=xs.end().div_euclid(16) {
+            for z in zs.start().div_euclid(16)..=zs.end().div_euclid(16) {
+                for cell in self.columns.cells(ChunkPos { x, z }) {
+                    if xs.contains(&cell.0) && zs.contains(&cell.2) {
+                        self.dirty.mark_dirty(cell);
+                    }
+                }
             }
         }
     }
@@ -227,7 +263,7 @@ pub struct OpenContainers {
     counts: HashMap<Cell, usize>,
     native_count: usize,
     dirty: DirtyPositions,
-    animation_dirty: Vec<Cell>,
+    sound_transitions: Vec<(Cell, bool)>,
 }
 
 impl OpenContainers {
@@ -251,13 +287,13 @@ impl OpenContainers {
                 Self::release_cell(
                     &mut self.counts,
                     &mut self.dirty,
-                    &mut self.animation_dirty,
+                    &mut self.sound_transitions,
                     previous,
                 );
             }
             *self.counts.entry(cell).or_default() += 1;
             self.dirty.mark_dirty(cell);
-            self.animation_dirty.push(cell);
+            self.sound_transitions.push((cell, true));
         }
         previous_cell
     }
@@ -268,7 +304,7 @@ impl OpenContainers {
         Self::release_cell(
             &mut self.counts,
             &mut self.dirty,
-            &mut self.animation_dirty,
+            &mut self.sound_transitions,
             open.cell,
         );
         Some(open.cell)
@@ -277,7 +313,7 @@ impl OpenContainers {
     fn release_cell(
         counts: &mut HashMap<Cell, usize>,
         dirty: &mut DirtyPositions,
-        animation_dirty: &mut Vec<Cell>,
+        sound_transitions: &mut Vec<(Cell, bool)>,
         cell: Cell,
     ) {
         let count = counts.get_mut(&cell).expect("registered container opener");
@@ -286,13 +322,14 @@ impl OpenContainers {
             counts.remove(&cell);
         }
         dirty.mark_dirty(cell);
-        animation_dirty.push(cell);
+        sound_transitions.push((cell, false));
     }
 
     pub fn clear(&mut self) {
-        for &cell in self.counts.keys() {
+        for (&cell, &count) in &self.counts {
             self.dirty.mark_dirty(cell);
-            self.animation_dirty.push(cell);
+            self.sound_transitions
+                .extend(std::iter::repeat_n((cell, false), count));
         }
         self.viewers.clear();
         self.counts.clear();
@@ -348,14 +385,14 @@ impl OpenContainers {
             counts,
             native_count,
             dirty,
-            animation_dirty,
+            sound_transitions,
         } = self;
         viewers.retain(|&id, open| {
             if let Some(until) = open.until
                 && !keep(id, open.cell, until)
             {
                 *native_count -= 1;
-                Self::release_cell(counts, dirty, animation_dirty, open.cell);
+                Self::release_cell(counts, dirty, sound_transitions, open.cell);
                 return false;
             }
             true
@@ -366,13 +403,17 @@ impl OpenContainers {
         self.dirty.drain_into(cells);
     }
 
-    pub(crate) fn take_animation_dirty(&mut self) -> Vec<Cell> {
-        std::mem::take(&mut self.animation_dirty)
+    pub(crate) fn take_sound_transitions(&mut self) -> Vec<(Cell, bool)> {
+        std::mem::take(&mut self.sound_transitions)
     }
 
-    pub(crate) fn recycle_animation_dirty(&mut self, mut cells: Vec<Cell>) {
-        cells.clear();
-        debug_assert!(self.animation_dirty.is_empty());
-        self.animation_dirty = cells;
+    pub(crate) fn recycle_sound_transitions(&mut self, mut transitions: Vec<(Cell, bool)>) {
+        transitions.clear();
+        self.sound_transitions = transitions;
+    }
+
+    /// Unique opener anchors, not the complete block-entity inventory.
+    pub(crate) fn open_cells(&self) -> impl Iterator<Item = Cell> + '_ {
+        self.counts.keys().copied()
     }
 }

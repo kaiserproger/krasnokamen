@@ -137,7 +137,7 @@ fn projectile_flight_journals_a_compact_record_per_tick() {
             mc_data::ItemStack::EMPTY,
         ),
         [centre[0] + 2.5, centre[1] + 3.0, centre[2]],
-        // A short hop inside one chunk: a crossing legitimately needs the image.
+        // A short hop inside one chunk.
         [0.0, 0.0, 0.4],
     )
     .unwrap();

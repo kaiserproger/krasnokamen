@@ -11,10 +11,10 @@
 //! and each lumberjack's replanting proof scanned every frontage of the
 //! village, up to twice per house blueprint.
 //!
-//! Boundary: one tick examines at most [`SITE_SLICES`] x `SITE_ATTEMPTS` lots
-//! server-wide, every settlement, player and lumberjack together. The tick's
-//! planner pass claims its slices first (its priority house and its funded
-//! kinds, as before D42); the order turn takes a slice of what is left, and an
+//! Boundary: one tick hands out two slices of `SITE_ATTEMPTS` lots server-wide
+//! through `tick_budget`, which follows the dimension phases. In each world,
+//! the planner claims its slices first (priority house and funded kinds);
+//! the order turn takes a slice of what is left, and an
 //! upgrade's admission, which searches no site, takes a slice too; the
 //! villager brain's replanting proofs, later in the tick, take a slice each
 //! of the rest. A proof checks the village's last free lot, then the lots its
@@ -45,16 +45,12 @@ use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use super::{
-    OrderOutcome, SettlementId, access, blueprints, claim_slot, executor, funded_variant,
-    notify_owner, order_level, preparation, site_refusals, start_order,
+    OrderOutcome, SettlementId, SettlementRecord, SourceReason, access, blueprints, claim_slot,
+    executor, funded_variant, notify_owner, order_level, preparation, site_refusals, start_order,
 };
+use crate::dimensions::Dimension;
 use crate::tick::TickState;
-
-/// Site slices one tick runs server-wide. Derived, not a setting: exactly the
-/// two slices one planner pass already ran before D42 (a priority house and
-/// the funded kinds), so the planner keeps its pass and no tick examines more
-/// lots than that pass did, however many players order at once.
-pub(super) const SITE_SLICES: u32 = 2;
+use crate::tick_budget::SiteSlices;
 
 /// Ticks a waiting crown's scan of its crowned walk outlives its last proof:
 /// longer than the longest villager brain period (32 ticks,
@@ -63,50 +59,76 @@ pub(super) const SITE_SLICES: u32 = 2;
 /// scan belongs to a planting nobody waits for any more.
 const CROWN_PATIENCE: u64 = 64;
 
-/// The candidate lots the current tick may still examine: [`SITE_SLICES`]
-/// slices of `SITE_ATTEMPTS` lots. Each tick's site work starts it afresh and
-/// leaves the rest to the villager brain's replanting proofs later in the
-/// same tick (`state.settlements.site_budget`). Runtime only.
-#[derive(Debug)]
-pub(crate) struct SiteBudget {
-    lots: u32,
+/// Replanting proofs never follow the quota into a sibling dimension.
+#[derive(Debug, Default)]
+pub(crate) struct SiteProofs {
     /// Per settlement and house blueprint, the last free lot a replanting
     /// proof found; the next proof checks it first (`planting_verdict`).
     hints: BTreeMap<(SettlementId, &'static str), Option<super::Front>>,
     /// Per settlement, house blueprint and waiting crown (its minimum
     /// corner), that crown's scan of its crowned walk (`crowned_house_lot`).
     crowns: BTreeMap<(SettlementId, &'static str, [i32; 3]), super::CrownScan>,
+    /// Unfinished multi-town proofs only, never a completed planting verdict.
+    shared: BTreeMap<[i32; 3], super::replant::SharedCrown>,
 }
 
+pub(crate) struct SiteBudget {
+    quota: SiteSlices,
+    dimension: Dimension,
+    proofs: SiteProofs,
+}
+
+#[cfg(test)]
 impl Default for SiteBudget {
     fn default() -> Self {
         Self {
-            lots: SITE_SLICES * super::SITE_ATTEMPTS,
-            hints: BTreeMap::new(),
-            crowns: BTreeMap::new(),
+            quota: SiteSlices::new(),
+            dimension: Dimension::Overworld,
+            proofs: SiteProofs::default(),
         }
     }
 }
 
 impl SiteBudget {
-    /// Lots the next slice may examine: a whole slice of what is left, none
-    /// once the tick's lots are spent.
+    /// Temporarily take the global allowance and this world's proofs so site
+    /// work can read or mutate the rest of the world without either borrow.
+    pub(super) fn with_state<T>(
+        state: &mut TickState,
+        work: impl FnOnce(&mut TickState, &mut Self) -> T,
+    ) -> T {
+        let mut budget = Self {
+            quota: std::mem::take(&mut state.tick_budget.site_slices),
+            dimension: state.dimension,
+            proofs: std::mem::take(&mut state.settlements.site_proofs),
+        };
+        let result = work(state, &mut budget);
+        state.tick_budget.site_slices = budget.quota;
+        state.settlements.site_proofs = budget.proofs;
+        result
+    }
+
     pub(crate) fn take(&mut self) -> u32 {
-        let lots = self.lots.min(super::SITE_ATTEMPTS);
-        self.lots -= lots;
-        lots
+        if self.quota.take(self.dimension) {
+            super::SITE_ATTEMPTS
+        } else {
+            0
+        }
     }
 
-    /// A new tick's lots; hints and waiting crowns' scans carry over.
+    pub(super) fn shared(&mut self) -> &mut BTreeMap<[i32; 3], super::replant::SharedCrown> {
+        &mut self.proofs.shared
+    }
+
+    /// A fresh tick's allowance for a standalone proof fixture.
+    #[cfg(test)]
     pub(super) fn refill(&mut self) {
-        self.lots = SITE_SLICES * super::SITE_ATTEMPTS;
+        self.quota = SiteSlices::new();
     }
 
-    /// Whole slices the tick can still hand out. An off-cadence step takes one
-    /// only while two are left, so the order turn and the replanting proofs
-    /// always keep their slice (review round 3 C5).
+    /// An off-cadence step takes one only while two are available here,
+    /// leaving one for the order turn or replanting (review round 3 C5).
     pub(crate) fn slices(&self) -> u32 {
-        self.lots / super::SITE_ATTEMPTS
+        self.quota.allowance(self.dimension)
     }
 
     /// Settlement `id`'s free-lot hint for house blueprint `blueprint`, and
@@ -119,30 +141,42 @@ impl SiteBudget {
         crown: [i32; 3],
         tick: u64,
     ) -> (&mut Option<super::Front>, &mut super::CrownScan) {
-        let progress = self.crowns.entry((id, blueprint, crown)).or_default();
+        let progress = self
+            .proofs
+            .crowns
+            .entry((id, blueprint, crown))
+            .or_default();
         progress.touched = tick;
-        (self.hints.entry((id, blueprint)).or_default(), progress)
+        (
+            self.proofs.hints.entry((id, blueprint)).or_default(),
+            progress,
+        )
     }
 }
 
 /// The tick's site work: the planner pass first, then one order turn with the
 /// lots it left; the rest is the replanting proofs' (`replant_verdict`).
 pub(crate) fn tick(state: &mut TickState) {
-    let mut budget = std::mem::take(&mut state.settlements.site_budget);
-    budget.refill();
-    budget
-        .hints
-        .retain(|(id, _), _| state.settlements.get(*id).is_some());
-    budget
-        .crowns
-        .retain(|_, progress| state.tick.saturating_sub(progress.touched) <= CROWN_PATIENCE);
-    #[cfg(feature = "autocraft-ordering-test")]
-    super::super::ordering_test::observe(state);
-    super::planner_tick(state, &mut budget);
-    #[cfg(feature = "autocraft-ordering-test")]
-    super::super::ordering_test::observe(state);
-    turn(state, &mut budget);
-    state.settlements.site_budget = budget;
+    SiteBudget::with_state(state, |state, budget| {
+        budget
+            .proofs
+            .hints
+            .retain(|(id, _), _| state.settlements.get(*id).is_some());
+        budget
+            .proofs
+            .crowns
+            .retain(|_, progress| state.tick.saturating_sub(progress.touched) <= CROWN_PATIENCE);
+        budget
+            .proofs
+            .shared
+            .retain(|_, progress| state.tick.saturating_sub(progress.touched) <= CROWN_PATIENCE);
+        #[cfg(feature = "autocraft-ordering-test")]
+        super::super::ordering_test::observe(state);
+        super::planner_tick(state, budget);
+        #[cfg(feature = "autocraft-ordering-test")]
+        super::super::ordering_test::observe(state);
+        turn(state, budget);
+    });
 }
 
 /// A lumberjack's verdict on planting a sapling at `root` now: each village
@@ -152,17 +186,13 @@ pub(crate) fn tick(state: &mut TickState) {
 /// crown's scan for another free lot runs, is "not yet": it never plants onto
 /// the last house lot unproven.
 pub(crate) fn replant_verdict(state: &mut TickState, root: [i32; 3]) -> super::Replant {
-    let mut budget = std::mem::take(&mut state.settlements.site_budget);
-    let verdict = super::replant_check(state, root, &mut budget);
-    state.settlements.site_budget = budget;
-    verdict
+    SiteBudget::with_state(state, |state, budget| {
+        super::replant_check(state, root, budget)
+    })
 }
 
 /// Serve the next settlement whose funded new building is searching.
 fn turn(state: &mut TickState, budget: &mut SiteBudget) {
-    if budget.lots == 0 {
-        return;
-    }
     let queue = &state.settlements.site_orders;
     let Some(id) = state
         .settlements
@@ -177,34 +207,51 @@ fn turn(state: &mut TickState, budget: &mut SiteBudget) {
     else {
         return;
     };
-    state.settlements.site_turn = Some(id);
-    if !state.settlements.get(id).is_some_and(|record| {
+    let active = state.settlements.get(id).is_some_and(|record| {
         state.world.is_active(
             record.anchor[0].div_euclid(16),
             record.anchor[2].div_euclid(16),
         )
-    }) {
-        leave(state, id);
+    });
+    if !active && budget.slices() == 0 {
         return;
     }
-    plan_order(state, id, budget);
+    if active && !budget.quota.request(budget.dimension) {
+        return;
+    }
+    state.settlements.site_turn = Some(id);
+    if active {
+        plan_order(state, id, budget);
+    } else {
+        leave(state, id);
+    }
 }
 
-/// Returns true whenever a pending order owns this planning turn.
-///
+pub(super) enum OrderTurn {
+    Empty,
+    Claimed,
+    /// A slot is free but no order is funded. Only the planner pass may
+    /// consider the head's prerequisite, using the same stock observation.
+    Unfunded(Vec<crate::settlements::inventory::Image>),
+}
+
 /// Owner D8: a request whose materials are already in storage moves ahead of
 /// unfunded ones; otherwise the entry order holds. The head's turn is never
 /// given to autonomous planning while it waits for materials, so a later
 /// autonomous house cannot overtake it. Runs in the settlement's planner pass
 /// and in its order turns; `budget` is the tick's site budget.
-pub(super) fn plan_order(state: &mut TickState, id: SettlementId, budget: &mut SiteBudget) -> bool {
+pub(super) fn plan_order(
+    state: &mut TickState,
+    id: SettlementId,
+    budget: &mut SiteBudget,
+) -> OrderTurn {
     if state
         .settlements
         .get(id)
         .is_none_or(|record| access::orders(record).next().is_none())
     {
         leave(state, id);
-        return false;
+        return OrderTurn::Empty;
     }
     // An upgrade whose building is gone or has no next level is dropped from
     // wherever it sits in the queue.
@@ -230,11 +277,11 @@ pub(super) fn plan_order(state: &mut TickState, id: SettlementId, budget: &mut S
         .is_none()
     {
         leave(state, id);
-        return false;
+        return OrderTurn::Empty;
     }
     if claim_slot(state, id).is_err() {
         leave(state, id);
-        return true;
+        return OrderTurn::Claimed;
     }
     // Funded candidates in queue order; the head is first when it is funded.
     let images = executor::source_images(state, id);
@@ -258,7 +305,7 @@ pub(super) fn plan_order(state: &mut TickState, id: SettlementId, budget: &mut S
     // Nothing funded: the head keeps the turn and the settlement waits.
     if candidates.is_empty() {
         leave(state, id);
-        return true;
+        return OrderTurn::Unfunded(images);
     }
     // One funded new building searches for its site per turn, the next after
     // the one searched last; the others keep their place. So a funded request
@@ -317,7 +364,7 @@ pub(super) fn plan_order(state: &mut TickState, id: SettlementId, budget: &mut S
                     searched_order(state, id, seq, true);
                 }
                 notify_owner(state, id, OrderOutcome::Started.message(&order.blueprint));
-                return true;
+                return OrderTurn::Claimed;
             }
             Err(reason) => {
                 // The queue keeps its FIFO slot and this slot is retried, so the
@@ -338,7 +385,80 @@ pub(super) fn plan_order(state: &mut TickState, id: SettlementId, budget: &mut S
             }
         }
     }
-    true
+    OrderTurn::Claimed
+}
+
+fn farm_head(state: &TickState, record: &SettlementRecord) -> Option<u64> {
+    let head = access::head_order(record)?;
+    (head.building.is_none()
+        && head.level == 1
+        && blueprints::get(&state.registry, &head.blueprint)?.kind
+            == super::BuildingKind::Workshop(super::Profession::Farmer)
+        && !access::projects(record).any(|p| p.blueprint == head.blueprint))
+    .then_some(head.seq)
+}
+
+/// D8 permits only the head's own seed supply. The planner alone checks
+/// recruitment and searches the terrain, never an order turn or a menu.
+pub(super) fn queued_meadow(
+    state: &mut TickState,
+    id: SettlementId,
+    images: &[crate::settlements::inventory::Image],
+) -> Option<super::FundedSite> {
+    let record = state.settlements.get(id)?;
+    let seq = farm_head(state, record)?;
+    if access::projects(record).any(|p| p.blueprint == super::layout::MEADOW)
+        || !super::meadow_needed(state, record, images)
+    {
+        return None;
+    }
+    let blocker = if access::projects(record).any(|p| p.builder.is_none())
+        || !super::builder_free(state, id)
+    {
+        SourceReason::MeadowBuilder
+    } else if let Some(site) = super::meadow_site(state, record) {
+        return Some(site);
+    } else {
+        SourceReason::NoMeadow
+    };
+    state
+        .settlements
+        .site_sweep
+        .entry(id)
+        .or_default()
+        .meadow_blocker = Some((seq, blocker));
+    None
+}
+
+/// Only a live, staffed clearing is a source. Between admission passes a
+/// missing search result says nothing about whether grass is available.
+pub(super) fn meadow_reason(state: &TickState, record: &SettlementRecord) -> Option<SourceReason> {
+    let seq = farm_head(state, record)?;
+    if super::has_farm(record) {
+        return None;
+    }
+    if let Some(work) = access::projects(record).find(|p| p.blueprint == super::layout::MEADOW) {
+        return Some(if work.builder.is_some() {
+            SourceReason::Meadow
+        } else {
+            SourceReason::MeadowBuilder
+        });
+    }
+    if access::projects(record).count() >= super::MAX_PROJECTS {
+        return Some(SourceReason::MeadowSlot);
+    }
+    if state.settlements.member_count(record.id) == 0 {
+        return Some(SourceReason::MeadowBuilder);
+    }
+    Some(
+        state
+            .settlements
+            .site_sweep
+            .get(&record.id)
+            .and_then(|s| s.meadow_blocker)
+            .filter(|(order, _)| *order == seq)
+            .map_or(SourceReason::MeadowPending, |(_, reason)| reason),
+    )
 }
 
 /// The funded new building this turn searches for, in queue order the first

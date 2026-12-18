@@ -67,6 +67,7 @@ async fn join_waiter_observes_join_stashed_between_check_and_registration() {
         position: [1.0, 2.0, 3.0],
         rotation: [0.0, 0.0],
         game_mode: 0,
+        selected_slot: 0,
         dimension: Default::default(),
     };
     registry.stash_join(id, joined);

@@ -2,6 +2,161 @@
 use super::*;
 
 #[test]
+fn native_q_diamond_first_motion_clocks_and_pickup_on_step_40() {
+    q_diamond_clock(false);
+}
+
+#[test]
+fn native_q_diamond_released_before_step_survives_freeze_and_in_flight_replay() {
+    q_diamond_clock(true);
+}
+
+fn q_diamond_clock(release_before_step: bool) {
+    let directory = tempfile::tempdir().unwrap();
+    let mut drill = fixture(directory.path());
+    let connection = ConnectionId(1);
+    let mut actor = drill.state.connections.entity_of(connection).unwrap();
+    let player_slot = drill.state.entities.slot_of(actor).unwrap();
+    let [x, y, z] = drill.state.entities.pos(player_slot);
+    let stone = drill.state.registry.states.stone;
+    drill
+        .state
+        .world
+        .set_block(x as i32, y as i32 - 1, z as i32, stone);
+    drill.state.world.fold_overlay();
+    // Throw straight up: five unobstructed moves, then land in pickup range.
+    drill.state.entities.set_rot(player_slot, 0.0, -90.0);
+    let diamond = crate::crafter::tests::stack(&drill.state, "diamond", 1);
+    let player = drill.state.players.get_mut(&actor).unwrap();
+    player.game_mode = crate::commands::GameMode::Survival;
+    player.inventory.slots[0] = diamond.clone();
+    drill
+        .run(&[PlayerInput::ConfirmTeleport {
+            connection,
+            teleport_id: 1,
+        }])
+        .unwrap();
+    drill.checkpoint();
+
+    drill.state.tick_control.set_frozen(release_before_step);
+    let birth = drill.capture_tick(&[PlayerInput::DropSelected {
+        connection,
+        whole_stack: false,
+    }]);
+    drill.append(&birth).unwrap();
+    let slot = drill.state.entities.item_slots().next().expect("Q drop");
+    let uuid = drill.state.entities.row(slot).uuid;
+    let id = drill.state.entities.body(slot).id;
+    let birth_clocks = birth.entries.iter().find_map(|entry| match entry {
+        JournalEntry::Entity {
+            id: saved,
+            age,
+            pickup_delay,
+            ..
+        } if *saved == id.0 => Some((*age, *pickup_delay)),
+        _ => None,
+    });
+    eprintln!("Q birth WAL (Age, PickupDelay)={birth_clocks:?}");
+    let mut previous_y = y + 1.32;
+    if release_before_step {
+        for _ in 0..2 {
+            assert_eq!(drill.state.entities.row(slot).age, 0);
+            assert_eq!(drill.state.entities.body(slot).pickup_delay, 40);
+            assert!((drill.state.entities.pos(slot)[1] - previous_y).abs() < 1e-5);
+            assert!(drill.state.players[&actor].inventory.slots[0].is_empty());
+            drill.run(&[]).unwrap();
+        }
+        assert!(drill.state.tick_control.step(1));
+        drill.run(&[]).unwrap();
+        drill.state.tick_control.set_frozen(false);
+    }
+
+    let mut clocks = [(0, 0); 39];
+    for (index, sample) in clocks.iter_mut().enumerate() {
+        let step = index + 1;
+        if step > 1 {
+            drill.run(&[]).unwrap();
+        }
+        assert!(drill.state.world.is_active(CHUNK.x, CHUNK.z));
+        let entities = &drill.state.entities;
+        let slot = entities.slot_of_uuid(uuid).expect("no early pickup");
+        let row = entities.row(slot);
+        assert_eq!(row.item.as_ref().unwrap().full_stack(), diamond);
+        assert!(
+            drill.state.players[&actor]
+                .inventory
+                .slots
+                .iter()
+                .all(mc_data::ItemStack::is_empty)
+        );
+        let at = entities.pos(slot);
+        if step == 1 {
+            // 26.3: upward launch 0.3 + 0.1 ± 0.1, then gravity 0.04.
+            assert!((0.26..=0.46).contains(&(at[1] - previous_y)));
+        }
+        if step <= 5 {
+            assert!(at[1] > previous_y, "step {step}: {at:?}");
+            previous_y = at[1];
+        }
+        *sample = (row.age, entities.body(slot).pickup_delay);
+        if matches!(step, 1 | 5 | 39) {
+            eprintln!("Q step={step} pos={at:?} (Age, PickupDelay)={sample:?}");
+        }
+        if release_before_step && step == 5 {
+            // Restart with no final checkpoint; rejoin while held, without
+            // spending an extra movement or countdown tick.
+            drill = drill.crash();
+            drill.state.tick_control.set_frozen(true);
+            drill.join();
+            actor = drill.state.connections.entity_of(connection).unwrap();
+            let slot = drill.state.entities.slot_of_uuid(uuid).unwrap();
+            assert_eq!(drill.state.entities.pos(slot), at);
+            assert_eq!(drill.state.entities.row(slot).age, sample.0);
+            assert_eq!(drill.state.entities.body(slot).pickup_delay, sample.1);
+            drill.state.tick_control.set_frozen(false);
+        }
+    }
+    if release_before_step {
+        // Outside the pickup box the zero-delay state itself is observable.
+        let player_slot = drill.state.entities.slot_of(actor).unwrap();
+        drill.state.entities.set_pos(player_slot, [x + 3.0, y, z]);
+        drill.run(&[]).unwrap();
+        let slot = drill.state.entities.slot_of_uuid(uuid).unwrap();
+        let clocks = (
+            drill.state.entities.row(slot).age,
+            drill.state.entities.body(slot).pickup_delay,
+        );
+        eprintln!("Q step=40 out of range (Age, PickupDelay)={clocks:?}");
+        assert_eq!(clocks, (40, 0));
+        assert!(drill.state.players[&actor].inventory.slots[0].is_empty());
+        drill.state.entities.set_pos(player_slot, [x, y, z]);
+    }
+    // In range, pickup commits on the very tick that spends the last delay.
+    let exactly_one = |slots: &[mc_data::ItemStack]| {
+        assert_eq!(slots[0], diamond);
+        assert!(slots[1..].iter().all(mc_data::ItemStack::is_empty));
+    };
+    for _ in 0..2 {
+        drill.run(&[]).unwrap();
+        assert!(drill.state.entities.item_slots().next().is_none());
+        exactly_one(&drill.state.players[&actor].inventory.slots);
+    }
+    drill = drill.crash();
+    assert!(drill.state.entities.item_slots().next().is_none());
+    exactly_one(&drill.state.offline_players[&PLAYER].inventory);
+    assert_eq!(
+        clocks,
+        std::array::from_fn(|i| (i as u32 + 1, 39 - i as u32))
+    );
+    let expected_birth = if release_before_step {
+        (0, 40)
+    } else {
+        (1, 39)
+    };
+    assert_eq!(birth_clocks, Some(expected_birth));
+}
+
+#[test]
 fn native_frozen_item_clock_survives_checkpoint_tail_recovery_and_frozen_open() {
     let directory = tempfile::tempdir().unwrap();
     let mut drill = fixture(directory.path());
@@ -607,3 +762,6 @@ fn native_debt_game_clock_manifest_supersedes_old_anchorless_native_extras() {
     let core = Core::open(config).unwrap();
     core.shutdown();
 }
+
+#[path = "native_dripstone_clock_tests.rs"]
+mod mined_dripstone;

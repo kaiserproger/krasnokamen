@@ -22,17 +22,20 @@ pub(super) fn upgradable(
     state: &TickState,
     id: SettlementId,
     building: BuildingId,
-) -> Result<(), String> {
+) -> Result<(&super::blueprints::Blueprint, [i32; 3], u8), String> {
     super::claim_slot(state, id)?;
     let record = state.settlements.get(id).expect("claimed settlement");
     let building = record
         .buildings
         .get(&building)
         .ok_or("Building not found.")?;
-    let (blueprint, ..) = super::upgrade_blueprint(state, id, building)
+    let placement = super::upgrade_blueprint(state, id, building)
         .ok_or("No blueprint upgrade available for this building.")?;
-    let level = blueprint.level(building.level + 1).expect("upgrade level");
-    super::funding_error(state, id, &level.materials).map_or(Ok(()), Err)
+    let level = placement
+        .0
+        .level(building.level + 1)
+        .expect("upgrade level");
+    super::funding_error(state, id, &level.materials).map_or(Ok(placement), Err)
 }
 
 pub(super) fn pending_reason(

@@ -398,9 +398,9 @@ fn geometry(
     let mut start = state.entities.pos(slot);
     let mut image = BTreeMap::new();
     for point in waypoints {
-        let mut cache = crate::settlements::allocator::PoiCache::default();
+        let mut cache = navigation::RouteScratch::default();
         let mut path = Vec::new();
-        if !crate::settlements::allocator::find_path_exact(
+        if !navigation::find_path_exact(
             state,
             &mut cache,
             start,
@@ -411,14 +411,8 @@ fn geometry(
         ) {
             return Err(ScriptOperationFailure::Blocked);
         }
-        if crate::settlements::allocator::standing(
-            &state.world,
-            &state.registry,
-            block(*point),
-            width,
-            height,
-        )
-        .is_none()
+        if navigation::standing(&state.world, &state.registry, block(*point), width, height)
+            .is_none()
         {
             return Err(ScriptOperationFailure::Blocked);
         }
@@ -530,7 +524,7 @@ pub(super) fn advance(state: &mut TickState, id: &str, records: &BTreeMap<String
         }
         let point = route.admission.waypoints[usize::from(route.status.cursor)];
         let row = state.entities.body(slot);
-        let actual_stance = crate::settlements::allocator::standing(
+        let actual_stance = navigation::standing(
             &state.world,
             &state.registry,
             block(point),

@@ -6,6 +6,8 @@
     "C": "chest[facing=south]",
     "D": "oak_door[facing=north,half=lower]",
     "F": "furnace[facing=south]",
+    "I": "oak_stairs[facing=east,half=bottom,shape=inner_left]",
+    "J": "oak_stairs[facing=west,half=bottom,shape=inner_right]",
     "K": "barrel[facing=up]",
     "L": "oak_log[axis=y]",
     "N": "wall_torch[facing=north]",
@@ -43,7 +45,7 @@
       ],
       "layers": [
         [
-          "ccccccc",
+          "cppcppc",
           "cpppppc",
           "cpppppc",
           "cpppppc",
@@ -55,19 +57,19 @@
           "LcccccL",
           "cBC..Fc",
           "cb...Tc",
-          "c.wfe.c",
+          "cwfe..c",
           "c.....c",
           "c.....c",
           "LccDccL"
         ],
         [
-          "LpfpfpL",
+          "LppfppL",
           "p.....p",
           "p.....p",
-          "f..P..f",
+          "f.P...f",
           "p.....p",
           "p.....p",
-          "LfpdpfL"
+          "LfcdcfL"
         ],
         [
           "LpppppL",
@@ -76,25 +78,25 @@
           "p.....p",
           "p.....p",
           "p..N..p",
-          "LpppppL"
+          "LpcXcpL"
         ],
         [
           "LXXXXXL",
+          "Zpppppp",
+          "Zpppppp",
           "ZpppppZ",
-          "ZpppppZ",
-          "ZpppppZ",
-          "ZpppppZ",
-          "ZpppppZ",
+          "Zpppppp",
+          "Zpppppp",
           "LXXXXXL"
         ],
         [
           "sssssss",
           "p.....p",
-          "p.....p",
+          "......p",
+          "......p",
+          "......p",
           "p..t..p",
-          "p.....p",
-          "p.....p",
-          "nnnnnnn"
+          "nnLfLnn"
         ],
         [
           ".......",
@@ -102,17 +104,17 @@
           "p.....p",
           "f.....f",
           "p.....p",
-          "nnnnnnn",
-          "......."
+          "nneqwnn",
+          "..e.w.."
         ],
         [
           ".......",
           ".......",
           "sssssss",
-          "p.....p",
+          "......p",
           "nnnnnnn",
-          ".......",
-          "......."
+          "...Z...",
+          "...n..."
         ],
         [
           ".......",
@@ -138,8 +140,8 @@
       ],
       "layers": [
         [
-          "ccccccccccc",
-          "cpppppcpppc",
+          "cppcppcpppc",
+          "cpppppcpppp",
           "cpppppcpppc",
           "cpppppcpppc",
           "cpppppcpppc",
@@ -150,19 +152,19 @@
           "LcccccLcccL",
           "cBC..Fc.CBc",
           "cb...Tc..bc",
-          "c.wfe....Kc",
+          "cwfe.....Kc",
           "c.....c...c",
           "c.....c...c",
           "LccDccLcccL"
         ],
         [
-          "LpfpfcLpfpL",
+          "LppfpcLpfpL",
           "p.....p...p",
           "p.....p...p",
-          "f..P......f",
+          "f.P.......f",
           "p.....p...p",
           "p.....p...p",
-          "LfpdpfLpfpL"
+          "LfcdcfLcfcL"
         ],
         [
           "LppppcLpppL",
@@ -171,25 +173,25 @@
           "p.....p...p",
           "p.....p...p",
           "p..N..p.N.p",
-          "LpppppLpppL"
+          "LpcXcpLcpcL"
         ],
         [
           "LXXXXcLXXXL",
+          "ZpppppppppZ",
+          "ZpppppppppZ",
           "ZpppppZpppZ",
-          "ZpppppZpppZ",
-          "ZpppppZpppZ",
-          "ZpppppZpppZ",
-          "ZpppppZpppZ",
+          "ZpppppppppZ",
+          "ZpppppppppZ",
           "LXXXXXLXXXL"
         ],
         [
           "ssssscsssss",
           "p.........p",
-          "p.........p",
+          "..........p",
+          "..........p",
+          "..........p",
           "p..t......p",
-          "p.........p",
-          "p.........p",
-          "nnnnnnnnnnn"
+          "nnLfLnnenwn"
         ],
         [
           ".....c.....",
@@ -197,17 +199,17 @@
           "p.........p",
           "f.........f",
           "p.........p",
-          "nnnnnnnnnnn",
-          "..........."
+          "nneqwnnnnnn",
+          "..e.w......"
         ],
         [
           ".....c.....",
           "...........",
           "sssssssssss",
-          "p.........p",
+          "..........p",
           "nnnnnnnnnnn",
-          "...........",
-          "..........."
+          "...Z.......",
+          "...n......."
         ],
         [
           ".....k.....",
@@ -233,8 +235,8 @@
       ],
       "layers": [
         [
-          "ccccccccccc",
-          "cpppppcpppc",
+          "cppcppcpppc",
+          "cpppppcpppp",
           "cpppppcpppc",
           "cpppppcpppc",
           "cpppppcpppc",
@@ -246,20 +248,20 @@
           "LcccccLcccL",
           "cBC..Fc.CBc",
           "cb...Tc..bc",
-          "c.wfe....Kc",
+          "cwfe.....Kc",
           "c.....cl.Bc",
           "c.....c..bc",
           "LccDccLcccL",
           "........nn."
         ],
         [
-          "LpfpfcLpfpL",
+          "LppfpcLpfpL",
           "p.....p...p",
           "p.....p...p",
-          "f..P......f",
+          "f.P.......f",
           "p.....pl..p",
           "p.....p...p",
-          "LfpdpfLpfpL",
+          "LfcdcfLcfcL",
           "h.h.h.hh.h."
         ],
         [
@@ -269,26 +271,26 @@
           "p.....p...p",
           "p.....pl..p",
           "p..N..p.N.p",
-          "LpppppLpppL",
+          "LpcXcpLcpcL",
           "q.S.S.q...q"
         ],
         [
           "LXXXXcLXXXL",
+          "ZpppppppppZ",
+          "ZpppppppppZ",
           "ZpppppZpppZ",
-          "ZpppppZpppZ",
-          "ZpppppZpppZ",
-          "ZpppppZlppZ",
-          "ZpppppZpppZ",
+          "ZpppppplppZ",
+          "ZpppppppppZ",
           "LXXXXXLXXXL",
-          "XXXXXXXXXXX"
+          "ZXXXXXZXXXZ"
         ],
         [
           "ssssscsssss",
           "pKK......Cp",
           "L.........L",
-          "f..t......f",
           "f.........f",
-          "L.........L",
+          "f.........f",
+          "L..t......L",
           "p.........p",
           "nnLfLnnnnnn"
         ],
@@ -299,7 +301,7 @@
           "f.........f",
           "f.........f",
           "L.........L",
-          "nne.wnnnnnn",
+          "nnI.Jnnnnnn",
           "..efw......"
         ],
         [

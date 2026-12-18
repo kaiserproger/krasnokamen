@@ -1,4 +1,4 @@
-use super::{BlockPos, Face, set, step};
+use super::{BlockPos, Face, dripstone, set, step};
 use mc_data::block_placement_26_1_2::{
     StairCell, StairNeighborState, StairProperties, resolve_stair_shape,
 };
@@ -169,45 +169,62 @@ pub fn shape_updates(
         }
         index
     });
-    let mut positions: Vec<_> = writes
-        .iter()
-        .flat_map(|(pos, _)| {
-            [
-                *pos,
-                step(*pos, Face::North),
-                step(*pos, Face::South),
-                step(*pos, Face::West),
-                step(*pos, Face::East),
-                step(*pos, Face::Down),
-            ]
-        })
-        .collect();
+    let pending = |pos| {
+        if let Some(index) = &indexed {
+            index.get(&pos).map(|(_, id)| *id)
+        } else {
+            writes
+                .iter()
+                .rev()
+                .find(|(cell, _)| *cell == pos)
+                .map(|(_, id)| *id)
+        }
+    };
+    let read = |pos| pending(pos).or_else(|| block_at(pos));
+    let regular = writes.iter().flat_map(|(pos, _)| {
+        [
+            *pos,
+            step(*pos, Face::North),
+            step(*pos, Face::South),
+            step(*pos, Face::West),
+            step(*pos, Face::East),
+            step(*pos, Face::Down),
+        ]
+    });
+    // Only pointed dripstone reacts from above. Keep the regular candidates
+    // first so a shared neighbor still receives its wall or stair update.
+    let above = writes.iter().map(|(pos, _)| step(*pos, Face::Up));
+    let mut seen = FxHashSet::default();
     if indexed.is_some() {
-        let mut seen = FxHashSet::default();
-        seen.reserve(positions.len());
-        positions.retain(|pos| seen.insert(*pos));
+        seen.reserve(writes.len() * 7);
     }
     let mut updates = Vec::new();
-    for pos in positions {
-        let read = |pos| {
-            let pending = if let Some(index) = &indexed {
-                index.get(&pos).map(|(_, id)| *id)
-            } else {
-                writes
-                    .iter()
-                    .rev()
-                    .find(|(cell, _)| *cell == pos)
-                    .map(|(_, id)| *id)
-            };
-            pending.or_else(|| block_at(pos))
-        };
+    let mut column = Vec::new();
+    for (pos, upper_only) in regular.map(|p| (p, false)).chain(above.map(|p| (p, true))) {
+        if indexed.is_some() && !seen.insert(pos) {
+            continue;
+        }
         let Some(id) = read(pos) else {
             continue;
         };
-        if let Some(kind) = blocks
-            .by_id(BlockStateId(id))
-            .and_then(|entry| connection_kind(entry.block.id.path()))
-        {
+        let Some(entry) = blocks.by_id(BlockStateId(id)) else {
+            continue;
+        };
+        if let Some(tip) = dripstone::direction(entry) {
+            let back = step(pos, tip.opposite());
+            if pending(step(pos, tip)).is_some() {
+                // Extending or breaking the tip also shifts the frustum.
+                column.push(back);
+            } else if pending(pos).is_none() && pending(back).is_none() {
+                continue;
+            }
+            column.push(pos);
+            continue;
+        }
+        if upper_only {
+            continue;
+        }
+        if let Some(kind) = connection_kind(entry.block.id.path()) {
             let new = connected_state(blocks, pos, id, kind, &read)?;
             if new != id {
                 updates.push((pos, new));
@@ -224,7 +241,6 @@ pub fn shape_updates(
             east: cell(blocks, read(step(pos, Face::East))?),
         };
         let shape = resolve_stair_shape(current, neighbors)?;
-        let entry = blocks.by_id(BlockStateId(id))?;
         if entry
             .properties
             .iter()
@@ -237,6 +253,24 @@ pub fn shape_updates(
         let new = blocks.by_name_and_props(&entry.block.id, &props)?.0;
         if new != id {
             updates.push((pos, new));
+        }
+    }
+    if !column.is_empty() {
+        seen.clear();
+        for pos in column {
+            // Small batches coalesce repeated positions at writeback.
+            if indexed.is_some() && !seen.insert(pos) {
+                continue;
+            }
+            let Some(entry) = read(pos).and_then(|id| blocks.by_id(BlockStateId(id))) else {
+                continue;
+            };
+            if let Some(tip) = dripstone::direction(entry) {
+                let new = dripstone::update(blocks, pos, entry, tip, &read)?;
+                if new != entry.id.0 {
+                    updates.push((pos, new));
+                }
+            }
         }
     }
     for (pos, id) in updates {
@@ -260,7 +294,7 @@ pub fn shape_updates(
 mod tests {
     use super::*;
     use crate::tests::TestRegistry;
-    use std::cell::Cell;
+    use std::cell::RefCell;
 
     #[test]
     fn indexed_batch_matches_small_placement_after_image() {
@@ -312,9 +346,9 @@ mod tests {
         let mut writes: Vec<_> = (0..16)
             .flat_map(|x| (0..16).map(move |z| (BlockPos { x, y: 1, z }, stone)))
             .collect();
-        let reads = Cell::new(0usize);
-        let read = |_| {
-            reads.set(reads.get() + 1);
+        let reads = RefCell::new(FxHashSet::default());
+        let read = |pos| {
+            assert!(reads.borrow_mut().insert(pos), "repeated read at {pos:?}");
             Some(registry.states.air)
         };
         assert_eq!(
@@ -322,9 +356,30 @@ mod tests {
             Some(())
         );
         assert_eq!(writes.len(), 256);
-        // The four perimeter strips and lower wall candidates reach the world.
+        // The four perimeter strips and both vertical layers reach the world.
         // In-batch cells and overlapping candidates are read from the index.
-        assert_eq!(reads.get(), 64 + 256);
+        let reads = reads.into_inner();
+        let mut expected = FxHashSet::default();
+        for i in 0..16 {
+            for edge in [-1, 16] {
+                expected.insert(BlockPos {
+                    x: i,
+                    y: 1,
+                    z: edge,
+                });
+                expected.insert(BlockPos {
+                    x: edge,
+                    y: 1,
+                    z: i,
+                });
+            }
+            for z in 0..16 {
+                for y in [0, 2] {
+                    expected.insert(BlockPos { x: i, y, z });
+                }
+            }
+        }
+        assert_eq!(reads, expected);
     }
 
     #[test]

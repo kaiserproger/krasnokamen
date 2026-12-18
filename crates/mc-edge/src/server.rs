@@ -47,7 +47,9 @@
 //! change if delivery is ever reshaped again.
 
 use mc_core::Core;
-use mc_core::boundary::{ChangeSet, PlayerInput, TickOutput};
+#[cfg(test)]
+use mc_core::boundary::ChangeSet;
+use mc_core::boundary::{PlayerInput, TickOutput};
 use mc_data::VanillaData;
 use mc_domain::ConnectionId;
 use sha2::{Digest, Sha256};
@@ -65,10 +67,12 @@ use crate::dashboard::{
     DashboardChunks, DashboardEntities, DashboardState, DashboardWorld, LoadQueueCapabilities,
     LoadQueueGauge, LoadQueues, unix_ns,
 };
+use crate::translation::Serverbound;
 use mc_protocol::packets::Packet;
 
 pub use crate::fanout::RELIABLE_QUEUE_BOUND;
 mod world_queue;
+pub(crate) use world_queue::PositionGroup;
 pub use world_queue::*;
 mod registry;
 pub use registry::*;
@@ -77,6 +81,7 @@ use connection::*;
 mod pump;
 use pump::*;
 mod halt_watchdog;
+mod listener;
 mod pre_play_limit;
 use pre_play_limit::PrePlayLimit;
 
@@ -86,7 +91,14 @@ const FIRST_CONNECTION_ID: u64 = 1;
 /// Consecutive rejected ordinary input submissions before disconnect.
 const MAX_SUBMIT_SHEDS: u32 = 64;
 
-/// Per-Play-packet-id token buckets. Paper's packet limiter is permissive for
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum PacketBucket {
+    Frame(i32),
+    UnknownFrame,
+    LegacySwing,
+}
+
+/// Per-Play-packet-type token buckets. Paper's packet limiter is permissive for
 /// normal clients; these defaults retain that headroom while bounding one
 /// packet type independently of all other client traffic.
 /// IDs beyond the implemented packet prefix share one bucket, so arbitrary
@@ -95,7 +107,7 @@ const MAX_SUBMIT_SHEDS: u32 = 64;
 struct PacketLimiter {
     rate_per_second: f64,
     burst: f64,
-    buckets: HashMap<i32, (f64, Instant)>,
+    buckets: HashMap<PacketBucket, (f64, Instant)>,
 }
 
 impl PacketLimiter {
@@ -107,22 +119,30 @@ impl PacketLimiter {
         }
     }
 
-    fn allow(&mut self, packet_id: i32) -> bool {
-        self.allow_at(packet_id, Instant::now())
+    fn allow(&mut self, packet: &Serverbound) -> bool {
+        let now = Instant::now();
+        match packet {
+            Serverbound::Frame(frame) => self.allow_at(frame.id, now),
+            Serverbound::LegacySwing(_) => self.allow_bucket(PacketBucket::LegacySwing, now),
+        }
     }
 
     fn allow_at(&mut self, packet_id: i32, now: Instant) -> bool {
+        let bucket = if (0..=mc_protocol::packets::play::ServerboundCustomClickAction::ID)
+            .contains(&packet_id)
+        {
+            PacketBucket::Frame(packet_id)
+        } else {
+            PacketBucket::UnknownFrame
+        };
+        self.allow_bucket(bucket, now)
+    }
+
+    fn allow_bucket(&mut self, bucket: PacketBucket, now: Instant) -> bool {
         if self.rate_per_second == 0.0 || self.burst == 0.0 {
             return true;
         }
-        let packet_id = if (0..=mc_protocol::packets::play::ServerboundCustomClickAction::ID)
-            .contains(&packet_id)
-        {
-            packet_id
-        } else {
-            -1
-        };
-        let (tokens, updated) = self.buckets.entry(packet_id).or_insert((self.burst, now));
+        let (tokens, updated) = self.buckets.entry(bucket).or_insert((self.burst, now));
         *tokens = (*tokens + now.duration_since(*updated).as_secs_f64() * self.rate_per_second)
             .min(self.burst);
         *updated = now;
@@ -332,6 +352,7 @@ pub struct JoinedSpawn {
     /// spawn rotation, which the core reports as `0/0`).
     rotation: [f32; 2],
     game_mode: u8,
+    selected_slot: u8,
     dimension: mc_core::dimensions::Dimension,
 }
 
@@ -354,6 +375,11 @@ mod lifecycle;
 use lifecycle::ConnectionLifecycle;
 
 impl EdgeServer {
+    /// Ask the serving edge to finish socket delivery before joining the core.
+    pub fn request_stop(&self) {
+        self.stop.send_replace(true);
+    }
+
     /// Build a server from its owned pieces plus fresh live state.
     /// Fails when the biome registry, block table, or light table cannot
     /// be built: chunk encoding without them would silently send no
@@ -366,6 +392,7 @@ impl EdgeServer {
     ) -> anyhow::Result<Self> {
         cfg.computer.validate()?;
         cfg.voice.validate()?;
+        crate::resource_pack::validate_for_plugins(&cfg.resource_pack, hub.plugin_packages())?;
         if cfg.horizon_lod.enabled {
             tracing::warn!(
                 "Horizon far terrain exposes stored terrain that can help recover the world seed"
@@ -597,7 +624,7 @@ impl EdgeServer {
         Ok(())
     }
 
-    pub(crate) fn kick(&self, id: ConnectionId, reason: serde_json::Value) -> anyhow::Result<()> {
+    fn disconnect_component(reason: &serde_json::Value) -> anyhow::Result<Vec<u8>> {
         let fields = reason
             .as_object()
             .expect("disconnect component")
@@ -621,6 +648,11 @@ impl EdgeServer {
             .collect();
         let mut reason_nbt = Vec::new();
         mc_nbt::write_network(&mut reason_nbt, &mc_nbt::Tag::Compound(fields))?;
+        Ok(reason_nbt)
+    }
+
+    pub(crate) fn kick(&self, id: ConnectionId, reason: serde_json::Value) -> anyhow::Result<()> {
+        let reason_nbt = Self::disconnect_component(&reason)?;
         let mut body = Vec::new();
         mc_protocol::packets::play::PlayDisconnect { reason_nbt }.encode(&mut body)?;
         let mut frame = bytes::BytesMut::new();
@@ -897,6 +929,16 @@ impl EdgeServer {
             return Ok(false);
         }
         let rest = &words[1..];
+        if root == "tps"
+            && let ["profiler", args @ ..] = rest
+        {
+            if permission_level < 4 {
+                self.feedback(id, "Unknown or incomplete command")?;
+            } else {
+                self.feedback(id, &self.dashboard.profiler_command(args))?;
+            }
+            return Ok(true);
+        }
         if matches!(root, "tps" | "mspt") {
             self.tps_feedback(id, root, permission_level, rest)?;
             return Ok(true);
@@ -995,7 +1037,7 @@ impl EdgeServer {
                 self.feedback(id, "Incorrect argument for command")?;
             } else {
                 self.success_feedback(id, "Stopping the server")?;
-                self.stop.send_replace(true);
+                self.request_stop();
             }
             return Ok(true);
         }
@@ -1711,17 +1753,40 @@ impl Default for NetCounters {
 /// its own task: handshake -> status | login -> configuration -> join ->
 /// burst -> play loop. A single pump task fans every tick out to viewers.
 pub async fn serve(listener: TcpListener, server: EdgeServer) -> anyhow::Result<()> {
-    serve_with_console(listener, server, false).await
+    let incoming = listener::Incoming::new(listener, &server);
+    serve_with_pump(incoming, Arc::new(server), false, None).await
 }
 
-/// Serve with optional stdin command admission. Library/harness callers keep
-/// their existing console-free `serve` entrypoint.
+/// Serve the binary's listener with optional stdin commands. Subscribe to
+/// core timings before building the edge: its startup input wakes a paused
+/// world. Do not accept gameplay until a tick actually completes.
 pub async fn serve_with_console(
     listener: TcpListener,
-    server: EdgeServer,
+    server: Arc<EdgeServer>,
     console: bool,
+    mut first_tick: broadcast::Receiver<(u64, mc_core::boundary::TickTimes)>,
 ) -> anyhow::Result<()> {
-    serve_with_pump(listener, Arc::new(server), console, None).await
+    let mut incoming = listener::Incoming::new(listener, &server);
+    let mut stop = server.stop.subscribe();
+    let ready = incoming
+        .during(&server, async {
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|stopping| *stopping) => Ok(false),
+                result = first_tick.recv() => match result {
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => Ok(true),
+                    Err(broadcast::error::RecvError::Closed) => {
+                        Err(anyhow::anyhow!("core stopped before the first tick"))
+                    }
+                },
+            }
+        })
+        .await??;
+    drop(first_tick);
+    if !ready {
+        return incoming.shutdown(&server).await;
+    }
+    serve_with_pump(incoming, server, console, None).await
 }
 
 /// Test seam: serve with a caller-owned pump task, so a test can wedge the pump
@@ -1732,24 +1797,30 @@ pub(crate) async fn serve_with_wedged_pump(
     server: Arc<EdgeServer>,
     pump: tokio::task::JoinHandle<()>,
 ) -> anyhow::Result<()> {
-    serve_with_pump(listener, server, false, Some(pump)).await
+    let incoming = listener::Incoming::new(listener, &server);
+    serve_with_pump(incoming, server, false, Some(pump)).await
 }
 
 async fn serve_with_pump(
-    listener: TcpListener,
+    mut incoming: listener::Incoming,
     server: Arc<EdgeServer>,
     console: bool,
     pump: Option<tokio::task::JoinHandle<()>>,
 ) -> anyhow::Result<()> {
-    let _remote_admin = crate::remote_admin::start(Arc::clone(&server)).await?;
+    let addr = incoming.listener.local_addr()?;
+    let _remote_admin = incoming
+        .during(&server, crate::remote_admin::start(Arc::clone(&server)))
+        .await??;
     let mut pump = match pump {
         Some(pump) => pump,
         None => spawn_pump(Arc::clone(&server))?,
     };
+    let svc_udp = incoming
+        .during(&server, crate::svc_service::spawn(Arc::clone(&server)))
+        .await?;
     server.console_state.running.store(true, Ordering::Relaxed);
     let screen_ticks = crate::screen_service::spawn_tick_task(Arc::clone(&server));
     let voice_ticks = crate::voice_service::spawn_tick_task(Arc::clone(&server));
-    let svc_udp = crate::svc_service::spawn(Arc::clone(&server)).await;
     let load_metrics = spawn_load_metrics(&server);
     let mut stop = server.stop.subscribe();
     // The tick owner's own closing signal, independent of the pump: the
@@ -1759,11 +1830,6 @@ async fn serve_with_pump(
     // The halt path below runs on runtime timers; this OS thread ends the
     // process when no runtime worker is left to drive them.
     let _halt_watchdog = halt_watchdog::spawn_halt_watchdog(Arc::clone(&server.hub))?;
-    let addresses = std::sync::Arc::new(crate::conn_limit::AddressLimiter::new(
-        server.cfg.network.connection_throttle_ms,
-        server.cfg.network.max_connections_per_ip,
-    ));
-    let mut tasks = tokio::task::JoinSet::new();
     let console = if console {
         Some(crate::console::spawn(Arc::clone(&server))?)
     } else {
@@ -1785,31 +1851,15 @@ async fn serve_with_pump(
         }
         None
     };
-    // Set when accept hit descriptor/buffer exhaustion: retried only after one of
-    // our own sessions ends and releases its socket (no timer).
-    let mut accept_blocked = false;
-    // Last pre-play-cap refusal log line: rate-limited to one per second.
-    let mut last_refusal_log: Option<Instant> = None;
+    if !*server.stop.borrow() {
+        tracing::info!(%addr, name = %server.cfg.server.name, "Krasnokamen is listening (edge v2)");
+    }
     loop {
         tokio::select! {
             _ = async { let _ = stop.wait_for(|stopping| *stopping).await; } => {
-                for (id, _) in server.connections.snapshot() {
-                    if let Err(error) = server.kick(id, serde_json::json!({"translate":"multiplayer.disconnect.server_shutdown"})) {
-                        warn!(%error, connection = id.0, "shutdown kick delivery failed");
-                    }
-                }
-                while !tasks.is_empty() {
-                    if tokio::time::timeout(std::time::Duration::from_secs(10), tasks.join_next()).await.is_err() {
-                        tasks.abort_all();
-                        break;
-                    }
-                }
-                let hub = Arc::clone(&server.hub);
-                tokio::task::spawn_blocking(move || hub.shutdown()).await?;
-                let mut connections: HashMap<ConnectionId, ConnectionHandles> =
-                    server.connections.snapshot().into_iter().collect();
-                let mut latest_roster: Arc<[mc_core::dimensions::RosterPlayer]> = Arc::from(Vec::new());
-                route_outbox(&server, &mut HashMap::new(), &mut connections, None, &mut latest_roster);
+                // Each socket owner observes the stop, including sessions not
+                // yet registered for Play. Never drop the JoinSet first.
+                let result = incoming.shutdown(&server).await;
                 if let Some(console) = &console {
                     console.abort();
                 }
@@ -1823,80 +1873,9 @@ async fn serve_with_pump(
                 if let Some(msmp) = &msmp {
                     msmp.abort();
                 }
-                return Ok(());
+                return result;
             }
-            _ = tasks.join_next(), if !tasks.is_empty() => accept_blocked = false,
-            accepted = listener.accept(), if !accept_blocked => {
-                let (stream, peer) = match accepted {
-                    Ok(accepted) => accepted,
-                    Err(error) => match accept_failure(&error, tasks.len()) {
-                        AcceptFailure::Transient => {
-                            debug!(%error, "transient accept failure");
-                            continue;
-                        }
-                        AcceptFailure::WaitForSession => {
-                            warn!(%error, sessions = tasks.len(), "accept exhausted resources; admission paused until a session ends");
-                            accept_blocked = true;
-                            continue;
-                        }
-                        AcceptFailure::Fatal => {
-                            return Err(anyhow::anyhow!(error).context("listener accept failed"));
-                        }
-                    },
-                };
-                // Refused before the handshake: the throttle and the per-address
-                // cap answer like an absent listener instead of buffering work.
-                // Vanilla Netty sets `TCP_NODELAY` on every child channel: a
-                // small frame must not wait behind Nagle for a world batch ACK.
-                if let Err(error) = tune_game_socket(&stream) {
-                    warn!(%peer, %error, "could not set TCP_NODELAY; connection closed");
-                    drop(stream);
-                    continue;
-                }
-                // Server-wide backstop first: the per-address knobs cannot
-                // bound a flood from many addresses. Taking the slot before
-                // `addresses.admit` keeps the two counters independent — every
-                // refusal path below drops the socket without holding an
-                // address slot, so no refusal can leak one. One line per
-                // second while saturated; the close itself is the answer to
-                // the client.
-                let Some(pre_play) = server.pre_play.try_acquire() else {
-                    let now = Instant::now();
-                    if last_refusal_log.is_none_or(|last: Instant| {
-                        now.duration_since(last) >= std::time::Duration::from_secs(1)
-                    }) {
-                        last_refusal_log = Some(now);
-                        warn!(
-                            %peer,
-                            cap = server.pre_play.cap(),
-                            live = server.pre_play.live(),
-                            "pre-play connections at the server-wide cap; connection closed"
-                        );
-                    }
-                    drop(stream);
-                    continue;
-                };
-                let address = Some(peer.ip());
-                if let Some(address) = address
-                    && !addresses.admit(address)
-                {
-                    // `pre_play` drops here, before the task exists.
-                    debug!(%peer, "connection refused by the per-address limit");
-                    drop(stream);
-                    continue;
-                }
-                debug!(%peer, "accepted connection");
-                let server = Arc::clone(&server);
-                let addresses = Arc::clone(&addresses);
-                tasks.spawn(async move {
-                    if let Err(error) = handle_connection(stream, server, pre_play).await {
-                        debug!(%error, "connection closed");
-                    }
-                    if let Some(address) = address {
-                        addresses.release(address);
-                    }
-                });
-            }
+            result = incoming.next(&server, false) => result?,
             // The core stopped without a shutdown request: it halted, and its
             // terminal Disconnects ride the reliable outbox that only the pump
             // drains. A wedged pump would leave every client frozen and this
@@ -1916,7 +1895,7 @@ async fn serve_with_pump(
                 // gives: up to 5 s for the connections to close once it routed
                 // the terminal batch and their writers flushed.
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                    while tasks.join_next().await.is_some() {}
+                    while incoming.tasks.join_next().await.is_some() {}
                 })
                 .await;
                 pump.abort();
@@ -1945,10 +1924,10 @@ async fn serve_with_pump(
                 };
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(10), kicking).await;
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                    while tasks.join_next().await.is_some() {}
+                    while incoming.tasks.join_next().await.is_some() {}
                 })
                 .await;
-                tasks.abort_all();
+                incoming.tasks.abort_all();
                 if let Some(console) = &console {
                     console.abort();
                 }
@@ -1969,7 +1948,7 @@ async fn serve_with_pump(
                     // Let each connection flush its routed terminal
                     // Disconnect before the process exits (bounded).
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                        while tasks.join_next().await.is_some() {}
+                        while incoming.tasks.join_next().await.is_some() {}
                     })
                     .await;
                     anyhow::bail!("edge pump stopped: core broadcast closed")
@@ -2042,6 +2021,7 @@ pub fn core_config(cfg: &EdgeConfig) -> mc_core::config::CoreConfig {
         u32::try_from(cfg.server.pause_when_empty_seconds.max(0)).unwrap_or(0);
     core.enable_command_block = cfg.server.enable_command_block;
     core.spawn_protection = cfg.server.spawn_protection;
+    core.overworld_monster_cap = cfg.server.overworld_monster_cap;
     core.input_log = cfg.server.input_log;
     core.worldgen_gpu = cfg.server.worldgen_gpu;
     core.checkpoint_every_ticks = cfg.data.checkpoint_every_ticks;
@@ -2099,16 +2079,29 @@ pub fn load_tags(
 
 /// Build the dashboard state with fixed world facts from config.
 fn dashboard_state(cfg: &EdgeConfig) -> Arc<DashboardState> {
-    let dashboard = Arc::new(DashboardState::new(DashboardWorld {
+    let mut dashboard = DashboardState::new(DashboardWorld {
         name: cfg.server.name.clone(),
         motd: cfg.server.motd.clone(),
         seed: cfg.data.seed,
         view_distance: cfg.server.view_distance,
         simulation_distance: cfg.server.simulation_distance,
         max_players: cfg.server.max_players,
-    }));
+    });
     dashboard.set_metrics_bearer_token(cfg.dashboard.metrics_bearer_token.clone());
-    dashboard
+    if cfg.dashboard.enabled
+        && let Some(token) = cfg.dashboard.profiler_token.as_deref()
+        && format!("{}:{}", cfg.dashboard.bind_address, cfg.dashboard.port)
+            .parse::<std::net::SocketAddr>()
+            .is_ok_and(|addr| addr.ip().is_loopback())
+    {
+        let root = cfg
+            .dashboard
+            .profiler_dir
+            .clone()
+            .unwrap_or_else(|| cfg.data.world_dir.join("profiles"));
+        dashboard.enable_profiler(token, root);
+    }
+    Arc::new(dashboard)
 }
 
 /// Whether the dashboard may bind its configured address: loopback always,
@@ -2203,6 +2196,10 @@ mod chunk_rate_tests;
 #[cfg(test)]
 #[path = "server_duplicate_login_tests.rs"]
 mod duplicate_login_tests;
+
+#[cfg(test)]
+#[path = "server_rejoin_inventory_tests.rs"]
+mod rejoin_inventory_tests;
 
 #[cfg(test)]
 #[path = "server_protocol_admission_tests.rs"]

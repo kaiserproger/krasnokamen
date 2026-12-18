@@ -64,6 +64,44 @@ pub(crate) fn spawn(
     id
 }
 
+fn orb_type(state: &TickState) -> Option<u32> {
+    state.registry.entity_types.id_of(
+        &mc_data::Identifier::parse("minecraft:experience_orb").expect("built-in identifier"),
+    )
+}
+
+fn spawn_launched(
+    state: &mut TickState,
+    type_id: u32,
+    pos: [f64; 3],
+    value: i32,
+    seed: u64,
+) -> EntityId {
+    let unit = |salt| random(seed ^ salt) as f64 / u64::MAX as f64;
+    spawn(
+        state,
+        type_id,
+        pos,
+        (value, 1),
+        // Core velocities are blocks/second; vanilla uses blocks/tick.
+        [
+            (unit(1) * 0.4 - 0.2) * 20.0,
+            unit(2) * 8.0,
+            (unit(3) * 0.4 - 0.2) * 20.0,
+        ],
+        (unit(4) * 360.0) as f32,
+    )
+}
+
+/// Java animal breeding constructs one orb of value 1–7, without denomination splitting.
+pub(crate) fn award_breeding(state: &mut TickState, pos: [f64; 3], spawned: &mut Vec<EntityId>) {
+    if let Some(type_id) = orb_type(state) {
+        let seed = random(state.tick ^ (state.entities.len() as u64).rotate_left(32));
+        let value = 1 + (seed % 7) as i32;
+        spawned.push(spawn_launched(state, type_id, pos, value, seed));
+    }
+}
+
 /// Spawn denominations; the vanilla randomized 40-group merge bounds orb density.
 pub(crate) fn award(
     state: &mut TickState,
@@ -71,9 +109,7 @@ pub(crate) fn award(
     mut amount: i32,
     spawned: &mut Vec<EntityId>,
 ) {
-    let Some(type_id) = state.registry.entity_types.id_of(
-        &mc_data::Identifier::parse("minecraft:experience_orb").expect("built-in identifier"),
-    ) else {
+    let Some(type_id) = orb_type(state) else {
         return;
     };
     while amount > 0 {
@@ -111,21 +147,7 @@ pub(crate) fn award(
             state.appearance_changed.push(body.id);
             continue;
         }
-        let unit = |salt| random(seed ^ salt) as f64 / u64::MAX as f64;
-        let id = spawn(
-            state,
-            type_id,
-            pos,
-            (value, 1),
-            // Core velocities are blocks/second; vanilla uses blocks/tick.
-            [
-                (unit(1) * 0.4 - 0.2) * 20.0,
-                unit(2) * 8.0,
-                (unit(3) * 0.4 - 0.2) * 20.0,
-            ],
-            (unit(4) * 360.0) as f32,
-        );
-        spawned.push(id);
+        spawned.push(spawn_launched(state, type_id, pos, value, seed));
     }
 }
 

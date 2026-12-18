@@ -127,6 +127,10 @@ fn run(state: &mut TickState, context: Context, input: &str) -> Result<i32, Stri
 
 /// `SoundSource.BLOCKS` ordinal.
 pub(crate) const BLOCKS: i32 = 4;
+/// `SoundSource.HOSTILE` ordinal.
+pub(crate) const HOSTILE: i32 = 5;
+/// `SoundSource.PLAYERS` ordinal.
+pub(crate) const PLAYERS: i32 = 7;
 
 /// Server-played block sound: vanilla `Level.playSound(null, pos, event, BLOCKS,
 /// volume, pitch)` sends one sound at the block centre to every player of the
@@ -139,15 +143,52 @@ pub(crate) fn play_block(
     volume: f32,
     pitch: f32,
 ) {
+    play_block_at(state, crate::vibration::centre(pos), sound, volume, pitch);
+}
+
+pub(crate) fn play_block_at(
+    state: &mut TickState,
+    centre: [f64; 3],
+    sound: &str,
+    volume: f32,
+    pitch: f32,
+) {
+    play_at(state, centre, sound, BLOCKS, volume, pitch);
+}
+
+/// Positional level sound, independent of whether clients track its emitter.
+pub(crate) fn play_at(
+    state: &mut TickState,
+    centre: [f64; 3],
+    sound: &str,
+    source: i32,
+    volume: f32,
+    pitch: f32,
+) {
+    play_at_except(state, centre, sound, source, volume, pitch, None);
+}
+
+/// `Level.playSound` excludes a player who predicts the effect locally.
+pub(crate) fn play_at_except(
+    state: &mut TickState,
+    centre: [f64; 3],
+    sound: &str,
+    source: i32,
+    volume: f32,
+    pitch: f32,
+    except: Option<mc_domain::EntityId>,
+) {
     let Ok(sound) = mc_data::Identifier::parse(sound) else {
         return;
     };
-    let centre = crate::vibration::centre(pos);
     let range = 16.0 * f64::from(volume.max(1.0));
     let listeners: Vec<_> = state
         .players
         .iter()
         .filter_map(|(id, player)| {
+            if Some(*id) == except {
+                return None;
+            }
             let at = state.entities.pos(state.entities.slot_of(*id)?);
             let squared: f64 = (0..3).map(|axis| (at[axis] - centre[axis]).powi(2)).sum();
             (squared < range * range).then_some(player.connection)
@@ -159,8 +200,8 @@ pub(crate) fn play_block(
             crate::boundary::PlayerChange::CommandSound {
                 sound: sound.clone(),
                 fixed_range: None,
-                source: BLOCKS,
-                position: centre.map(|value| (value * 8.0).floor() as i32),
+                source,
+                position: centre.map(|value| (value * 8.0) as i32),
                 volume,
                 pitch,
             },

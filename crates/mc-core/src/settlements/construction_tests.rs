@@ -262,7 +262,7 @@ pub(crate) fn upgrade_started(state: &mut TickState, id: SettlementId, building:
 /// The site lots a tick leaves the replanting proofs when its site work
 /// examined none: a whole tick's budget; the villages' lot scans carry over.
 pub(crate) fn fresh_site_budget(state: &mut TickState) {
-    state.settlements.site_budget.refill();
+    state.tick_budget.site_slices = crate::tick_budget::SiteSlices::new();
 }
 
 /// World position of the first oak log the project's rotated level places.
@@ -881,10 +881,20 @@ fn a_lumber_camp_upgrade_spends_crafted_planks_at_an_existing_floor_cell() {
     let new_floor = block(&state, "minecraft:oak_planks", &[]);
     assert_eq!(state.world.block_at(9, 200, 4), Some(old_floor));
     stock(&mut state);
+    assert_eq!(stored(&state, log) + carried(&state, builder, log), 140);
+    assert_eq!(stored(&state, plank) + carried(&state, builder, plank), 2);
     upgrade_started(&mut state, id, camp);
     let handle = state.settlements.get(id).unwrap().projects[0]
         .structure
         .clone();
+    let plank_units = |bill: &[mc_script::ScriptStructureMaterial]| {
+        bill.iter()
+            .find(|line| line.resource == "minecraft:oak_planks")
+            .unwrap()
+            .quantity
+    };
+    let demand = executor::with_remaining(&state, id, &handle, plank_units).unwrap();
+    assert!(demand > 2, "the upgrade must require crafting more planks");
     for _ in 0..128 {
         attempt(&mut state, id, builder);
     }
@@ -896,6 +906,16 @@ fn a_lumber_camp_upgrade_spends_crafted_planks_at_an_existing_floor_cell() {
         "without canonical loot the replacement must not destroy the old floor"
     );
     assert_eq!(state.world.block_at(9, 200, 4), Some(old_floor));
+    assert_eq!(
+        executor::next_cell(&state, id, &handle).unwrap(),
+        Some([9, 200, 4])
+    );
+    assert_eq!(
+        executor::next_material(&state, id, &handle).unwrap(),
+        Some((plank, 1))
+    );
+    let waiting = carried(&state, builder, plank);
+    assert!(waiting > 0, "the stalled builder already has the plank");
 
     // Replacing an old floor block credits its canonical loot. Install only
     // the missing data, so the same stalled project and carry must resume.
@@ -939,6 +959,16 @@ fn a_lumber_camp_upgrade_spends_crafted_planks_at_an_existing_floor_cell() {
         placed_planks + carried_planks > 2,
         "the haul supplied new planks beyond the two initially in stock"
     );
+    assert_eq!(carried_planks + 1, waiting as u64);
+    complete(&mut state, id, builder);
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(town.buildings[&camp].level, 2);
+    assert_eq!(state.world.block_at(9, 200, 4), Some(new_floor));
+    let spent = plank_units(&executor::status(&state, id, &handle).unwrap().consumed);
+    assert_eq!(spent, demand);
+    let logs_left = stored(&state, log) + carried(&state, builder, log);
+    assert!(logs_left < 140);
+    eprintln!("camp L2: waiting={waiting} planks, spent={spent}/{demand}, logs_left={logs_left}");
 }
 
 /// The structure executor refuses to write over a stocked container. Storage

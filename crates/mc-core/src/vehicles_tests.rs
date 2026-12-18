@@ -10,6 +10,10 @@ use std::sync::Arc;
 
 #[path = "boat_floating_tests.rs"]
 mod boat_floating;
+#[path = "vehicles/boat_seating_tests.rs"]
+mod boat_seating;
+#[path = "vehicles/carriage_tests.rs"]
+mod carriage;
 #[path = "vehicles_collision_tests.rs"]
 mod vehicles_collision;
 #[path = "vehicles_loot_reload_tests.rs"]
@@ -118,6 +122,17 @@ fn rail(state: &mut TickState, x: i32, y: i32, z: i32, shape: &str, name: &str, 
     state.world.set_block(x, y - 1, z, stone);
     state.world.set_block(x, y, z, id);
 }
+// Keep the source surface above the driver's boat for every input tick.
+// Open water loses quanta to clear weather before later motion samples.
+fn covered_pool(state: &mut TickState, max_x: i32, max_z: i32) {
+    for x in -2..=max_x {
+        for z in -2..=max_z {
+            state.world.set_block(x, 65, z, state.registry.states.water);
+            state.world.set_block(x, 68, z, state.registry.states.stone);
+        }
+    }
+}
+
 fn player(state: &mut TickState, p: [f64; 3]) -> EntityId {
     run_tick(
         state,
@@ -142,14 +157,17 @@ fn native(state: &TickState, id: EntityId) -> mc_data::entity_nbt::VanillaEntity
         .unwrap()
         .clone()
 }
-fn restore(state: &mut TickState, record: &mc_data::entity_nbt::VanillaEntity) -> EntityId {
+fn checkpoint_image(
+    state: &TickState,
+    record: &mc_data::entity_nbt::VanillaEntity,
+) -> ReplayEntity {
     let type_id = state
         .registry
         .entity_types
         .id_of(&Identifier::parse(&record.id).unwrap())
         .unwrap();
     let image = EntityStateImage::from_record(&state.registry, record).unwrap();
-    let replay = ReplayEntity {
+    ReplayEntity {
         uuid: record.uuid.to_string(),
         type_id,
         pos: record.pos,
@@ -172,15 +190,90 @@ fn restore(state: &mut TickState, record: &mc_data::entity_nbt::VanillaEntity) -
         state: image,
         projectile: None,
         tick: 0,
-    };
+    }
+}
+fn restore(state: &mut TickState, record: &mc_data::entity_nbt::VanillaEntity) -> EntityId {
+    let replay = checkpoint_image(state, record);
     crate::core::restore_entity(state, record.wire_id, &replay).unwrap();
     EntityId(record.wire_id)
+}
+
+fn aim_at_bank(state: &mut TickState, actor: EntityId) {
+    state.world.set_block(0, 64, 0, state.registry.states.stone);
+    let slot = state.entities.slot_of(actor).unwrap();
+    state.entities.set_rot(slot, -90.0, 25.0);
+}
+
+#[test]
+fn use_item_aimed_at_water_places_boat_once() {
+    let mut state = fixture();
+    let actor = player(&mut state, [0.5, 65.0, 0.5]);
+    state.world.set_block(0, 64, 0, state.registry.states.stone);
+    for x in -1..=1 {
+        for z in 2..=4 {
+            for y in 62..=64 {
+                state.world.set_block(x, y, z, state.registry.states.water);
+            }
+        }
+    }
+    let boat = item(&state, "oak_boat");
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = ItemStack::new(boat, 1);
+    let use_boat = |sequence| PlayerInput::UseItem {
+        connection: ConnectionId(1),
+        hand: Hand::Main,
+        yaw: 0.0,
+        pitch: 34.0,
+        sequence,
+    };
+    let (output, _, _) = run_tick(&mut state, &[use_boat(1)]);
+    let [id] = output.changes.entities_spawned[..] else {
+        panic!(
+            "expected exactly one boat: {:?}",
+            output.changes.entities_spawned
+        );
+    };
+    let slot = state.entities.slot_of(id).unwrap();
+    assert_eq!(name(&state, slot), Some("minecraft:oak_boat"));
+    let pos = state.entities.pos(slot);
+    assert!((pos[2] - 3.06675).abs() < 0.002, "{pos:?}");
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = ItemStack::new(boat, 1);
+    let (second, _, _) = run_tick(&mut state, &[use_boat(2)]);
+    assert!(second.changes.entities_spawned.is_empty());
+    assert!(state.entities.slot_of(id).is_some());
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
+    assert_eq!(
+        state.players[&actor].statistics.get(StatType::Used, boat),
+        1
+    );
+}
+
+#[test]
+fn boat_ray_uses_flowing_surface_and_creative_reach_without_packet_buffer() {
+    let mut state = fixture();
+    let actor = player(&mut state, [0.5, 65.0, 0.5]);
+    let slot = state.entities.slot_of(actor).unwrap();
+    let flowing = state.registry.states.water_levels[2];
+    state.world.set_block(0, 64, 4, flowing);
+    let ray = |state: &TickState, pitch| boat_target(state, actor, slot, 0.0, pitch);
+    // Vertical drop 1.62 + 1/3, ray lengths 4.80 and 5.21.
+    assert!(ray(&state, 24.0).is_none());
+    state.players.get_mut(&actor).unwrap().game_mode = crate::commands::GameMode::Creative;
+    crate::tick::refresh_player_attributes(&mut state, false);
+    let hit = ray(&state, 24.0).expect("creative reaches the flowing surface");
+    assert!((hit[1] - (64.0 + 6.0 / 9.0)).abs() < 1e-6, "{hit:?}");
+    state.world.set_block(0, 64, 5, flowing);
+    assert!(ray(&state, 22.0).is_none());
+    state.players.get_mut(&actor).unwrap().game_mode = crate::commands::GameMode::Survival;
+    crate::tick::refresh_player_attributes(&mut state, false);
+    assert!(ray(&state, 24.0).is_none());
 }
 
 #[test]
 fn every_boat_and_raft_places_exact_type_debits_once_and_breaks_to_one_item() {
     let mut state = fixture();
     let actor = player(&mut state, [-3.0, 65.0, 0.5]);
+    aim_at_bank(&mut state, actor);
     let vehicles: Vec<_> = state
         .registry
         .items
@@ -201,14 +294,7 @@ fn every_boat_and_raft_places_exact_type_debits_once_and_breaks_to_one_item() {
     for (name, item_id) in vehicles {
         state.players.get_mut(&actor).unwrap().inventory.slots[0] = ItemStack::new(item_id, 1);
         let mut changes = ChangeSet::default();
-        assert!(use_on(
-            &mut state,
-            actor,
-            Hand::Main,
-            BlockPos { x: 0, y: 64, z: 0 },
-            1,
-            &mut changes
-        ));
+        assert!(place(&mut state, actor, Hand::Main, None, &mut changes));
         assert_eq!(changes.entities_spawned.len(), 1, "{name}");
         let id = changes.entities_spawned[0];
         let slot = state.entities.slot_of(id).unwrap();
@@ -252,31 +338,18 @@ fn every_boat_and_raft_places_exact_type_debits_once_and_breaks_to_one_item() {
 fn occupied_or_solid_boat_placement_never_spends_item() {
     let mut s = fixture();
     let actor = player(&mut s, [-3.0, 65.0, 0.5]);
+    aim_at_bank(&mut s, actor);
     let boat = item(&s, "oak_boat");
     s.players.get_mut(&actor).unwrap().inventory.slots[0] = ItemStack::new(boat, 2);
     let stone = block(&s, "stone", &[]);
     s.world.set_block(0, 65, 0, stone);
     let mut c = ChangeSet::default();
-    use_on(
-        &mut s,
-        actor,
-        Hand::Main,
-        BlockPos { x: 0, y: 64, z: 0 },
-        1,
-        &mut c,
-    );
+    assert!(place(&mut s, actor, Hand::Main, None, &mut c));
     assert!(c.entities_spawned.is_empty());
     assert_eq!(s.players[&actor].inventory.slots[0].count, 2);
     s.world.set_block(0, 65, 0, s.registry.states.air);
     mob(&mut s, "oak_boat", [0.5, 65.0, 0.5]);
-    use_on(
-        &mut s,
-        actor,
-        Hand::Main,
-        BlockPos { x: 0, y: 64, z: 0 },
-        1,
-        &mut c,
-    );
+    assert!(place(&mut s, actor, Hand::Main, None, &mut c));
     assert!(c.entities_spawned.is_empty());
     assert_eq!(s.players[&actor].inventory.slots[0].count, 2);
     assert_eq!(s.players[&actor].statistics.get(StatType::Used, boat), 0);
@@ -322,12 +395,7 @@ fn boat_rejected_movement_does_not_suppress_native_gravity() {
 fn boat_client_water_moves_are_accepted_without_correction_feedback() {
     let mut state = fixture();
     let actor = player(&mut state, [0.5, 65.8, -0.5]);
-    let water = block(&state, "water", &[("level", "0")]);
-    for x in -2..=2 {
-        for z in -2..=12 {
-            state.world.set_block(x, 65, z, water);
-        }
-    }
+    covered_pool(&mut state, 2, 12);
     let boat = mob(&mut state, "oak_boat", [0.5, 65.8, 0.5]);
     run_tick(
         &mut state,
@@ -630,12 +698,11 @@ fn minecart_places_only_on_rail_and_follows_curves_and_slopes() {
     .unwrap();
     s.players.get_mut(&actor).unwrap().inventory.slots[0] = cart;
     let mut c = ChangeSet::default();
-    use_on(
+    place(
         &mut s,
         actor,
         Hand::Main,
-        BlockPos { x: 0, y: 65, z: 0 },
-        1,
+        Some((BlockPos { x: 0, y: 65, z: 0 }, 1)),
         &mut c,
     );
     assert!(c.entities_spawned.is_empty());
@@ -645,12 +712,11 @@ fn minecart_places_only_on_rail_and_follows_curves_and_slopes() {
         0
     );
     rail(&mut s, 0, 65, 0, "east_west", "rail", false);
-    use_on(
+    place(
         &mut s,
         actor,
         Hand::Main,
-        BlockPos { x: 0, y: 65, z: 0 },
-        1,
+        Some((BlockPos { x: 0, y: 65, z: 0 }, 1)),
         &mut c,
     );
     assert_eq!(c.entities_spawned.len(), 1);
@@ -1345,19 +1411,13 @@ fn creative_offhand_vehicle_placement_credits_used_without_spending() {
         p.inventory.slots[mc_inventory::OFF_HAND] = held.clone();
         let clicked = if name.ends_with("minecart") {
             rail(&mut state, 0, 65, 0, "east_west", "rail", false);
-            BlockPos { x: 0, y: 65, z: 0 }
+            Some((BlockPos { x: 0, y: 65, z: 0 }, 1))
         } else {
-            BlockPos { x: 0, y: 64, z: 0 }
+            aim_at_bank(&mut state, actor);
+            None
         };
         let mut changes = ChangeSet::default();
-        assert!(use_on(
-            &mut state,
-            actor,
-            Hand::Off,
-            clicked,
-            1,
-            &mut changes
-        ));
+        assert!(place(&mut state, actor, Hand::Off, clicked, &mut changes));
         assert_eq!(changes.entities_spawned.len(), 1, "{name}");
         assert_eq!(state.players[&actor].inventory.slots[0], main);
         assert_eq!(
@@ -1376,7 +1436,7 @@ fn creative_offhand_vehicle_placement_credits_used_without_spending() {
                 .get(StatType::Broken, item_id),
             0
         );
-        use_on(&mut state, actor, Hand::Off, clicked, 1, &mut changes);
+        place(&mut state, actor, Hand::Off, clicked, &mut changes);
         assert_eq!(changes.entities_spawned.len(), 1, "occupied placement");
         assert_eq!(
             state.players[&actor]

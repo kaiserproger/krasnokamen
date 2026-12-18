@@ -83,21 +83,47 @@ pub(crate) fn forest() -> (
 ) {
     let (mut state, id, builder) = fixture();
     open_plan(&mut state);
-    let record = state.settlements.get(id).unwrap();
-    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
-    let mut network = layout::Network::walk(&state, record);
-    let lot = network
+    let mut network = layout::Network::walk(&state, state.settlements.get(id).unwrap());
+    let (project, _, _) = first_lot(&state, id, &mut network, "storage");
+    let root = [project.origin[0] + 2, 201, project.origin[2] + 2];
+    let corridor = network.construction_access(&project).unwrap();
+    let size = blueprints::get(&state.registry, "storage")
+        .unwrap()
+        .footprint(blueprints::Rotation::from_quarter_turns(project.rotation));
+    let access = corridor
+        .into_iter()
+        .rev()
+        .find(|at| {
+            (!(project.origin[0]..project.origin[0] + i32::from(size[0])).contains(&at[0])
+                || !(project.origin[2]..project.origin[2] + i32::from(size[2])).contains(&at[2]))
+                && (at[0], at[2]) != (1, 1)
+        })
+        .map(|[x, y, z]| [x, y + 1, z])
+        .unwrap();
+    grown_world(&mut state, vec![root, access], "birch");
+    (state, id, builder, project, root, access)
+}
+
+fn first_lot(
+    state: &TickState,
+    id: SettlementId,
+    network: &mut layout::Network<'_>,
+    kind: &str,
+) -> (construction::Project, [i32; 3], [i32; 3]) {
+    let blueprint = blueprints::get(&state.registry, kind).unwrap();
+    let (lot, [x, y, z], [dx, dz]) = network
         .frontage()
         .into_iter()
         .find_map(|(at, normal)| {
             let lot = network.lot(blueprint, at, normal)?;
             let size = blueprint.footprint(blueprints::Rotation::from_quarter_turns(lot.rotation));
-            construction::site_free(&state, record, lot.origin, size).then_some(lot)
+            construction::site_free(state, network.record(), lot.origin, size)
+                .then_some((lot, at, normal))
         })
         .unwrap();
     let project = construction::Project {
         settlement: id,
-        blueprint: "storage".into(),
+        blueprint: kind.into(),
         level: 1,
         origin: lot.origin,
         rotation: lot.rotation,
@@ -107,21 +133,7 @@ pub(crate) fn forest() -> (
         builder: None,
         order_seq: None,
     };
-    let root = [lot.origin[0] + 2, 201, lot.origin[2] + 2];
-    let corridor = network.construction_access(&project).unwrap();
-    let size = blueprint.footprint(blueprints::Rotation::from_quarter_turns(lot.rotation));
-    let access = corridor
-        .into_iter()
-        .rev()
-        .find(|at| {
-            (!(lot.origin[0]..lot.origin[0] + i32::from(size[0])).contains(&at[0])
-                || !(lot.origin[2]..lot.origin[2] + i32::from(size[2])).contains(&at[2]))
-                && (at[0], at[2]) != (1, 1)
-        })
-        .map(|[x, y, z]| [x, y + 1, z])
-        .unwrap();
-    grown_world(&mut state, vec![root, access], "birch");
-    (state, id, builder, project, root, access)
+    (project, [x, y + 1, z], [x + dx, y + 1, z + dz])
 }
 
 /// A grown-tree image whose own deterministic generator agrees with it, so
@@ -200,6 +212,70 @@ fn count(state: &TickState, name: &str) -> i32 {
         .filter(|stack| stack.item_id == item)
         .map(|stack| stack.count)
         .sum()
+}
+
+#[test]
+fn a_funded_house_clears_its_forest_lot_and_walk_and_becomes_habitable() {
+    house_in_forest(false);
+}
+
+#[test]
+fn a_tree_on_the_verge_of_an_inset_house_is_felled_into_storage() {
+    house_in_forest(true);
+}
+
+fn house_in_forest(on_verge: bool) {
+    let (mut state, id, builder) = fixture();
+    open_plan(&mut state);
+    let mut network = layout::Network::walk(&state, state.settlements.get(id).unwrap());
+    let (expected, road, verge) = first_lot(&state, id, &mut network, "house");
+    let access = if on_verge { verge } else { road };
+    let root = [expected.origin[0] + 2, 201, expected.origin[2] + 2];
+    grown_world(&mut state, vec![root, access], "birch");
+    let log = block(&state, "minecraft:birch_log", &[]);
+    for [x, y, z] in [root, access] {
+        assert_eq!(state.world.block_at(x, y, z), Some(log));
+    }
+    fund(&mut state, "house", 1);
+    let before = count(&state, "minecraft:birch_log");
+    construction::tests::request_started(&mut state, id, "house");
+    let project = &state.settlements.get(id).unwrap().projects[0];
+    assert_eq!(
+        project.origin, expected.origin,
+        "the planner skipped the forest lot"
+    );
+    complete(&mut state, id, builder);
+    assert_eq!(
+        count(&state, "minecraft:birch_log") - before,
+        8,
+        "both trunks, including {access:?}, must reach storage"
+    );
+    let town = state.settlements.get(id).unwrap();
+    let house = town
+        .buildings
+        .values()
+        .find(|b| b.kind == crate::settlements::buildings::BuildingKind::House)
+        .unwrap();
+    let (blueprint, origin, rotation) = construction::placement(&state, id, house).unwrap();
+    assert_eq!((origin, rotation), (expected.origin, expected.rotation));
+    let level = blueprint
+        .level(1)
+        .unwrap()
+        .rotated(blueprints::Rotation::from_quarter_turns(rotation));
+    assert!(
+        level.blocks.iter().any(|(offset, _)| {
+            let [x, y, z] = level.world(expected.origin, *offset);
+            let pos = crate::boundary::BlockPos { x, y, z };
+            crate::settlements::allocator::bed_pair(&state.world, &state.registry, pos).is_some()
+                && crate::settlements::allocator::roofed(&state.world, &state.registry, pos)
+        }),
+        "no intact roofed bed in the completed house"
+    );
+    assert!(
+        layout::Network::walk(&state, town)
+            .access_column(house)
+            .is_some()
+    );
 }
 
 #[test]
@@ -445,6 +521,60 @@ fn updated_leaf_distance_remains_clearable_without_ignoring_other_properties() {
 }
 
 #[test]
+fn planted_halo_covers_both_x_edges_and_checks_z_height_and_other_towns() {
+    let (mut state, _, _) = fixture();
+    open_plan(&mut state);
+    let root = [-8, 201, 0];
+    let other = state
+        .settlements
+        .create(
+            &mut state.settlement_sequence,
+            "neighbor".into(),
+            "owner".into(),
+            root,
+            48,
+        )
+        .unwrap();
+    state
+        .settlements
+        .get_mut(other)
+        .unwrap()
+        .planted_trees
+        .insert(root);
+    let log = block(&state, "minecraft:oak_log", &[]);
+    state.world.set_block(-8, 201, 0, log);
+    for x in [-12, -4] {
+        assert!(planted(&state, [x, 201, 4]));
+        assert!(!planted(&state, [x, 201, 5]));
+        assert!(!planted(&state, [x, 200, 0]));
+    }
+    assert!(!planted(&state, [-13, 201, 0]));
+    assert!(!planted(&state, [-3, 201, 0]));
+    state.world.set_block(-8, 265, 0, log);
+    assert!(planted(&state, [-4, 265, -4]));
+    assert!(!planted(&state, [-4, 266, -4]));
+}
+
+#[test]
+fn street_forecast_clears_a_registered_sapling_but_not_stripped_timber() {
+    let (mut state, id, _) = fixture();
+    let root = [8, 201, 8];
+    let town = state.settlements.get_mut(id).unwrap();
+    town.planted_trees.insert(root);
+    let mut street = Clearance::street(town, true);
+    for (name, expected) in [
+        ("minecraft:oak_sapling", true),
+        ("minecraft:oak_log", true),
+        ("minecraft:stripped_oak_log", false),
+        ("minecraft:stone", false),
+    ] {
+        let id = block(&state, name, &[]);
+        state.world.set_block(8, 201, 8, id);
+        assert_eq!(street.clearable(&state, root, None), expected, "{name}");
+    }
+}
+
+#[test]
 fn vanished_planted_tree_releases_old_crown_after_replant_elsewhere() {
     let (mut state, id, _, _, root, _) = forest();
     let log = state.world.block_at(root[0], root[1], root[2]).unwrap();
@@ -580,6 +710,7 @@ fn owner_order_waits_for_delayed_forest_evidence_then_starts() {
             results.send((pos, Some(evidence), 0)).unwrap();
         }
         state.tick += 4;
+        state.tick_budget.reset(state.tick);
         construction::tick(&mut state);
         if !state.settlements.get(id).unwrap().projects.is_empty() {
             break;
@@ -1363,6 +1494,7 @@ fn unloaded_registered_root_cannot_authorize_loaded_natural_crown() {
             .is_none()
     );
     let leaves = state.world.block_at(at[0], at[1], at[2]).unwrap();
+    assert!(planted(&state, at));
     assert!(!clearable_on_lot(&state, at, lot));
     assert!(drops(&state, at, leaves, lot).is_err());
 }

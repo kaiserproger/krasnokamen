@@ -31,6 +31,7 @@ pub(super) fn run(
         return;
     };
     let health = blueprint.params.max_health;
+    let (half_width, height) = (blueprint.half_width, blueprint.height);
     for &(id, pos) in observers {
         if pos[1].floor() < f64::from(state.dimension.sea_level())
             || !crate::conduit::sky_exposed(state, pos)
@@ -55,6 +56,7 @@ pub(super) fn run(
             || !state.world.block_at(x, y, z).is_some_and(|block| {
                 state.registry.materials.classify(block) == mc_physics::BlockMaterial::Air
             })
+            || super::spawn_overlaps_water(state, spawn, half_width, height)
         {
             continue;
         }

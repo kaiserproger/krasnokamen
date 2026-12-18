@@ -202,6 +202,23 @@ pub(super) fn push_appearance_with(
             values,
         },
     );
+    if let Some(attributes) = &appearance.synced_attributes
+        && previous.and_then(|old| old.synced_attributes.as_deref()) != Some(attributes.as_ref())
+    {
+        // Pair on the same world FIFO as AddEntity and SetPassengers, including
+        // repair after a dropped world frame. The player queue may overtake it.
+        push_best_effort(
+            out,
+            conn,
+            &mc_protocol::packets::play::ClientboundUpdateEntityAttributes {
+                entity_id: id.0,
+                attributes: attributes
+                    .iter()
+                    .filter_map(player_changes::attribute_snapshot)
+                    .collect(),
+            },
+        );
+    }
     let equipment_changed = previous.map_or_else(
         || {
             appearance

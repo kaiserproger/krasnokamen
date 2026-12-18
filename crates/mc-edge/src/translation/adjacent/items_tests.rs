@@ -297,3 +297,36 @@ fn intermediate_sulfur_content_retains_and_remaps_its_nested_template() {
     stack(&t, To::Canonical, &mut intermediate.as_slice(), &mut back).unwrap();
     assert_eq!(back, source);
 }
+
+#[test]
+fn bucket_entity_data_maps_between_canonical_61_and_legacy_59_verbatim() {
+    let mut t = tables(&[]);
+    t.components = IdMap::by_name(
+        [("bucket_entity_data", 61)],
+        [("bucket_entity_data", 59)],
+        |_| None,
+    );
+    let mut canonical = vec![String::new(); 62];
+    canonical[61] = "minecraft:bucket_entity_data".into();
+    let mut legacy_names = vec![String::new(); 60];
+    legacy_names[59] = "minecraft:bucket_entity_data".into();
+    t.component_shapes = Components::new(&canonical, &legacy_names);
+    let payload = vec![
+        10, 5, 0, 6, b'H', b'e', b'a', b'l', b't', b'h', 0x41, 0xa0, 0, 0, 3, 0, 3, b'A', b'g',
+        b'e', 0, 0, 0, 5, 1, 0, 9, b'A', b'g', b'e', b'L', b'o', b'c', b'k', b'e', b'd', 1, 0,
+    ];
+    let mut body = vec![1, 10, 1, 0, 61];
+    body.extend_from_slice(&payload);
+    let mut input = body.as_slice();
+    let mut legacy = Vec::new();
+    stack(&t, To::Legacy, &mut input, &mut legacy).unwrap();
+    assert!(input.is_empty());
+    let mut expected = vec![1, 3, 1, 0, 59];
+    expected.extend_from_slice(&payload);
+    assert_eq!(legacy, expected);
+    let mut input = legacy.as_slice();
+    let mut restored = Vec::new();
+    stack(&t, To::Canonical, &mut input, &mut restored).unwrap();
+    assert!(input.is_empty());
+    assert_eq!(restored, body);
+}

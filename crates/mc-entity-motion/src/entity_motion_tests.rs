@@ -24,6 +24,7 @@ fn input(movement: MovementClass, position: Vec3) -> MotionInput {
         },
         movement,
         drive: [0.0; 3],
+        relative_walk: false,
         impulse: [0.0; 2],
         rotation: [0.0; 3],
         look_target: None,

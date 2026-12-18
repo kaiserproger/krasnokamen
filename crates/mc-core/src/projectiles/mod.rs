@@ -264,6 +264,13 @@ pub(crate) struct PostTimes {
     pub grounded: u32,
 }
 
+/// The displayed source can leave the world between impact and damage admission.
+#[derive(Debug)]
+pub(crate) enum FireballName {
+    Custom(mc_data::Name),
+    EntityType(&'static str),
+}
+
 #[derive(Debug, Default)]
 pub struct ProjectileRuntime {
     pub(crate) using: HashMap<EntityId, weapons::WeaponUse>,
@@ -277,6 +284,8 @@ pub struct ProjectileRuntime {
     pub(crate) riptides: HashMap<EntityId, weapons::Riptide>,
     /// Removed projectiles retain launch evidence until same-tick damage admission.
     pub(crate) retired_crossbows: HashMap<EntityId, ProjectileState>,
+    /// Only player impacts, keyed by the direct projectile. No inventory or entity custody.
+    pub(crate) fireball_names: HashMap<EntityId, (FireballName, Option<mc_data::Name>)>,
     pub(crate) post: PostTimes,
     bodies: Vec<flight::Hittable>,
     grid: flight::FineGrid,
@@ -509,14 +518,25 @@ pub(crate) fn damage(
     velocity: [f64; 3],
 ) {
     let seq = state.next_seq(id);
-    let direct_type_id = state
-        .entities
-        .slot_of(id)
-        .and_then(|slot| match state.entities.body(slot).kind {
-            crate::entities::EntityKind::Mob { type_id } => Some(type_id),
-            _ => None,
-        })
-        .unwrap_or(0);
+    if kind == DamageKind::Fireball && state.players.contains_key(&target) {
+        state.retain_fireball_names(id, owner);
+    }
+    // A pearl landing hurts the owner without an attacking or direct entity.
+    let source = (kind != DamageKind::EnderPearl).then(|| DamageSource::Projectile {
+        owner: owner.unwrap_or(id),
+        projectile: id,
+        direct_type_id: state
+            .entities
+            .slot_of(id)
+            .and_then(|slot| match state.entities.body(slot).kind {
+                crate::entities::EntityKind::Mob { type_id } => Some(type_id),
+                _ => None,
+            })
+            .unwrap_or(0),
+        velocity: [velocity[0], velocity[2]],
+        punch: 0,
+        flame: false,
+    });
     intents.push(Intent {
         actor: id,
         seq,
@@ -524,14 +544,7 @@ pub(crate) fn damage(
             target,
             amount,
             kind,
-            source: (kind != DamageKind::Fall).then_some(DamageSource::Projectile {
-                owner: owner.unwrap_or(id),
-                projectile: id,
-                direct_type_id,
-                velocity: [velocity[0], velocity[2]],
-                punch: 0,
-                flame: false,
-            }),
+            source,
         },
         footprint: Footprint {
             entity_writes: vec![target],
@@ -546,6 +559,7 @@ pub(crate) fn run(
     specials: &[(EntityId, crate::hostile::Special)],
 ) {
     state.projectiles.after_hit.clear();
+    state.projectiles.fireball_names.clear();
     state.projectiles.channeling_hits.clear();
     state.projectiles.embedded_hits.clear();
     let start = std::time::Instant::now();

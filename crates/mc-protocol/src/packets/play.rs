@@ -10,7 +10,10 @@
 //! `impl Packet for ... { const ID }` site cites the corresponding
 //! vanilla `PacketType` constant name.
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::mem::size_of;
+use std::sync::Arc;
 
 use bytes::{Buf, BufMut};
 use mc_nbt::Tag;
@@ -271,28 +274,53 @@ pub const DATA_COMPONENT_CUSTOM_NAME_ID: i32 = mc_data::data_component_types_26_
 pub const DATA_COMPONENT_ITEM_MODEL_ID: i32 = mc_data::data_component_types_26_1_2::ITEM_MODEL;
 pub const DATA_COMPONENT_ENCHANTMENTS_ID: i32 = mc_data::data_component_types_26_1_2::ENCHANTMENTS;
 
+/// Presentation affects only the outgoing item_model component, never the stack.
+#[derive(Clone, Debug, Default)]
+pub enum ItemModelPolicy {
+    #[default]
+    Vanilla,
+    LoadedPack {
+        models: Arc<BTreeSet<Identifier>>,
+        allow_unlisted: bool,
+    },
+    /// A client with its own custom models declined this particular pack.
+    ExceptPack(Arc<BTreeSet<Identifier>>),
+    All,
+}
+
 thread_local! {
-    static VANILLA_ITEM_MODELS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // Standalone codec users have no viewer. Edge encodes one synchronous
+    // packet at a time, including equipment, metadata and nested stacks.
+    static ITEM_MODELS: RefCell<ItemModelPolicy> = const { RefCell::new(ItemModelPolicy::All) };
 }
 
-/// Encode with `f` for a client that cannot resolve non-vanilla item models (no
-/// Loader): item stacks then omit every `minecraft:item_model` outside the
-/// `minecraft` namespace and the client shows the carrier item. A vanilla client
-/// renders an unknown model id as the missing-model cube, never as the carrier.
-/// `hide = false` encodes normally.
-pub fn with_vanilla_item_models<R>(hide: bool, f: impl FnOnce() -> R) -> R {
-    let previous = VANILLA_ITEM_MODELS.replace(hide);
-    let result = f();
-    VANILLA_ITEM_MODELS.set(previous);
-    result
+impl ItemModelPolicy {
+    pub fn encode<P: Packet, B: BufMut>(self, packet: &P, body: &mut B) -> Result<(), CodecError> {
+        struct Restore(ItemModelPolicy);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                ITEM_MODELS.set(std::mem::take(&mut self.0));
+            }
+        }
+        let _restore = Restore(ITEM_MODELS.replace(self));
+        packet.encode(body)
+    }
 }
 
-/// The item model an encoded stack carries under the active policy.
-fn wire_item_model(stack: &ItemStack) -> Option<&mc_data::Identifier> {
-    stack
-        .item_model
-        .as_deref()
-        .filter(|model| !VANILLA_ITEM_MODELS.get() || model.namespace() == "minecraft")
+fn wire_item_model_allowed(name: &str) -> bool {
+    // Preserved NBT can also spell a minecraft identifier without the namespace.
+    if name.split_once(':').is_none_or(|(ns, _)| ns == "minecraft") {
+        return true;
+    }
+    ITEM_MODELS.with_borrow(|policy| match policy {
+        ItemModelPolicy::Vanilla => false,
+        ItemModelPolicy::LoadedPack {
+            models,
+            allow_unlisted,
+        } => *allow_unlisted || models.contains(name),
+        ItemModelPolicy::ExceptPack(models) => !models.contains(name),
+        ItemModelPolicy::All => true,
+    })
 }
 pub const DATA_COMPONENT_SUSPICIOUS_STEW_EFFECTS_ID: i32 =
     mc_data::data_component_types_26_1_2::SUSPICIOUS_STEW_EFFECTS;
@@ -663,9 +691,12 @@ impl ItemStackWireCodec for ItemStack {
         let added = copied.iter().filter(|(id, _)| *id >= 0).count() as i32;
         let removed = copied.len() as i32 - added;
         let overridden = |id| copied_components::contains(&copied, id);
+        let model = self.item_model.as_deref().filter(|model| {
+            !overridden(DATA_COMPONENT_ITEM_MODEL_ID) && wire_item_model_allowed(model.as_str())
+        });
         let component_count = i32::from(self.damage.is_some() && !overridden(3))
             + i32::from(self.custom_name.is_some() && !overridden(6))
-            + i32::from(wire_item_model(self).is_some() && !overridden(10))
+            + i32::from(model.is_some())
             + i32::from(!self.enchantments.is_empty() && !overridden(13))
             + i32::from(
                 !self.stew_effects.is_empty()
@@ -705,9 +736,7 @@ impl ItemStackWireCodec for ItemStack {
             buf.write_varint(DATA_COMPONENT_CUSTOM_NAME_ID);
             write_literal_text_component(buf, custom_name)?;
         }
-        if let Some(item_model) = wire_item_model(self)
-            && !overridden(10)
-        {
+        if let Some(item_model) = model {
             buf.write_varint(DATA_COMPONENT_ITEM_MODEL_ID);
             buf.write_identifier(item_model)?;
         }

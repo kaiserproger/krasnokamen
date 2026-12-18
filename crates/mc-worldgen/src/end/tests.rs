@@ -53,46 +53,38 @@ fn get(chunk: &Chunk, x: u8, y: i32, z: u8) -> BlockStateId {
         .expect("generated end column is in-bounds")
 }
 
+#[path = "relief_tests.rs"]
+mod relief;
+
 #[test]
 fn island_body_is_end_stone_with_void_at_edges() {
     let generator = EndGenerator::new(1234, end_registry());
-    // Origin chunk sits on the island: every column is solid end stone from
-    // the floor up to a surface, with only air or pillar blocks above.
-    // Pillar shafts start above the island surface, so rock and pillar
-    // blocks never mix in one row.
+    // The entire central chunk is a thick continuous slab, with void below
+    // and open sky above the natural podium terrace.
     let chunk = generator.generate(ChunkPos { x: 0, z: 0 });
-    let mut saw_rock = false;
     for x in 0..16u8 {
         for z in 0..16u8 {
-            let mut top_rock: Option<i32> = None;
+            let column = |y| get(&chunk, x, y, z);
+            let bottom = (0..END_HEIGHT)
+                .find(|&y| column(y) == generator.end_stone)
+                .unwrap();
+            let top = (0..END_HEIGHT)
+                .rfind(|&y| column(y) == generator.end_stone)
+                .unwrap();
+            assert!(
+                bottom > END_MIN_Y && top - bottom >= 26,
+                "({x}, {z}): {bottom}..{top}"
+            );
             for y in END_MIN_Y..END_MIN_Y + END_HEIGHT {
-                match get(&chunk, x, y, z) {
-                    BlockStateId(2) => {
-                        top_rock = Some(y);
-                        saw_rock = true;
-                    }
-                    BlockStateId(0) | BlockStateId(1) | BlockStateId(3) => {}
-                    other => panic!("unexpected end body block {other:?} at {y}"),
-                }
-            }
-            if let Some(top) = top_rock {
-                for y in END_MIN_Y..=top {
-                    assert_eq!(
-                        get(&chunk, x, y, z),
-                        BlockStateId(2),
-                        "island column ({x}, {z}) has a hole at {y}"
-                    );
-                }
-                for y in top + 1..END_MIN_Y + END_HEIGHT {
-                    assert!(
-                        get(&chunk, x, y, z) != BlockStateId(2),
-                        "end stone floats above surface at ({x}, {y}, {z})"
-                    );
-                }
+                let expected = if (bottom..=top).contains(&y) {
+                    generator.end_stone
+                } else {
+                    generator.air
+                };
+                assert_eq!(column(y), expected, "({x}, {y}, {z})");
             }
         }
     }
-    assert!(saw_rock, "origin island has no end stone");
     // The gap between the central island and outer islands stays void.
     let far = generator.generate(ChunkPos { x: 24, z: -24 });
     for x in 0..16u8 {
@@ -109,7 +101,8 @@ fn pillar_ring_stands_near_origin_with_bedrock_caps() {
     let generator = EndGenerator::new(1234, end_registry());
     let mut saw_obsidian = false;
     let mut column_tops = Vec::new();
-    // Ring radius 42 plus the 3-wide footprint fits inside ±3 chunks.
+    // All ten complete disks, including the largest diagonal shoulders.
+    let mut caps = Vec::new();
     for cx in -3..3 {
         for cz in -3..3 {
             let chunk = generator.generate(ChunkPos { x: cx, z: cz });
@@ -123,6 +116,7 @@ fn pillar_ring_stands_near_origin_with_bedrock_caps() {
                                 saw_obsidian = true;
                             }
                             BlockStateId(1) => {
+                                caps.push((cx * 16 + i32::from(x), y, cz * 16 + i32::from(z)));
                                 // Every bedrock block is a pillar cap, so the
                                 // block directly below it is shaft obsidian.
                                 assert_eq!(
@@ -137,30 +131,49 @@ fn pillar_ring_stands_near_origin_with_bedrock_caps() {
                     }
                     if let Some(top) = top_obsidian {
                         column_tops.push(top);
-                        // Each shaft is capped: bedrock directly above the top
-                        // obsidian row.
+                        let wx = cx * 16 + i32::from(x);
+                        let wz = cz * 16 + i32::from(z);
+                        let spike = generator
+                            .spikes
+                            .iter()
+                            .find(|s| {
+                                let dx = wx - s.x;
+                                let dz = wz - s.z;
+                                dx * dx + dz * dz <= s.radius * s.radius + 1
+                            })
+                            .expect("no extra shafts between fight pillars");
+                        assert_eq!(top + 1, spike.cap_y);
+                        let cap = if (wx, wz) == (spike.x, spike.z) {
+                            generator.bedrock
+                        } else {
+                            generator.air
+                        };
+                        assert_eq!(get(&chunk, x, top + 1, z), cap);
                         assert_eq!(
-                            get(&chunk, x, top + 1, z),
-                            BlockStateId(1),
-                            "pillar shaft uncapped at ({x}, {top}, {z})"
+                            get(&chunk, x, spikes::FOOTING_Y - 1, z),
+                            generator.end_stone
                         );
+                        assert_eq!(get(&chunk, x, 0, z), generator.air);
                     }
                 }
             }
         }
     }
     assert!(saw_obsidian, "no obsidian pillars near the origin");
-    assert!(
-        column_tops.len() >= END_PILLAR_COUNT,
-        "pillar ring under-populated: {} shaft columns",
-        column_tops.len()
-    );
+    caps.sort_by_key(|&(_, y, _)| y);
+    assert_eq!(caps.len(), 10);
+    for (i, &(x, y, z)) in caps.iter().enumerate() {
+        assert_eq!(y, 76 + 3 * i as i32);
+        assert!(spikes::CENTERS.contains(&(x, z)));
+    }
+    // Exact population of the ten round shafts (radii 2, 3, 4, 5).
+    assert_eq!(column_tops.len(), 3 * (21 + 37 + 57) + 89);
 }
 
 #[test]
 fn generation_is_deterministic_per_chunk() {
     let generator = EndGenerator::new(99, end_registry());
-    let pos = ChunkPos { x: 3, z: -7 };
+    let pos = ChunkPos { x: 2, z: -2 };
     let first = generator.generate(pos);
     // Interleave surrounding chunks and a second same-seed generator before
     // regenerating the target: shared-state contamination would show here.
@@ -176,7 +189,7 @@ fn generation_is_deterministic_per_chunk() {
     }
     let twin = EndGenerator::new(99, end_registry());
     twin.generate(ChunkPos { x: -40, z: 12 });
-    let second = generator.generate(pos);
+    let second = twin.generate(pos);
     for x in 0..16u8 {
         for z in 0..16u8 {
             for y in END_MIN_Y..END_MIN_Y + END_HEIGHT {
@@ -223,8 +236,8 @@ fn outer_end_has_land_and_void_without_filling_the_void_floor() {
     let mut void = 0;
     for x in (1024..2048).step_by(16) {
         for z in (1024..1536).step_by(16) {
-            let y = generator.surface_height(x, z);
-            if y >= 0 {
+            if let Some((bottom, top)) = generator.outer_column(x, z) {
+                assert!(bottom > END_MIN_Y && bottom < top);
                 land += 1;
             } else {
                 void += 1;
@@ -262,12 +275,20 @@ fn outer_end_city_ship_and_chorus_are_chunk_order_independent() {
     let mut entities = Vec::new();
     let mut chorus = 0;
     let mut treasures = 0;
-    for cx in (x - 96).div_euclid(16)..=(x + 96).div_euclid(16) {
-        for cz in (z - 96).div_euclid(16)..=(z + 96).div_euclid(16) {
+    let columns = (x - 96).div_euclid(16)..=(x + 96).div_euclid(16);
+    let rows = (z - 96).div_euclid(16)..=(z + 96).div_euclid(16);
+    for cx in columns {
+        let mut reverse: Vec<_> = rows
+            .clone()
+            .rev()
+            .map(|cz| generator.generate(ChunkPos { x: cx, z: cz }))
+            .collect();
+        for cz in rows.clone() {
             let pos = ChunkPos { x: cx, z: cz };
             let chunk = generator.generate(pos);
-            let again = generator.generate(pos);
+            let again = reverse.pop().unwrap();
             assert_eq!(chunk.generated_entities(), again.generated_entities());
+            assert_eq!(chunk.block_entities, again.block_entities);
             entities.extend(chunk.generated_entities());
             for chest in chunk.chests.values() {
                 assert!(chest.slots.iter().all(|slot| slot.count == 0));
@@ -300,10 +321,13 @@ fn outer_end_city_ship_and_chorus_are_chunk_order_independent() {
                         Some(generator.air),
                         "outer islands float above void"
                     );
-                    for by in 48..100 {
-                        chorus += usize::from(
-                            chunk.get_block(lx, by, lz) == Some(generator.outer.flower),
-                        );
+                    for by in 1..176 {
+                        let block = get(&chunk, lx, by, lz);
+                        assert_eq!(block, get(&again, lx, by, lz), "{pos:?} y={by}");
+                        if block == generator.outer.flower {
+                            chorus += 1;
+                            assert_eq!(get(&chunk, lx, by + 1, lz), generator.air);
+                        }
                     }
                 }
             }

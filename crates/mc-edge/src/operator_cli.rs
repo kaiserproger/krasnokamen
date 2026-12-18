@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 
 mod crash_census_output;
+mod plugin_check;
 
 #[derive(Debug, Parser)]
 #[command(name = "krasnokamen")]
@@ -28,6 +29,11 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Check the configured plugin deployment without opening a world.
+    Plugin {
+        #[command(subcommand)]
+        command: PluginCommand,
+    },
     /// Derive or validate the operator's vanilla content cache.
     Content {
         #[command(subcommand)]
@@ -52,6 +58,12 @@ pub enum Command {
         #[arg(long)]
         world_dir: PathBuf,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PluginCommand {
+    /// Run isolated guest configure and init; print JSON, without applying commands.
+    Check,
 }
 
 #[derive(Debug, Subcommand)]
@@ -249,7 +261,7 @@ pub struct CrashCensusPaths {
 /// configuration that does not exist falls back to defaults, and only for the
 /// commands that can run before an operator has created one.
 pub fn load_config(cli: &Cli) -> anyhow::Result<crate::config::EdgeConfig> {
-    match std::fs::read_to_string(&cli.config) {
+    let result = match std::fs::read_to_string(&cli.config) {
         Ok(text) => crate::server_properties::load(&text, &cli.config),
         Err(error)
             if error.kind() == std::io::ErrorKind::NotFound
@@ -263,6 +275,11 @@ pub fn load_config(cli: &Cli) -> anyhow::Result<crate::config::EdgeConfig> {
             Ok(crate::config::EdgeConfig::default())
         }
         Err(error) => Err(error.into()),
+    };
+    if matches!(cli.command, Some(Command::Plugin { .. })) {
+        result.map_err(|error| plugin_check::config_error(&cli.config, error))
+    } else {
+        result
     }
 }
 
@@ -281,6 +298,9 @@ pub async fn run_offline(cli: &Cli, cfg: &mut crate::config::EdgeConfig) -> anyh
         return Ok(false);
     };
     match command {
+        Command::Plugin {
+            command: PluginCommand::Check,
+        } => plugin_check::run(cfg).await?,
         Command::Content { command } => {
             let cache = match command {
                 ContentCommand::Import { cache, .. } | ContentCommand::Verify { cache } => cache,

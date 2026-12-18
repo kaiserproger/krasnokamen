@@ -1,6 +1,7 @@
 //! Tick output pump: outbox routing, publication and join waiting.
 
 use super::*;
+use crate::plan::support_order::{Support, flush_support};
 use mc_domain::EntityId;
 use std::collections::BTreeMap;
 
@@ -170,6 +171,7 @@ pub(super) fn spawn_pump(server: Arc<EdgeServer>) -> anyhow::Result<tokio::task:
     let pool = rayon::ThreadPoolBuilder::new()
         .thread_name(|i| format!("edge-fanout-{i}"))
         .build()?;
+    let motion_blocking = mc_world::wire::MotionBlocking::new(&server.wire.blocks, &server.tags)?;
     // Hide enclosed ores in encoded chunks per `[anti_xray]` (built from the
     // core's exact light/opacity oracle, shared by every viewer via the cache).
     let anti_xray = crate::anti_xray::AntiXray::new(
@@ -187,14 +189,11 @@ pub(super) fn spawn_pump(server: Arc<EdgeServer>) -> anyhow::Result<tokio::task:
         // the 32-tick broadcast window (1.6 s) and the pump would lag,
         // resync, and recompute forever without ever routing. The cache
         // makes re-plans O(1) per chunk; block changes evict their chunk.
-        let mut chunk_cache = crate::plan::ChunkPacketCache::with_anti_xray(anti_xray);
+        let mut chunk_cache = crate::plan::ChunkPacketCache::for_world(motion_blocking, anti_xray);
         // The outputs this pump drained but did not publish as planned: bounded
         // by exactly the broadcast's window, so a skipped base is bridged only
         // while the core could still have delivered it.
         let mut history = crate::plan::PublicationHistory::new(server.hub.broadcast_capacity());
-        // Latest routed global roster; seeds fresh viewers' player profiles
-        // so a first routed Roster never mass-removes tracked entities.
-        let mut latest_roster: Arc<[mc_core::dimensions::RosterPlayer]> = Arc::from(Vec::new());
         let coreperf = std::env::var_os("KRASNOKAMEN_COREPERF_REGIONS").is_some();
         let mut knockback_ticks = BTreeMap::new();
         // Routing view kept across ticks: refreshed only when a connection
@@ -227,13 +226,7 @@ pub(super) fn spawn_pump(server: Arc<EdgeServer>) -> anyhow::Result<tokio::task:
                 // Drain terminal reliable disconnects before closing, both
                 // for graceful shutdown and for an authoritative failure.
                 refresh_routing(&server, &mut connections, &mut connections_generation);
-                route_outbox(
-                    &server,
-                    &mut viewers,
-                    &mut connections,
-                    None,
-                    &mut latest_roster,
-                );
+                route_outbox(&server, &mut viewers, &mut connections, None);
                 if server.hub.shutdown_requested() {
                     tracing::info!(
                         connections = connections.len(),
@@ -254,13 +247,7 @@ pub(super) fn spawn_pump(server: Arc<EdgeServer>) -> anyhow::Result<tokio::task:
             #[cfg(test)]
             pump_gate(&server);
             let roster = refresh_routing(&server, &mut connections, &mut connections_generation);
-            route_outbox(
-                &server,
-                &mut viewers,
-                &mut connections,
-                Some(out.tick),
-                &mut latest_roster,
-            );
+            route_outbox(&server, &mut viewers, &mut connections, Some(out.tick));
             server.console_state.drained(out.tick);
             close_skipped_knockback(
                 &server,
@@ -294,6 +281,7 @@ pub(super) fn spawn_pump(server: Arc<EdgeServer>) -> anyhow::Result<tokio::task:
                 .dashboard
                 .record_pump_tick(crate::dashboard::PumpTick {
                     tick: out.tick,
+                    paused_for: out.times.paused_for,
                     core_us: out.times.total_us,
                     publish_us,
                     bytes_written: server.net_counters.bytes_written.load(Ordering::Relaxed),
@@ -356,12 +344,6 @@ pub(super) fn spawn_pump(server: Arc<EdgeServer>) -> anyhow::Result<tokio::task:
     }))
 }
 
-/// Drain `Core::try_drain_outbox` and route reliable changes FIRST (before
-/// the world publish). Each `PlayerChange` is mapped to framed reliable
-/// packets via `plan::plan_player_changes` (single-sourced with the world
-/// plan; includes `GameModeChanged`/cursor). A full reliable queue
-/// disconnects; changes for unknown/gone connections are dropped with the
-/// connection.
 pub(super) fn configured_viewer(
     server: &EdgeServer,
     connection: ConnectionId,
@@ -403,12 +385,13 @@ fn refresh_routing(
     roster
 }
 
+/// Drain reliable changes before the world publish. A full reliable queue
+/// disconnects; changes for gone connections are dropped with the connection.
 pub(super) fn route_outbox(
     server: &Arc<EdgeServer>,
     viewers: &mut HashMap<ConnectionId, crate::plan::ViewerState>,
     connections: &mut HashMap<ConnectionId, ConnectionHandles>,
     through_tick: Option<u64>,
-    latest_roster: &mut Arc<[mc_core::dimensions::RosterPlayer]>,
 ) {
     route_outbox_batches(
         server,
@@ -418,26 +401,40 @@ pub(super) fn route_outbox(
             || server.hub.try_drain_outbox(),
             |tick| server.hub.try_drain_outbox_through(tick),
         ),
-        latest_roster,
     );
 }
 
-/// Seed a freshly created viewer's player profiles from the latest routed
-/// roster. Pre-registration rosters are stashed and replayed through a
-/// throwaway viewer, so without this seeding a new viewer's
-/// `player_profiles` stays empty while publish already tracks entities; the
-/// next routed Roster then treats every tracked player as uuid-replaced and
-/// fans out one reliable `RemoveEntities` per player into the bounded queue
-/// (at 1000 players that alone overflows the 512-slot bound in one tick).
-/// Vanilla sends one roster packet per join and never per-player removals on
-/// roster changes.
-fn seed_player_profiles(
-    viewer: &mut crate::plan::ViewerState,
-    roster: &[mc_core::dimensions::RosterPlayer],
-) {
-    for player in roster {
-        viewer.player_profiles.insert(player.entity, player.uuid);
+/// Only this connection's own reliable stream establishes its player profiles.
+/// A locked arrival can see an unchanged global roster without ever receiving it.
+fn ensure_viewer(
+    server: &EdgeServer,
+    viewers: &mut HashMap<ConnectionId, crate::plan::ViewerState>,
+    id: ConnectionId,
+    handles: &ConnectionHandles,
+) -> bool {
+    let std::collections::hash_map::Entry::Vacant(slot) = viewers.entry(id) else {
+        return true;
+    };
+    // A connection registered before Joined adopts the core id in plan_joined.
+    let (entity, position, dimension) = server
+        .connections
+        .take_join(id)
+        .map(|join| (join.entity, join.position, join.dimension))
+        .unwrap_or((EntityId(id.0 as i32), [0.5, 64.0, 0.5], Default::default()));
+    let Ok(stashed) = server.connections.take_join_tail(id) else {
+        return false;
+    };
+    let mut viewer = configured_viewer(server, id, entity, position, dimension);
+    // LoginPlay and the initial position sync already went out on the socket.
+    if let Some(join) = stashed
+        .iter()
+        .position(|change| matches!(change, mc_core::boundary::PlayerChange::Joined { .. }))
+        && !route_changes(&stashed[join + 1..], &mut viewer, handles, server)
+    {
+        return false;
     }
+    slot.insert(viewer);
+    true
 }
 
 pub(super) fn route_outbox_batches(
@@ -445,35 +442,9 @@ pub(super) fn route_outbox_batches(
     viewers: &mut HashMap<ConnectionId, crate::plan::ViewerState>,
     connections: &mut HashMap<ConnectionId, ConnectionHandles>,
     batches: Vec<(ConnectionId, Vec<mc_core::boundary::PlayerChange>)>,
-    latest_roster: &mut Arc<[mc_core::dimensions::RosterPlayer]>,
 ) {
-    // Ensure every live connection has a viewer entry before planning.
-    // The entity id comes from the stashed `Joined` when available (the
-    // core allocates it; ids diverge from connection ids in ordinary
-    // operation). Otherwise fall back to spawn position [0.5,64,0.5] with
-    // the entity still unknown — `plan_player_changes` adopts it from the
-    // first `Joined` it plans.
-    for &id in connections.keys() {
-        if let std::collections::hash_map::Entry::Vacant(slot) = viewers.entry(id) {
-            let (entity, position, dimension) = server
-                .connections
-                .take_join(id)
-                .map(|joined| (joined.entity, joined.position, joined.dimension))
-                .unwrap_or((
-                    mc_domain::EntityId(id.0 as i32),
-                    [0.5, 64.0, 0.5],
-                    Default::default(),
-                ));
-            let viewer = slot.insert(configured_viewer(server, id, entity, position, dimension));
-            seed_player_profiles(viewer, latest_roster);
-        }
-    }
+    connections.retain(|&id, handles| ensure_viewer(server, viewers, id, handles));
     for (connection, changes) in batches {
-        for change in changes.iter() {
-            if let mc_core::boundary::PlayerChange::Roster { players, .. } = change {
-                *latest_roster = Arc::clone(players);
-            }
-        }
         if connection == mc_core::command_console::CONNECTION {
             crate::console::output(&server.console_state, &changes);
             continue;
@@ -526,22 +497,10 @@ pub(super) fn route_outbox_batches(
             else {
                 continue;
             };
-            slot.insert(handles);
-            let (entity, position, dimension) = server
-                .connections
-                .take_join(connection)
-                .map(|joined| (joined.entity, joined.position, joined.dimension))
-                .unwrap_or((
-                    mc_domain::EntityId(connection.0 as i32),
-                    [0.5, 64.0, 0.5],
-                    Default::default(),
-                ));
-            if let std::collections::hash_map::Entry::Vacant(slot) = viewers.entry(connection) {
-                let viewer = slot.insert(configured_viewer(
-                    server, connection, entity, position, dimension,
-                ));
-                seed_player_profiles(viewer, latest_roster);
+            if !ensure_viewer(server, viewers, connection, &handles) {
+                continue;
             }
+            slot.insert(handles);
         }
         let Some(handles) = connections.get(&connection) else {
             continue;
@@ -587,35 +546,163 @@ pub(super) fn route_changes(
     changes: &[mc_core::boundary::PlayerChange],
     viewer: &mut crate::plan::ViewerState,
     handles: &ConnectionHandles,
-    server: &Arc<EdgeServer>,
+    server: &EdgeServer,
 ) -> bool {
-    if changes.iter().any(|change| {
-        matches!(
-            change,
-            mc_core::boundary::PlayerChange::DimensionChanged { .. }
-        )
-    }) {
+    use mc_core::boundary::PlayerChange;
+    let mut first = 0;
+    let mut since_ack = 0;
+    for (at, change) in changes.iter().enumerate() {
+        let route = match change {
+            PlayerChange::BlockActionsAcked { .. }
+            | PlayerChange::PositionCorrected { .. }
+            | PlayerChange::Respawned { .. }
+            | PlayerChange::DimensionChanged { .. } => ChangeRoute::Reliable,
+            PlayerChange::Motion { entity, .. } if *entity == viewer.entity_id => {
+                ChangeRoute::Motion
+            }
+            _ => continue,
+        };
+        let opening_profile = !viewer.player_profiles.contains_key(&viewer.entity_id);
+        if !route_change_run(
+            &changes[first..at],
+            viewer,
+            handles,
+            server,
+            ChangeRoute::Reliable,
+        ) {
+            return false;
+        }
+        let route = match change {
+            PlayerChange::BlockActionsAcked { .. } => {
+                let support = Support::ack(viewer, &changes[since_ack..at]);
+                since_ack = at + 1;
+                support.map_or(route, ChangeRoute::AfterSupport)
+            }
+            PlayerChange::PositionCorrected { position, .. } => {
+                // Unlock restores a saved position before publishing the first
+                // authenticated roster. Treat that sync like initial Play.
+                let unlocking = opening_profile
+                    && changes.iter().any(|change| {
+                        matches!(change, PlayerChange::Roster { players, .. }
+                        if players.iter().any(|player| player.connection == viewer.connection))
+                    });
+                if !unlocking && let Some(support) = Support::position(viewer, *position) {
+                    ChangeRoute::AfterSupport(support)
+                } else {
+                    if !cancel_held_positions(viewer, handles, server) {
+                        return false;
+                    }
+                    route
+                }
+            }
+            PlayerChange::Respawned { .. } | PlayerChange::DimensionChanged { .. } => {
+                since_ack = at + 1;
+                if !cancel_held_positions(viewer, handles, server) {
+                    return false;
+                }
+                route
+            }
+            _ => route,
+        };
+        if !route_change_run(&changes[at..at + 1], viewer, handles, server, route) {
+            return false;
+        }
+        first = at + 1;
+    }
+    route_change_run(
+        &changes[first..],
+        viewer,
+        handles,
+        server,
+        ChangeRoute::Reliable,
+    )
+}
+
+enum ChangeRoute {
+    Reliable,
+    AfterSupport(Support),
+    Motion,
+}
+
+fn cancel_held_positions(
+    viewer: &mut crate::plan::ViewerState,
+    handles: &ConnectionHandles,
+    server: &EdgeServer,
+) -> bool {
+    let id = viewer.connection;
+    viewer
+        .support_order
+        .cancel_positions(&handles.world_tx)
+        .all(|motion| {
+            send_reliable_change(
+                Ok(Some(motion)),
+                handles,
+                server,
+                id,
+                "route-changes-reliable-full",
+            )
+        })
+}
+
+fn route_change_run(
+    changes: &[mc_core::boundary::PlayerChange],
+    viewer: &mut crate::plan::ViewerState,
+    handles: &ConnectionHandles,
+    server: &EdgeServer,
+    mut route: ChangeRoute,
+) -> bool {
+    let (packets, reset_level) = crate::plan::plan_routed_player_changes(changes, viewer);
+    if reset_level {
+        viewer.support_order.clear();
         handles.world_tx.reset();
     }
-    for planned in crate::plan::plan_routed_player_changes(changes, viewer) {
-        match handles.reliable_tx.try_send(planned.data) {
-            Ok(()) => {}
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                server
-                    .connections
-                    .close(viewer.connection, "route-changes-reliable-full");
-                server
-                    .net_counters
-                    .reliable_drops
-                    .fetch_add(1, Ordering::Relaxed);
-                return false;
-            }
-            // A receiver the writer already released is a session that is
-            // ending on its own: evict it, count nothing.
-            Err(mpsc::error::TrySendError::Closed(_)) => return false,
+    for planned in packets {
+        let frame = match std::mem::replace(&mut route, ChangeRoute::Reliable) {
+            ChangeRoute::Reliable => Ok(Some(planned.data)),
+            ChangeRoute::AfterSupport(support) => viewer
+                .support_order
+                .defer(planned.data, support)
+                .map(|()| None),
+            ChangeRoute::Motion => viewer
+                .support_order
+                .attach_motion(&handles.world_tx, planned.data),
+        };
+        if !send_reliable_change(
+            frame,
+            handles,
+            server,
+            viewer.connection,
+            "route-changes-reliable-full",
+        ) {
+            return false;
         }
     }
     true
+}
+
+fn send_reliable_change(
+    frame: Result<Option<bytes::Bytes>, ()>,
+    handles: &ConnectionHandles,
+    server: &EdgeServer,
+    id: ConnectionId,
+    full_cause: &'static str,
+) -> bool {
+    let reason = match frame {
+        Ok(None) => return true,
+        Ok(Some(frame)) => match handles.reliable_tx.try_send(frame) {
+            Ok(()) => return true,
+            Err(mpsc::error::TrySendError::Full(_)) => full_cause,
+            // The writer is already ending: evict it, count nothing.
+            Err(mpsc::error::TrySendError::Closed(_)) => return false,
+        },
+        Err(()) => "support-order-full",
+    };
+    server.connections.close(id, reason);
+    server
+        .net_counters
+        .reliable_drops
+        .fetch_add(1, Ordering::Relaxed);
+    false
 }
 
 /// Counts are cumulative across published ticks, not just the latest impulse
@@ -698,6 +785,11 @@ async fn publish_and_route_inner(
     history: Option<&crate::plan::PublicationHistory>,
 ) {
     viewers.retain(|id, _| connections.contains_key(id));
+    // Give a previously reconciled control the next free slot before another
+    // plan can spend it. Controls drained this tick first see its terrain plan.
+    for (id, viewer) in viewers.iter_mut() {
+        flush_support(viewer, &connections[id].world_tx, out, true);
+    }
     // Planning spends this credit (slots and bytes), but it is not exclusive:
     // an LOD tile (`lod.rs`) also takes world-queue slots, at any time from
     // this read until the send, which is the whole planning time of every
@@ -706,13 +798,9 @@ async fn publish_and_route_inner(
         let registry = server.connections.inner.lock();
         for (id, viewer) in viewers.iter_mut() {
             viewer.view_distance = registry.view_distances.get(id).copied();
-            if let Some(handles) = connections.get(id) {
-                viewer.chunk_batches = Arc::clone(&handles.chunk_batches);
-            }
-            (viewer.world_credit, viewer.world_bytes) =
-                connections.get(id).map_or((0, 0), |handles| {
-                    (handles.world_tx.capacity(), handles.world_tx.free_bytes())
-                });
+            let handles = &connections[id];
+            viewer.chunk_batches.clone_from(&handles.chunk_batches);
+            viewer.sample_world_credit(&handles.world_tx);
         }
     }
 
@@ -759,6 +847,14 @@ async fn publish_and_route_inner(
         viewers.remove(&victim);
     }
     route_planned_packets(server, viewers, connections, packets);
+    let trace_terrain =
+        tracing::enabled!(target: "mc_edge::server::terrain", tracing::Level::DEBUG);
+    for (id, viewer) in viewers.iter_mut() {
+        if trace_terrain {
+            viewer.trace_terrain(out);
+        }
+        flush_support(viewer, &connections[id].world_tx, out, false);
+    }
     flush_setup_world_fences(server, viewers, connections, out, view_distance);
     // Last: `/telemetry.jsonl` serves a tick only once its fanout is done.
     server.dashboard.record_fanout_tick(out.tick, recorders);
@@ -775,10 +871,11 @@ fn route_planned_packets(
 ) {
     use crate::fanout::Priority;
     let mut refused = std::collections::HashSet::new();
-    let mut packets = packets.into_iter();
-    while let Some(packet) = packets.next() {
+    let mut packets = packets.into_iter().enumerate();
+    while let Some((at, packet)) = packets.next() {
+        let reliable = matches!(packet.priority, Priority::Reliable | Priority::Impulse);
         let skip = !connections.contains_key(&packet.connection)
-            || (packet.priority != Priority::Reliable && refused.contains(&packet.connection));
+            || (!reliable && refused.contains(&packet.connection));
         if skip {
             // A skipped group still owns its following chunk/finished frames.
             // Do not enqueue them separately or charge unacknowledged debt.
@@ -789,6 +886,22 @@ fn route_planned_packets(
         }
         let handles = &connections[&packet.connection];
         let world_refused = match packet.priority {
+            Priority::Impulse => {
+                let frame = viewers[&packet.connection]
+                    .support_order
+                    .attach_motion(&handles.world_tx, packet.data);
+                if !send_reliable_change(
+                    frame,
+                    handles,
+                    server,
+                    packet.connection,
+                    "reliable-queue-full",
+                ) {
+                    connections.remove(&packet.connection);
+                    viewers.remove(&packet.connection);
+                }
+                false
+            }
             Priority::Reliable => {
                 match handles.reliable_tx.try_send(packet.data) {
                     Ok(()) => {}
@@ -816,18 +929,29 @@ fn route_planned_packets(
             Priority::ChunkBatch(chunks) => {
                 let mut frames = Vec::with_capacity(chunks + 2);
                 frames.push(packet.data);
-                frames.extend(packets.by_ref().take(chunks + 1).map(|packet| packet.data));
-                handles
+                frames.extend(
+                    packets
+                        .by_ref()
+                        .take(chunks + 1)
+                        .map(|(_, packet)| packet.data),
+                );
+                let accepted = handles
                     .world_tx
                     .try_send_chunk_batch(&frames, chunks, &handles.chunk_batches)
-                    .is_err()
+                    .is_ok();
+                tracing::debug!(target: "mc_edge::server::terrain", connection = packet.connection.0,
+                    chunks, accepted, "terrain batch admission");
+                if accepted && let Some(viewer) = viewers.get_mut(&packet.connection) {
+                    viewer.chunk_batch_queued();
+                }
+                !accepted
             }
             Priority::BestEffort => handles.world_tx.try_send(packet.data).is_err(),
         };
         if world_refused {
             refused.insert(packet.connection);
             if let Some(viewer) = viewers.get_mut(&packet.connection) {
-                viewer.world_frame_unsent();
+                viewer.world_frame_unsent(at);
             }
         }
     }
@@ -1059,18 +1183,7 @@ fn join_landed(
     );
 }
 
-/// Newest tick output available without blocking (for the join burst).
-pub(super) fn latest_output(server: &Arc<EdgeServer>) -> TickOutput {
-    let mut rx = server.hub.subscribe();
-    // A fresh broadcast subscriber only sees outputs published after
-    // subscribing; the join lands on the next tick, so fall back to an
-    // empty output and let the burst carry position data.
-    match rx.try_recv() {
-        Ok(out) => out,
-        Err(_) => empty_output(),
-    }
-}
-
+#[cfg(test)]
 pub(super) fn empty_output() -> TickOutput {
     TickOutput {
         tick: 0,
@@ -1102,14 +1215,14 @@ mod coreperf_visibility_tests {
 }
 
 #[cfg(test)]
-mod roster_seed_tests {
+pub(super) mod roster_seed_tests {
     use super::*;
     use mc_core::boundary::PlayerChange;
     use mc_core::dimensions::RosterPlayer;
     use mc_protocol::frame::{Compression, try_decode_frame};
     use mc_protocol::packets::play::RemoveEntities;
 
-    pub(super) fn test_server(root: &std::path::Path) -> Arc<EdgeServer> {
+    pub(in crate::server) fn test_server(root: &std::path::Path) -> Arc<EdgeServer> {
         let mut config = mc_core::CoreConfig::new(root.join("world"), 42);
         config.vanilla_data_dir =
             Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"));
@@ -1149,14 +1262,133 @@ mod roster_seed_tests {
         reliable_rx
     }
 
-    /// A viewer created after other connections already routed the global
-    /// roster must be seeded with those profiles. Publish can track entities
-    /// for it before any Roster is routed to it; the next routed Roster must
-    /// then NOT fan out one reliable RemoveEntities per tracked player (that
-    /// burst alone overflows the 512-slot queue at 1000 players).
-    /// Regression: without the seeding hunks this emits 600 RemoveEntities.
     #[tokio::test]
-    async fn fresh_viewer_seeded_from_latest_roster_does_not_mass_remove_tracked_entities() {
+    async fn an_earlier_players_roster_cannot_satisfy_a_late_join() {
+        use mc_core::boundary::{EntityAppearance, EntityView};
+        use mc_protocol::packets::play::{AddEntity, ClientboundSetEntityData, PlayerInfoUpdate};
+
+        let root = tempfile::tempdir().unwrap();
+        let server = test_server(root.path());
+        let a = server.connections.joining_id();
+        let _early = register(&server, a, 8);
+        let b = server.connections.joining_id();
+        let mut connections = server.connections.snapshot().into_iter().collect();
+        let mut viewers = HashMap::new();
+        let player = RosterPlayer {
+            connection: a,
+            entity: EntityId(31),
+            uuid: uuid::Uuid::from_u128(51),
+            name: "Early".into(),
+            game_mode: 0,
+        };
+        let roster = PlayerChange::Roster {
+            players: Arc::from([player.clone()]),
+            removed: Arc::from([]),
+        };
+        let joined = PlayerChange::Joined {
+            entity: EntityId(42),
+            dimension: Default::default(),
+            position: [8.0, 64.0, 8.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            game_mode: 0,
+            selected_slot: 0,
+        };
+        // A locked join does not change the public roster. Only A has seen it.
+        route_outbox_batches(
+            &server,
+            &mut viewers,
+            &mut connections,
+            vec![(a, vec![roster]), (b, vec![joined])],
+        );
+        let mut late = register(&server, b, 8);
+        connections.insert(b, server.connections.get(b).unwrap());
+        route_outbox_batches(&server, &mut viewers, &mut connections, vec![]);
+        let mut out = empty_output();
+        let snapshot = Arc::get_mut(&mut out.snapshot).unwrap();
+        snapshot.player_roster = Arc::from([player.clone()]);
+        snapshot.entities = vec![EntityView {
+            id: player.entity,
+            uuid: player.uuid,
+            type_id: mc_data::entity_types::entity_type_contract_26_1_2_by_name("minecraft:player")
+                .unwrap()
+                .protocol_id,
+            position: [9.0, 64.0, 8.0],
+            velocity: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            on_ground: true,
+            faction: 0,
+            appearance: Arc::new(EntityAppearance {
+                health: 20.0,
+                ..Default::default()
+            }),
+        }]
+        .into();
+        let cache = crate::plan::ChunkPacketCache::new();
+        let viewer = viewers.get_mut(&b).unwrap();
+        viewer.loaded_chunks.insert((0, 0), 0);
+        assert!(late.is_empty());
+        for _ in 0..2 {
+            let frames = crate::plan::plan_viewer(&out, viewer, 1, &cache);
+            assert!(
+                frames
+                    .iter()
+                    .all(|p| p.id != AddEntity::ID && p.id != ClientboundSetEntityData::ID)
+            );
+        }
+
+        let newcomer = RosterPlayer {
+            connection: b,
+            entity: viewer.entity_id,
+            uuid: uuid::Uuid::from_u128(52),
+            name: "Late".into(),
+            game_mode: 0,
+        };
+        let players: Arc<[_]> = Arc::from([player.clone(), newcomer]);
+        Arc::get_mut(&mut out.snapshot).unwrap().player_roster = Arc::clone(&players);
+        let unlocked = PlayerChange::Roster {
+            players,
+            removed: Arc::from([]),
+        };
+        route_outbox_batches(
+            &server,
+            &mut viewers,
+            &mut connections,
+            vec![(b, vec![unlocked])],
+        );
+        let mut listed = false;
+        while let Ok(bytes) = late.try_recv() {
+            let mut wire = bytes::BytesMut::from(bytes.as_ref());
+            let frame = try_decode_frame(&mut wire, Compression::Threshold(256))
+                .unwrap()
+                .unwrap();
+            if frame.id == PlayerInfoUpdate::ID {
+                let entry = PlayerInfoUpdate::decode(&mut &frame.body[..]).unwrap();
+                listed = entry
+                    .entries
+                    .iter()
+                    .any(|p| p.profile_id == player.uuid && p.listed);
+            }
+        }
+        assert!(listed);
+        let viewer = viewers.get_mut(&b).unwrap();
+        let frames = crate::plan::plan_viewer(&out, viewer, 1, &cache);
+        assert_eq!(frames.iter().filter(|p| p.id == AddEntity::ID).count(), 1);
+        let spawn = frames.iter().position(|p| p.id == AddEntity::ID).unwrap();
+        let data = frames
+            .iter()
+            .position(|p| p.id == ClientboundSetEntityData::ID)
+            .unwrap();
+        assert!(spawn < data && !frames[spawn].reliable && !frames[data].reliable);
+        server.hub.shutdown();
+    }
+
+    /// Replaying a full roster must not cost one reliable removal per player
+    /// when the same profiles are subsequently routed live.
+    #[tokio::test]
+    async fn replayed_roster_does_not_mass_remove_tracked_entities() {
         let root = tempfile::tempdir().unwrap();
         let server = test_server(root.path());
         let a = server.connections.joining_id();
@@ -1177,23 +1409,29 @@ mod roster_seed_tests {
             removed: Arc::from([]),
         };
 
-        let mut latest_roster: Arc<[RosterPlayer]> = Arc::from(Vec::new());
         let mut connections: HashMap<ConnectionId, ConnectionHandles> =
             server.connections.snapshot().into_iter().collect();
         let mut viewers: HashMap<ConnectionId, crate::plan::ViewerState> = HashMap::new();
-        // Tick 1: connection A routes the roster; latest_roster now has 600 players.
+        let b = server.connections.joining_id();
+        let joined = PlayerChange::Joined {
+            entity: EntityId(601),
+            dimension: Default::default(),
+            position: [8.0, 64.0, 8.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            game_mode: 0,
+            selected_slot: 0,
+        };
         route_outbox_batches(
             &server,
             &mut viewers,
             &mut connections,
-            vec![(a, vec![roster_change()])],
-            &mut latest_roster,
+            vec![
+                (a, vec![roster_change()]),
+                (b, vec![joined, roster_change()]),
+            ],
         );
-        assert_eq!(latest_roster.len(), 600);
-        // Connection B registers only now (pre-registration rosters were stashed
-        // and replayed through the throwaway join-replay viewer, as in the
-        // xp-1000 failure), so its pump viewer is created after the roster.
-        let b = server.connections.joining_id();
+        assert_eq!(viewers[&a].player_profiles.len(), 600);
         let mut b_rx = register(&server, b, 8);
         connections.extend(
             server
@@ -1202,17 +1440,15 @@ mod roster_seed_tests {
                 .into_iter()
                 .filter(|(id, _)| *id == b),
         );
-        // Tick 2: no batches; B's viewer is created by the ensure loop and must
-        // be seeded from latest_roster.
-        route_outbox_batches(
-            &server,
-            &mut viewers,
-            &mut connections,
-            vec![],
-            &mut latest_roster,
-        );
-        // Publish tracked 600 entities for B before any roster reached it.
+        route_outbox_batches(&server, &mut viewers, &mut connections, vec![]);
         let viewer_b = viewers.get_mut(&b).expect("viewer B created");
+        assert_eq!(viewer_b.player_profiles.len(), 600);
+        let mut replay = bytes::BytesMut::from(b_rx.try_recv().unwrap().as_ref());
+        let frame = try_decode_frame(&mut replay, Compression::Threshold(256))
+            .unwrap()
+            .unwrap();
+        assert_eq!(frame.id, mc_protocol::packets::play::PlayerInfoUpdate::ID);
+        assert!(replay.is_empty() && b_rx.is_empty());
         for i in 1..=600i32 {
             viewer_b
                 .tracked_entities
@@ -1224,7 +1460,6 @@ mod roster_seed_tests {
             &mut viewers,
             &mut connections,
             vec![(b, vec![roster_change()])],
-            &mut latest_roster,
         );
         assert!(viewers.contains_key(&b), "B must survive routing");
         let mut remove_entities = 0usize;
@@ -1253,6 +1488,10 @@ mod roster_seed_tests {
 #[cfg(test)]
 #[path = "pump_delivery_tests.rs"]
 mod delivery_tests;
+
+#[cfg(test)]
+#[path = "pump_support_order_tests.rs"]
+mod support_order_tests;
 
 #[cfg(test)]
 mod lag_tests {

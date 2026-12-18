@@ -1,10 +1,102 @@
 //! Vanilla death components and server-side team broadcast visibility.
 use crate::boundary::PlayerChange;
 use crate::intent::DamageSource;
+use crate::projectiles::FireballName;
 use crate::tick::TickState;
-use mc_domain::EntityId;
+use mc_command_feedback::translated;
+use mc_data::Name;
+use mc_domain::{EntityId, Hand};
 use mc_nbt::{ListTag, Tag};
 use mc_survival::DamageKind;
+
+impl TickState {
+    /// Java's damage source holds entity references. Here flight discards the
+    /// projectile before merge, and a resolved owner can disappear too.
+    pub(crate) fn retain_fireball_names(&mut self, projectile: EntityId, owner: Option<EntityId>) {
+        let source = owner.unwrap_or(projectile);
+        let name = if let Some(player) = self.connections.name_of(source) {
+            FireballName::Custom(Name::plain(player))
+        } else if let Some(slot) = self.entities.slot_of(source)
+            && let Some(name) = &self.entities.row(slot).appearance.custom_name
+        {
+            FireballName::Custom(name.clone())
+        } else if let Some(kind) =
+            owner.and_then(|id| crate::command_execution::entity_type_name(self, id))
+        {
+            FireballName::EntityType(kind)
+        } else {
+            // An unnamed direct entity already has its type in DamageSource.
+            return;
+        };
+        let item = owner.and_then(|id| named_main_hand(self, id));
+        self.projectiles
+            .fireball_names
+            .insert(projectile, (name, item));
+    }
+}
+
+fn named_main_hand(state: &TickState, attacker: EntityId) -> Option<Name> {
+    let stack = if let Some(player) = state.players.get(&attacker) {
+        &player.inventory.slots[player.held_slot(Hand::Main)]
+    } else {
+        let slot = state.entities.slot_of_any(attacker)?;
+        let held = state.entities.row(slot).appearance.equipment[0].as_ref()?;
+        crate::statistics::living_type(state, attacker)?;
+        held
+    };
+    if stack.is_empty() {
+        return None;
+    }
+    stack.custom_name_value()
+}
+
+/// `with` is a homogeneous compound list, even for literal or list-valued names.
+fn name_component(name: &Name) -> Tag {
+    match name.to_nbt() {
+        literal @ Tag::String(_) => Tag::Compound(vec![("text".into(), literal)]),
+        list @ Tag::List(_) => Tag::Compound(vec![
+            ("text".into(), Tag::String(String::new())),
+            ("extra".into(), list),
+        ]),
+        component => component,
+    }
+}
+
+fn type_component(kind: &str) -> Tag {
+    translated(format!("entity.{}", kind.replace(':', ".")), Vec::new())
+}
+
+fn source_component(name: &FireballName) -> Tag {
+    match name {
+        FireballName::Custom(name) => name_component(name),
+        FireballName::EntityType(kind) => type_component(kind),
+    }
+}
+
+fn attributed(message_id: &str, victim: Tag, attacker: Tag, item: Option<&Name>) -> Tag {
+    let Some(item) = item else {
+        return translated(format!("death.attack.{message_id}"), vec![victim, attacker]);
+    };
+    let label = Tag::Compound(vec![
+        ("text".into(), Tag::String(String::new())),
+        ("italic".into(), Tag::Byte(1)),
+        (
+            "extra".into(),
+            Tag::List(ListTag {
+                element_type: mc_nbt::tag_type::COMPOUND,
+                elements: vec![name_component(item)],
+            }),
+        ),
+    ]);
+    translated(
+        format!("death.attack.{message_id}.item"),
+        vec![
+            victim,
+            attacker,
+            translated("chat.square_brackets", vec![label]),
+        ],
+    )
+}
 
 pub(super) fn component(
     state: &TickState,
@@ -12,17 +104,42 @@ pub(super) fn component(
     kind: DamageKind,
     source: Option<DamageSource>,
 ) -> Tag {
-    // `special_mobs::damage` submits mob attacks as a projectile the mob owns
-    // itself, which `statistics::attacker` treats as no attacker. The death
-    // message still names that mob; without it "death.attack.mob" reaches the
-    // client with one argument for a two-argument template and the client
-    // drops the session.
-    let attacker = crate::statistics::attacker(source).or(match source {
-        Some(DamageSource::Projectile {
-            projectile, owner, ..
-        }) if projectile == owner => Some(owner),
-        _ => None,
-    });
+    let victim_name = crate::command_execution::entity_name(state, victim);
+    if let Some(DamageSource::Projectile {
+        projectile,
+        owner,
+        direct_type_id,
+        ..
+    }) = source
+        && kind == DamageKind::Fireball
+        && let Some(direct @ ("minecraft:fireball" | "minecraft:small_fireball")) =
+            state.registry.entity_type_name(direct_type_id)
+    {
+        let names = state.projectiles.fireball_names.get(&projectile);
+        if owner == projectile {
+            // DamageSources.fireball(null owner) uses unattributed_fireball:
+            // onFire still receives the direct entity, not recent kill credit.
+            let display = names.map_or_else(
+                || type_component(direct),
+                |(name, _)| source_component(name),
+            );
+            return translated("death.attack.onFire", vec![victim_name, display]);
+        }
+        if let Some((name, item)) = names {
+            return attributed(
+                "fireball",
+                victim_name,
+                source_component(name),
+                item.as_ref(),
+            );
+        }
+    }
+    // `special_mobs::damage` uses a projectile that owns itself. Its mob
+    // template still needs the second argument even without statistical credit.
+    let attacker = match source {
+        Some(DamageSource::Projectile { owner, .. }) => Some(owner),
+        _ => crate::statistics::attacker(source),
+    };
     let type_name = crate::intent::hit_type_name(
         kind,
         source,
@@ -40,6 +157,7 @@ pub(super) fn component(
         "on_fire" => "onFire",
         "hot_floor" => "hotFloor",
         "sweet_berry_bush" => "sweetBerryBush",
+        "ender_pearl" => "fall",
         "falling_anvil" => "anvil",
         "falling_stalactite" => "fallingStalactite",
         "lightning_bolt" => "lightningBolt",
@@ -51,47 +169,30 @@ pub(super) fn component(
         "mob_attack" => "mob",
         name => name,
     };
-    let mut arguments = vec![crate::command_execution::entity_name(state, victim)];
-    let mut key = format!("death.attack.{message_id}");
     if let Some(attacker) = attacker {
-        arguments.push(crate::command_execution::entity_name(state, attacker));
-        let weapon = state
-            .players
-            .get(&attacker)
-            .map(|player| &player.inventory.slots[usize::from(player.inventory.selected.min(8))])
-            .or_else(|| {
-                state
-                    .entities
-                    .slot_of_any(attacker)
-                    .and_then(|slot| state.entities.row(slot).appearance.equipment[0].as_ref())
-            });
-        if let Some(name) = weapon
-            .filter(|stack| !stack.is_empty())
-            .and_then(|stack| stack.custom_name.as_deref())
-        {
-            key.push_str(".item");
-            arguments.push(crate::scoreboard::component(name));
-        }
-    } else if let Some(attacker) = state
+        return attributed(
+            message_id,
+            victim_name,
+            crate::command_execution::entity_name(state, attacker),
+            named_main_hand(state, attacker).as_ref(),
+        );
+    }
+    if let Some(attacker) = state
         .entities
         .slot_of_any(victim)
         .and_then(|slot| state.entities.row(slot).loot.player_credit.as_ref())
         .filter(|credit| state.tick.saturating_sub(credit.tick) < 100)
         .map(|credit| EntityId(credit.id))
     {
-        key.push_str(".player");
-        arguments.push(crate::command_execution::entity_name(state, attacker));
+        return translated(
+            format!("death.attack.{message_id}.player"),
+            vec![
+                victim_name,
+                crate::command_execution::entity_name(state, attacker),
+            ],
+        );
     }
-    Tag::Compound(vec![
-        ("translate".into(), Tag::String(key)),
-        (
-            "with".into(),
-            Tag::List(ListTag {
-                element_type: mc_nbt::tag_type::COMPOUND,
-                elements: arguments,
-            }),
-        ),
-    ])
+    translated(format!("death.attack.{message_id}"), vec![victim_name])
 }
 
 pub(super) fn broadcast(state: &mut TickState, victim: EntityId, content: Tag) {

@@ -165,11 +165,9 @@ impl ConnectionRegistry {
         id
     }
 
-    /// Register a connection's queue handles and take the reliable changes the
-    /// pump stashed before registration, in one critical section with
-    /// [`handles_or_stash`][Self::handles_or_stash]: every drained change is
-    /// either returned here for replay or routed by the pump through the
-    /// registered handles, never stranded in between.
+    /// Publish a connection's queue handles in one critical section with
+    /// [`handles_or_stash`][Self::handles_or_stash]. This seals the stash:
+    /// the pump replays it on its own viewer before routing any newer changes.
     /// The count supplier runs inside the same critical section, so the pump
     /// cannot observe handles without their immutable publication baseline.
     pub fn register(
@@ -177,7 +175,7 @@ impl ConnectionRegistry {
         id: ConnectionId,
         mut handles: ConnectionHandles,
         published_knockback_count: impl FnOnce() -> u64,
-    ) -> anyhow::Result<Vec<mc_core::boundary::PlayerChange>> {
+    ) -> anyhow::Result<()> {
         let mut inner = self.inner.lock();
         anyhow::ensure!(
             inner.joining.remove(&id),
@@ -186,6 +184,19 @@ impl ConnectionRegistry {
         handles.knockback_baseline = published_knockback_count();
         inner.handles.insert(id, handles);
         inner.routing_generation += 1;
+        Ok(())
+    }
+
+    /// The pump takes this once when it first observes the registered handles.
+    pub(super) fn take_join_tail(
+        &self,
+        id: ConnectionId,
+    ) -> anyhow::Result<Vec<mc_core::boundary::PlayerChange>> {
+        let mut inner = self.inner.lock();
+        anyhow::ensure!(
+            inner.handles.contains_key(&id),
+            "connection closed before join replay"
+        );
         Ok(inner.pending_reliable.remove(&id).unwrap_or_default())
     }
 
@@ -267,10 +278,9 @@ impl ConnectionRegistry {
 
     /// Pump side of the join race: the handles of a registered connection,
     /// or else stash the drained `changes` for replay at
-    /// [`register`][Self::register], atomically with the handle check. Their
-    /// `Joined` is published for [`wait_join`][Self::wait_join] only after
-    /// that, and the connection registers only after its join wait, so the
-    /// stash is always in place before registration takes it.
+    /// first publication, atomically with the handle check. Their `Joined`
+    /// is published for [`wait_join`][Self::wait_join] only after that, so
+    /// the stash is in place before the connection can register.
     pub fn handles_or_stash(
         &self,
         id: ConnectionId,
@@ -283,12 +293,14 @@ impl ConnectionRegistry {
                 yaw,
                 pitch,
                 game_mode,
+                selected_slot,
                 dimension,
             } => Some(JoinedSpawn {
                 entity: *entity,
                 position: *position,
                 rotation: [*yaw, *pitch],
                 game_mode: *game_mode,
+                selected_slot: *selected_slot,
                 dimension: *dimension,
             }),
             _ => None,

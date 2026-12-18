@@ -8,6 +8,7 @@ use mc_data::Identifier;
 use mc_physics::mth;
 use mc_world::{Block, BlockPos, BlockRegistry, BlockStateId};
 
+pub mod dripstone;
 mod torch;
 
 /// Horizontal directions in vanilla `Direction.from2DDataValue` order.
@@ -199,7 +200,7 @@ pub fn place(
     // adjacent-target click (bucket handling owns source collection).
     let liquid = blocks
         .by_id(BlockStateId(clicked_state))
-        .is_some_and(|state| matches!(state.block.id.path(), "water" | "lava"));
+        .is_some_and(|state| matches!(state.block.id.path(), "water" | "lava" | "bubble_column"));
     let target = if (reads.replaceable)(clicked_state) && !liquid {
         click.clicked
     } else {
@@ -243,6 +244,9 @@ pub fn place(
     };
     let path = block.id.path();
     let mut props = blocks.by_id(block.default)?.properties.clone();
+    if id.as_str() == mc_data::blocks::POINTED_DRIPSTONE {
+        dripstone::placement(blocks, target, click, reads.block_at, &mut props)?;
+    }
     if matches!(
         path,
         "rail" | "powered_rail" | "detector_rail" | "activator_rail"
@@ -438,16 +442,14 @@ pub fn place(
         let segment = ((yaw + 180.0) * 16.0 / 360.0 + 0.5).floor() as i64;
         set(&mut props, "rotation", &segment.rem_euclid(16).to_string());
     }
+    let water_here = |id| id == reads.water_source || holds_water(blocks, id);
+    if matches!(path, "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass") && !water_here(current)
+    {
+        return None;
+    }
     if has("waterlogged") {
-        set(
-            &mut props,
-            "waterlogged",
-            if current == reads.water_source {
-                "true"
-            } else {
-                "false"
-            },
-        );
+        let wet = if water_here(current) { "true" } else { "false" };
+        set(&mut props, "waterlogged", wet);
     }
     if path.ends_with("_door") {
         set(
@@ -548,11 +550,13 @@ pub fn place(
         None
     };
     if let Some(pos) = second {
-        if !(reads.block_at)(pos).is_some_and(|state| (reads.replaceable)(state)) {
+        let other = (reads.block_at)(pos)?;
+        if !(reads.replaceable)(other) || (path == "tall_seagrass" && !water_here(other)) {
             return None;
         }
-        if path.ends_with("_door") {
-            set(&mut props, "waterlogged", "false");
+        if has("waterlogged") {
+            let wet = if water_here(other) { "true" } else { "false" };
+            set(&mut props, "waterlogged", wet);
         }
         cells.push((pos, blocks.by_name_and_props(&block.id, &props)?.0));
     }
@@ -717,6 +721,9 @@ pub fn support(
             z: pos.z + step[2],
         }
     };
+    if let Some(tip) = dripstone::direction(state) {
+        return Some(at(tip.opposite()));
+    }
     if path.ends_with("_wall_hanging_sign") {
         return Some(at(face(prop("facing")?)?.clockwise()));
     }
@@ -744,6 +751,7 @@ pub fn support(
         return None;
     }
     let floor = path.ends_with("_door")
+        || matches!(path, "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass")
         || torch::is_standing(path)
         || matches!(path, "snow" | "redstone_wire" | "repeater" | "comparator")
         || [
@@ -768,17 +776,19 @@ fn step(pos: BlockPos, face: Face) -> BlockPos {
     }
 }
 
-/// A waterlogged block leaves its source behind when broken.
+/// Waterlogged blocks, aquatic plants and bubbles each retain one source.
+fn holds_water(blocks: &BlockRegistry, state: u32) -> bool {
+    blocks.by_id(BlockStateId(state)).is_some_and(|state| {
+        state.has_fluid() && !matches!(state.block.id.path(), "water" | "lava")
+    })
+}
+
 pub fn break_state(blocks: &BlockRegistry, state: u32, air: u32, water: u32) -> u32 {
-    blocks
-        .by_id(BlockStateId(state))
-        .filter(|state| {
-            state
-                .properties
-                .iter()
-                .any(|(key, value)| key == "waterlogged" && value == "true")
-        })
-        .map_or(air, |_| water)
+    if holds_water(blocks, state) {
+        water
+    } else {
+        air
+    }
 }
 
 /// Pair identity includes complementary parts and reciprocal coordinates;
@@ -925,6 +935,32 @@ pub fn supported(
     let Some(block) = blocks.by_id(BlockStateId(id)) else {
         return false;
     };
+    if let Some(tip) = blocks
+        .by_id(BlockStateId(state))
+        .and_then(dripstone::direction)
+    {
+        return dripstone::supported_by(block, tip);
+    }
+    if matches!(block.block.id.path(), "kelp" | "kelp_plant")
+        && blocks
+            .by_id(BlockStateId(state))
+            .is_some_and(|entry| matches!(entry.block.id.path(), "kelp" | "kelp_plant"))
+    {
+        return true;
+    }
+    // CarpetBlock.canSurvive needs a non-air block, not a sturdy top face.
+    // This also applies when a path or slab replaces an existing support.
+    if at.y < pos.y
+        && blocks.by_id(BlockStateId(state)).is_some_and(|placed| {
+            tags.contains_raw_id(
+                mc_data::tags::BLOCK_REGISTRY,
+                "minecraft:wool_carpets",
+                placed.block.raw_id,
+            )
+        })
+    {
+        return !matches!(block.block.id.path(), "air" | "cave_air" | "void_air");
+    }
     if at.y < pos.y
         && block.block.id.path() == "hopper"
         && blocks

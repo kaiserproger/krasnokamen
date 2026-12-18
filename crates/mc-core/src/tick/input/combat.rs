@@ -6,11 +6,17 @@ use crate::boundary::ChangeSet;
 use crate::entities::{EntityKind, EntitySlot};
 use crate::intent::{Footprint, Intent, IntentKind};
 use crate::tick::{TickState, apply_player_effects, within_entity_reach};
-use mc_domain::{ConnectionId, EntityId};
+use mc_domain::{ConnectionId, EntityId, Hand};
 
-pub(in crate::tick) fn punch(
+pub(in crate::tick) enum SwingInput {
+    Punch,
+    Legacy(Hand),
+}
+
+pub(in crate::tick) fn swing(
     state: &mut TickState,
     connection: ConnectionId,
+    input: SwingInput,
     changes: &mut ChangeSet,
 ) {
     use crate::effects::EffectId::{ConduitPower, Haste, MiningFatigue};
@@ -23,15 +29,21 @@ pub(in crate::tick) fn punch(
     if player.spectator() || player.vitals.is_dead() {
         return;
     }
-    state.last_swing.insert(entity, state.tick);
+    let hand = match input {
+        SwingInput::Punch => {
+            state.last_swing.insert(entity, state.tick);
+            Hand::Main
+        }
+        SwingInput::Legacy(hand) => hand,
+    };
     if player
-        .punch_animation
+        .predicted_swing
         .is_some_and(|(started, restart)| state.tick > started && state.tick < restart)
     {
         return;
     }
 
-    let stack = &player.inventory.slots[usize::from(player.inventory.selected.min(8))];
+    let stack = &player.inventory.slots[player.held_slot(hand)];
     let rules = state.registry.item_rules();
     let default = rules
         .facts
@@ -53,11 +65,12 @@ pub(in crate::tick) fn punch(
         duration_ticks.saturating_add((fatigue as i32).saturating_mul(2))
     };
     let restart_delay = u64::try_from(modified / 2 + 1).unwrap_or(0);
-    player.punch_animation = Some((state.tick, state.tick.saturating_add(restart_delay)));
+    player.predicted_swing = Some((state.tick, state.tick.saturating_add(restart_delay)));
     changes
         .entity_events
-        .push(crate::boundary::EntityEvent::Punch {
+        .push(crate::boundary::EntityEvent::PredictedSwing {
             entity,
+            hand,
             animation,
             duration_ticks,
         });
@@ -224,14 +237,9 @@ pub(in crate::tick) fn attack(
     if state.players[&entity].known_horizontal_movement_squared >= 0.25_f64.powi(2) {
         hit.sweep_damage = None;
     }
-    // Weapon wear + attack exhaustion apply with the swing.
-    let player = state
-        .players
-        .get_mut(&entity)
-        .expect("prepared melee player");
-    if !player.creative() && hit.weapon_wear > 0 {
-        player.vitals.add_exhaustion(mc_survival::ATTACK_EXHAUSTION);
-    }
+    // Weapon wear applies with the swing. Attack exhaustion does not: vanilla
+    // `Player.attack` debits it only when `hurtOrSimulate` admits the hit, so
+    // the merge debits survival attackers for admitted melee pieces instead.
     let (_, effects) = state.commit_player_tool_wear(entity, wear);
     apply_player_effects(state, *connection, entity, effects, changes);
     let seq = state.next_seq(entity);
@@ -271,8 +279,8 @@ pub(in crate::tick) fn attack(
             ..Default::default()
         },
     });
-    // Player.java:1203-1229: target box inflation and strict
-    // feet-to-feet reach (without the packet prediction buffer).
+    // Player.java:1203-1229: target box inflation and a fixed three-block
+    // feet-to-feet sweep radius, independent of primary attack reach.
     if let Some(sweep) = hit.sweep_damage
         && let Some(target_slot) = state.entities.slot_of(*target)
     {
@@ -290,11 +298,7 @@ pub(in crate::tick) fn attack(
         ];
         let position = state.entities.pos(actor_slot);
         let yaw = state.entities.rot(actor_slot)[0];
-        let range: f64 = if state.players[&entity].creative() {
-            5.0
-        } else {
-            3.0
-        };
+        let range: f64 = 3.0;
         for index in 0..state.entities.len() {
             let slot = EntitySlot(index as u32);
             let body = state.entities.body(slot);
@@ -412,10 +416,9 @@ pub(in crate::tick) fn stab(
         // `AttackRange.defaultFor`: the entity interaction range.
         None => (
             0.0,
-            (player
+            player
                 .effective_attribute("entity_interaction_range")
-                .unwrap_or(3.0)
-                + if creative { 2.0 } else { 0.0 }) as f32,
+                .unwrap_or(3.0) as f32,
             0.0,
         ),
     };
@@ -540,15 +543,7 @@ pub(in crate::tick) fn stab(
         return;
     }
     state.last_swing.insert(entity, state.tick);
-    let player = state
-        .players
-        .get_mut(&entity)
-        .expect("prepared melee player");
-    if !player.creative() && hit.weapon_wear > 0 {
-        for _ in &hits {
-            player.vitals.add_exhaustion(mc_survival::ATTACK_EXHAUSTION);
-        }
-    }
+    // As in `attack`, each admitted stab hit debits exhaustion at merge.
     let (_, effects) = state.commit_player_tool_wear(entity, wear);
     apply_player_effects(state, *connection, entity, effects, changes);
     let bonus_knockback = if piercing.deals_knockback {

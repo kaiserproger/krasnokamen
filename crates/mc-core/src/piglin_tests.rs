@@ -3,6 +3,11 @@ use crate::boundary::ChangeSet;
 use crate::crafter::tests::{fixture, stack};
 use crate::tick::run_tick;
 
+#[path = "hoglin_contact_tests.rs"]
+mod hoglin_contact;
+#[path = "piglin_anger_tests.rs"]
+mod reactions;
+
 fn spawn(state: &mut TickState, name: &str, pos: [f64; 3]) -> EntityId {
     let type_id = state
         .registry
@@ -335,6 +340,128 @@ fn zoglin_attacks_other_mobs_and_hoglin_flees_warped_fungus() {
         state.entities.pos(hoglin_slot)[2] < 4.5,
         "hoglin flees north, not toward player south"
     );
+}
+
+fn fungus_nether() -> TickState {
+    use crate::dimensions::Dimension;
+    let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
+    let generator =
+        Arc::new(mc_worldgen::NetherGenerator::try_new(42, Arc::clone(&registry.blocks)).unwrap());
+    let world = crate::world::ChunkWorld::in_dimension(
+        42,
+        Dimension::Nether,
+        generator,
+        &registry,
+        mc_world::BlockStateId(registry.states.air),
+        [5, 144, -1],
+    );
+    let mut state = TickState::new(registry, world, 0, 512);
+    state.dimension = Dimension::Nether;
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    for x in [-1, 0] {
+        for z in [-1, 0] {
+            state
+                .tickets
+                .insert(format!("fungus-{x}-{z}"), (mc_world::ChunkPos { x, z }, 0));
+        }
+    }
+    state.world.ensure_blocking(&state.desired_chunks());
+    state
+}
+
+#[test]
+fn warped_fungus_keeps_bounds_ties_and_cold_writes_across_admission() {
+    let mut state = fungus_nether();
+    let fungus = crate::crafter::tests::block(&state, "warped_fungus", &[]);
+    let air = state.registry.states.air;
+    let probe = |state: &TickState, pos| {
+        let reads = std::cell::Cell::new(0);
+        let reader = state.world.physics_reader();
+        let target = warped_fungus(pos, &state.registry, &state.world, &|x, y, z| {
+            reads.set(reads.get() + 1);
+            reader.block_at(x, y, z)
+        });
+        (target, reads.get())
+    };
+    // Four loaded chunks and two sections over the Nether roof.
+    let pos = [-0.5, 144.0, -0.5];
+    assert_eq!(probe(&state, pos), (None, 0));
+    state.world.set_block(7, 144, 0, fungus); // in the box, beyond the sphere
+    state.world.set_block(-1, 149, -1, fungus); // inside the sphere but too high
+    state.world.fold_overlay();
+    assert_eq!(probe(&state, pos).0, None);
+    state.world.set_block(7, 144, -1, fungus);
+    state.world.set_block(-9, 144, -1, fungus);
+    state.world.fold_overlay();
+    assert_eq!(probe(&state, pos).0, Some([-8.5, 144.0, -0.5]));
+    state.world.set_block(-9, 144, -1, air);
+    assert_eq!(probe(&state, pos).0, Some([7.5, 144.0, -0.5]));
+    state.world.set_block(-1, 148, -1, fungus);
+    state.world.fold_overlay();
+    assert_eq!(probe(&state, pos).0, Some([-0.5, 148.0, -0.5]));
+    state.world.set_block(-1, 140, -1, fungus);
+    state.world.fold_overlay();
+    assert_eq!(probe(&state, pos).0, Some([-0.5, 140.0, -0.5]));
+    state.world.set_block(-1, 144, 1, fungus);
+    state.world.set_block(-1, 144, -3, fungus);
+    state.world.fold_overlay();
+    assert_eq!(probe(&state, pos).0, Some([-0.5, 144.0, -2.5]));
+
+    let edge = [8.5, 255.0, -0.5];
+    let target = Some([16.5, 255.0, -0.5]);
+    assert!(!state.world.has_chunk(1, -1));
+    state.world.set_block(16, 255, -1, fungus);
+    state.world.fold_overlay();
+    assert_eq!(probe(&state, edge).0, target);
+    let wanted = [-1, 0].map(|z| (mc_world::ChunkPos { x: 1, z }, 0));
+    state.world.ensure_blocking(&wanted.into_iter().collect());
+    assert!(state.world.has_chunk(1, 0));
+    assert_eq!(state.world.stored_block_at(16, 255, -1), Some(air));
+    assert_eq!(probe(&state, edge).0, target);
+    state.world.fold_overlay();
+    assert!(state.world.overlay_is_empty());
+    assert_eq!(probe(&state, edge).0, target);
+}
+
+#[test]
+fn hoglin_flees_warped_fungus_before_and_after_fold_then_resumes_chase() {
+    use crate::boundary::PlayerInput;
+    use mc_domain::ConnectionId;
+    let mut state = fungus_nether();
+    let fungus = crate::crafter::tests::block(&state, "warped_fungus", &[]);
+    let rock = crate::crafter::tests::block(&state, "netherrack", &[]);
+    for x in -4..=7 {
+        for z in -2..=0 {
+            state.world.set_block(x, 143, z, rock);
+        }
+    }
+    state.world.fold_overlay();
+    run_tick(
+        &mut state,
+        &[PlayerInput::Join {
+            connection: ConnectionId(1),
+            uuid: Uuid::from_u128(1),
+            name: "fungus".into(),
+            permission_level: 0,
+        }],
+    );
+    let player = state.connections.entity_of(ConnectionId(1)).unwrap();
+    let slot = state.entities.slot_of(player).unwrap();
+    state.entities.set_pos(slot, [5.5, 144.0, -0.5]);
+    state.entities.row_mut(slot).protected_until = 0;
+    let hoglin = spawn(&mut state, "hoglin", [-0.5, 144.0, -0.5]);
+    let step = |state: &mut TickState| {
+        let x = state.entities.pos(state.entities.slot_of(hoglin).unwrap())[0];
+        run_tick(state, &[]);
+        state.entities.pos(state.entities.slot_of(hoglin).unwrap())[0] - x
+    };
+    assert!(step(&mut state) > 0.0, "chase east");
+    state.world.set_block(2, 144, -1, fungus);
+    assert!(step(&mut state) < 0.0, "flee the new overlay write west");
+    assert_eq!(state.world.stored_block_at(2, 144, -1), Some(fungus));
+    assert!(step(&mut state) < 0.0, "keep fleeing the folded fungus");
+    state.world.set_block(2, 144, -1, state.registry.states.air);
+    assert!(step(&mut state) > 0.0, "resume chasing on removal");
 }
 
 #[test]

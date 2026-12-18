@@ -39,6 +39,7 @@ pub const ROOTS: &[(&str, u8)] = &[
     ("swing", 2),
     ("time", 2),
     ("weather", 2),
+    ("hydro", 2),
     ("difficulty", 2),
     ("gamerule", 2),
     ("summon", 2),
@@ -464,7 +465,7 @@ pub fn parse(command: &str, operator: bool) -> Result<Command, CommandError> {
         "worldborder" => crate::command_border::parse(args).map(Command::WorldBorder),
         "forceload" => crate::forceload::parse(args).map(Command::ForceLoad),
         "co" => crate::block_log::parse(args).map(Command::BlockLog),
-        "setblock" | "fill" | "clone" | "spawnpoint" | "setworldspawn" => {
+        "setblock" | "fill" | "clone" | "spawnpoint" | "setworldspawn" | "hydro" => {
             crate::command_world::parse(name, args).map(Command::World)
         }
         "bossbar" => crate::command_bossbar::parse(args, command).map(Command::BossBar),

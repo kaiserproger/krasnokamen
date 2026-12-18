@@ -847,10 +847,11 @@ fn a_cleared_door_takes_both_halves_and_credits_one_drop() {
 #[test]
 fn every_refusal_reason_keeps_its_array_slot() {
     // `Report` indexes counts and examples by `reason as usize`, so the enum's
-    // discriminants and the report's name array must stay in step. The fence's
-    // reason is appended last (25th) and must still print itself.
+    // discriminants and the report's name array must stay in step.
     for reason in [
         site_refusals::Reason::PreviousBuildDiverged,
+        site_refusals::Reason::MissingFloor,
+        site_refusals::Reason::LotTreesWithoutRoute,
         site_refusals::Reason::MaterialBill,
     ] {
         let mut report = site_refusals::Report::default();

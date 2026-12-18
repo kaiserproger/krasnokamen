@@ -627,18 +627,13 @@ pub(crate) fn relocate(
 /// clearance before it consumes food or spawns. Household membership has no
 /// authored population limit.
 pub(crate) fn can_breed(state: &TickState, parents: [EntityId; 2]) -> bool {
-    let Some(a) = state
-        .entities
-        .slot_of(parents[0])
-        .and_then(|s| state.entities.row(s).villager.as_ref())
-    else {
-        return false;
-    };
-    let Some(b) = state
-        .entities
-        .slot_of(parents[1])
-        .and_then(|s| state.entities.row(s).villager.as_ref())
-    else {
+    let [Some(a), Some(b)] = parents.map(|parent| {
+        let row = state.entities.row(state.entities.slot_of(parent)?);
+        if state.settlements.charters.walking(row.uuid) {
+            return None;
+        }
+        row.villager.as_deref()
+    }) else {
         return false;
     };
     if a.settlement != b.settlement {

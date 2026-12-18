@@ -1,7 +1,7 @@
 //! All portal custody changes run after local commits, before the shared WAL.
 use super::named;
 use super::nether::{self, Frame};
-use crate::boundary::{BlockPos, ChangeSet};
+use crate::boundary::{BlockPos, ChangeSet, TravelRotation};
 use crate::dimensions::{Dimension, travel};
 use crate::entities::EntitySlot;
 use crate::tick::TickState;
@@ -17,6 +17,8 @@ enum Kind {
 }
 
 type ContactBox = ((i32, i32, i32), (i32, i32, i32));
+
+pub(crate) const CONTACT_INSET: f64 = 0.0001;
 
 #[cfg(test)]
 std::thread_local! {
@@ -47,6 +49,29 @@ fn world_mut(state: &mut TickState, dimension: Dimension) -> &mut TickState {
             .get_mut(&dimension)
             .expect("vanilla world")
     }
+}
+
+fn commit_nether_exit(
+    world: &mut TickState,
+    mut writes: Vec<(BlockPos, u32)>,
+    changes: &mut ChangeSet,
+) {
+    if !writes.is_empty() {
+        // React to the final frame and cleared exit, not the intermediate air.
+        crate::tick::blocks::finish_writes(&mut writes, 0);
+        // Local simulation has already advanced the clock. A one-tick
+        // support check must run in the very next local block phase.
+        let shared = std::mem::replace(&mut world.command_context.shared, true);
+        crate::tick::blocks::settle_neighbors(world, &mut writes, &mut changes.entities_spawned);
+        world.command_context.shared = shared;
+    }
+    world.world.fold_overlay();
+    super::commit_removals(world, changes);
+    changes.blocks.extend(
+        writes
+            .into_iter()
+            .map(|(position, state)| crate::boundary::BlockChange { position, state }),
+    );
 }
 
 /// Numeric portal prefilter resolved once per [`finish`]: borrowed state-id
@@ -103,17 +128,17 @@ impl<'a> Filter<'a> {
 fn contact_box(entities: &crate::entities::EntityStore, slot: EntitySlot) -> ContactBox {
     let row = entities.body(slot);
     let pos = entities.pos(slot);
-    let w = row.half_width;
+    let w = row.half_width - CONTACT_INSET;
     (
         (
-            floor_i32(pos[0] - w + 0.0001),
+            floor_i32(pos[0] - w),
             floor_i32(pos[1]),
-            floor_i32(pos[2] - w + 0.0001),
+            floor_i32(pos[2] - w),
         ),
         (
-            floor_i32(pos[0] + w - 0.0001),
-            floor_i32(pos[1] + row.height - 0.0001),
-            floor_i32(pos[2] + w - 0.0001),
+            floor_i32(pos[0] + w),
+            floor_i32(pos[1] + row.height - CONTACT_INSET),
+            floor_i32(pos[2] + w),
         ),
     )
 }
@@ -296,7 +321,9 @@ fn contact_from_gate(
                 // 26.1 EndPortalBlock's inside shape is Block.column(16,6,12).
                 if filter.end.contains(&seen) {
                     saw_block = true;
-                    if pos[1] < f64::from(y) + 0.75 && pos[1] + row.height > f64::from(y) + 0.375 {
+                    if crate::end_portals::motion::Bounds::portal(cell, row.half_width, row.height)
+                        .contains(pos)
+                    {
                         return (Some((Kind::End, cell)), true);
                     }
                 }
@@ -341,6 +368,46 @@ fn stamp_negative(
         probes: [],
         revision: world.world.revision_now(),
     });
+}
+
+fn gateway_pearl(state: &TickState, slot: EntitySlot, kind: Kind) -> bool {
+    kind == Kind::Gateway
+        && state
+            .entities
+            .row(slot)
+            .projectile
+            .as_deref()
+            .is_some_and(|p| p.kind == crate::projectiles::ProjectileKind::EnderPearl)
+}
+
+// Repeated contact refreshes the same protection as the initial transfer.
+fn portal_cooldown(state: &TickState, slot: EntitySlot, pearl: bool) -> u16 {
+    if pearl {
+        2
+    } else if state.players.contains_key(&state.entities.body(slot).id)
+        || state.entities.row(slot).entity_life.vehicle.is_some()
+    {
+        10
+    } else {
+        300
+    }
+}
+
+/// The portal pass owns travel after all local motion. An accepted pearl
+/// crossing must still be present when its destination becomes resident.
+/// Recheck the actual aperture: removal or shared cooldown releases flight.
+pub(crate) fn waiting_at_gateway(state: &TickState, slot: EntitySlot) -> bool {
+    if state.dimension != Dimension::End || state.entities.row(slot).entity_life.portal.elapsed == 0
+    {
+        return false;
+    }
+    let filter = Filter::resolve(&state.registry);
+    let bounds = contact_box(&state.entities, slot);
+    let (Some((Kind::Gateway, cell)), _) = contact_from_gate(state, slot, &filter, Some(bounds))
+    else {
+        return false;
+    };
+    crate::end_portals::gateway(state, cell).is_ok_and(|image| image.cooldown_until <= state.tick)
 }
 
 /// Tickets are derived from live admission, so a restart/cancel cannot strand a
@@ -503,6 +570,7 @@ pub(crate) fn finish_with(
                 Some(min_parallel) => crate::contact_hazards::classify_rows(
                     &mut stamps,
                     min_parallel,
+                    &[],
                     |index, stamp| {
                         classify_row(entities, chunks, filter, dimension, cache, index, stamp)
                     },
@@ -529,10 +597,29 @@ pub(crate) fn finish_with(
                         || world.session_locked(player.connection)
                 });
             if barred {
+                crate::end_portals::motion::cancel_admission(world, id);
                 world.portal_contact_stamps[index] = None;
                 continue;
             }
             let alive = contact_alive(&world.entities, slot, &filter);
+            // A previously accepted crossing survives a pose change. It
+            // still goes through the ordinary timer, ticket and custody path.
+            let crossing = if matches!(row.kind, crate::entities::EntityKind::Player { .. })
+                && world.contact_hazards_scratch.end_motion.entered(id)
+            {
+                let entry = world.contact_hazards_scratch.end_motion.held(world, slot);
+                if alive
+                    && world.entities.row(slot).entity_life.portal.cooldown == 0
+                    && entry.is_some()
+                {
+                    entry
+                } else {
+                    crate::end_portals::motion::cancel_admission(world, id);
+                    None
+                }
+            } else {
+                None
+            };
             // Idle timers need no exact scan: the bookkeeping below only
             // touches the timer when contact registers or the timer is
             // already armed. `contact_gate` is the same palette prefilter the
@@ -545,7 +632,7 @@ pub(crate) fn finish_with(
             };
             // Quiet hits skip geometry, but armed timers still decay below.
             // Ineligible bodies keep the legacy path without banking proofs.
-            let (quiet, covered) = if alive {
+            let (quiet, covered) = if alive && crossing.is_none() {
                 quiet_proof(
                     &world.entities,
                     &world.world,
@@ -562,7 +649,7 @@ pub(crate) fn finish_with(
                 (false, Some(covered)) => contact_gate(world, &filter, covered, &mut match_cache),
                 (false, None) => None,
             };
-            if idle && gate.is_none() {
+            if idle && gate.is_none() && crossing.is_none() {
                 if let Some(covered) = covered.filter(|_| alive && !quiet) {
                     // Palette-proven absence under an eligible body: bank it so
                     // the next pass reuses instead of rescanning sections.
@@ -570,7 +657,9 @@ pub(crate) fn finish_with(
                 }
                 continue;
             }
-            let (touch, saw_block) = if quiet {
+            let (touch, saw_block) = if let Some(entry) = crossing {
+                (Some((Kind::End, entry.cell)), true)
+            } else if quiet {
                 (None, false)
             } else {
                 contact_from_gate(world, slot, &filter, gate)
@@ -598,32 +687,32 @@ pub(crate) fn finish_with(
                     world,
                     crate::command_rules::BoolRule::ALLOW_ENTERING_NETHER_USING_PORTALS,
                 );
-            // The reset only runs on contact during cooldown; without contact
-            // the value is unused, so idle/decaying entities skip the map probe.
-            let cooldown = if touch.is_some() {
-                if world.players.contains_key(&id)
-                    || world.entities.row(slot).entity_life.vehicle.is_some()
-                {
-                    10
-                } else {
-                    300
-                }
-            } else {
-                0
-            };
-            let timer = &world.entities.row(slot).entity_life.portal;
+            let row = world.entities.row(slot);
+            let timer = row.entity_life.portal;
             if touch.is_none() && timer.cooldown == 0 && timer.elapsed == 0 {
                 continue;
             }
-            let timer = &mut world.entities.row_mut(slot).entity_life.portal;
-            if timer.cooldown > 0 {
-                timer.cooldown = timer.cooldown.saturating_sub(1);
-                if touch.is_some() {
-                    timer.cooldown = cooldown;
-                }
-                timer.elapsed = 0;
+            // An offline owner's pearl is parked, including its admission
+            // clock. Otherwise a pause in mid-air can change the next exit.
+            if row
+                .projectile
+                .as_deref()
+                .is_some_and(|p| crate::chunk_tickets::parked(world, p))
+            {
                 continue;
             }
+            if timer.cooldown > 0 {
+                let remaining = touch.map_or_else(
+                    || timer.cooldown - 1,
+                    |(kind, _)| portal_cooldown(world, slot, gateway_pearl(world, slot, kind)),
+                );
+                world.entities.row_mut(slot).entity_life.portal = super::PortalState {
+                    elapsed: 0,
+                    cooldown: remaining,
+                };
+                continue;
+            }
+            let timer = &mut world.entities.row_mut(slot).entity_life.portal;
             if denied {
                 timer.elapsed = 0;
                 continue;
@@ -654,211 +743,224 @@ pub(crate) fn finish_with(
         let row = source.entities.body(slot);
         let is_player = source.players.contains_key(&id);
         let (width, height) = (row.half_width, row.height);
-        let mut rotation = [rot[0], rot[1]];
+        let mut rotation = TravelRotation::Absolute([rot[0], rot[1]]);
         let mut velocity = vel;
-        let (dimension, position) = match kind {
-            Kind::Nether => {
-                let destination = if current == Dimension::Overworld {
-                    Dimension::Nether
-                } else {
-                    Dimension::Overworld
-                };
-                let Some(destination_world) = travel::world(state, destination) else {
-                    continue;
-                };
-                let scale = current.coordinate_scale() / destination.coordinate_scale();
-                let border = destination_world.border;
-                let clamp = |value: f64, center: f64| {
-                    value.clamp(
-                        (center - border.size / 2.0).clamp(-29_999_872.0, 29_999_872.0),
-                        (center + border.size / 2.0).clamp(-29_999_872.0, 29_999_872.0),
-                    )
-                };
-                let target = [
-                    clamp(pos[0] * scale, border.center_x),
-                    pos[1],
-                    clamp(pos[2] * scale, border.center_z),
-                ];
-                let source_axis = source
-                    .world
-                    .block_at(cell.x, cell.y, cell.z)
-                    .and_then(|id| source.registry.blocks.by_id(mc_world::BlockStateId(id)))
-                    .is_some_and(|block| {
-                        block
-                            .properties
-                            .iter()
-                            .any(|(k, v)| k == "axis" && v == "x")
-                    });
-                let source_frame = nether::frame(source, cell, source_axis);
-                let destination_world = world_mut(state, destination);
-                let radius = if destination == Dimension::Nether {
-                    16
-                } else {
-                    128
-                };
-                if !loaded(destination_world, id, target, radius / 16 + 1) {
-                    continue;
-                }
-                let mut writes = Vec::new();
-                let shape =
-                    nether::search(destination_world, target, radius).unwrap_or_else(|| {
-                        nether::create(destination_world, target, source_axis, &mut writes)
-                    });
-                destination_world.world.fold_overlay();
-                super::commit_removals(destination_world, changes.entry(destination).or_default());
-                changes.entry(destination).or_default().blocks.extend(
-                    writes
-                        .into_iter()
-                        .map(|(position, state)| crate::boundary::BlockChange { position, state }),
-                );
-                if shape.x_axis != source_axis {
-                    rotation[0] += 90.0;
-                    velocity = [vel[2], vel[1], -vel[0]];
-                }
-                (
-                    destination,
-                    arrival(shape, source_frame, pos, width, height),
-                )
-            }
-            Kind::End => {
-                if current != Dimension::End {
-                    if travel::world(state, Dimension::End).is_none() {
+        let (dimension, position) =
+            match kind {
+                Kind::Nether => {
+                    let destination = if current == Dimension::Overworld {
+                        Dimension::Nether
+                    } else {
+                        Dimension::Overworld
+                    };
+                    let Some(destination_world) = travel::world(state, destination) else {
                         continue;
-                    }
-                    let end = world_mut(state, Dimension::End);
-                    if !loaded(end, id, [100.0, 50.0, 0.0], 1) {
+                    };
+                    let scale = current.coordinate_scale() / destination.coordinate_scale();
+                    let border = destination_world.border;
+                    let clamp = |value: f64, center: f64| {
+                        value.clamp(
+                            (center - border.size / 2.0).clamp(-29_999_872.0, 29_999_872.0),
+                            (center + border.size / 2.0).clamp(-29_999_872.0, 29_999_872.0),
+                        )
+                    };
+                    let target = [
+                        clamp(pos[0] * scale, border.center_x),
+                        pos[1],
+                        clamp(pos[2] * scale, border.center_z),
+                    ];
+                    let source_axis = source
+                        .world
+                        .block_at(cell.x, cell.y, cell.z)
+                        .and_then(|id| source.registry.blocks.by_id(mc_world::BlockStateId(id)))
+                        .is_some_and(|block| {
+                            block
+                                .properties
+                                .iter()
+                                .any(|(k, v)| k == "axis" && v == "x")
+                        });
+                    let source_frame = nether::frame(source, cell, source_axis);
+                    let local = state.dimension == destination;
+                    let destination_world = world_mut(state, destination);
+                    let radius = if destination == Dimension::Nether {
+                        16
+                    } else {
+                        128
+                    };
+                    if !loaded(destination_world, id, target, radius / 16 + 1) {
                         continue;
                     }
                     let mut writes = Vec::new();
-                    crate::end_portals::platform(
-                        end,
-                        &mut writes,
-                        changes.entry(Dimension::End).or_default(),
-                    );
-                    end.world.fold_overlay();
-                    changes.entry(Dimension::End).or_default().blocks.extend(
-                        writes
-                            .into_iter()
-                            .map(|(position, state)| crate::boundary::BlockChange {
-                                position,
-                                state,
-                            }),
-                    );
-                    rotation = [90.0, rot[1]];
-                    let y = if is_player { 49.0 } else { 50.0 };
-                    (Dimension::End, [100.5, y, 0.5])
-                } else {
-                    let point = source.players.get(&id).and_then(|player| {
-                        player
-                            .respawn_point
-                            .map(|point| (player.respawn_dimension, point))
-                    });
-                    let mut destination =
-                        point.map_or(Dimension::Overworld, |(dimension, _)| dimension);
-                    if travel::world(state, destination).is_none() {
-                        continue;
-                    }
-                    let fallback = travel::world(state, destination)
-                        .unwrap()
-                        .world
-                        .world_spawn_position();
-                    let target = point.map_or(fallback, |(_, cell)| {
-                        [
-                            f64::from(cell[0]) + 0.5,
-                            f64::from(cell[1]),
-                            f64::from(cell[2]) + 0.5,
-                        ]
-                    });
-                    if !loaded(world_mut(state, destination), id, target, 1) {
-                        continue;
-                    }
-                    let personal = {
-                        let target = travel::world(state, destination).expect("return world");
-                        let player = travel::world(state, current).unwrap().players.get(&id);
-                        let personal = player
-                            .and_then(|player| crate::sleep::respawn_position_for(target, player));
-                        if let Some(player) = player.filter(|_| personal.is_some()) {
-                            rotation = [player.respawn_yaw, player.respawn_pitch];
-                        }
-                        personal
-                    };
-                    let end_position = if let Some(personal) = personal {
-                        personal
+                    let shape =
+                        nether::search(destination_world, target, radius).unwrap_or_else(|| {
+                            nether::create(destination_world, target, source_axis, &mut writes)
+                        });
+                    let destination_changes = changes.entry(destination).or_default();
+                    if local || writes.is_empty() {
+                        commit_nether_exit(destination_world, writes, destination_changes);
                     } else {
-                        destination = Dimension::Overworld;
-                        let fallback = travel::world(state, destination)
-                            .expect("Overworld")
-                            .world
-                            .world_spawn_position();
-                        if !loaded(world_mut(state, destination), id, fallback, 1) {
+                        // Claims and drop rules are back on the root after local ticks.
+                        let mut worlds = std::mem::take(&mut state.other_dimensions);
+                        let world = worlds.get_mut(&destination).expect("vanilla world");
+                        crate::dimensions::swap_globals(state, world);
+                        commit_nether_exit(world, writes, destination_changes);
+                        crate::dimensions::swap_globals(state, world);
+                        state.other_dimensions = worlds;
+                    }
+                    if shape.x_axis != source_axis {
+                        rotation = TravelRotation::Absolute([rot[0] + 90.0, rot[1]]);
+                        velocity = [vel[2], vel[1], -vel[0]];
+                    }
+                    (
+                        destination,
+                        arrival(shape, source_frame, pos, width, height),
+                    )
+                }
+                Kind::End => {
+                    if current != Dimension::End {
+                        if travel::world(state, Dimension::End).is_none() {
                             continue;
                         }
-                        rotation = travel::world(state, destination)
+                        let end = world_mut(state, Dimension::End);
+                        if !loaded(end, id, [100.0, 50.0, 0.0], 1) {
+                            continue;
+                        }
+                        let mut writes = Vec::new();
+                        crate::end_portals::platform(
+                            end,
+                            &mut writes,
+                            changes.entry(Dimension::End).or_default(),
+                        );
+                        end.world.fold_overlay();
+                        changes.entry(Dimension::End).or_default().blocks.extend(
+                            writes.into_iter().map(|(position, state)| {
+                                crate::boundary::BlockChange { position, state }
+                            }),
+                        );
+                        rotation = TravelRotation::EndPortal { pitch: rot[1] };
+                        let y = if is_player { 49.0 } else { 50.0 };
+                        (Dimension::End, [100.5, y, 0.5])
+                    } else {
+                        let point = source.players.get(&id).and_then(|player| {
+                            player
+                                .respawn_point
+                                .map(|point| (player.respawn_dimension, point))
+                        });
+                        let mut destination =
+                            point.map_or(Dimension::Overworld, |(dimension, _)| dimension);
+                        if travel::world(state, destination).is_none() {
+                            continue;
+                        }
+                        let fallback = travel::world(state, destination)
                             .unwrap()
                             .world
-                            .world_spawn_rotation();
-                        fallback
-                    };
-                    velocity = [0.0; 3];
-                    (destination, end_position)
-                }
-            }
-            Kind::Gateway => {
-                let mut image = match crate::end_portals::gateway(source, cell) {
-                    Ok(image) => image,
-                    Err(message) => {
-                        if let Some(connection) = source.connections.entity_connection(id) {
-                            crate::command_execution::feedback(
-                                world_mut(state, current),
-                                connection,
-                                &message,
-                                Vec::new(),
-                            );
-                        } else {
-                            eprintln!("{message}");
+                            .world_spawn_position();
+                        let target = point.map_or(fallback, |(_, cell)| {
+                            [
+                                f64::from(cell[0]) + 0.5,
+                                f64::from(cell[1]),
+                                f64::from(cell[2]) + 0.5,
+                            ]
+                        });
+                        if !loaded(world_mut(state, destination), id, target, 1) {
+                            continue;
                         }
+                        let personal = {
+                            let target = travel::world(state, destination).expect("return world");
+                            let player = travel::world(state, current).unwrap().players.get(&id);
+                            let personal = player.and_then(|player| {
+                                crate::sleep::respawn_position_for(target, player)
+                            });
+                            if let Some(player) = player.filter(|_| personal.is_some()) {
+                                rotation = TravelRotation::Absolute([
+                                    player.respawn_yaw,
+                                    player.respawn_pitch,
+                                ]);
+                            }
+                            personal
+                        };
+                        let end_position = if let Some(personal) = personal {
+                            personal
+                        } else {
+                            destination = Dimension::Overworld;
+                            let fallback = travel::world(state, destination)
+                                .expect("Overworld")
+                                .world
+                                .world_spawn_position();
+                            if !loaded(world_mut(state, destination), id, fallback, 1) {
+                                continue;
+                            }
+                            rotation = TravelRotation::Absolute(
+                                travel::world(state, destination)
+                                    .unwrap()
+                                    .world
+                                    .world_spawn_rotation(),
+                            );
+                            fallback
+                        };
+                        velocity = [0.0; 3];
+                        (destination, end_position)
+                    }
+                }
+                Kind::Gateway => {
+                    let mut image = match crate::end_portals::gateway(source, cell) {
+                        Ok(image) => image,
+                        Err(message) => {
+                            if let Some(connection) = source.connections.entity_connection(id) {
+                                crate::command_execution::feedback(
+                                    world_mut(state, current),
+                                    connection,
+                                    &message,
+                                    Vec::new(),
+                                );
+                            } else {
+                                eprintln!("{message}");
+                            }
+                            continue;
+                        }
+                    };
+                    if image.cooldown_until > state.tick {
                         continue;
                     }
-                };
-                if image.cooldown_until > state.tick {
-                    continue;
-                }
-                let target = image.exit.map_or_else(
-                    || {
-                        let angle = mth::atan2(f64::from(cell.z), f64::from(cell.x));
-                        [
-                            f64::from(mth::cos(angle)) * 1024.0,
-                            75.0,
-                            f64::from(mth::sin(angle)) * 1024.0,
-                        ]
-                    },
-                    |cell| [f64::from(cell.x), f64::from(cell.y), f64::from(cell.z)],
-                );
-                let end = world_mut(state, current);
-                if !loaded(end, id, target, 1) {
-                    continue;
-                }
-                if image.exit.is_none() {
-                    image = crate::end_portals::initialize_gateway(
-                        end,
-                        cell,
-                        changes.entry(current).or_default(),
-                        image,
+                    let target = image.exit.map_or_else(
+                        || {
+                            let angle = mth::atan2(f64::from(cell.z), f64::from(cell.x));
+                            [
+                                f64::from(mth::cos(angle)) * 1024.0,
+                                75.0,
+                                f64::from(mth::sin(angle)) * 1024.0,
+                            ]
+                        },
+                        |cell| [f64::from(cell.x), f64::from(cell.y), f64::from(cell.z)],
                     );
+                    let end = world_mut(state, current);
+                    if !loaded(end, id, target, 1) {
+                        continue;
+                    }
+                    if image.exit.is_none() {
+                        image = crate::end_portals::initialize_gateway(
+                            end,
+                            cell,
+                            changes.entry(current).or_default(),
+                            image,
+                        );
+                    }
+                    let exit = image.exit.expect("initialized gateway");
+                    let position = safe_gateway(end, exit, image.exact);
+                    image.cooldown_until = end.tick.saturating_add(40);
+                    crate::end_portals::save_gateway(end, cell, image);
+                    (current, position)
                 }
-                let exit = image.exit.expect("initialized gateway");
-                let position = safe_gateway(end, exit, image.exact);
-                image.cooldown_until = end.tick.saturating_add(40);
-                crate::end_portals::save_gateway(end, cell, image);
-                (current, position)
-            }
-        };
+            };
         let source = world_mut(state, current);
-        let cooldown = if is_player || source.entities.row(slot).entity_life.vehicle.is_some() {
-            10
-        } else {
-            300
-        };
+        let pearl = gateway_pearl(source, slot, kind);
+        let cooldown = portal_cooldown(source, slot, pearl);
+        if pearl {
+            // The pearl emerges at rest. Its subsequent landing, not the
+            // gateway itself, transfers the thrower.
+            velocity = [0.0; 3];
+            rotation = TravelRotation::Absolute([0.0; 2]);
+        }
         source.entities.row_mut(slot).entity_life.portal = super::PortalState {
             elapsed: 0,
             cooldown,
@@ -874,6 +976,8 @@ pub(crate) fn finish_with(
                 elapsed: 0,
                 cooldown,
             };
+        } else if kind == Kind::End {
+            crate::end_portals::motion::cancel_admission(world_mut(state, current), id);
         }
     }
 }

@@ -12,9 +12,10 @@
 //! VillagerData, so the change used to reach the client only when the next
 //! sleep toggled the pose: the job vanished "after sleeping".
 use crate::boundary::ChangeSet;
+use crate::settlements::allocator::JOB_SITE_REACH_SQUARED;
 use crate::settlements::allocator::tests::{bed, block, test_state, villager};
-use crate::settlements::allocator::{JOB_SITE_REACH_SQUARED, centre, distance};
 use crate::tick::TickState;
+use crate::tick::navigation::{centre, distance};
 
 fn step(state: &mut TickState) {
     state.tick_budget.reset(state.tick);

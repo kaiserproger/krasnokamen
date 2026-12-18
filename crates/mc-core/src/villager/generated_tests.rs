@@ -134,6 +134,245 @@ impl mc_world::ChunkGenerator for FlatCreatureBiome {
     }
 }
 
+fn horse_pasture(seed: i64) -> crate::tick::TickState {
+    use crate::natural_spawn_tests::horse_spawns;
+    let mut source = state();
+    let registry = Arc::get_mut(&mut source.registry).unwrap();
+    registry.biome_spawns = horse_spawns();
+    let air = mc_world::BlockStateId(registry.states.air);
+    source.world = crate::world::ChunkWorld::new(
+        seed,
+        Arc::new(FlatCreatureBiome {
+            biome: mc_data::Identifier::parse("minecraft:plains").unwrap(),
+            air,
+            floor: mc_world::BlockStateId(registry.states.grass_block),
+        }),
+        registry,
+        air,
+        [0, 65, 0],
+        mc_world::OVERWORLD_GEOMETRY,
+    );
+    source
+}
+
+fn generated_horses(
+    seed: i64,
+    columns: [ChunkPos; 2],
+) -> std::collections::BTreeMap<String, crate::natural_spawn_tests::HorseTraits> {
+    let mut source = horse_pasture(seed);
+    let mut changes = ChangeSet::default();
+    // Consume the resident scan first, then exercise the requested admission order.
+    generated::load(&mut source, &[], &mut changes);
+    let wanted = columns.into_iter().map(|pos| (pos, 0)).collect();
+    source.world.ensure_blocking(&wanted);
+    generated::load(&mut source, &columns, &mut changes);
+    let mut sample = std::collections::BTreeMap::new();
+    for pos in columns {
+        let markers = source.world.chunk(pos).unwrap().generated_entities();
+        assert!(markers.len() >= 2, "seed {seed}, {pos:?}");
+        let mut coats = std::collections::BTreeMap::new();
+        for marker in markers {
+            let uuid = generated::generated_uuid(&marker.claim);
+            let slot = source.entities.slot_of_uuid(uuid).unwrap();
+            let horse =
+                crate::natural_spawn_tests::horse_traits(&source, source.entities.body(slot).id);
+            let (_, suffix) = marker.claim.split_once(':').unwrap();
+            let (_, member) = suffix.split_once(':').unwrap();
+            let group = member.rsplit_once(':').unwrap().0;
+            if let Some(coat) = coats.insert(group.to_owned(), horse.coat) {
+                assert_eq!(horse.coat, coat);
+            } else {
+                assert!(!horse.baby, "the first admitted member must be adult");
+            }
+            sample.insert(member.to_owned(), horse);
+        }
+    }
+    assert_eq!(changes.entities_spawned.len(), sample.len());
+    sample
+}
+
+#[test]
+fn generated_horse_herds_follow_seed_not_chunk_admission_order() {
+    // Both seeds pass the creature probability at these same two columns.
+    let a = ChunkPos { x: 0, z: 3 };
+    let b = ChunkPos { x: 1, z: 2 };
+    let first = generated_horses(42, [a, b]);
+    assert_eq!(first, generated_horses(42, [b, a]));
+    let other = generated_horses(102, [a, b]);
+    assert!(first.iter().any(|(key, horse)| {
+        other
+            .get(key)
+            .is_some_and(|next| next.speed != horse.speed && next.jump != horse.jump)
+    }));
+    let mut coats = std::collections::BTreeSet::new();
+    let mut markings = std::collections::BTreeSet::new();
+    let mut health = std::collections::BTreeSet::new();
+    for horse in first.values().chain(other.values()) {
+        coats.insert(horse.coat);
+        markings.insert(horse.markings);
+        health.insert(horse.health as u32);
+    }
+    assert!(coats.len() > 1 && markings.len() > 1 && health.len() > 1);
+}
+
+#[test]
+fn natural_overworld_horse_herds_vary_and_survive_restart() {
+    use crate::natural_spawn_tests::horse_traits;
+    use std::collections::BTreeSet;
+
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    let registry = Arc::new(crate::registry::CoreRegistry::load(Some(&data)).unwrap());
+    let mut coats = BTreeSet::new();
+    let mut markings = BTreeSet::new();
+    let mut health = BTreeSet::new();
+    let mut speed = BTreeSet::new();
+    let mut jump = BTreeSet::new();
+    // Natural groups on real 26.3 terrain, including non-contiguous member
+    // numbers where population discarded a placement and groups with foals.
+    for (seed, columns) in [
+        (
+            42,
+            &[
+                ChunkPos { x: -30, z: 13 },
+                ChunkPos { x: 24, z: -23 },
+                ChunkPos { x: 26, z: -24 },
+                ChunkPos { x: -150, z: 3 },
+                ChunkPos { x: -123, z: -21 },
+                ChunkPos { x: -114, z: -45 },
+            ][..],
+        ),
+        (
+            102,
+            &[
+                ChunkPos { x: -11, z: -6 },
+                ChunkPos { x: -18, z: -5 },
+                ChunkPos { x: -138, z: -39 },
+                ChunkPos { x: -102, z: -129 },
+                ChunkPos { x: -54, z: -99 },
+            ][..],
+        ),
+    ] {
+        let mut terrain = mc_worldgen::TerrainGenerator::new(seed, Arc::clone(&registry.blocks));
+        terrain.load_vanilla_worldgen(&data).unwrap();
+        let world = crate::world::ChunkWorld::new(
+            seed,
+            Arc::new(terrain),
+            &registry,
+            mc_world::BlockStateId(registry.states.air),
+            [0, 80, 0],
+            mc_world::OVERWORLD_GEOMETRY,
+        );
+        let mut source = crate::tick::TickState::new(Arc::clone(&registry), world, 0, 512);
+        for &pos in columns {
+            source
+                .tickets
+                .insert(format!("herd:{}:{}", pos.x, pos.z), (pos, 0));
+        }
+        source.world.ensure_blocking(&source.desired_chunks());
+        let (output, _, _) = crate::tick::run_tick(&mut source, &[]);
+        let mut groups = std::collections::BTreeMap::new();
+        for &pos in columns {
+            for marker in source.world.chunk(pos).unwrap().generated_entities() {
+                if !marker.claim.starts_with("creature:") || marker.entity_type != "minecraft:horse"
+                {
+                    continue;
+                }
+                let uuid = generated::generated_uuid(&marker.claim);
+                let slot = source.entities.slot_of_uuid(uuid).unwrap();
+                let id = source.entities.body(slot).id;
+                assert!(output.changes.entities_spawned.contains(&id));
+                let horse = horse_traits(&source, id);
+                eprintln!("{} {horse:?}", marker.claim);
+                let group = marker.claim.rsplit_once(':').unwrap().0;
+                let (coat, count) = groups.entry(group.to_owned()).or_insert((horse.coat, 0));
+                assert_eq!(horse.coat, *coat);
+                if *count == 0 {
+                    assert!(!horse.baby, "first admitted member of {group}");
+                }
+                *count += 1;
+                coats.insert(horse.coat);
+                markings.insert(horse.markings);
+                health.insert(horse.health as u32);
+                speed.insert(horse.speed.to_bits());
+                jump.insert(horse.jump.to_bits());
+            }
+        }
+        assert!(
+            groups.values().filter(|(_, count)| *count >= 2).count() >= 2,
+            "seed {seed}: {groups:?}"
+        );
+        generated_creatures_survive_restart(&source, columns);
+    }
+    assert!(coats.len() > 1 && markings.len() > 1 && health.len() > 1);
+    assert!(speed.len() > 1 && jump.len() > 1);
+}
+
+#[test]
+fn generated_horses_retain_individual_traits_in_native_checkpoint_and_spawn_wal() {
+    use crate::journal::{JournalWriter, Replay, read_complete_batches_after_test, replay_batches};
+    let mut source = horse_pasture(42);
+    // These columns include foals as well as the two adult herd leaders.
+    let columns = [ChunkPos { x: 3, z: 6 }, ChunkPos { x: 6, z: 4 }];
+    for pos in columns {
+        source
+            .tickets
+            .insert(format!("herd:{}:{}", pos.x, pos.z), (pos, 0));
+    }
+    source.world.ensure_blocking(&source.desired_chunks());
+    let (output, _, _) = crate::tick::run_tick(&mut source, &[]);
+    assert!(output.changes.entities_spawned.len() >= 4);
+    let mut foal = false;
+    for &id in &output.changes.entities_spawned {
+        foal |= crate::natural_spawn_tests::horse_traits(&source, id).baby;
+    }
+    assert!(foal, "ageable herd data was not passed to later members");
+    generated_creatures_survive_restart(&source, &columns);
+    // Independent recovery from an empty base: the real spawn tick must carry
+    // each full entity and its once-only claim in the same durable batch.
+    let entries = crate::core::journal_entries_for_tick(&mut source, &output).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut writer = JournalWriter::open_test(dir.path(), 1).unwrap();
+    writer.append(1, output.tick, &entries).unwrap();
+    writer.flush().unwrap();
+    drop(writer);
+    let batches = read_complete_batches_after_test(&dir.path().join("journal"), 0).unwrap();
+    let replay = replay_batches(Replay::default(), &batches);
+    assert_eq!(
+        replay.generated_entity_claims,
+        source.generated_entity_claims
+    );
+    let mut restored = state();
+    for (&id, record) in &replay.entities {
+        crate::core::restore_entity(&mut restored, id, record).unwrap();
+    }
+    assert_eq!(replay.entities.len(), source.entities.len());
+    assert_horse_restore(&source, &restored);
+}
+
+fn assert_horse_restore(source: &crate::tick::TickState, restored: &crate::tick::TickState) {
+    use crate::natural_spawn_tests::horse_traits;
+    for slot in source.entities.slots() {
+        let row = source.entities.row(slot);
+        if crate::mounts::name(source, slot) != "minecraft:horse" {
+            continue;
+        }
+        let other = restored
+            .entities
+            .slot_of_uuid(row.uuid)
+            .expect("saved horse");
+        assert_eq!(
+            horse_traits(source, source.entities.body(slot).id),
+            horse_traits(restored, restored.entities.body(other).id),
+        );
+        let saved = restored.entities.row(other);
+        assert_eq!(row.loot.attributes, saved.loot.attributes);
+        assert_eq!(
+            row.appearance.synced_attributes, saved.appearance.synced_attributes,
+            "joining riders must get the same bases after reopening"
+        );
+    }
+}
+
 #[test]
 fn generation_creature_groups_follow_biomes_and_are_claimed_once() {
     let registry = Arc::new(
@@ -250,7 +489,7 @@ fn generation_creature_groups_follow_biomes_and_are_claimed_once() {
 
 fn generated_creatures_survive_restart(source: &crate::tick::TickState, loaded: &[ChunkPos]) {
     let dir = tempfile::tempdir().unwrap();
-    let config = crate::CoreConfig::new(dir.path().to_path_buf(), 42);
+    let config = crate::CoreConfig::new(dir.path().to_path_buf(), source.world.seed());
     let store = crate::native_checkpoint::tests::fixture_store(&config).unwrap();
     let chunks: Vec<_> = loaded
         .iter()
@@ -306,7 +545,7 @@ fn generated_creatures_survive_restart(source: &crate::tick::TickState, loaded: 
     let mut restored = state();
     restored.registry = Arc::clone(&source.registry);
     restored.world = crate::world::ChunkWorld::new_native(
-        42,
+        source.world.seed(),
         Arc::clone(&store),
         0,
         source.world.generator(),
@@ -328,6 +567,7 @@ fn generated_creatures_survive_restart(source: &crate::tick::TickState, loaded: 
     generated::load(&mut restored, &reloaded, &mut changes);
     assert!(changes.entities_spawned.is_empty());
     assert_eq!(restored.entities.len(), before);
+    assert_horse_restore(source, &restored);
 }
 
 #[test]

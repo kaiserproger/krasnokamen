@@ -336,7 +336,7 @@ fn crossbow_load_rechecks_late_hold_without_charge_mutation_then_multishot_loads
     assert_eq!(state.projectiles.using[&actor].started, started);
     release_hold(&mut state, &hold);
     tick(&mut state, &mut Vec::new());
-    assert!(state.projectiles.using.is_empty());
+    assert_eq!(state.projectiles.using[&actor].started, started);
     assert!(state.players[&actor].inventory.slots[9].is_empty());
     assert_eq!(
         state.players[&actor].inventory.slots[0]
@@ -345,6 +345,9 @@ fn crossbow_load_rechecks_late_hold_without_charge_mutation_then_multishot_loads
             .len(),
         3
     );
+    release(&mut state, actor);
+    assert!(state.projectiles.using.is_empty());
+    assert!(state.players[&actor].inventory.slots[9].is_empty());
     use_item(&mut state, actor, Hand::Main);
     assert_eq!(projectiles(&state).len(), 3);
     assert_eq!(projectiles(&state).iter().filter(|p| p.pickup).count(), 1);

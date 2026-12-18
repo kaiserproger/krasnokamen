@@ -8,14 +8,21 @@ use mc_data::ItemStack;
 use mc_script::ScriptWorldBounds;
 use mc_villager::{Activity, VillagerProfession};
 
+#[path = "lumber_mixed_cut_tests.rs"]
+mod mixed_cut;
+
 /// Oak tree on dirt: trunk `height` logs at 201.., leaf ring at the crown.
 fn tree(state: &mut TickState, x: i32, z: i32, height: i32) {
-    state.world.set_block(x, 200, z, block(state, "dirt"));
     let log = block(state, "oak_log");
+    let leaves = block(state, "oak_leaves");
+    tree_with(state, x, z, height, log, leaves);
+}
+
+fn tree_with(state: &mut TickState, x: i32, z: i32, height: i32, log: u32, leaves: u32) {
+    state.world.set_block(x, 200, z, block(state, "dirt"));
     for y in 201..201 + height {
         state.world.set_block(x, y, z, log);
     }
-    let leaves = block(state, "oak_leaves");
     let top = 201 + height - 1;
     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
         state.world.set_block(x + dx, top, z + dz, leaves);
@@ -357,6 +364,171 @@ fn lumberjack_restarts_nearby_search_after_harvest() {
     state.tick = 120;
     lumber::work(&mut state, slot, &mut v, &mut changes);
     assert_eq!(v.lumber_progress.base, [8, 201, 12]);
+}
+
+/// The narrow server-side handoff from a free adult to useful construction
+/// stock. Keep the client seed-24 replay separate from this controlled grove.
+#[test]
+fn free_adult_walks_from_forestry_assignment_to_house_funding() {
+    use crate::settlements::{allocator, bind, blueprints, buildings, construction};
+
+    let (mut state, settlement, _) = construction::tests::fixture();
+    // Exercise the natural work-to-meet transition as well as daytime
+    // delivery: a useful load must be in storage before the next shift.
+    state.day_time = 8_550;
+    let chest = (1, 201, 1);
+    buildings::certify(
+        &mut state,
+        settlement,
+        BuildingKind::Storage,
+        ScriptWorldBounds::new([0, 200, 0], [2, 203, 2]).unwrap(),
+    )
+    .unwrap();
+    state
+        .world
+        .set_block(4, 201, 8, block(&state, "stonecutter"));
+    buildings::certify(
+        &mut state,
+        settlement,
+        BuildingKind::Workshop(VillagerProfession::Mason),
+        ScriptWorldBounds::new([3, 200, 7], [5, 203, 9]).unwrap(),
+    )
+    .unwrap();
+
+    let (first, second, farther) = ([10, 201, 8], [12, 201, 8], [1, 201, 14]);
+    for [x, _, z] in [first, second, farther] {
+        tree(&mut state, x, z, 5);
+    }
+    let camp = buildings::certify_zone(
+        &mut state,
+        settlement,
+        BuildingKind::LumberCamp,
+        ScriptWorldBounds::new([9, 200, 8], [10, 205, 8]).unwrap(),
+        [9, 201, 8],
+    )
+    .unwrap();
+    let start = [5.5, 201.0, 8.5];
+    let worker = allocator::tests::villager(&mut state, start);
+    let entity = state.entities.body(worker).id;
+    bind(&mut state, settlement, entity).unwrap();
+    state.world.fold_overlay();
+
+    // Seed the other materials from the actual House L1 bill. Only the ten
+    // logs from the two nearby trunks are missing; neither carry nor movement
+    // is ever supplied by the fixture.
+    let oak = mining::item_id(&state, "oak_log").unwrap();
+    let materials = &blueprints::get(&state.registry, "house")
+        .unwrap()
+        .level(1)
+        .unwrap()
+        .materials;
+    let slots = &mut state.block_entities.get_mut(&chest).unwrap().slots;
+    for (index, (item, quantity)) in materials
+        .iter()
+        .flat_map(|&(item, quantity)| {
+            let stocked = if item == oak { quantity - 10 } else { quantity };
+            (0..stocked)
+                .step_by(64)
+                .map(move |offset| (item, (stocked - offset).min(64) as i32))
+        })
+        .enumerate()
+    {
+        slots[index] = ItemStack::new(item, quantity);
+    }
+    let stock = |state: &TickState| {
+        state.block_entities[&chest]
+            .slots
+            .iter()
+            .filter(|stack| stack.item_id == oak)
+            .map(|stack| stack.count)
+            .sum::<i32>()
+    };
+    let initial_stock = stock(&state);
+    let order = construction::request_build(&mut state, settlement, "house").unwrap();
+    assert!(matches!(order, construction::OrderOutcome::Queued { .. }));
+    assert!(!construction::has_funded_candidate(&state, settlement));
+
+    let (mut assigned, mut chose_first, mut felled_first, mut chose_second) =
+        (None, None, None, None);
+    let mut funding_load = None;
+    for _ in 0..680 {
+        crate::tick::run_tick(&mut state, &[]);
+        let v = state.entities.row(worker).villager.as_ref().unwrap();
+        let progress = &v.lumber_progress;
+        if assigned.is_none() && v.job_site.is_some() {
+            assert_eq!(
+                buildings::building_for_job(&state, v).map(|b| b.id),
+                Some(camp)
+            );
+            assigned = Some(state.tick);
+        }
+        if progress.has_target && chose_first.is_none() {
+            assert!(assigned.is_some());
+            assert_eq!(v.data.profession, VillagerProfession::Lumberjack);
+            assert_eq!(progress.base, first);
+            assert_eq!(path(&state, first[0], first[1], first[2]), "oak_log");
+            chose_first = Some(state.tick);
+        }
+        if felled_first.is_none() && count(v, oak) == 5 {
+            assert!(chose_first.is_some());
+            assert_eq!(path(&state, first[0], 205, first[2]), "air");
+            assert_ne!(state.entities.pos(worker), start);
+            felled_first = Some(state.tick);
+        }
+        if felled_first.is_some()
+            && chose_second.is_none()
+            && progress.has_target
+            && progress.base != first
+        {
+            assert_eq!(progress.base, second, "restart near the harvested tree");
+            assert_eq!(
+                stock(&state),
+                initial_stock,
+                "first trunk cannot fund the house"
+            );
+            chose_second = Some(state.tick);
+        }
+        if funding_load.is_none() && count(v, oak) == 10 {
+            assert!(chose_second.is_some());
+            assert!(construction::candidate_funded_by_delivery(
+                &state,
+                settlement,
+                &v.inventory
+            ));
+            funding_load = Some(state.tick);
+        }
+        if stock(&state) > initial_stock {
+            assert!(funding_load.is_some());
+            assert_eq!(path(&state, second[0], 205, second[2]), "air");
+            assert_eq!(path(&state, farther[0], farther[1], farther[2]), "oak_log");
+            assert_eq!(count(v, oak), 0);
+            assert_eq!(stock(&state), initial_stock + 10);
+            assert!(construction::has_funded_candidate(&state, settlement));
+            println!(
+                "forestry: assigned={}, first_target={}, first_trunk={}, second_target={}, \
+                 funding_load={}, house_funded={}, day_time={}, storage_oak={initial_stock}->{}",
+                assigned.unwrap(),
+                chose_first.unwrap(),
+                felled_first.unwrap(),
+                chose_second.unwrap(),
+                funding_load.unwrap(),
+                state.tick,
+                state.day_time,
+                stock(&state)
+            );
+            return;
+        }
+    }
+    let v = state.entities.row(worker).villager.as_ref().unwrap();
+    panic!(
+        "no funded house after the work shift: assigned={assigned:?}, first_target={chose_first:?}, \
+         first_trunk={felled_first:?}, second_target={chose_second:?}, funding_load={funding_load:?}, \
+         carried={}, storage={}, position={:?}, progress={:?}",
+        count(v, oak),
+        stock(&state),
+        state.entities.pos(worker),
+        v.lumber_progress
+    );
 }
 
 #[test]
@@ -701,25 +873,7 @@ fn lumberjack_delivers_a_stack_sized_mixed_wood_load_during_work() {
     };
     storage(&mut state, &v, [target.x, target.y, target.z]);
     state.tick = 21;
-    let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    #[derive(Clone)]
-    struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-    impl std::io::Write for Capture {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            std::io::Write::write(&mut *self.0.lock().unwrap(), bytes)
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let writer = Capture(output.clone());
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .without_time()
-        .with_writer(move || writer.clone())
-        .finish();
-    let _trace = tracing::subscriber::set_default(subscriber);
+    let (output, _trace) = mixed_cut::capture_audit();
     let mut changes = ChangeSet::default();
     assert_eq!(
         lumber::work(&mut state, slot, &mut v, &mut changes),
@@ -761,6 +915,50 @@ fn lumberjack_delivers_a_stack_sized_mixed_wood_load_during_work() {
         text.contains(&witness),
         "missing committed mixed haul: {text}"
     );
+}
+
+/// No manual `follow`: the work shift must suffice to carry the reported
+/// 61+6 split to a distant chest even when neither stack is full.
+#[test]
+fn lumberjack_walks_the_mixed_load_to_storage_before_the_shift_ends() {
+    let (mut state, slot, mut v) = fixture(BuildingKind::LumberCamp);
+    let birch = mining::item_id(&state, "birch_log").unwrap();
+    let oak = mining::item_id(&state, "oak_log").unwrap();
+    let bread = mining::item_id(&state, "bread").unwrap();
+    storage(&mut state, &v, [12, 201, 12]);
+    state.entities.set_pos(slot, [4.5, 201.0, 3.5]);
+    v.inventory[0] = Some(ItemStack::new(birch, 61));
+    v.inventory[1] = Some(ItemStack::new(oak, 6));
+    v.inventory[2] = Some(ItemStack::new(bread, 3));
+    state.entities.row_mut(slot).villager = Some(v);
+    state.world.fold_overlay();
+    let mut hauling = false;
+    for _ in 0..600 {
+        crate::tick::run_tick(&mut state, &[]);
+        let worker = state.entities.row(slot).villager.as_ref().unwrap();
+        hauling |= worker.lumber_progress.returning && count(worker, birch) == 61;
+        if count(worker, birch) == 0 && count(worker, oak) == 0 {
+            break;
+        }
+    }
+    let worker = state.entities.row(slot).villager.as_ref().unwrap();
+    assert!(hauling, "the loaded worker never headed home");
+    let [x, _, z] = state.entities.pos(slot);
+    assert!(x > 9.0 && z > 9.0, "worker short of the chest: {x}, {z}");
+    assert_eq!(count(worker, bread), 3);
+    assert!((2_000..9_000).contains(&state.day_time));
+    assert_eq!(worker.data.profession, VillagerProfession::Lumberjack);
+    assert!(!worker.lumber_progress.returning);
+    for (item, expected) in [(birch, 61), (oak, 6)] {
+        assert_eq!(count(worker, item), 0);
+        let stored: i32 = state.block_entities[&(12, 201, 12)]
+            .slots
+            .iter()
+            .filter(|stack| stack.item_id == item)
+            .map(|stack| stack.count)
+            .sum();
+        assert_eq!(stored, expected);
+    }
 }
 
 #[test]

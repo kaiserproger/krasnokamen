@@ -12,6 +12,9 @@ use mc_physics::mth;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+const ROAR_DURATION: u64 = 84;
+const ROAR_SOUND_DELAY: u64 = 25;
+
 #[cfg(test)]
 thread_local! {
     static VIBRATION_WORK: std::cell::Cell<(usize,usize,usize)> = const { std::cell::Cell::new((0,0,0)) };
@@ -223,6 +226,33 @@ pub(crate) fn vibration(state: &mut TickState, pos: [f64; 3], source: Option<Ent
         restore(state, slot);
     }
 }
+fn anger_target(
+    entities: &crate::entities::EntityStore,
+    value: &Warden,
+    targets: &[mc_target_grid::Target],
+) -> Option<(EntityId, [f64; 3], uuid::Uuid, u32)> {
+    targets
+        .iter()
+        .filter_map(|&(id, at)| {
+            let uuid = entities.row(entities.slot_of(id)?).uuid;
+            let anger = *value.anger.get(&uuid)?;
+            (anger >= 80).then_some((id, at, uuid, anger))
+        })
+        .max_by_key(|(id, _, _, anger)| (*anger, std::cmp::Reverse(id.0)))
+}
+
+pub(crate) fn pursuit(
+    entities: &crate::entities::EntityStore,
+    slot: EntitySlot,
+    targets: &[mc_target_grid::Target],
+) -> Option<[f64; 3]> {
+    let Retained::Warden(value) = entities.row(slot).special_mob.as_deref()? else {
+        return None;
+    };
+    let (_, at, uuid, _) = anger_target(entities, value, targets)?;
+    (value.pose == 0 && value.roaring_target == Some(uuid)).then_some(at)
+}
+
 pub(crate) fn run(
     state: &mut TickState,
     intents: &mut Vec<Intent>,
@@ -255,7 +285,18 @@ pub(crate) fn run(
     if (state.tick + id.0.unsigned_abs() as u64).is_multiple_of(120) {
         darkness(state, pos, 20.0);
     }
+    // Vanilla Roar.tick plays one cue 25 ticks into the pose. Consume it
+    // on the first eligible simulation step; a frozen tick can skip the due tick.
+    if value.pose == 11
+        && attack.roar_sound_pending
+        && state.tick >= value.phase_until - (ROAR_DURATION - ROAR_SOUND_DELAY)
+        && state.tick < value.phase_until
+    {
+        attack.roar_sound_pending = false;
+        crate::tick::warden_roar(state, slot);
+    }
     if value.pose != 0 && state.tick >= value.phase_until {
+        attack.roar_sound_pending = false;
         if value.pose == 14 {
             state.remove_entity(slot);
             state.hostile.removed.push(id);
@@ -263,20 +304,13 @@ pub(crate) fn run(
         }
         value.pose = 0;
     }
-    let target = targets
-        .iter()
-        .filter_map(|(id, at)| {
-            let slot = state.entities.slot_of(*id)?;
-            let uuid = state.entities.row(slot).uuid;
-            let anger = value.anger.get(&uuid).copied().unwrap_or(0);
-            (anger >= 80).then_some((*id, *at, uuid, anger))
-        })
-        .max_by_key(|(id, _, _, anger)| (*anger, std::cmp::Reverse(id.0)));
+    let target = anger_target(&state.entities, value, targets);
     if let Some((target, at, uuid, _)) = target {
         value.calm_until = state.tick + 1200;
         if value.pose == 0 && value.roaring_target != Some(uuid) {
             value.pose = 11;
-            value.phase_until = state.tick + 84;
+            value.phase_until = state.tick + ROAR_DURATION;
+            attack.roar_sound_pending = true;
             value.roaring_target = Some(uuid);
             darkness(state, pos, 20.0);
         } else if value.pose == 0 {

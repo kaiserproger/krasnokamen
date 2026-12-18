@@ -34,7 +34,17 @@ use crate::journal::{JournalEntry, entity_id_int};
 use crate::tick::TickState;
 use mc_domain::EntityId;
 
-/// Persisted pose at the last full image; batch time is not a change key.
+/// Ordinary item time projects from active ticks. A catch-up step changes
+/// the clocks independently of the pose, but still has a stack to reuse.
+#[derive(Debug, Default)]
+enum MotionBaseline {
+    #[default]
+    New,
+    Recorded(MotionPose),
+    ItemClocksChanged,
+}
+
+/// Persisted pose at the last image; batch time is not a change key.
 #[derive(Debug, PartialEq)]
 struct MotionPose {
     position: [f64; 3],
@@ -44,6 +54,27 @@ struct MotionPose {
 }
 
 impl MotionPose {
+    fn read(entities: &crate::entities::EntityStore, slot: EntitySlot) -> Self {
+        let [yaw, pitch, _] = entities.rot(slot);
+        Self {
+            position: entities.pos(slot),
+            velocity: entities.vel(slot),
+            rotation: [yaw, pitch],
+            ground: entities.ground(slot),
+        }
+    }
+
+    fn entity_entry(&self, id: EntityId) -> JournalEntry {
+        JournalEntry::EntityMotion {
+            id: id.0,
+            pos: self.position,
+            vel: self.velocity,
+            yaw: self.rotation[0],
+            pitch: self.rotation[1],
+            ground: self.ground,
+        }
+    }
+
     fn item_entry(&self, id: EntityId, tick: u64, age: u32, pickup_delay: u32) -> JournalEntry {
         JournalEntry::ItemMotion {
             id: entity_id_int(id),
@@ -73,9 +104,19 @@ struct FieldBaseline {
     villager: bool,
     /// The image carried this pickup delay; `EntityAppearance` does not carry it.
     pickup_delay: u32,
-    /// The image carried the retained projectile, in the persisted shape: the
-    /// runtime-only attachment is not serialized, so replay never has it.
-    projectile: Option<Box<crate::projectiles::ProjectileState>>,
+    /// Tick and retained payload of the last full image or flight in this
+    /// tail. Keep the clock anchor off the hot path for non-projectile rows.
+    projectile: Option<Box<(u64, crate::projectiles::ProjectileState)>>,
+}
+
+fn flight_baseline(
+    tick: u64,
+    projectile: Option<&crate::projectiles::ProjectileState>,
+) -> Option<Box<(u64, crate::projectiles::ProjectileState)>> {
+    let mut payload = projectile?.clone();
+    // Runtime-only, never serialized: replay cannot hold it.
+    payload.attached_to = None;
+    Some(Box::new((tick, payload)))
 }
 
 /// Whether a body can take a compact record instead of the whole image at all:
@@ -186,12 +227,16 @@ fn projectile_rest_matches(
         && (!landing || (stuck == live_stuck && grounded_at_age == live_grounded_at_age))
 }
 
-/// Journal-side entity caches that live next to the baseline images.
+/// Journal-side baselines and caches.
 #[derive(Debug, Default)]
 pub(crate) struct JournalScan {
+    pub(crate) atmosphere: crate::fluids::hydro::Atmosphere,
     /// Motion-capable bodies and their last emitted pose. Retained state uses
     /// the ordinary projected-image comparison below, even for a touched body.
-    motion: std::collections::HashMap<EntityId, Option<MotionPose>>,
+    motion: std::collections::HashMap<EntityId, MotionBaseline>,
+    /// Cart custody and paid founding journeys keep one last pose on release,
+    /// then return to checkpoint-only motion.
+    travel: std::collections::HashMap<EntityId, (Option<MotionPose>, bool)>,
     /// Bodies whose last emitted record was a full `Entity` image in this WAL
     /// tail, with the fields a compact record diffs against.
     fields: std::collections::HashMap<EntityId, FieldBaseline>,
@@ -206,6 +251,23 @@ pub(crate) struct JournalScan {
     force_full: bool,
     /// Stage wall times of the latest batch build (phase-log attribution).
     pub(crate) times: BuildTimes,
+}
+
+impl JournalScan {
+    pub(crate) fn item_clocks_changed(&mut self, id: EntityId) {
+        if let Some(baseline @ MotionBaseline::Recorded(_)) = self.motion.get_mut(&id) {
+            *baseline = MotionBaseline::ItemClocksChanged;
+        }
+    }
+
+    pub(crate) fn track_carriage_animal(&mut self, id: EntityId) {
+        self.travel.entry(id).or_default().1 = true;
+    }
+
+    pub(crate) fn release_carriage_animal(&mut self, id: EntityId) {
+        // Also covers an unload on the very first input after a restart.
+        self.travel.entry(id).or_default().1 = false;
+    }
 }
 
 /// Wall time of one `journal_entries_for_tick` call, in order; the five
@@ -246,6 +308,7 @@ pub(crate) fn entity_images(
         state.journaled_villagers.remove(&id);
         state.journaled_entity_state.remove(&id);
         state.journal_scan.motion.remove(&id);
+        state.journal_scan.travel.remove(&id);
         state.journal_scan.fields.remove(&id);
     }
     if state.journaled_entity_state.is_empty() {
@@ -253,7 +316,7 @@ pub(crate) fn entity_images(
     }
 
     // Entity post-images: only entities that changed this tick. A spawn or a
-    // chunk crossing carries the whole image; an appearance-only mark on a body
+    // non-flight crossing carries the whole image; an appearance mark on a body
     // whose image is already in this tail carries a compact delta (below);
     // hurt-only updates carry health. Replay stays idempotent (absolute
     // post-images); unchanged entities are covered by the checkpoint and
@@ -324,15 +387,15 @@ pub(crate) fn entity_images(
         // custody/fuses to motion. Every update travels with its authoritative
         // position and velocity, even when item clocks are infinite.
         let row = state.entities.row(slot);
-        // Other bodies carry a full image only when crossing chunk-clock
-        // authority; intra-chunk movement stays checkpoint-only. A chunk-crossing
-        // move marks the row touched (`EntityStore::set_pos`).
+        // A crossing marks the row touched (`EntityStore::set_pos`). Only a
+        // marked projectile can carry both the new pose and clock anchor in a
+        // compact record; compact_entry still has to prove its tail base.
         let chunk = chunk_position(state, slot);
         let crossed = state
             .journaled_entity_state
             .get(id)
             .is_some_and(|(_, old_chunk, _)| *old_chunk != chunk);
-        if crossed {
+        if crossed && (row.projectile.is_none() || marked.binary_search(id).is_err()) {
             full.push(*id);
         }
         // The native death image already tombstones this identity. Its short
@@ -355,38 +418,38 @@ pub(crate) fn entity_images(
         let Some(slot) = state.entities.slot_of_any(id) else {
             continue;
         };
-        let [yaw, pitch, _] = state.entities.rot(slot);
-        let pose = MotionPose {
-            position: state.entities.pos(slot),
-            velocity: state.entities.vel(slot),
-            rotation: [yaw, pitch],
-            ground: state.entities.ground(slot),
-        };
-        if previous.as_ref() == Some(&pose) {
+        let pose = MotionPose::read(&state.entities, slot);
+        if matches!(previous, MotionBaseline::Recorded(last) if *last == pose) {
             continue;
         }
         let row = state.entities.row(slot);
-        if row.item.is_some() && previous.is_some() {
+        if matches!(previous, MotionBaseline::New) {
+            // A new item needs its stack/identity before its compact pose.
+            full.push(id);
+        } else if row.item.is_some() {
             entries.push(pose.item_entry(
                 id,
                 output.tick,
                 row.age,
                 state.entities.body(slot).pickup_delay,
             ));
-            *previous = Some(pose);
-        } else if crate::battle::battle_row(state.entities.body(slot).faction) && previous.is_some()
-        {
-            entries.push(JournalEntry::EntityMotion {
-                id: id.0,
-                pos: pose.position,
-                vel: pose.velocity,
-                yaw: pose.rotation[0],
-                pitch: pose.rotation[1],
-                ground: pose.ground,
-            });
-            *previous = Some(pose);
+            *previous = MotionBaseline::Recorded(pose);
+        } else if crate::battle::battle_row(state.entities.body(slot).faction) {
+            entries.push(pose.entity_entry(id));
+            *previous = MotionBaseline::Recorded(pose);
         } else {
-            // A new item needs its stack/identity before its compact pose.
+            full.push(id);
+        }
+    }
+    for uuid in crate::settlements::charter::travellers(&state.settlements) {
+        if let Some(slot) = state.entities.slot_of_uuid(uuid) {
+            let id = state.entities.body(slot).id;
+            state.journal_scan.travel.entry(id).or_default().1 = true;
+        }
+    }
+    // A new participant may not have an identity in this tail yet.
+    for (&id, (previous, _)) in &state.journal_scan.travel {
+        if previous.is_none() {
             full.push(id);
         }
     }
@@ -397,25 +460,26 @@ pub(crate) fn entity_images(
     // Appearance-only marks on a body whose full image is already in this WAL
     // tail carry the parts that changed instead of the whole entity image
     // (`FieldBaseline`). Everything else keeps the full image: spawns, deaths,
-    // crossings, items, villager images, first appearance in the tail.
-    let mut appearance: Vec<EntityId> = output.changes.entities_appearance_changed.clone();
-    appearance.sort_unstable();
-    appearance.dedup();
-    let mut compact: Vec<EntityId> = Vec::new();
-    for id in &appearance {
-        if full.binary_search(id).is_ok() {
-            continue;
+    // non-flight crossings, items, villager images, first appearance in the tail.
+    // Only the original sorted prefix can contain the next unique mark.
+    // A fallback appended below may precede an id already in that prefix.
+    let prefix_len = full.len();
+    let mut compact = marked;
+    compact.retain(|&id| {
+        if full[..prefix_len].binary_search(&id).is_ok() {
+            return false;
         }
-        match compact_entry(state, *id, output.tick) {
-            Some(entry) => {
-                entries.push(entry);
-                compact.push(*id);
-            }
-            None => full.push(*id),
-        }
+        let Some(entry) = compact_entry(state, id, output.tick) else {
+            full.push(id);
+            return false;
+        };
+        entries.push(entry);
+        true
+    });
+    // The two runs are sorted and disjoint; only their boundary can be out of order.
+    if prefix_len > 0 && full.len() > prefix_len && full[prefix_len - 1] > full[prefix_len] {
+        full.sort_unstable();
     }
-    full.sort_unstable();
-    full.dedup();
     #[cfg(test)]
     crate::horde_bench::merge_cost_tests::record(sort_start, |probe, ns| {
         probe.journal_sort_ns += ns;
@@ -511,11 +575,7 @@ pub(crate) fn entity_images(
                     type_id,
                     villager: row.villager.is_some(),
                     pickup_delay: body.pickup_delay,
-                    projectile: row.projectile.clone().map(|mut state| {
-                        // Runtime-only, never serialized: replay cannot hold it.
-                        state.attached_to = None;
-                        state
-                    }),
+                    projectile: flight_baseline(output.tick, row.projectile.as_deref()),
                 },
             );
         } else {
@@ -524,19 +584,36 @@ pub(crate) fn entity_images(
             state.journal_scan.fields.remove(&body.id);
         }
         if let Some(previous) = state.journal_scan.motion.get_mut(id) {
-            let [yaw, pitch, _] = state.entities.rot(slot);
-            let pose = MotionPose {
-                position: state.entities.pos(slot),
-                velocity: state.entities.vel(slot),
-                rotation: [yaw, pitch],
-                ground: state.entities.ground(slot),
-            };
-            if row.item.is_some() && previous.is_none() {
+            let pose = MotionPose::read(&state.entities, slot);
+            if row.item.is_some() && matches!(previous, MotionBaseline::New) {
                 entries.push(pose.item_entry(*id, output.tick, row.age, body.pickup_delay));
             }
-            *previous = Some(pose);
+            *previous = MotionBaseline::Recorded(pose);
         }
     }
+    // Catch-up is a discrete position write even when it stays in a chunk;
+    // ordinary walking still follows the checkpoint-only motion rule.
+    for id in state.companion_travel.snapped.drain(..) {
+        if let Some(slot) = state.entities.slot_of_any(id)
+            && state.entities.body(slot).alive
+        {
+            entries.push(MotionPose::read(&state.entities, slot).entity_entry(id));
+        }
+    }
+    // An ordinary mob's full image keeps its checkpoint pose in the same
+    // chunk. Follow it with the authoritative pose, including the first
+    // observation and an immediate dismount on the first tick after recovery.
+    state.journal_scan.travel.retain(|&id, (previous, active)| {
+        let Some(slot) = state.entities.slot_of(id) else {
+            return false;
+        };
+        let pose = MotionPose::read(&state.entities, slot);
+        if !*active || previous.as_ref() != Some(&pose) {
+            entries.push(pose.entity_entry(id));
+            *previous = Some(pose);
+        }
+        std::mem::take(active)
+    });
     let compare_start = std::time::Instant::now();
     let mut candidates = touched;
     candidates.append(&mut state.journal_scan.clock_recheck);
@@ -661,9 +738,9 @@ pub(crate) fn force_full_images(state: &mut TickState) {
 }
 
 /// One compact post-image for an appearance-only mark, or `None` when the body
-/// needs the full `Entity` image instead (spawn, death, crossing, an item or a
-/// pose only the image journals, a changed identity, custody or pickup delay, or
-/// no image in this tail).
+/// needs the full `Entity` image instead (spawn, death, a chunk crossing without
+/// an eligible flight baseline, an item or pose only the image journals, a
+/// changed identity, custody or pickup delay, or no image in this tail).
 fn compact_entry(state: &mut TickState, id: EntityId, tick: u64) -> Option<JournalEntry> {
     #[cfg(test)]
     if state.journal_scan.force_full {
@@ -682,14 +759,21 @@ fn compact_entry(state: &mut TickState, id: EntityId, tick: u64) -> Option<Journ
     let mut landing = None;
     let appearance = {
         let baseline = state.journal_scan.fields.get(&id)?;
-        if state
-            .journaled_entity_state
-            .get(&id)
-            .is_some_and(|(_, old_chunk, _)| *old_chunk != chunk)
-        {
-            // A crossing image is the only record that advances a replayed pose
-            // across chunk-clock authority.
-            return None;
+        let (anchor, old_chunk, old) = state.journaled_entity_state.get(&id)?;
+        if *old_chunk != chunk {
+            // Flight sets the destination before replay projects clocks. Do
+            // not move an independent clock across that boundary, or trust a
+            // mirror advanced since the last published pose. Age rides flight;
+            // idle time and mid-air fall growth are not EntityState dirty keys.
+            let (flight_tick, _) = baseline.projectile.as_deref()?;
+            if flight_tick != anchor
+                || row.villager.is_some()
+                || old.clock_sensitive(type_id, row.appearance.baby)
+                || old.no_action_time != row.no_action_time
+                || old.controls.fall_distance != row.controls.fall_distance
+            {
+                return None;
+            }
         }
         if baseline.uuid != row.uuid
             || baseline.type_id != type_id
@@ -706,7 +790,7 @@ fn compact_entry(state: &mut TickState, id: EntityId, tick: u64) -> Option<Journ
         if let Some(projectile) = &row.projectile {
             // The pose, the age and (on its tick) the landing ride every flight
             // record; anything else keeps the whole retained state.
-            let base = baseline.projectile.as_deref()?;
+            let (_, base) = baseline.projectile.as_deref()?;
             let landing_changed = !projectile_rest_matches(base, projectile, true);
             let rest_changed = landing_changed && !projectile_rest_matches(base, projectile, false);
             landing = Some(if rest_changed {
@@ -766,11 +850,7 @@ fn compact_entry(state: &mut TickState, id: EntityId, tick: u64) -> Option<Journ
             type_id,
             villager: row.villager.is_some(),
             pickup_delay: body.pickup_delay,
-            projectile: row.projectile.clone().map(|mut state| {
-                // Runtime-only, never serialized: replay cannot hold it.
-                state.attached_to = None;
-                state
-            }),
+            projectile: flight_baseline(tick, row.projectile.as_deref()),
         },
     );
     Some(entry)

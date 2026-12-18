@@ -29,6 +29,7 @@ pub enum EconomyDomain {
 /// positions; the executor pose supplies the create anchor.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettlementCommand {
+    Charter(super::charter::Action),
     Create {
         name: String,
         radius: u32,
@@ -36,6 +37,10 @@ pub enum SettlementCommand {
     List,
     /// Claim the nearest autonomous settlement containing the player.
     Claim,
+    Management {
+        settlement: String,
+        action: super::management::Action,
+    },
     Info {
         name: Option<String>,
     },
@@ -133,12 +138,38 @@ pub enum ArmyOrderKind {
 }
 
 pub fn parse(args: &[&str]) -> Result<SettlementCommand, CommandError> {
-    let usage: &'static str = "settlement <guide|create|claim|list|info|rename|remove|bind|unbind|relocate|transit|production|commerce|payroll|caravan|building|build|layout|army>";
+    let usage: &'static str = "settlement <guide|charter|create|claim|invite|accept|decline|leave|revoke|demote|list|info|rename|remove|bind|unbind|relocate|transit|production|commerce|payroll|caravan|building|build|layout|army>";
     let [sub, rest @ ..] = args else {
         return Ok(SettlementCommand::Menu { page: None });
     };
     match *sub {
+        "charter" => super::charter::parse(rest).map(SettlementCommand::Charter),
         "claim" if rest.is_empty() => Ok(SettlementCommand::Claim),
+        "invite" | "accept" | "decline" | "leave" | "revoke" | "demote" => {
+            use super::management::{Action, Role};
+            let usage = "settlement <invite <settlement> <player> [manager|co-owner|member]|accept <settlement>|decline <settlement>|leave <settlement>|revoke <settlement> <player>|demote <settlement> <player>>";
+            let (name, action) = match (*sub, rest) {
+                ("invite", [name, player, role @ ..]) => {
+                    let role = match role {
+                        [] | ["manager"] => Role::Manager,
+                        ["co-owner"] => Role::CoOwner,
+                        ["member"] => Role::Member,
+                        _ => return Err(CommandError::Usage(usage)),
+                    };
+                    (name, Action::Invite((*player).to_owned(), role))
+                }
+                ("accept", [name]) => (name, Action::Accept),
+                ("decline", [name]) => (name, Action::Decline),
+                ("leave", [name]) => (name, Action::Leave),
+                ("revoke", [name, player]) => (name, Action::Revoke((*player).to_owned())),
+                ("demote", [name, player]) => (name, Action::Demote((*player).to_owned())),
+                _ => return Err(CommandError::Usage(usage)),
+            };
+            Ok(SettlementCommand::Management {
+                settlement: (*name).to_owned(),
+                action,
+            })
+        }
         "menu" => match rest {
             [] => Ok(SettlementCommand::Menu { page: None }),
             [page] => Ok(SettlementCommand::Menu {

@@ -3,7 +3,10 @@
 pub(crate) use super::portions::PortionKind;
 use super::*;
 use crate::settlements::{SettlementId, inventory};
+use crate::tick::navigation::interactable_door;
 
+#[path = "settlement_builds_perimeter.rs"]
+pub(crate) mod perimeter;
 #[path = "settlement_builds_carry.rs"]
 pub(crate) mod released_carry;
 
@@ -291,6 +294,30 @@ pub(crate) fn status(
         .clone())
 }
 
+/// A missing or unreadable ledger is not evidence of completion. The
+/// canonical cursor moves back to Running if a paid repair becomes due.
+pub(crate) fn committed(state: &TickState, settlement: SettlementId, handle: &str) -> bool {
+    ledger(state).is_ok_and(|ledger| {
+        ledger.structures().get(handle).is_some_and(|record| {
+            record.settlement == Some(settlement)
+                && record.snapshot.state == ScriptStructureState::Committed
+        })
+    })
+}
+
+/// Read the live outstanding materials without cloning stages, placement
+/// evidence, consumed stock or the other fields of a status snapshot.
+pub(crate) fn with_remaining<T>(
+    state: &TickState,
+    settlement: SettlementId,
+    handle: &str,
+    read: impl FnOnce(&[ScriptStructureMaterial]) -> T,
+) -> Result<T, Failure> {
+    let ledger = ledger(state)?;
+    let record = structure(&ledger, &owner(settlement), handle)?;
+    Ok(read(&record.snapshot.remaining))
+}
+
 /// Material and excavation stock this exact site's released builder owes back.
 pub(crate) fn return_items(
     state: &TickState,
@@ -387,55 +414,7 @@ pub(crate) fn recover(
         return Ok(true);
     }
     let target = world(state, &record.snapshot.dimension)?;
-    let mut repair = Vec::new();
-    let mut seen = BTreeSet::new();
-    for (index, stage) in record.snapshot.stages.iter().enumerate().rev() {
-        if !matches!(stage.stage.as_str(), "liquid" | "fill" | "build") {
-            continue;
-        }
-        let current = record.snapshot.current_stage_index as usize;
-        let completed = if current > index {
-            record.cells[index].len()
-        } else if current == index {
-            record.snapshot.completed_work_units as usize
-        } else {
-            0
-        };
-        for cell in record.cells[index].iter().take(completed).rev() {
-            if !seen.insert(cell.at)
-                || free_soil_work(target, cell)
-                || harvestable_crop(target, cell)
-            {
-                continue;
-            }
-            let now = target
-                .world
-                .block_at(cell.at[0], cell.at[1], cell.at[2])
-                .ok_or(Failure::Unloaded)?;
-            let actual = target
-                .registry
-                .blocks
-                .by_id(mc_world::BlockStateId(now))
-                .ok_or(Failure::InvalidRequest)?;
-            let expected = target
-                .registry
-                .blocks
-                .by_id(mc_world::BlockStateId(cell.state))
-                .ok_or(Failure::InvalidRequest)?;
-            // Only an emptied cell is re-placed, as in `reopen_emptied`: a
-            // solid foreign block in a placed cell keeps its place. Authored
-            // farmland over natural soil is the exception (`farmland_over_soil`):
-            // the build placed it over that same soil, so a floor back to
-            // grass/dirt is emptied construction work, not a foreign block.
-            if actual.block.raw_id != expected.block.raw_id
-                && (crate::settlements::construction::clearable(target, now)
-                    || farmland_over_soil(target, cell, now))
-            {
-                repair.push(cell.clone());
-            }
-        }
-    }
-    repair.reverse();
+    let repair = repair_cells(target, record)?;
     if committed && repair.is_empty() {
         return Ok(false);
     }
@@ -504,6 +483,85 @@ pub(crate) fn recover(
 /// Name of the final stage that re-places authored cells a foreign edit emptied.
 const REPAIR: &str = "repair";
 
+/// Admission of a paid wall uses the same last-write and emptiness rules
+/// as recovery. The paid manifest is the only source of replacement costs.
+fn repair_cells(target: &TickState, record: &Structure) -> Result<Vec<Cell>, Failure> {
+    let mut repair = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (index, stage) in record.snapshot.stages.iter().enumerate().rev() {
+        if !matches!(stage.stage.as_str(), "liquid" | "fill" | "build") {
+            continue;
+        }
+        let current = record.snapshot.current_stage_index as usize;
+        let completed = if current > index {
+            record.cells[index].len()
+        } else if current == index {
+            record.snapshot.completed_work_units as usize
+        } else {
+            0
+        };
+        for cell in record.cells[index].iter().take(completed).rev() {
+            if !seen.insert(cell.at)
+                || free_soil_work(target, cell)
+                || harvestable_crop(target, cell)
+            {
+                continue;
+            }
+            let now = target
+                .world
+                .block_at(cell.at[0], cell.at[1], cell.at[2])
+                .ok_or(Failure::Unloaded)?;
+            let actual = target
+                .registry
+                .blocks
+                .by_id(mc_world::BlockStateId(now))
+                .ok_or(Failure::InvalidRequest)?;
+            let expected = target
+                .registry
+                .blocks
+                .by_id(mc_world::BlockStateId(cell.state))
+                .ok_or(Failure::InvalidRequest)?;
+            // Only an emptied cell is re-placed, as in `reopen_emptied`: a
+            // solid foreign block in a placed cell keeps its place. Authored
+            // farmland over natural soil is the exception (`farmland_over_soil`):
+            // the build placed it over that same soil, so a floor back to
+            // grass/dirt is emptied construction work, not a foreign block.
+            if actual.block.raw_id != expected.block.raw_id
+                && (crate::settlements::construction::clearable(target, now)
+                    || farmland_over_soil(target, cell, now))
+            {
+                repair.push(cell.clone());
+            }
+        }
+    }
+    repair.reverse();
+    if perimeter::kind(record) == Some(crate::settlements::layout::GATE) {
+        // Old gates could store the door ahead of its other jamb.
+        repair.sort_by_key(|cell| interactable_door(&target.registry, cell.state));
+    }
+    Ok(repair)
+}
+
+/// Only the paid levels of this exact site can retire an old crop bed.
+fn site_chain<'a>(
+    state: &TickState,
+    ledger: &'a Ledger,
+    settlement: SettlementId,
+    record: &Structure,
+) -> Vec<&'a Structure> {
+    let Some(origin) = blueprint_origin(state, record) else {
+        return Vec::new();
+    };
+    let Some(blueprint) = record
+        .snapshot
+        .blueprint_id
+        .strip_prefix("krasnokamen-settlements:")
+    else {
+        return Vec::new();
+    };
+    committed_chain(state, ledger, settlement, blueprint, origin)
+}
+
 /// The cells the executed build chain wrote at this site, last write per position, inside the
 /// record's own box. A level record stores only its diff, so an upgrade's own image is the fold of
 /// every committed record (oldest first, a later level overriding an earlier one); a position whose
@@ -524,17 +582,7 @@ fn inherited<'a>(
     let Ok(box_bounds) = super::bounds_of_structure(record) else {
         return cells;
     };
-    let Some(origin) = blueprint_origin(state, record) else {
-        return cells;
-    };
-    let Some(blueprint) = record
-        .snapshot
-        .blueprint_id
-        .strip_prefix("krasnokamen-settlements:")
-    else {
-        return cells;
-    };
-    for record in committed_chain(state, ledger, settlement, blueprint, origin) {
+    for record in site_chain(state, ledger, settlement, record) {
         for cell in record.cells.iter().flatten() {
             cells.insert(cell.at, cell);
         }
@@ -620,12 +668,66 @@ fn farmland_over_soil(state: &TickState, cell: &Cell, now: u32) -> bool {
         && crate::settlements::construction::relayout::soil(state, now)
 }
 
+/// A paid fence in an older upgrade replaced a crop but left its tilled
+/// support in the preceding level. Read the plan, not a player's live cover.
+fn retired_bed<'a>(
+    state: &TickState,
+    cell: &Cell,
+    planned: impl FnOnce([i32; 3]) -> Option<&'a Cell>,
+) -> bool {
+    let [x, y, z] = cell.at;
+    state.registry.farming.is_farmland(cell.state)
+        && planned([x, y + 1, z])
+            .and_then(|above| above.resource.as_deref())
+            .is_some_and(|name| name.ends_with("_fence"))
+}
+
 /// Free soil work can only rewrite the ground already present, never create
-/// ground or destroy a foreign block. Debit and publication share this gate.
-pub(super) fn soil_work_noop(state: &TickState, cell: &Cell, current: u32) -> bool {
-    if cell.resource.is_some()
-        || crate::settlements::construction::preparation::liquid::fluid_block(state, current)
+/// ground or destroy a foreign block. Debit and publication share this mask.
+pub(super) fn soil_work_noop(
+    state: &TickState,
+    ledger: &Ledger,
+    record: &Structure,
+    cell: &Cell,
+    current: u32,
+) -> bool {
+    if cell.resource.is_some() {
+        return false;
+    }
+    if state.registry.farming.is_farmland(cell.state)
+        && record.snapshot.stages[record.snapshot.current_stage_index as usize].stage == REPAIR
     {
+        // A saved repair may already name this soil. Retire only that work
+        // unit; keep the cursor, all payments and every other bed intact.
+        if !crate::settlements::construction::clearable(state, current)
+            && !farmland_over_soil(state, cell, current)
+        {
+            return true;
+        }
+        return retired_bed(state, cell, |at| {
+            // During advance the current record is taken out of the ledger.
+            // Read its last write first, then just this column of earlier levels.
+            fn last_write(level: &Structure, at: [i32; 3]) -> Option<&Cell> {
+                level
+                    .cells
+                    .iter()
+                    .flatten()
+                    .rev()
+                    .find(|entry| entry.at == at)
+            }
+            last_write(record, at).or_else(|| {
+                let id = record.settlement?;
+                if !inside(&super::bounds_of_structure(record).ok()?, at) {
+                    return None;
+                }
+                site_chain(state, ledger, id, record)
+                    .into_iter()
+                    .rev()
+                    .find_map(|level| last_write(level, at))
+            })
+        });
+    }
+    if crate::settlements::construction::preparation::liquid::fluid_block(state, current) {
         return false;
     }
     if cell.state == state.registry.states.dirt {
@@ -668,13 +770,17 @@ pub(crate) fn reopen_emptied(
             .by_id(mc_world::BlockStateId(block))
             .map(|definition| definition.block.raw_id)
     };
+    // The current manifest keeps its own order and prices. Inherited cells
+    // fill the rest of the image within this site's box, last write wins.
+    let image = inherited(state, &ledger, settlement, record);
     let mut seen = BTreeSet::new();
     let mut stale = Vec::new();
     for cell in record
         .cells
         .iter()
+        .flatten()
         .rev()
-        .flat_map(|cells| cells.iter().rev())
+        .chain(image.values().copied())
     {
         if !seen.insert(cell.at)
             || cell.state == target.registry.states.air
@@ -690,26 +796,7 @@ pub(crate) fn reopen_emptied(
         if identity(now) != identity(cell.state)
             && (crate::settlements::construction::clearable(target, now)
                 || farmland_over_soil(target, cell, now))
-        {
-            stale.push(cell.clone());
-        }
-    }
-    // The level image's inherited shell counts as authored at completion too
-    // (settlement_builds::inherited): a hole in a wall the previous level placed
-    // still blocks this level's certificate. `seen` already holds every planned
-    // position, so the plan's own cells keep their material accounting. The fold is
-    // already box-filtered and air-final positions are gone.
-    for cell in inherited(state, &ledger, settlement, record).into_values() {
-        if !seen.insert(cell.at) || free_soil_work(target, cell) || harvestable_crop(target, cell) {
-            continue;
-        }
-        let now = target
-            .world
-            .block_at(cell.at[0], cell.at[1], cell.at[2])
-            .ok_or(Failure::Unloaded)?;
-        if identity(now) != identity(cell.state)
-            && (crate::settlements::construction::clearable(target, now)
-                || farmland_over_soil(target, cell, now))
+            && !retired_bed(target, cell, |at| image.get(&at).copied())
         {
             stale.push(cell.clone());
         }
@@ -889,6 +976,7 @@ pub(super) fn authorized(state: &TickState, record: &Structure) -> bool {
     record.settlement.is_some_and(|id| {
         record.owner == owner(id)
             && record.snapshot.dimension == state.dimension.name()
+            && perimeter::safe_next(state, id, record)
             && state.settlements.get(id).is_some_and(|settlement| {
                 crate::settlements::construction::project_for_structure(
                     settlement,
@@ -932,6 +1020,7 @@ pub(super) fn debit(
     // The stage being debited is the persisted `terrain` portion: ground-set
     // blocks are cleared and pay nothing (owner D27-4).
     uncredited: bool,
+    retired_noop: &BTreeSet<[i32; 3]>,
     cut_credits: &mut BTreeMap<u32, u64>,
 ) -> Result<(), Failure> {
     if cells.len() != expected.len() {
@@ -1005,13 +1094,13 @@ pub(super) fn debit(
     let mut loot = Vec::new();
     let mut clearance = crate::settlements::forestry::Clearance::verify();
     for (cell, expected) in cells.iter().zip(expected) {
+        if retired_noop.contains(&cell.at) {
+            continue;
+        }
         let block = state
             .world
             .block_at(cell.at[0], cell.at[1], cell.at[2])
             .ok_or(Failure::Unloaded)?;
-        if soil_work_noop(state, cell, block) {
-            continue;
-        }
         // D10 source fills lead cuts; remaining lava must drain before a write.
         if let Some(wait) = crate::settlements::construction::preparation::liquid::write_wait(
             state, cell.at, cell.state,
@@ -1113,7 +1202,7 @@ pub(super) fn debit(
                     .map(|stack| (cell.at, stack)),
             );
             loot.extend(
-                crate::settlements::construction::relayout::crop_drops(state, block)
+                crate::settlements::construction::relayout::crop_drops(state, cell.at, block)
                     .into_iter()
                     .map(|stack| (cell.at, stack)),
             );
@@ -1158,7 +1247,7 @@ pub(super) fn debit(
                     && state
                         .world
                         .block_at(at[0], at[1], at[2])
-                        .is_none_or(|now| now != cell.state && !soil_work_noop(state, cell, now))
+                        .is_none_or(|now| now != cell.state && !retired_noop.contains(&at))
             })
         };
         images.retain(|image| {
@@ -1827,6 +1916,21 @@ fn haul_plan_for(
         .filter(|project| project.builder.map(|(bound, _)| bound) == Some(uuid))
         .ok_or(Failure::Forbidden)?;
     let record = structure(&ledger, &owner(id), &project.structure)?;
+    // Fetch may craft stock or transfer another worker's load. Don't start
+    // that transaction for a placement with nowhere to put the liquid.
+    if let Some(cell) = record
+        .cells
+        .get(record.snapshot.current_stage_index as usize)
+        .and_then(|stage| stage.get(record.snapshot.completed_work_units as usize))
+    {
+        placement::plan(
+            state,
+            &ledger,
+            record,
+            bounds_of_structure(record)?,
+            std::slice::from_ref(cell),
+        )?;
+    }
     let mut bill = remaining(record)
         .into_iter()
         .map(|material| {
@@ -2412,6 +2516,9 @@ pub(crate) fn expedition_reserved(
     bounds: ScriptWorldBounds,
     admission: Option<(SettlementId, &str, [i32; 3])>,
 ) -> bool {
+    if crate::settlements::charter::reserved(state, bounds) {
+        return true;
+    }
     state.settlements.records().any(|town| {
         town.founding.as_ref().is_some_and(|site| {
             overlaps(site.bounds(), bounds)

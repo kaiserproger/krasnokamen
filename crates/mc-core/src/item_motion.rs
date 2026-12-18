@@ -4,12 +4,20 @@ use crate::entities::EntitySlot;
 use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_data::inventory_semantics_26_1_2::can_stack;
+use mc_domain::EntityId;
 use mc_physics::mth;
-use mc_physics::{BlockMaterial, BlockSampler, EntityBody, Vec3};
+use mc_physics::{BlockCollisionBox, BlockMaterial, BlockSampler, EntityBody, Vec3};
+use std::cell::Cell;
+use std::hash::BuildHasher;
 
-pub(crate) fn step<S: BlockSampler>(body: EntityBody, sampler: &S, no_gravity: bool) -> EntityBody {
+pub(crate) fn step<S: BlockSampler>(
+    body: EntityBody,
+    sampler: &S,
+    no_gravity: bool,
+    entity_tick: (EntityId, u64),
+) -> EntityBody {
     let started = mc_item_perf::start();
-    let body = step_untimed(body, sampler, no_gravity);
+    let body = step_untimed(body, sampler, no_gravity, entity_tick);
     mc_item_perf::finish(mc_item_perf::Part::Step, started);
     body
 }
@@ -18,6 +26,7 @@ fn step_untimed<S: BlockSampler>(
     mut body: EntityBody,
     sampler: &S,
     no_gravity: bool,
+    entity_tick: (EntityId, u64),
 ) -> EntityBody {
     let material = sampler.material_at(
         body.position.x.floor() as i32,
@@ -46,8 +55,9 @@ fn step_untimed<S: BlockSampler>(
         body.velocity.y * mc_physics::TICK_SECONDS,
         body.velocity.z * mc_physics::TICK_SECONDS,
     );
+    let collisions = ItemCollisionScan::new(sampler, body);
     let Some(resolved) = mc_physics::resolve_collision_displacement(
-        sampler,
+        &collisions,
         body.position,
         body.aabb,
         requested,
@@ -57,6 +67,9 @@ fn step_untimed<S: BlockSampler>(
         body.velocity = Vec3::ZERO;
         return body;
     };
+    if collisions.embedded.get() {
+        return escape_embedded(body, sampler, entity_tick);
+    }
     body.position.x += resolved.delta.x;
     body.position.y += resolved.delta.y;
     body.position.z += resolved.delta.z;
@@ -77,6 +90,117 @@ fn step_untimed<S: BlockSampler>(
     } else {
         body.velocity.z * horizontal_drag
     };
+    body
+}
+
+/// Observe the initial overlap in the existing swept shape scan, not a second
+/// world query for every airborne item. Deflating the initial box distinguishes
+/// resting on a block from starting the tick inside it (`ItemEntity.tick`).
+struct ItemCollisionScan<'a, S> {
+    sampler: &'a S,
+    bounds: [f64; 6],
+    embedded: Cell<bool>,
+}
+
+impl<'a, S> ItemCollisionScan<'a, S> {
+    fn new(sampler: &'a S, body: EntityBody) -> Self {
+        let Vec3 { x, y, z } = body.position;
+        let width = body.aabb.half_width;
+        Self {
+            sampler,
+            bounds: [
+                x - width,
+                y,
+                z - width,
+                x + width,
+                y + body.aabb.height,
+                z + width,
+            ],
+            embedded: Cell::new(false),
+        }
+    }
+}
+
+impl<S: BlockSampler> BlockSampler for ItemCollisionScan<'_, S> {
+    fn material_at(&self, x: i32, y: i32, z: i32) -> BlockMaterial {
+        self.sampler.material_at(x, y, z)
+    }
+
+    fn max_collision_box_y(&self) -> u8 {
+        self.sampler.max_collision_box_y()
+    }
+
+    fn collision_boxes_at(&self, x: i32, y: i32, z: i32, emit: &mut dyn FnMut(BlockCollisionBox)) {
+        self.sampler.collision_boxes_at(x, y, z, &mut |shape| {
+            if !self.embedded.get() {
+                let [x, y, z] = [f64::from(x), f64::from(y), f64::from(z)];
+                let [x0, y0, z0, x1, y1, z1] = shape.as_blocks();
+                self.embedded
+                    .set(mc_physics::aabb_intersects_deflated_obstacle(
+                        self.bounds,
+                        [x + x0, y + y0, z + z0, x + x1, y + y1, z + z1],
+                        1e-7,
+                    ));
+            }
+            emit(shape);
+        });
+    }
+}
+
+fn escape_embedded(
+    mut body: EntityBody,
+    sampler: &impl BlockSampler,
+    entity_tick: (EntityId, u64),
+) -> EntityBody {
+    let point = [
+        body.position.x,
+        body.position.y + body.aabb.height * 0.5,
+        body.position.z,
+    ];
+    let cell = point.map(mth::floor_i32);
+    let mut exit = (1, 1);
+    let mut nearest = f64::INFINITY;
+    // Stock 26.3 Entity.moveTowardsClosestSpace: north, south, west,
+    // east, up; strict distance ordering, up if all five are full cubes.
+    for (axis, sign) in [(2, -1), (2, 1), (0, -1), (0, 1), (1, 1)] {
+        let offset = point[axis] - f64::from(cell[axis]);
+        let distance = if sign > 0 { 1.0 - offset } else { offset };
+        if distance >= nearest {
+            continue;
+        }
+        let mut neighbour = cell;
+        neighbour[axis] += sign;
+        let [x, y, z] = neighbour;
+        let mut full = false;
+        sampler.collision_boxes_at(x, y, z, &mut |shape| {
+            full |= shape == BlockCollisionBox::FULL_BLOCK;
+        });
+        if !full {
+            nearest = distance;
+            exit = (axis, sign);
+        }
+    }
+
+    // Stock replaces the selected component with 0.1..0.3 blocks/tick
+    // and keeps 75% of the two others, after gravity. Draw locally so
+    // parallel worker scheduling cannot change the impulse.
+    let bits = rustc_hash::FxBuildHasher.hash_one(entity_tick) >> 40;
+    let unit = bits as f32 * (1.0 / (1u32 << 24) as f32);
+    let speed = f64::from(0.1 + 0.2 * unit) / mc_physics::TICK_SECONDS;
+    let mut velocity = [
+        body.velocity.x * 0.75,
+        body.velocity.y * 0.75,
+        body.velocity.z * 0.75,
+    ];
+    velocity[exit.0] = f64::from(exit.1) * speed;
+    let [x, y, z] = velocity;
+    // Stock temporarily bypasses collision clipping to let the embedded
+    // body traverse the obstructing face. The next tick rechecks overlap.
+    body.position.x += x * mc_physics::TICK_SECONDS;
+    body.position.y += y * mc_physics::TICK_SECONDS;
+    body.position.z += z * mc_physics::TICK_SECONDS;
+    body.velocity = Vec3::new(x * 0.98, y * 0.98, z * 0.98);
+    body.on_ground = false;
     body
 }
 

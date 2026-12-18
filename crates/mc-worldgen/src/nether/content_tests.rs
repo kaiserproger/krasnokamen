@@ -2,33 +2,69 @@ use super::*;
 use mc_world::BlockPos;
 use std::sync::LazyLock;
 
-fn generator() -> &'static NetherGenerator {
-    static GENERATOR: LazyLock<NetherGenerator> = LazyLock::new(|| {
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
-        let blocks = Arc::new(
-            BlockRegistry::from_report(&mc_data::blocks::krasnokamen_required_blocks_report())
-                .unwrap(),
-        );
-        let data = Arc::new(
-            mc_data::load(&root)
-                .expect("local vanilla cache required for Nether content acceptance"),
-        );
-        let tags = Arc::new(mc_data::tags::load(&root, &data).unwrap());
-        let tags = Arc::new(crate::vanilla_features::CacheTags::new(
-            blocks.clone(),
-            data,
-            tags,
-        ));
-        let mut generator = NetherGenerator::new(1234, blocks);
-        generator.load_vanilla_worldgen(&root, tags).unwrap();
-        generator
-    });
+pub(super) fn generator() -> &'static NetherGenerator {
+    static GENERATOR: LazyLock<NetherGenerator> = LazyLock::new(loaded_generator);
     &GENERATOR
+}
+
+pub(super) fn loaded_generator() -> NetherGenerator {
+    loaded_with_seed(1234)
+}
+
+pub(super) fn loaded_with_seed(seed: i64) -> NetherGenerator {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    let blocks = Arc::new(
+        BlockRegistry::from_report(&mc_data::blocks::krasnokamen_required_blocks_report()).unwrap(),
+    );
+    let data = Arc::new(
+        mc_data::load(&root).expect("local vanilla cache required for Nether content acceptance"),
+    );
+    let tags = Arc::new(mc_data::tags::load(&root, &data).unwrap());
+    let tags = Arc::new(crate::vanilla_features::CacheTags::new(
+        blocks.clone(),
+        data,
+        tags,
+    ));
+    let mut generator = NetherGenerator::new(seed, blocks);
+    generator.load_vanilla_worldgen(&root, tags).unwrap();
+    generator
 }
 
 fn state(generator: &NetherGenerator, name: &'static str) -> BlockStateId {
     try_resolve(&generator.registry, name).unwrap()
 }
+
+// Resolve the saved, unopened payload through the same catalog and RNG as
+// the container consumer. This does not mutate a generated chunk.
+pub(super) fn check_loot(pos: BlockPos, chest: &mc_world::ChestBlockEntity) {
+    use mc_data::loot::chest_26_1_2::{ChestLootCatalog, ChestRng, load_vanilla};
+    static LOOT: LazyLock<ChestLootCatalog> = LazyLock::new(|| {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+        load_vanilla(&root).unwrap()
+    });
+    static ITEMS: LazyLock<mc_data::items::ItemRegistry> =
+        LazyLock::new(mc_data::items::krasnokamen_required_items);
+    let table = chest.loot_table.as_ref().unwrap();
+    let mut rng = ChestRng::new(chest.loot_seed as u64);
+    let stacks = LOOT
+        .get(table)
+        .unwrap()
+        .roll(&mut rng, &ITEMS, 0.0)
+        .unwrap();
+    let item = stacks.iter().find(|s| s.count > 0).expect("empty reward");
+    eprintln!(
+        "reward={pos:?} table={table} stacks={} first={} x{}",
+        stacks.len(),
+        ITEMS.name_of(item.item_id).unwrap(),
+        item.count
+    );
+}
+
+#[path = "ores/tests.rs"]
+mod ore_tests;
+
+#[path = "travel_tests.rs"]
+mod travel_tests;
 
 #[test]
 #[ignore = "requires the imported vanilla content cache"]
@@ -54,12 +90,12 @@ fn nether_ores_generate_and_debris_is_buried() {
             generator.apply_ores(&mut chunk);
             for x in 0..16u8 {
                 for z in 0..16u8 {
-                    for y in 1..123 {
+                    for y in 0..NETHER_HEIGHT {
                         let block = chunk.get_block(x, y, z).unwrap();
                         if let Some(i) = states.iter().position(|s| *s == block) {
                             counts[i] += 1;
+                            assert!((1..=122).contains(&y));
                             if i == 2 {
-                                assert!((1..=122).contains(&y));
                                 let wx = cx * 16 + i32::from(x);
                                 let wz = cz * 16 + i32::from(z);
                                 for (dx, dy, dz) in [
@@ -89,7 +125,6 @@ fn nether_ores_generate_and_debris_is_buried() {
 }
 
 #[test]
-#[ignore = "requires the imported vanilla content cache"]
 fn all_biome_landscapes_have_their_resources() {
     let generator = generator();
     let groups = [
@@ -129,7 +164,8 @@ fn all_biome_landscapes_have_their_resources() {
                     generator.geometry,
                 );
                 generator.fill_landscape(&mut chunk);
-                generator.decorate(&mut chunk);
+                let plan = generator.structure_plan(pos);
+                generator.decorate_reserved(&mut chunk, plan.reservations());
                 for x in 0..16 {
                     for z in 0..16 {
                         for y in 32..123 {
@@ -156,80 +192,13 @@ fn all_biome_landscapes_have_their_resources() {
     }
 }
 
+#[path = "fortress_tests.rs"]
+mod fortress_tests;
+
 #[test]
-#[ignore = "requires the imported vanilla content cache"]
 fn fortress_starts_place_blaze_spawners_wart_and_loot_across_chunks() {
-    let generator = generator();
-    let sites = generator.structure_sites_in_region((-70, -70), (70, 70));
-    let site = sites
-        .iter()
-        .find(|s| s.structure.path() == "fortress")
-        .expect("generated fortress");
-    let origin = site.position;
-    let spawner = BlockPos {
-        x: origin.x + 27,
-        y: 66,
-        z: origin.z,
-    };
-    let chunk = generator.generate(ChunkPos {
-        x: spawner.x.div_euclid(16),
-        z: spawner.z.div_euclid(16),
-    });
-    assert_eq!(
-        chunk.get_block(
-            spawner.x.rem_euclid(16) as u8,
-            spawner.y,
-            spawner.z.rem_euclid(16) as u8
-        ),
-        Some(state(generator, "minecraft:spawner"))
-    );
-    let bytes = chunk
-        .block_entities
-        .get(&spawner)
-        .expect("native spawner NBT");
-    let nbt = mc_nbt::read_network(&mut bytes.as_slice()).unwrap();
-    assert!(format!("{nbt:?}").contains("minecraft:blaze"));
-    let garden = BlockPos {
-        x: origin.x - 27,
-        y: 65,
-        z: origin.z + 1,
-    };
-    let garden_chunk = generator.generate(ChunkPos {
-        x: garden.x.div_euclid(16),
-        z: garden.z.div_euclid(16),
-    });
-    assert_eq!(
-        garden_chunk.get_block(
-            garden.x.rem_euclid(16) as u8,
-            garden.y,
-            garden.z.rem_euclid(16) as u8
-        ),
-        Some(state(generator, "minecraft:nether_wart"))
-    );
-    let chest = BlockPos {
-        x: origin.x,
-        y: 65,
-        z: origin.z + 27,
-    };
-    let chest_chunk = generator.generate(ChunkPos {
-        x: chest.x.div_euclid(16),
-        z: chest.z.div_euclid(16),
-    });
-    let contents = chest_chunk.chests.get(&chest).unwrap();
-    assert!(contents.slots.iter().all(|slot| slot.count == 0));
-    assert_eq!(
-        contents.loot_table.as_ref().unwrap().as_str(),
-        "minecraft:chests/nether_bridge"
-    );
-    let again = generator.generate(chunk.pos);
-    assert_eq!(chunk.block_entities, again.block_entities);
-    for x in 0..16 {
-        for z in 0..16 {
-            for y in 0..128 {
-                assert_eq!(chunk.get_block(x, y, z), again.get_block(x, y, z));
-            }
-        }
-    }
+    fortress_tests::play_generated_routes(generator());
+    fortress_tests::play_generated_routes(&loaded_with_seed(81));
 }
 
 #[test]
@@ -343,10 +312,10 @@ fn hanging_glowstone_is_generated() {
 }
 
 #[test]
-#[ignore = "requires the imported vanilla content cache"]
 fn all_four_bastion_types_expand_and_emit_inhabitants() {
     let generator = generator();
     let source = &generator.structures.as_ref().unwrap().bastions;
+    let target = Identifier::parse("minecraft:bastion_remnant").unwrap();
     let placement = source.closure().placement;
     let mut families = std::collections::BTreeSet::new();
     let mut inhabitants = std::collections::BTreeSet::new();
@@ -357,13 +326,21 @@ fn all_four_bastion_types_expand_and_emit_inhabitants() {
                 gx * placement.spacing,
                 gz * placement.spacing,
             );
-            let Some(plan) =
-                source.plan_for_start_chunk(start.0, start.1, &|_, _| 33, &|x, _, z| {
+            let pos = ChunkPos {
+                x: start.0,
+                z: start.1,
+            };
+            if generator
+                .structure_sites_at(std::slice::from_ref(&target), pos)
+                .is_empty()
+            {
+                continue;
+            }
+            let plan = source
+                .plan_for_start_chunk(start.0, start.1, &|_, _| 33, &|x, _, z| {
                     generator.biomes[generator.biome_index(x, z)].clone()
                 })
-            else {
-                continue;
-            };
+                .expect("located bastion must resolve to its assembly");
             let crate::village::plan_source::PlanElement::Single { template, .. } =
                 &plan.pieces()[0].element
             else {
@@ -386,22 +363,7 @@ fn all_four_bastion_types_expand_and_emit_inhabitants() {
                     if !plans.affects_chunk(pos.x, pos.z) {
                         continue;
                     }
-                    let mut chunk = Chunk::empty_with_geometry(
-                        pos,
-                        generator.air,
-                        generator.biomes[0].clone(),
-                        generator.geometry,
-                    );
-                    source
-                        .write_plans(
-                            &mut chunk,
-                            &plans,
-                            &mut [false; 256],
-                            &|_, _| 33,
-                            generator.air,
-                        )
-                        .unwrap();
-                    for marker in chunk.generated_entities() {
+                    for marker in generator.generate(pos).generated_entities() {
                         inhabitants.insert(marker.entity_type);
                     }
                 }

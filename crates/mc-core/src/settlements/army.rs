@@ -32,6 +32,25 @@ fn member(state: &TickState, slot: EntitySlot, id: SettlementId) -> bool {
             v.settlement == Some(id) && v.soldier.is_some() && v.conversion_time.is_none()
         })
 }
+
+/// Address one on-duty member by the same UUID as their live army card.
+pub(super) fn supply_recipient(
+    state: &TickState,
+    id: SettlementId,
+    uuid: Uuid,
+) -> Option<EntitySlot> {
+    let slot = state.entities.slot_of_uuid(uuid)?;
+    let row = state.entities.row(slot);
+    if !member(state, slot, id)
+        || row.health <= 0.0
+        || super::economy::worker_reserved(state, Some(id), uuid)
+    {
+        return None;
+    }
+    let soldier = row.villager.as_ref()?.soldier.as_ref()?;
+    (!matches!(soldier.order, Order::Return)).then_some(slot)
+}
+
 fn storage(state: &TickState, id: SettlementId) -> Vec<inventory::Image> {
     inventory::town_storage(state, id)
         .into_iter()
@@ -288,6 +307,7 @@ pub(crate) fn dismiss(state: &mut TickState, id: SettlementId, uuid: Uuid) -> Re
     v.navigation_target = None;
     v.navigation_repath_at = 0;
     crate::villager::sync_appearance(state, slot);
+    super::charter::withdraw(state, id, Some(uuid));
     state
         .villager_pois
         .dirty_claim(state.entities.body(slot).id);
@@ -333,6 +353,9 @@ pub(crate) fn order(
             .villager_pois
             .dirty_claim(state.entities.body(slot).id);
     }
+    if matches!(order, Order::Return) {
+        super::charter::withdraw(state, id, target);
+    }
     Ok(slots.len())
 }
 
@@ -344,40 +367,40 @@ pub(crate) struct Row {
     pub equipment: Vec<String>,
 }
 
+fn describe(state: &TickState, slot: EntitySlot) -> Row {
+    let row = state.entities.row(slot);
+    let soldier = row.villager.as_ref().unwrap().soldier.as_ref().unwrap();
+    Row {
+        uuid: row.uuid,
+        health: row.health,
+        order: soldier.order.clone(),
+        equipment: row
+            .appearance
+            .equipment
+            .iter()
+            .flatten()
+            .filter_map(|stack| {
+                state
+                    .registry
+                    .items
+                    .name_of(stack.item_id)
+                    .map(ToString::to_string)
+            })
+            .collect(),
+    }
+}
+
+pub(super) fn card(state: &TickState, id: SettlementId, uuid: Uuid) -> Option<Row> {
+    let slot = state.entities.slot_of_uuid(uuid)?;
+    member(state, slot, id).then(|| describe(state, slot))
+}
+
 pub(crate) fn rows(state: &TickState, id: SettlementId) -> Vec<Row> {
     state
         .entities
         .slots()
         .filter(|&s| member(state, s, id))
-        .map(|s| {
-            let row = state.entities.row(s);
-            Row {
-                uuid: row.uuid,
-                health: row.health,
-                order: row
-                    .villager
-                    .as_ref()
-                    .unwrap()
-                    .soldier
-                    .as_ref()
-                    .unwrap()
-                    .order
-                    .clone(),
-                equipment: row
-                    .appearance
-                    .equipment
-                    .iter()
-                    .flatten()
-                    .filter_map(|stack| {
-                        state
-                            .registry
-                            .items
-                            .name_of(stack.item_id)
-                            .map(ToString::to_string)
-                    })
-                    .collect(),
-            }
-        })
+        .map(|s| describe(state, s))
         .collect()
 }
 

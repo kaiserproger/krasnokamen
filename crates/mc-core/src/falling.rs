@@ -1,8 +1,10 @@
 //! Native falling-block lifecycle. Source removal, entity image and landing
 //! are committed on the tick owner; no instantaneous column teleportation.
 use crate::boundary::BlockPos;
+use crate::fluids::{Fluid, hydro};
 use crate::registry::CoreRegistry;
 use crate::tick::TickState;
+use crate::tick::displacement::{apply_displacement, displacement, reserve};
 use mc_data::Identifier;
 use mc_domain::EntityId;
 use mc_nbt::Tag;
@@ -62,18 +64,11 @@ pub(crate) fn configure(state: &mut TickState, id: EntityId) {
     }
 }
 
-fn prop<'a>(state: &'a mc_world::BlockState, key: &str) -> Option<&'a str> {
-    state
-        .properties
-        .iter()
-        .find(|(name, _)| name == key)
-        .map(|(_, value)| value.as_str())
-}
-fn hanging(blocks: &BlockRegistry, id: u32) -> bool {
-    blocks.by_id(BlockStateId(id)).is_some_and(|state| {
-        state.block.id.path() == "pointed_dripstone"
-            && prop(state, "vertical_direction") == Some("down")
-    })
+pub(crate) fn hanging(blocks: &BlockRegistry, id: u32) -> bool {
+    blocks
+        .by_id(BlockStateId(id))
+        .and_then(mc_placement::dripstone::direction)
+        == Some(mc_placement::Face::Down)
 }
 pub(crate) fn gravity(blocks: &BlockRegistry, id: u32) -> bool {
     blocks.by_id(BlockStateId(id)).is_some_and(|state| {
@@ -170,7 +165,9 @@ fn start_cells(
         let Some(block) = state.world.block_at(pos.x, pos.y, pos.z) else {
             continue;
         };
-        if !gravity(&state.registry.blocks, block) {
+        if !gravity(&state.registry.blocks, block)
+            || crate::plugin_player::protects_cell(state, pos)
+        {
             continue;
         }
         let suspended = hanging(&state.registry.blocks, block);
@@ -178,11 +175,38 @@ fn start_cells(
         let Some(support) = state.world.block_at(pos.x, support_y, pos.z) else {
             continue;
         };
-        if !enter(state, support) {
+        let mut replacement = state.registry.states.air;
+        let mut falling = block;
+        if suspended {
+            let Some(anchor) = state.registry.blocks.by_id(BlockStateId(support)) else {
+                continue;
+            };
+            if mc_placement::dripstone::supported_by(anchor, mc_placement::Face::Down) {
+                continue;
+            }
+            // The source keeps its water. Never put that same bucket in the
+            // moving image, or split a merged pair before both cells admit it.
+            if let Some(dry) = crate::fluids::waterlogged(state, block, false) {
+                if !hydro::active(state, pos) {
+                    continue;
+                }
+                replacement = state.registry.states.water;
+                falling = dry;
+            }
+            if let Some((other, tip)) =
+                mc_placement::dripstone::split_partner(&state.registry.blocks, pos, block, &|p| {
+                    state.world.block_at(p.x, p.y, p.z)
+                })
+            {
+                if !hydro::active(state, other) {
+                    continue;
+                }
+                set(state, writes, other, tip);
+            }
+        } else if !enter(state, support) {
             continue;
         }
-        let air = state.registry.states.air;
-        set(state, writes, pos, air);
+        set(state, writes, pos, replacement);
         let id = state.spawn_mob(
             type_id,
             [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5],
@@ -190,7 +214,7 @@ fn start_cells(
         );
         let slot = state.entities.slot_of(id).expect("spawned falling block");
         state.entities.row_mut(slot).falling = Some(FallingState {
-            block_state: block,
+            block_state: falling,
             age: 0,
             touched_water: false,
         });
@@ -200,7 +224,9 @@ fn start_cells(
             y: pos.y + if suspended { -1 } else { 1 },
             ..pos
         };
-        if !cells.contains(&next) {
+        // The bottom-up scan may already have seen the segment below while
+        // it still had its ceiling. It must now recheck its lost support.
+        if suspended || !cells.contains(&next) {
             cells.push(next);
         }
     }
@@ -378,17 +404,8 @@ pub(crate) fn run(
                     path,
                     "suspicious_sand" | "suspicious_gravel" | "pointed_dripstone"
                 );
-            let replaceable = crate::tick::replaceable(state, current);
-            if !replaceable && !shatter {
+            if !shatter && land(state, writes, pos, current, falling).is_none() {
                 drop(state, pos, falling.block_state, spawned);
-            } else if !shatter {
-                let block = if falling.touched_water {
-                    mc_placement::concrete(&state.registry.blocks, falling.block_state)
-                        .unwrap_or(falling.block_state)
-                } else {
-                    falling.block_state
-                };
-                set(state, writes, pos, block);
             }
             state.remove_entity(slot);
             removed.push(id);
@@ -413,6 +430,67 @@ pub(crate) fn run(
             state.entities.row_mut(slot).falling = Some(falling);
         }
     }
+}
+
+/// A failed landing follows the ordinary entity-drop path. No part of a
+/// replacement (including the other half of a wet plant) has been written yet.
+fn land(
+    state: &mut TickState,
+    writes: &mut Vec<(BlockPos, u32)>,
+    pos: BlockPos,
+    current: u32,
+    falling: FallingState,
+) -> Option<()> {
+    if !crate::tick::replaceable(state, current) || !hydro::active(state, pos) {
+        return None;
+    }
+    let block = if falling.touched_water {
+        mc_placement::concrete(&state.registry.blocks, falling.block_state)
+            .unwrap_or(falling.block_state)
+    } else {
+        falling.block_state
+    };
+    let blocks = &state.registry.blocks;
+    let old = blocks.by_id(BlockStateId(current))?;
+    let mut cells = [(pos, block); 2];
+    let cells = if let Some((other, _)) = mc_placement::other_half(blocks, pos, current)
+        && let Some(id) = state.world.block_at(other.x, other.y, other.z)
+        && mc_placement::paired(blocks, pos, current, other, id)
+        && let Some(partner) = blocks.by_id(BlockStateId(id))
+        && (old.has_fluid() || partner.has_fluid())
+    {
+        if !hydro::active(state, other) {
+            return None;
+        }
+        cells[1] = (
+            other,
+            if partner.has_fluid() {
+                state.registry.states.water
+            } else {
+                state.registry.states.air
+            },
+        );
+        &cells[..]
+    } else {
+        &cells[..1]
+    };
+    let mut receivers = displacement(state, None, cells)?;
+    if old.has_fluid() && !matches!(old.block.id.path(), "water" | "lava") {
+        reserve(
+            state,
+            None,
+            cells,
+            pos,
+            Fluid::Water,
+            hydro::carried_water(state, pos, current)?,
+            &mut receivers,
+        )?;
+    }
+    for &(cell, id) in cells {
+        set(state, writes, cell, id);
+    }
+    apply_displacement(state, receivers, writes);
+    Some(())
 }
 
 fn anvil_landing_state(

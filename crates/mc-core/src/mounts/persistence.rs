@@ -5,7 +5,7 @@ use uuid::Uuid;
 fn invalid(field: &str) -> CoreError {
     CoreError::Storage(format!("invalid animal NBT: {field}"))
 }
-fn uuid(tag: &Tag, field: &str) -> Result<Uuid, CoreError> {
+pub(crate) fn uuid(tag: &Tag, field: &str) -> Result<Uuid, CoreError> {
     match tag {
         Tag::IntArray(v) if v.len() == 4 => Ok(Uuid::from_u128(
             (u128::from(v[0] as u32) << 96)
@@ -17,7 +17,7 @@ fn uuid(tag: &Tag, field: &str) -> Result<Uuid, CoreError> {
         _ => Err(invalid(field)),
     }
 }
-fn uuid_tag(uuid: Uuid) -> Tag {
+pub(crate) fn uuid_tag(uuid: Uuid) -> Tag {
     let n = uuid.as_u128();
     Tag::IntArray(vec![
         (n >> 96) as i32,

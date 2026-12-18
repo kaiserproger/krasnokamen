@@ -378,7 +378,7 @@ fn two_hundred_returners_leave_an_ordinary_inside_route_available_within_eighty_
         for &id in &returners {
             run(&mut state, id, false);
         }
-        let mut cache = std::mem::take(&mut state.villager_pois);
+        let mut cache = std::mem::take(&mut state.route_scratch);
         let mut path = Vec::new();
         let mut ctx = RouteCtx::tick(&mut state, Consumer::Brain);
         let found = ctx.admit()
@@ -393,9 +393,9 @@ fn two_hundred_returners_leave_an_ordinary_inside_route_available_within_eighty_
                 true,
                 48,
                 16,
-                true,
+                usize::MAX,
             );
-        state.villager_pois = cache;
+        state.route_scratch = cache;
         if found {
             assert_eq!(path.first(), Some(&BlockPos { x: 8, y: 64, z: 8 }));
             arrived_at = Some(offset);
@@ -626,7 +626,7 @@ fn actual_soldier_guard_goal_preempts_a_homeless_outside_return() {
         "the soldier really has the homeless return admission result"
     );
     assert!(
-        allocator::distance(state.entities.pos(slot), [35.5, 201.0, 8.5]) < 4.0,
+        navigation::distance(state.entities.pos(slot), [35.5, 201.0, 8.5]) < 4.0,
         "native Guard must own the body, not the settlement anchor: {:?}",
         state.entities.pos(slot)
     );
@@ -706,7 +706,7 @@ fn spain_seed_one_hundred_native_return_segment_node_distribution() {
     state.refresh_active_chunks(0);
     let surface = |state: &TickState, x, z| {
         (-64..318).rev().find_map(|y| {
-            allocator::standing(
+            navigation::standing(
                 &state.world,
                 &state.registry,
                 BlockPos { x, y, z },
@@ -716,7 +716,7 @@ fn spain_seed_one_hundred_native_return_segment_node_distribution() {
         })
     };
     let goal = surface(&state, 116, 5).expect("Spain anchor has a native standing surface");
-    let goal = allocator::at(goal);
+    let goal = navigation::at(goal);
     let slot = allocator::tests::villager(&mut state, [116.5, f64::from(goal.y), 5.5]);
     let mut distribution = Vec::new();
     for (x, z) in [
@@ -743,9 +743,15 @@ fn spain_seed_one_hundred_native_return_segment_node_distribution() {
         let before = state
             .tick_budget
             .allowance(state.dimension, Consumer::Brain, Kind::PathNode);
-        let found = allocator::find_path_limited_ctx(
-            &mut RouteCtx::tick(&mut state, Consumer::Brain),
-            &mut cache,
+        let found = allocator::find_path_ctx(
+            &mut RouteCtx {
+                world: &state.world,
+                registry: &state.registry,
+                dimension: state.dimension,
+                consumer: Consumer::Brain,
+                budget: &mut state.tick_budget,
+            },
+            &mut state.route_scratch,
             origin,
             target,
             0.3,
@@ -754,7 +760,6 @@ fn spain_seed_one_hundred_native_return_segment_node_distribution() {
             true,
             72,
             64,
-            true,
             NODE_LIMIT,
         );
         let used = before

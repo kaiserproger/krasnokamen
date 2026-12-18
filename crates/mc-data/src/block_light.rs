@@ -83,9 +83,13 @@ pub struct BlockLightTable {
     opacity: Vec<u8>,
     propagates_sky: Vec<bool>,
     suffocating: Vec<bool>,
-    /// Six four-bit boundary masks for slab/stair light occlusion.
+    /// Six four-bit slab/stair boundary masks plus a separate admission flag.
     faces: Vec<u32>,
 }
+
+// A complete saved layer may still use collision faces for doors. This bit
+// is not an occluder and must not turn a door toggle into a lighting edit.
+const RECHECK_ON_ADMISSION: u32 = 1 << 24;
 
 impl BlockLightTable {
     #[must_use]
@@ -125,7 +129,15 @@ impl BlockLightTable {
 
     #[must_use]
     pub fn faces(&self, state_id: u32) -> u32 {
-        self.faces.get(state_id as usize).copied().unwrap_or(0)
+        self.faces.get(state_id as usize).copied().unwrap_or(0) & !RECHECK_ON_ADMISSION
+    }
+
+    /// Reconcile saved light at this state even away from chunk boundaries.
+    #[must_use]
+    pub fn recheck_on_admission(&self, state_id: u32) -> bool {
+        self.faces
+            .get(state_id as usize)
+            .is_some_and(|flags| flags & RECHECK_ON_ADMISSION != 0)
     }
 
     #[must_use]
@@ -244,13 +256,20 @@ fn shape_faces(report: &[BlockReport], len: usize) -> Vec<u32> {
     let shapes = crate::collision_shapes::vanilla_collision_shapes();
     for block in report {
         let name = block.id.path();
-        if !name.ends_with("_slab") && !name.ends_with("_stairs") {
+        let door = name.ends_with("_door");
+        if !door && !name.ends_with("_slab") && !name.ends_with("_stairs") {
             continue;
         }
         for state in &block.states {
             let Some(mask) = faces.get_mut(state.id as usize) else {
                 continue;
             };
+            // 26.3 DoorBlock inherits useShapeForLightOcclusion=false.
+            // Its collision panel rotates, but neither half blocks light.
+            if door {
+                *mask = RECHECK_ON_ADMISSION;
+                continue;
+            }
             let props: Vec<_> = state
                 .properties
                 .iter()
@@ -284,6 +303,7 @@ fn conservative_opacity(path: &str) -> u8 {
         || path.contains("ice")
         || path.contains("leaves")
         || path.ends_with("torch")
+        || path.ends_with("_door")
         || matches!(path, "lantern" | "soul_lantern")
         || is_transparent_plant(path)
         || is_transparent_crop(path)

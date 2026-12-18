@@ -717,6 +717,240 @@ fn fresh_restart_and_wal_generated_chunks_share_selected_worldgen() {
     }
 }
 
+fn nether_chest_pack(root: &Path) {
+    let template = mc_command_snbt::parse(
+        r#"{size:[1,2,1],palette:[{Name:"minecraft:chest",
+            Properties:{facing:"north",type:"single",waterlogged:"false"}}],
+            blocks:[{pos:[0,0,0],state:0,nbt:{id:"minecraft:chest"}},
+                    {pos:[0,1,0],state:0,nbt:{id:"minecraft:chest"}}],entities:[]}"#,
+    )
+    .unwrap();
+    let mut bytes = Vec::new();
+    mc_nbt::write_named(&mut bytes, "", &template).unwrap();
+    pack(
+        root,
+        "wal-chests",
+        &[
+            ("test/structure/stack.nbt", &bytes),
+            (
+                "test/worldgen/template_pool/stack.json",
+                br#"{"name":"test:stack","fallback":"minecraft:empty","elements":[
+                    {"weight":1,"element":{"element_type":"minecraft:single_pool_element",
+                    "location":"test:stack","processors":"minecraft:empty","projection":"rigid"}}]}"#,
+            ),
+            (
+                "test/worldgen/structure/stack.json",
+                br#"{"type":"moogs_structures:moogs_structures_generic_nether_jigsaw_structure",
+                    "start_pool":"test:stack","size":1,"biomes":["minecraft:nether_wastes",
+                    "minecraft:crimson_forest","minecraft:warped_forest",
+                    "minecraft:soul_sand_valley","minecraft:basalt_deltas"],
+                    "cannot_spawn_in_liquid":true,"land_search_direction":"HIGHEST_LAND",
+                    "project_start_to_heightmap":"WORLD_SURFACE_WG","step":"surface_structures",
+                    "terrain_adaptation":"beard_thin","start_height":{"absolute":0},
+                    "spawn_overrides":{}}"#,
+            ),
+            (
+                "test/worldgen/structure_set/stack.json",
+                br#"{"structures":[{"structure":"test:stack","weight":1}],
+                    "placement":{"type":"minecraft:random_spread","salt":7341,
+                    "spacing":8,"separation":2}}"#,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn selected_nether_wal_only_container_uses_original_generated_family() {
+    use crate::dimensions::Dimension::Nether;
+    use crate::journal::{JournalEntry, JournalWriter};
+    use crate::native_checkpoint::{self as native, tests::fixture_store};
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let packs = root.join("datapacks");
+    nether_chest_pack(&packs);
+    let mut config = crate::CoreConfig::new(root.to_owned(), 1234);
+    config.vanilla_data_dir = Some(
+        std::env::var_os("KRASNOKAMEN_CONTENT_CACHE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla")
+            }),
+    );
+    let core = crate::Core::open(config.clone()).unwrap();
+    core.shutdown();
+    drop(core);
+
+    // Locate an actual generated chest pair, without admitting or saving the column.
+    let clean = native::recover_offline(&config).unwrap();
+    let registry = Arc::clone(&clean.registry);
+    let scratch = tempfile::tempdir().unwrap();
+    let generators = clean.selected_generators(scratch.path()).unwrap();
+    let generator = &generators[&Nether];
+    let target = [id("test:stack")];
+    let site = (0..=8)
+        .flat_map(|ring| generator.structure_candidates_in_ring(&target, (8192, 8192), ring))
+        .flat_map(|candidate| generator.structure_sites_at(&target, candidate))
+        .next()
+        .expect("selected Nether stack");
+    let pos = mc_world::ChunkPos {
+        x: site.start_chunk.0,
+        z: site.start_chunk.1,
+    };
+    let generated = generator.generate(pos);
+    let plain = native::generator(&config, &registry, Nether)
+        .unwrap()
+        .generate(pos);
+    let mc_world::BlockPos { x, y, z } = site.position;
+    let keep = (x, y - 1, z);
+    let replace = (x, y, z);
+    let at = |chunk: &mc_world::Chunk, y| {
+        chunk
+            .get_block(x.rem_euclid(16) as u8, y, z.rem_euclid(16) as u8)
+            .unwrap()
+    };
+    let chest = registry.blocks.block(&id("minecraft:chest")).unwrap();
+    for height in [keep.1, replace.1] {
+        assert!(chest.states.contains(&at(&generated, height)));
+        assert!(
+            generated
+                .chests
+                .contains_key(&mc_world::BlockPos { x, y: height, z })
+        );
+        assert!(!chest.states.contains(&at(&plain, height)));
+    }
+    let facing = ["east", "west"]
+        .map(|value| {
+            registry
+                .blocks
+                .by_name_and_props_or_default(&chest.id, &[("facing".into(), value.into())])
+                .unwrap()
+        })
+        .into_iter()
+        .find(|state| *state != at(&generated, keep.1))
+        .unwrap();
+    let barrel = registry
+        .blocks
+        .block(&id("minecraft:barrel"))
+        .unwrap()
+        .default;
+    let tick = clean.checkpoint.tick + 1;
+    drop(generators);
+    drop(clean);
+
+    // Two genuine older slot images, followed by a legacy block-only batch.
+    let emerald = registry.items.id_of(&id("minecraft:emerald")).unwrap();
+    let owner = |height, count| {
+        let mut slots = vec![mc_data::ItemStack::EMPTY; 27];
+        slots[5] = mc_data::ItemStack::new(emerald, count);
+        JournalEntry::BlockEntity {
+            pos: [x, height, z],
+            slots,
+            furnace: None,
+            tick,
+        }
+    };
+    let mut writer = JournalWriter::open_test(root, 1).unwrap();
+    for (tick, entries) in [
+        (tick, vec![owner(keep.1, 4), owner(replace.1, 7)]),
+        (
+            tick + 1,
+            vec![
+                JournalEntry::Block {
+                    pos: [x, keep.1, z],
+                    state: facing.0,
+                },
+                JournalEntry::Block {
+                    pos: [x, replace.1, z],
+                    state: barrel.0,
+                },
+            ],
+        ),
+    ] {
+        writer
+            .append(
+                tick,
+                tick,
+                &[JournalEntry::Dimension {
+                    dimension: Nether,
+                    entries,
+                }],
+            )
+            .unwrap();
+    }
+    writer.flush().unwrap();
+    drop(writer);
+
+    let expected = mc_data::ItemStack::new(emerald, 4);
+    let recovered = native::recover_offline(&config).unwrap();
+    assert!(
+        recovered
+            .reader
+            .read_chunk(
+                native::dimension_id(Nether),
+                pos,
+                &registry.blocks,
+                &registry.items,
+                &registry.chest_loot,
+            )
+            .unwrap()
+            .is_none()
+    );
+    let check_slots = |world: &native::RecoveredWorld| {
+        let replay = &world.dimensions[&Nether];
+        assert_eq!(
+            replay.block_entities.get(&keep).map(|row| &row.slots[5]),
+            Some(&expected)
+        );
+        assert!(!replay.block_entities.contains_key(&replace));
+    };
+    check_slots(&recovered);
+    drop(recovered);
+
+    let store = fixture_store(&config).unwrap();
+    let (state, _, _) =
+        crate::core::recover_tick_state(&config, &registry, &store, false, None, None).unwrap();
+    let child = &state.other_dimensions[&Nether];
+    assert_eq!(child.world.block_at(x, keep.1, z), Some(facing.0));
+    assert_eq!(child.world.block_at(x, replace.1, z), Some(barrel.0));
+    assert_eq!(child.block_entities[&keep].slots[5], expected);
+    assert!(
+        child
+            .block_entities
+            .get(&replace)
+            .is_none_or(|row| row.slots.iter().all(mc_data::ItemStack::is_empty))
+    );
+    drop(state);
+
+    // A changed selected resource is not an admissible substitute for the missing base.
+    let set = packs.join("wal-chests/data/test/worldgen/structure_set/stack.json");
+    let edited = std::fs::read_to_string(&set)
+        .unwrap()
+        .replace("7341", "7342");
+    std::fs::write(set, edited).unwrap();
+    let read = || {
+        native::recover_with_reader(
+            &config,
+            Arc::clone(&registry),
+            store.checkpoint_reader().unwrap(),
+        )
+    };
+    let error = read().err().expect("changed ancestry must refuse recovery");
+    assert!(error.to_string().contains("baseline"), "{error}");
+    assert!(error.to_string().contains("file/wal-chests"), "{error}");
+
+    // With the original physical column, the very same tail is independent of the pack.
+    store
+        .fill_generated(
+            native::dimension_id(Nether),
+            &[generated],
+            &registry.blocks,
+            &registry.items,
+        )
+        .unwrap();
+    check_slots(&read().unwrap());
+}
+
 #[test]
 fn vanilla_only_uses_original_cache_without_staging_and_missing_sha_adopts() {
     let dir = tempfile::tempdir().unwrap();

@@ -149,7 +149,7 @@ pub(super) fn plan(
         Some("storage_no_residents")
     } else if claim_slot(state, id).is_err() {
         Some("storage_no_slot")
-    } else if unbound_project(&state.settlements, id).is_some() {
+    } else if unbound_project(state, id).is_some() {
         Some("storage_unbound")
     } else if !builder_free(state, id) {
         Some("storage_no_builder")
@@ -168,6 +168,13 @@ pub(super) fn plan(
     if let Some(log) = diagnostic.as_deref_mut() {
         log.storage_slots = Some(slot_counts(images));
     }
+    let lots = budget.take();
+    if lots == 0 {
+        if let Some(log) = diagnostic {
+            log.verdict = "site_budget";
+        }
+        return Some(false);
+    }
     let mut sweeps = state.settlements.site_sweep.remove(&id).unwrap_or_default();
     let record = state.settlements.get(id).expect("planning storehouse");
     let pass = site_project(
@@ -176,13 +183,15 @@ pub(super) fn plan(
         std::iter::once(blueprint),
         &mut sweeps,
         record.construction_cursor,
-        budget.take(),
+        lots,
         images,
     );
     // A storehouse plan never arms the stepping flag (review round 2 N2):
     // `step_sites` repeats only the autonomous scan, and a storehouse wait is
     // one of the states that blocks it.
-    state.settlements.site_sweep.insert(id, sweeps);
+    if site_refusals::capacity::publish(state, id, sweeps, pass.site.is_some()) {
+        return Some(false);
+    }
     if let Some(log) = diagnostic {
         log.storage_site = Some(pass.summary());
         log.verdict = "storage_turn";

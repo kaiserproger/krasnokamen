@@ -589,7 +589,7 @@ fn storage(
     stock.retain(|(at, _)| !failed(v, *at));
     stock.sort_by_key(|(at, _)| {
         (
-            !mining::near(state, slot, pos(*at), 2.5),
+            !mining::at_container(state, slot, pos(*at)),
             v.navigation_target != Some(pos(*at)),
         )
     });
@@ -615,7 +615,7 @@ fn take(
     if amount == 0 {
         return None;
     }
-    if !mining::near(state, slot, pos(position), 2.5) {
+    if !mining::at_container(state, slot, pos(position)) {
         return Some(pos(position));
     }
     let mut moving = source.clone();
@@ -682,7 +682,7 @@ fn insert(
     fuel: Option<&ItemStack>,
     mut fuel_remaining: u32,
 ) -> Option<BlockPos> {
-    if !mining::near(state, slot, pos(at), 2.5) {
+    if !mining::at_container(state, slot, pos(at)) {
         return Some(pos(at));
     }
     let Ok(before) = inventory::load(state, &endpoint(state, at)) else {
@@ -799,7 +799,7 @@ fn load(
         v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
         return deliver(state, slot, v);
     }
-    if mining::near(state, slot, pos(at), 2.5) {
+    if mining::at_container(state, slot, pos(at)) {
         let Some(limit) = debit_limit(state, v, recipe) else {
             v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
             return deliver(state, slot, v);
@@ -932,7 +932,7 @@ fn load(
                 v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
                 return deliver(state, slot, v);
             }
-            if mining::near(state, slot, pos(source_at), 2.5) {
+            if mining::at_container(state, slot, pos(source_at)) {
                 let Some(limit) = debit_limit(state, v, recipe) else {
                     v.smelting.as_mut().expect("active load").phase = Phase::Deliver;
                     return deliver(state, slot, v);
@@ -1100,7 +1100,7 @@ pub(super) fn work(
         })
         .min_by_key(|(at, _, _, _)| {
             (
-                !mining::near(state, slot, pos(*at), 2.5),
+                !mining::at_container(state, slot, pos(*at)),
                 v.navigation_target != Some(pos(*at)),
             )
         });
@@ -1278,7 +1278,7 @@ fn supply(
         let fuel = &furnace.slots[FUEL];
         // Current fire is spendable only when already in loading range.
         // Queued fuel stays put while an empty furnace waits for its input.
-        let lit = if mining::near(state, slot, pos(at), 2.5) {
+        let lit = if mining::at_container(state, slot, pos(at)) {
             let progress = furnace.furnace.as_ref().expect("owned furnace");
             (progress.lit_remaining.max(0) as u32).saturating_sub(1)
         } else {
@@ -1329,7 +1329,7 @@ fn supply(
                     amount = 1;
                 }
             }
-            if mining::near(state, slot, pos(*source_at), 2.5) {
+            if mining::at_container(state, slot, pos(*source_at)) {
                 let (demand, committed) = cache::for_debit(state, v, product, recipe.output);
                 amount = amount.min(demand.saturating_sub(committed));
                 if amount == 0 {

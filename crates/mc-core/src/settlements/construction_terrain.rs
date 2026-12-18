@@ -9,7 +9,7 @@
 //!   reach every authored cell uses);
 //! * stands outside the lot's footprint are natural and persistent; the walk
 //!   from the door step to them is the navigator's own graph
-//!   (`allocator::walk_edge`), checked once through the real router;
+//!   (`navigation::walk_edge`), checked once through the real router;
 //! * a cell no outside stand reaches is served by a **ramp the work builds
 //!   itself**, one block of rise per step, inside the footprint: a fill ramp
 //!   descends along its own supports (real fill cells placed first), the builder
@@ -30,6 +30,7 @@ use crate::plugin_structures::settlement_builds as executor;
 use crate::settlements::SettlementId;
 use crate::settlements::allocator;
 use crate::tick::TickState;
+use crate::tick::navigation;
 use mc_script::ScriptWorldBounds;
 /// How far above or below the anchor's band a lot column's ground is
 /// discovered, in blocks: with the eight-block band either side the whole
@@ -131,8 +132,8 @@ pub(crate) fn serves(stand: &Stand, cell: [i32; 3], fill: bool) -> bool {
     works(stand, cell) && (!fill || cell[1] < stand.cell[1])
 }
 
-fn standing(state: &TickState, cell: [i32; 3]) -> Option<[f64; 3]> {
-    allocator::standing_for_route(
+pub(in crate::settlements) fn standing(state: &TickState, cell: [i32; 3]) -> Option<[f64; 3]> {
+    navigation::standing_for_route(
         &state.world,
         &state.registry,
         BlockPos {
@@ -167,6 +168,19 @@ fn usable(state: &TickState, sites: &[ScriptWorldBounds], stand: &Stand) -> bool
         && !in_sites(sites, stand.point)
 }
 
+/// One physical, dry stand for a builder, clear of other active sites.
+pub(in crate::settlements) fn work_stand(
+    state: &TickState,
+    sites: &[ScriptWorldBounds],
+    cell: [i32; 3],
+) -> Option<Stand> {
+    let stand = Stand {
+        cell,
+        point: standing(state, cell)?,
+    };
+    usable(state, sites, &stand).then_some(stand)
+}
+
 /// Feet cells beside the lot's door where the walk starts: the street the door
 /// step opens on lies within a few blocks of the floor. With no door every
 /// column two out is tried.
@@ -193,7 +207,7 @@ fn door_seeds(state: &TickState, lot: &Lot, door: Option<[i32; 2]>) -> Vec<[i32;
 
 /// Every stand the walk reaches from `seeds` inside the lot's ring, nearest
 /// first, with the nodes visited. The walk is the navigator's own graph: the
-/// same neighbours and the same edge rule (`allocator::walk_edge`).
+/// same neighbours and the same edge rule (`navigation::walk_edge`).
 fn walk(
     state: &TickState,
     lot: &Lot,
@@ -228,7 +242,7 @@ fn walk(
                 let Some(end) = standing(state, next) else {
                     continue;
                 };
-                if !allocator::walk_edge(
+                if !navigation::walk_edge(
                     &state.world,
                     &state.registry,
                     point,
@@ -261,7 +275,7 @@ pub(crate) fn reachable(
     from: [f64; 3],
 ) -> Vec<Stand> {
     let sites = executor::other_sites(state, settlement, handle);
-    let here = allocator::at(from);
+    let here = navigation::at(from);
     let own: Vec<[i32; 3]> = if lot.gap(here.x, here.z) <= RING {
         (0..3)
             .map(|down| [here.x, here.y - down, here.z])
@@ -286,15 +300,12 @@ pub(crate) fn current(
     lot: &Lot,
     pos: [f64; 3],
 ) -> Option<Stand> {
-    let here = allocator::at(pos);
+    let here = navigation::at(pos);
     if lot.gap(here.x, here.z) > RING {
         return None;
     }
-    let cell = [here.x, here.y, here.z];
-    let point = standing(state, cell)?;
-    let stand = Stand { cell, point };
     let sites = executor::other_sites(state, settlement, handle);
-    usable(state, &sites, &stand).then_some(stand)
+    work_stand(state, &sites, [here.x, here.y, here.z])
 }
 
 /// `cell`'s block has no collision and holds no fluid: a body passes it.
@@ -313,7 +324,7 @@ fn passable(state: &TickState, cell: [i32; 3]) -> bool {
 }
 
 /// A full block under a body's centre: a stand's floor.
-fn supports(state: &TickState, cell: [i32; 3]) -> bool {
+pub(in crate::settlements::construction) fn supports(state: &TickState, cell: [i32; 3]) -> bool {
     state
         .world
         .physics_block_at(cell[0], cell[1], cell[2])
@@ -717,10 +728,10 @@ fn finish_fill(
 
 /// Whether the real router walks from `from` to `to`.
 fn routes(state: &TickState, from: [f64; 3], to: Stand) -> bool {
-    let mut cache = allocator::PoiCache::default();
+    let mut cache = navigation::RouteScratch::default();
     let mut path = Vec::new();
     let mut budget = crate::tick_budget::Budget::default();
-    let mut ctx = allocator::RouteCtx {
+    let mut ctx = navigation::RouteCtx {
         world: &state.world,
         registry: &state.registry,
         dimension: state.dimension,
@@ -728,7 +739,7 @@ fn routes(state: &TickState, from: [f64; 3], to: Stand) -> bool {
         budget: &mut budget,
     };
     ctx.admit()
-        && allocator::find_path_limited_ctx(
+        && allocator::find_path_ctx(
             &mut ctx,
             &mut cache,
             from,
@@ -743,7 +754,6 @@ fn routes(state: &TickState, from: [f64; 3], to: Stand) -> bool {
             true,
             64,
             64,
-            true,
             ROUTE_NODES,
         )
 }

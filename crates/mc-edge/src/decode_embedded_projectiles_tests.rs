@@ -199,8 +199,15 @@ fn natural_skeleton_arrow_publishes_causal_damage_before_removal() {
     let mut hit = None;
     let mut removed = std::collections::HashSet::new();
     for _ in 0..400 {
-        let output = run_tick(&mut state, &[]).0;
-        for packet in plan_viewer(&output, &mut viewer, 1, &cache) {
+        let (output, drains, _) = run_tick(&mut state, &[]);
+        let mut packets = Vec::new();
+        for (connection, changes) in drains {
+            if connection == CONNECTION {
+                packets.extend(crate::plan::plan_player_changes(&changes, &mut viewer));
+            }
+        }
+        packets.extend(plan_viewer(&output, &mut viewer, 1, &cache));
+        for packet in packets {
             if !matches!(
                 packet.id,
                 AddEntity::ID
@@ -244,7 +251,11 @@ fn natural_skeleton_arrow_publishes_causal_damage_before_removal() {
                         !removed.contains(&damage.source_direct_id),
                         "hit precedes removal"
                     );
-                    hit = Some(damage.source_direct_id);
+                    assert!(packet.reliable);
+                    assert!(
+                        hit.replace(damage.source_direct_id).is_none(),
+                        "duplicate arrow hit"
+                    );
                 }
             } else if packet.id == RemoveEntities::ID {
                 removed.extend(RemoveEntities::decode(&mut body).unwrap().entity_ids);

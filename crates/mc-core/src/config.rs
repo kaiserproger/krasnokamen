@@ -8,6 +8,39 @@ pub mod test_acceleration;
 
 use test_acceleration::TestAcceleration;
 
+/// Base allowance for ordinary natural Overworld monsters. The global
+/// allowance is scaled by eligible chunks; other dimensions keep their own rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(try_from = "u8")]
+pub struct OverworldMonsterCap(u8);
+
+impl OverworldMonsterCap {
+    const MAX: u8 = mc_data::entity_types::MobCategory::Monster.max_instances_per_chunk() as u8;
+
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for OverworldMonsterCap {
+    fn default() -> Self {
+        Self(Self::MAX)
+    }
+}
+
+impl TryFrom<u8> for OverworldMonsterCap {
+    type Error = &'static str;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        if (1..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err("server.overworld_monster_cap must be in 1..=70")
+        }
+    }
+}
+
 /// Configuration for [`crate::Core`].
 #[derive(Debug, Clone)]
 pub struct CoreConfig {
@@ -20,7 +53,7 @@ pub struct CoreConfig {
     /// Chunk gameplay simulation radius (independent of client residency).
     pub simulation_distance: u8,
     /// Bounded submit queue depth, including reserved session Leave credits.
-    /// At least four slots are needed for atomic view/locale/Join/Leave admission.
+    /// Raised to at least five for view, locale, chat visibility, Join and Leave.
     pub input_queue_cap: usize,
     /// Broadcast channel depth for [`TickOutput`](crate::boundary::TickOutput).
     pub broadcast_cap: usize,
@@ -71,6 +104,8 @@ pub struct CoreConfig {
     pub enable_command_block: bool,
     /// Vanilla Overworld spawn-protection radius; zero disables protection.
     pub spawn_protection: u32,
+    /// Population limit for ordinary natural monsters in the Overworld.
+    pub overworld_monster_cap: OverworldMonsterCap,
     /// Per-mob switches layered under the `mobGriefing` gamerule.
     pub mob_griefing: MobGriefingRules,
     /// Explicit test-only settlement acceleration; all-one is normal gameplay.
@@ -169,6 +204,7 @@ impl CoreConfig {
             start_frozen: false,
             enable_command_block: false,
             spawn_protection: 16,
+            overworld_monster_cap: OverworldMonsterCap::default(),
             mob_griefing: MobGriefingRules::default(),
             test_acceleration: TestAcceleration::default(),
             block_log: BlockLogSettings::default(),

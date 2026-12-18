@@ -37,8 +37,9 @@ pub(crate) fn native_store(
         "world_spawn":[0,64,0],"world_spawn_rotation":[0,0],"generated_entity_claims":[],
         "climate":{},"border":{},"difficulty":"Normal","gamerules":{},
         "block_ticks":{"next_sequence":0,"chunks":[]},
-        "fluid_ticks":{"next_sequence":0,"covered":[],"due":[]},
-        "domain_versions":{"manifest":1,"climate":1,"gamerules":1,"block_ticks":1,"fluid_ticks":1,
+        "fluid_ticks":mc_world::native::fluid_queue::Header::default(),
+        "hydro":crate::journal::hydro::Header::default(),
+        "domain_versions":{"manifest":crate::native_checkpoint::MANIFEST_VERSION,"hydro":1,"climate":1,"gamerules":1,"block_ticks":1,"fluid_ticks":mc_world::native::fluid_queue::VERSION,
             "claims":1,"tickets":1,"raids":1,"end_fight":1}
     });
     let mut checkpoint = manifest.clone();
@@ -205,6 +206,138 @@ pub(crate) fn test_world(world_dir: Option<std::path::PathBuf>) -> ChunkWorld {
             mc_world::OVERWORLD_GEOMETRY,
         ),
     }
+}
+
+#[test]
+fn later_join_resolves_only_its_shared_unread_fortress_probes() {
+    join_shared_probes(false);
+}
+
+#[test]
+fn later_join_restores_only_the_columns_with_a_citadel_link() {
+    join_shared_probes(true);
+}
+
+fn join_shared_probes(linked: bool) {
+    use mc_nbt::Tag;
+    use mc_world::ChunkPos;
+    let dir = tempfile::tempdir().unwrap();
+    let mut world = test_world(Some(dir.path().to_owned()));
+    let east = ChunkPos { x: 2, z: 0 };
+    let near = ChunkPos { x: 1, z: 0 };
+    let starts = &mut world.fortresses;
+    for pos in [east, near] {
+        let mut chunk = mc_world::Chunk::empty_with_geometry(
+            pos,
+            world._air,
+            world._biome.clone(),
+            mc_world::OVERWORLD_GEOMETRY,
+        );
+        if linked && pos == east {
+            chunk.extras.push((
+                "structures".into(),
+                Tag::Compound(vec![(
+                    "KrasnokamenFortressCitadel".into(),
+                    Tag::IntArray(vec![0, 0]),
+                )]),
+            ));
+        }
+        starts.observe(&chunk);
+        starts.needs_survey(pos);
+    }
+    // Two reservations overlap. The first worker disappears before reading;
+    // the other ticket still owns the origin, but not the start at (4,0).
+    let abandoned = starts.request(east, 1);
+    let probes = starts.request(near, 2);
+    drop(abandoned);
+    starts.finish(east, 1, true);
+    assert_eq!(starts.contains(32, 65, 5, || false), None);
+    assert_eq!(starts.contains(46, 65, 8, || false), None);
+    assert_eq!(starts.contains(32, 76, 8, || false), None);
+    assert!(world.loader.try_survey(near, 2, 0, probes));
+    let (pos, ticket) = world.loader.join_survey(true).unwrap();
+    starts.finish(pos, ticket, true);
+    if !linked {
+        assert_eq!(starts.contains(32, 65, 5, || false), Some(false));
+    }
+    // The origin's lookout reaches east, not the column that finished the read.
+    assert_eq!(starts.contains(32, 76, 8, || false), Some(linked));
+    assert_eq!(starts.contains(32, 77, 8, || false), Some(false));
+    assert_eq!(starts.contains(32, 77, 8, || true), Some(linked));
+    assert_eq!(starts.contains(24, 65, 8, || true), Some(false));
+    assert_eq!(starts.contains(46, 65, 8, || false), None);
+    assert_eq!(world.resident_count(), 0);
+}
+
+#[test]
+fn repeated_active_refresh_reconciles_same_tick_demand_and_residency() {
+    let mut world = test_world(None);
+    let [a, b] = [
+        mc_world::ChunkPos { x: 0, z: 0 },
+        mc_world::ChunkPos { x: 1, z: 0 },
+    ];
+    world.ensure_blocking(&wants(&[a]));
+    world.set_active_chunks([a].into_iter().collect(), 1);
+    world.refresh_active_clock(1);
+    world.set_active_chunks([b].into_iter().collect(), 1);
+    assert!(!world.is_active(a.x, a.z));
+    assert!(!world.is_active(b.x, b.z));
+    world.ensure_blocking(&wants(&[a, b]));
+    world.refresh_active_clock(1);
+    assert!(world.is_active(b.x, b.z));
+    world.refresh_active_clock(2);
+    world.set_active_chunks([a].into_iter().collect(), 2);
+    assert!(world.is_active(a.x, a.z));
+    assert!(!world.is_active(b.x, b.z));
+    assert_eq!(world.sim_debt[&b].last_sim, 2);
+    assert_eq!(world.simulation_debt(a), 0);
+}
+
+#[test]
+#[ignore = "paired active clock refresh microbenchmark"]
+fn friends_active_clock_micro() {
+    let mut world = test_world(None);
+    let positions = chunks_in_radius(mc_world::ChunkPos { x: 0, z: 0 }, 12);
+    let air = mc_world::BlockStateId(0);
+    let biome = mc_data::Identifier::parse("minecraft:plains").unwrap();
+    for &pos in &positions {
+        world.chunks.insert(
+            pos,
+            Arc::new(mc_world::Chunk::empty(pos, air, biome.clone())),
+        );
+    }
+    world.set_active_chunks(positions.iter().copied().collect(), 0);
+    let mut elapsed = [std::time::Duration::ZERO; 2];
+    for tick in 1..=200 {
+        // Both arms start with the previous tick's anchors and run the
+        // pre-input, post-input and post-admission calls on the same set.
+        for i in [tick as usize % 2, 1 - tick as usize % 2] {
+            for record in world.sim_debt.values_mut() {
+                record.last_sim = tick - 1;
+            }
+            world.active_clock_revision = None;
+            let start = std::time::Instant::now();
+            for _ in 0..3 {
+                if i == 0 {
+                    world.active_clock_revision = None;
+                }
+                std::hint::black_box(&mut world).refresh_active_clock(tick);
+            }
+            elapsed[i] += start.elapsed();
+            assert_eq!(world.sim_debt.len(), positions.len());
+            assert!(
+                world.sim_debt.values().all(|record| record.active
+                    && record.last_sim == tick
+                    && record.remaining == 0)
+            );
+        }
+    }
+    println!(
+        "active_clock {} chunks: before={:?} after={:?} per tick",
+        positions.len(),
+        elapsed[0] / 200,
+        elapsed[1] / 200
+    );
 }
 
 #[test]
@@ -890,6 +1023,9 @@ fn queue_coverage_requires_unloaded_clean_column() {
     );
 }
 
+#[path = "world_fluid_ownership_tests.rs"]
+mod fluid_ownership;
+
 #[test]
 fn deferred_checkpoint_ack_keeps_coverage_for_old_worker_and_recent_images() {
     for admit_before_commit in [true, false] {
@@ -928,18 +1064,17 @@ fn deferred_checkpoint_ack_keeps_coverage_for_old_worker_and_recent_images() {
         blocks.hydrate_chunk(world.chunk(pos).unwrap(), 100);
         fluids.hydrate(world.chunk(pos).unwrap(), 100);
         assert_eq!(blocks.drain_loaded(101, 1, &world).len(), 1);
-        assert_eq!(fluids.drain(101, &world).len(), 1);
+        assert_eq!(fluids.drain(101, &world, 65_536, 0).len(), 1);
         let mut entries = Vec::new();
         blocks.journal_entries(&mut entries);
-        fluids.journal(&mut entries);
+        fluids.journal(&mut entries, 101, 0).unwrap();
         assert!(world.evict_outside(&Default::default()).contains(&pos));
         let absent_blocks = blocks.checkpoint(&mut world, 102);
-        let absent_fluids = fluids.checkpoint(&mut world, 102);
         let mut capture = world.capture_dirty(&Default::default());
         world.capture_scheduled_block_ticks(&mut capture, absent_blocks);
-        world.capture_scheduled_fluid_ticks(&mut capture, absent_fluids);
+        world.capture_scheduled_fluid_ticks(&mut capture, &fluids);
         let block_image = blocks.image();
-        let fluid_image = fluids.image();
+        let fluid_image = fluids.capture();
         assert!(!world.has_chunk(pos.x, pos.z));
         assert!(!world.recent.chunks.contains_key(&pos));
 
@@ -970,7 +1105,7 @@ fn deferred_checkpoint_ack_keeps_coverage_for_old_worker_and_recent_images() {
         blocks.hydrate_chunk(world.chunk(pos).unwrap(), 103);
         fluids.hydrate(world.chunk(pos).unwrap(), 103);
         assert!(blocks.drain_loaded(104, 10, &world).is_empty());
-        assert!(fluids.drain(104, &world).is_empty());
+        assert!(fluids.drain(104, &world, 65_536, 0).is_empty());
         assert!(world.evict_outside(&Default::default()).contains(&pos));
         blocks.evict_flushed(|x, z| world.unloaded_clean(x, z));
         fluids.evict_flushed(|x, z| world.unloaded_clean(x, z));
@@ -993,7 +1128,7 @@ fn deferred_checkpoint_ack_keeps_coverage_for_old_worker_and_recent_images() {
         blocks.hydrate_chunk(cached, 105);
         fluids.hydrate(cached, 105);
         assert!(blocks.drain_loaded(106, 10, &world).is_empty());
-        assert!(fluids.drain(106, &world).is_empty());
+        assert!(fluids.drain(106, &world, 65_536, 0).is_empty());
 
         // Once the bounded cache drops that last reusable old image, normal
         // coverage retirement resumes; the next native load is really empty.
@@ -1010,7 +1145,7 @@ fn deferred_checkpoint_ack_keeps_coverage_for_old_worker_and_recent_images() {
         blocks.hydrate_chunk(committed, 107);
         fluids.hydrate(committed, 107);
         assert!(blocks.drain_loaded(108, 10, &world).is_empty());
-        assert!(fluids.drain(108, &world).is_empty());
+        assert!(fluids.drain(108, &world, 65_536, 0).is_empty());
     }
 }
 
@@ -1211,6 +1346,31 @@ fn tick_admission_drops_unwanted_superseded_and_duplicate_ready_entries() {
     assert!(world.in_flight.is_empty());
     assert_eq!(world.chunk_revision(pos.x, pos.z), revision);
     assert!(world.chunk(unwanted).is_none());
+}
+
+#[test]
+fn blocking_admission_preserves_a_new_head_ahead_of_a_full_ready_window() {
+    let mut world = test_world(None);
+    let mut want = HashMap::default();
+    // A moving viewer can put a new portal demand ahead of every completed
+    // load without making any of those loads stale.
+    let last = mc_chunk_loader::READY_LOADS_MAX as i32;
+    for x in 1..=last {
+        let pos = mc_world::ChunkPos { x, z: 0 };
+        let ticket = x as u64;
+        assert!(world.loader.try_submit(pos, ticket, world.ready.len()));
+        world.in_flight.insert(pos, ticket);
+        world.next_ticket = ticket;
+        world.wait_for_ready_for_test(pos);
+        want.insert(pos, x);
+    }
+    want.insert(mc_world::ChunkPos { x: 0, z: 0 }, 0);
+    let loaded = world.ensure_blocking(&want);
+    let expected: Vec<_> = (0..=last).map(|x| mc_world::ChunkPos { x, z: 0 }).collect();
+    assert_eq!(loaded, expected);
+    assert!(loaded.iter().all(|p| world.chunk(*p).is_some()));
+    assert!(world.in_flight.is_empty() && world.ready.is_empty());
+    assert_eq!(world.loader.pending(), 0);
 }
 
 #[test]

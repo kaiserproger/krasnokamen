@@ -240,6 +240,170 @@ fn farmland_drying_and_wheat_growth_during_native_work_do_not_pause_construction
     crate::plugin_structures::validate(&state).unwrap();
 }
 
+/// A player, unlike a Farmer, can harvest without replanting. Break paid
+/// wheat while the builder still owns the project, with no spare seed bill.
+#[test]
+fn a_survival_wheat_harvest_leaves_the_builder_free_for_a_house() {
+    use crate::boundary::{BlockPos, PlayerInput};
+    use mc_domain::{ConnectionId, DigAction};
+
+    let (mut state, player) = crate::farming_tests::setup();
+    open_plan(&mut state);
+    let (mut state, id, builder) = super::tests::fixture_in(state);
+    start(&mut state, id, "farm", 1, None);
+    fund(&mut state, "farm", 1);
+    let farm = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    let ([x, y, z], planted) = first_cell(&state, "farm", "wheat");
+    for _ in 0..4096 {
+        if state.world.block_at(x, y, z) == Some(planted) {
+            break;
+        }
+        attempt(&mut state, id, builder);
+    }
+    // Publish the builder's queued writes on their own tick: the same
+    // cell cannot also be broken by a player in that commit.
+    crate::tick::run_tick(
+        &mut state,
+        &[PlayerInput::ConfirmTeleport {
+            connection: ConnectionId(1),
+            teleport_id: 1,
+        }],
+    );
+    assert_eq!(state.world.block_at(x, y, z), Some(planted));
+    assert!(executor::next_cell(&state, id, &farm).unwrap().is_some());
+    let mature =
+        mc_plants::properties::with_prop(&state.registry.blocks, planted, "age", "7").unwrap();
+    state.world.set_block(x, y, z, mature);
+    state.world.fold_overlay();
+    // The central path between the two rows, in reach of the wheat.
+    let slot = state.entities.slot_of(player).unwrap();
+    state
+        .entities
+        .set_pos(slot, [6.5, f64::from(y), f64::from(z) + 0.5]);
+    crate::tick::run_tick(
+        &mut state,
+        &[PlayerInput::Dig {
+            connection: ConnectionId(1),
+            position: BlockPos { x, y, z },
+            action: DigAction::Start,
+            face: 1,
+            sequence: 1,
+        }],
+    );
+    let air = state.registry.states.air;
+    assert_eq!(state.world.block_at(x, y, z), Some(air));
+    let wheat = item_id(&state, "minecraft:wheat");
+    assert!(state.entities.slots().any(|slot| {
+        state
+            .entities
+            .row(slot)
+            .item
+            .as_ref()
+            .is_some_and(|stack| stack.item_id == wheat && stack.count == 1)
+    }));
+    let support = state.world.block_at(x, y - 1, z).unwrap();
+    assert!(state.registry.farming.is_farmland(support));
+
+    let seeds = item_id(&state, "minecraft:wheat_seeds");
+    for _ in 0..4096 {
+        if state.settlements.get(id).unwrap().projects.is_empty()
+            || (stock(&state, builder, seeds) == 0
+                && executor::next_material(&state, id, &farm)
+                    .unwrap()
+                    .is_some_and(|(item, _)| item == seeds))
+        {
+            break;
+        }
+        attempt(&mut state, id, builder);
+    }
+    let status = executor::status(&state, id, &farm).unwrap();
+    assert!(
+        status.stages.iter().all(|stage| stage.stage != "repair"),
+        "harvesting must not create a new construction bill: {:?}",
+        status.remaining
+    );
+    assert_eq!(status.state, ScriptStructureState::Committed);
+    assert!(state.settlements.get(id).unwrap().projects.is_empty());
+    assert_eq!(stock(&state, builder, seeds), 0);
+    assert_eq!(state.world.block_at(x, y, z), Some(air));
+    assert_eq!(state.world.block_at(x, y - 1, z), Some(support));
+    fund(&mut state, "house", 1);
+    super::tests::request_started(&mut state, id, "house");
+    let projects = &state.settlements.get(id).unwrap().projects;
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0].blueprint, "house");
+    crate::plugin_structures::validate(&state).unwrap();
+}
+
+/// A certified Farmer instead replants in one write. Neither construction
+/// scan may take its yield or turn the existing certificate back into a job.
+#[test]
+fn a_certified_farmers_harvest_keeps_the_crop_and_the_completed_farm() {
+    use crate::boundary::{BlockPos, ChangeSet};
+    use crate::settlements::allocator;
+
+    let (mut state, id, builder) = fixture();
+    start(&mut state, id, "farm", 1, None);
+    fund(&mut state, "farm", 1);
+    let farm = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    complete(&mut state, id, builder);
+    let ([x, y, z], planted) = first_cell(&state, "farm", "wheat");
+    assert_eq!(state.world.block_at(x, y, z), Some(planted));
+    let mature = allocator::tests::block(&state, "minecraft:wheat", &[("age", "7")]);
+    let young = allocator::tests::block(&state, "minecraft:wheat", &[("age", "0")]);
+    state.world.set_block(x, y, z, mature);
+    state.world.fold_overlay();
+    let farmer = allocator::tests::villager(&mut state, [6.5, f64::from(y), f64::from(z) + 0.5]);
+    let entity = state.entities.body(farmer).id;
+    crate::settlements::bind(&mut state, id, entity).unwrap();
+    let buildings = &state.settlements.get(id).unwrap().buildings;
+    let [jx, jy, jz] = buildings.values().next().unwrap().work_points[0];
+    let v = state.entities.row_mut(farmer).villager.as_mut().unwrap();
+    v.job_site = Some(BlockPos {
+        x: jx,
+        y: jy,
+        z: jz,
+    });
+    v.data.profession = Profession::Farmer;
+    let crop = BlockPos { x, y, z };
+    let mut replanted = false;
+    for _ in 0..600 {
+        let mut changes = ChangeSet::default();
+        state.tick_budget.reset(state.tick);
+        allocator::tick(&mut state, &mut changes);
+        crate::villager::brain::tick(&mut state, &mut changes);
+        state.tick += 1;
+        for change in changes.blocks.iter().filter(|b| b.position == crop) {
+            assert!(
+                !replanted,
+                "expected one atomic write to the harvested crop"
+            );
+            assert_eq!(change.state, young);
+            replanted = true;
+        }
+        if replanted {
+            break;
+        }
+    }
+    assert!(replanted, "certified farmer left the ripe wheat standing");
+    assert!(!executor::recover(&mut state, id, &farm).unwrap());
+    assert!(!executor::reopen_emptied(&mut state, id, &farm).unwrap());
+    assert_eq!(state.world.block_at(x, y, z), Some(young));
+    for item in ["minecraft:wheat", "minecraft:wheat_seeds"] {
+        assert_eq!(stock(&state, farmer, item_id(&state, item)), 1, "{item}");
+    }
+    assert_eq!(
+        executor::status(&state, id, &farm).unwrap().state,
+        ScriptStructureState::Committed
+    );
+    assert!(state.settlements.get(id).unwrap().projects.is_empty());
+    crate::plugin_structures::validate(&state).unwrap();
+}
+
 /// A crop cell emptied while its farmland support stands (watermark 215
 /// of the 225-cell farm, structure `settlement-1-229`) must not reopen a
 /// repair stage: a `wheat_seeds` stage no stock could fund held the

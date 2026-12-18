@@ -10,9 +10,10 @@ use super::*;
 /// enabled for a dimension, the frame also depends on the four side
 /// neighbours (ore enclosure is judged across chunk borders), so their
 /// revisions join the key.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ChunkPacketCache {
     entries: HashMap<(mc_core::dimensions::Dimension, (i32, i32)), CachedChunk>,
+    motion_blocking: mc_world::wire::MotionBlocking,
     pub(super) anti_xray: Option<Arc<crate::anti_xray::AntiXray>>,
     /// Chunk revision deltas between consecutive publishes of this cache.
     pub(crate) deltas: ChunkDeltaLog,
@@ -35,18 +36,28 @@ struct CachedChunk {
 }
 
 impl ChunkPacketCache {
-    /// Empty cache without anti-xray.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Empty cache whose chunks are anti-xray processed per `policy`.
-    pub fn with_anti_xray(policy: Option<Arc<crate::anti_xray::AntiXray>>) -> Self {
+    /// A frame's heightmap and ore projection use the same immutable world
+    /// rules for the whole lifetime of this cache.
+    pub fn for_world(
+        motion_blocking: mc_world::wire::MotionBlocking,
+        anti_xray: Option<Arc<crate::anti_xray::AntiXray>>,
+    ) -> Self {
         Self {
             entries: HashMap::default(),
-            anti_xray: policy,
+            motion_blocking,
+            anti_xray,
             deltas: ChunkDeltaLog::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new() -> Self {
+        Self::with_anti_xray(None)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_anti_xray(policy: Option<Arc<crate::anti_xray::AntiXray>>) -> Self {
+        Self::for_world(crate::chunks::TEST_MOTION_BLOCKING.clone(), policy)
     }
 
     /// The anti-xray policy of this cache's chunks, if any dimension has one.
@@ -148,6 +159,7 @@ pub fn fill_chunk_packets(
         Option<bytes::Bytes>,
     );
     let policy = cache.anti_xray.as_deref();
+    let motion_blocking = &cache.motion_blocking;
     let encoded: Vec<Encoded> = missing
         .into_par_iter()
         .map(|(dimension, pos)| {
@@ -161,7 +173,7 @@ pub fn fill_chunk_packets(
             (
                 (dimension, pos),
                 key,
-                encode_chunk(chunks, pos, dimension, registries, policy),
+                encode_chunk(chunks, pos, dimension, registries, motion_blocking, policy),
             )
         })
         .collect();
@@ -203,6 +215,7 @@ fn encode_chunk(
     pos: (i32, i32),
     dimension: mc_core::dimensions::Dimension,
     registries: &PlanRegistries<'_>,
+    motion_blocking: &mc_world::wire::MotionBlocking,
     policy: Option<&crate::anti_xray::AntiXray>,
 ) -> Option<bytes::Bytes> {
     let centre = find_chunk(chunks, pos)?;
@@ -218,6 +231,7 @@ fn encode_chunk(
         crate::chunks::EncodeInputs {
             biomes: registries.biomes,
             blocks: registries.blocks,
+            motion_blocking,
             block_entity_types: registries.block_entity_types,
         },
         &hidden,

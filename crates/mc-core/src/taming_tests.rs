@@ -1,5 +1,14 @@
 use crate::mounts::tests::{fixture, hold, slot, spawn, use_entity};
 use crate::tick::run_tick;
+
+fn assert_wolf_maximum(row: &crate::entities::ColdRow, expected: f64) {
+    let Some([maximum]) = row.appearance.synced_attributes.as_deref() else {
+        panic!("wolf viewer missing its maximum health");
+    };
+    assert_eq!(maximum.kind, "max_health");
+    assert_eq!(maximum.base, expected);
+}
+
 #[test]
 fn tame_rolls_owner_sit_and_collar_survive_checkpoint_fields_and_replay_image() {
     let (mut state, actor, pos) = fixture();
@@ -17,6 +26,7 @@ fn tame_rolls_owner_sit_and_collar_survive_checkpoint_fields_and_replay_image() 
     assert!(row.entity_life.tamed);
     assert!(row.entity_life.sitting);
     assert_eq!(row.health, 40.0);
+    assert_wolf_maximum(row, 40.0);
     assert_eq!(
         row.entity_life.taming.owner,
         Some(state.entities.row(slot(&state, actor)).uuid)
@@ -39,6 +49,23 @@ fn tame_rolls_owner_sit_and_collar_survive_checkpoint_fields_and_replay_image() 
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = mc_data::ItemStack::EMPTY;
     run_tick(&mut state, &[use_entity(wolf)]);
     assert!(!state.entities.row(w).entity_life.sitting);
+
+    // A later pose update must retain the server's explicit maximum without
+    // raising current health to match.
+    run_tick(
+        &mut state,
+        &[crate::boundary::PlayerInput::Command {
+            connection: mc_domain::ConnectionId(1),
+            command: "attribute @e[type=minecraft:wolf,limit=1] minecraft:max_health base set 46"
+                .into(),
+            permission_level: 4,
+        }],
+    );
+    run_tick(&mut state, &[use_entity(wolf)]);
+    let row = state.entities.row(w);
+    assert!(row.entity_life.sitting);
+    assert_wolf_maximum(row, 46.0);
+    assert_eq!((row.health, row.appearance.health), (40.0, 40.0));
 }
 #[test]
 fn sitting_suppresses_wander_and_panic_without_disabling_gravity() {
@@ -191,6 +218,183 @@ fn fox_birth_inherits_distinct_feeding_players_as_trusted_uuids() {
         vec![owner, other]
     );
     assert!(state.entities.row(child).entity_life.taming.trusting);
+}
+
+#[test]
+fn bred_wolf_pup_starts_at_full_tamed_health_not_the_wild_maximum() {
+    let (mut state, actor, pos) = fixture();
+    let owner = state.entities.row(slot(&state, actor)).uuid;
+    let first = spawn(&mut state, "wolf", pos);
+    let second = spawn(&mut state, "wolf", [pos[0] + 1.0, pos[1], pos[2]]);
+    // Wild wolves start at the blueprint (wild) maximum; taming raises it.
+    for wolf in [first, second] {
+        assert_eq!(state.entities.row(slot(&state, wolf)).health, 8.0);
+    }
+    for wolf in [first, second] {
+        hold(&mut state, actor, "bone", 64);
+        for _ in 0..64 {
+            run_tick(&mut state, &[use_entity(wolf)]);
+            if state.entities.row(slot(&state, wolf)).entity_life.tamed {
+                break;
+            }
+        }
+        let row = state.entities.row(slot(&state, wolf));
+        assert!(row.entity_life.tamed, "wolf tame failed");
+        assert_eq!(row.entity_life.taming.owner, Some(owner));
+        assert_eq!(row.health, 40.0, "tamed wolf health");
+    }
+    // Taming leaves wolves sitting; stand them up, then feed both into love
+    // and let courtship produce the pup through the ordinary breed path.
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = mc_data::ItemStack::EMPTY;
+    for wolf in [first, second] {
+        run_tick(&mut state, &[use_entity(wolf)]);
+        assert!(
+            !state.entities.row(slot(&state, wolf)).entity_life.sitting,
+            "wolf should stand after taming"
+        );
+    }
+    hold(&mut state, actor, "beef", 2);
+    for wolf in [first, second] {
+        run_tick(&mut state, &[use_entity(wolf)]);
+        assert!(
+            state.entities.row(slot(&state, wolf)).love > 0,
+            "feeding a tamed wolf beef should put it in love"
+        );
+    }
+    let mut pup = None;
+    for _ in 0..180 {
+        run_tick(&mut state, &[]);
+        pup = state.entities.slots().find(|s| {
+            state.entities.row(*s).appearance.baby
+                && crate::mounts::name(&state, *s) == "minecraft:wolf"
+        });
+        if pup.is_some() {
+            break;
+        }
+    }
+    let pup = pup.expect("tamed wolves in love should breed a pup");
+    let row = state.entities.row(pup);
+    assert!(row.entity_life.tamed);
+    assert_eq!(row.entity_life.taming.owner, Some(owner));
+    assert!(row.entity_life.child_ticks > 0);
+    // Stock newborn: 40/40. The inherited tamed maximum is 40, so the pup
+    // is born full-health at that maximum, in both the gameplay row and the
+    // appearance that becomes its initial postimage.
+    assert_eq!(row.health, 40.0, "bred pup health");
+    assert_eq!(row.appearance.health, 40.0, "bred pup appearance health");
+    assert_wolf_maximum(row, 40.0);
+    assert_eq!(
+        row.loot
+            .attributes
+            .iter()
+            .find(|a| a.id == "minecraft:max_health")
+            .map(|a| a.base),
+        Some(40.0),
+        "bred pup max health"
+    );
+    // Real gameplay damage: `/damage <pup uuid> 3` through tick command
+    // admission and the native damage merge, exactly 3 points off 40.
+    let pup_id = state.entities.body(pup).id;
+    let pup_uuid = state.entities.row(pup).uuid;
+    run_tick(
+        &mut state,
+        &[crate::boundary::PlayerInput::Command {
+            connection: mc_domain::ConnectionId(1),
+            command: format!("damage {pup_uuid} 3"),
+            permission_level: 4,
+        }],
+    );
+    let row = state.entities.row(pup);
+    assert_eq!(row.health, 37.0, "pup health after 3 damage");
+    assert_eq!(
+        row.appearance.health, 37.0,
+        "pup appearance health after 3 damage"
+    );
+    let pup_attributes = row.loot.attributes.clone();
+    // Native checkpoint: write the entity checkpoint regions to disk, read
+    // them back, and reopen the pup into a fresh world through the ordinary
+    // recovery path (`restore_entity`, which rebuilds appearance on the way).
+    let (_, regions, _) = crate::core::checkpoint_data_for(&state, state.tick);
+    let dir = tempfile::tempdir().unwrap();
+    mc_world::anvil::entity_regions::write_entity_regions(
+        dir.path(),
+        &state.registry.items,
+        &regions,
+        state.tick as u32,
+    )
+    .unwrap();
+    let read =
+        mc_world::anvil::entity_regions::read_entity_regions(dir.path(), &state.registry.items)
+            .unwrap();
+    let native = read
+        .values()
+        .flat_map(|chunk| &chunk.entities)
+        .find(|e| e.uuid == pup_uuid)
+        .expect("pup in native checkpoint");
+    assert_eq!(native.health, 37.0, "checkpointed pup health");
+    let image = crate::journal::EntityStateImage::from_record(&state.registry, native).unwrap();
+    assert_eq!(
+        image.entity_life.taming.owner,
+        Some(owner),
+        "checkpointed pup owner"
+    );
+    assert_eq!(
+        image.entity_life.taming,
+        state.entities.row(pup).entity_life.taming,
+        "checkpointed pup taming state"
+    );
+    let mut checkpoint = crate::journal::Replay::default();
+    checkpoint.entities.insert(
+        pup_id.0,
+        crate::journal::ReplayEntity {
+            uuid: native.uuid.to_string(),
+            type_id: crate::mounts::type_id(state.entities.body(pup)).unwrap(),
+            pos: native.pos,
+            vel: crate::core::velocity_from_vanilla_motion(native.motion),
+            yaw: native.yaw,
+            pitch: native.pitch,
+            ground: native.on_ground,
+            health: native.health,
+            alive: true,
+            age: image.age,
+            breed_cooldown: image.breed_cooldown,
+            pickup_delay: 0,
+            item: None,
+            appearance: crate::core::appearance_from_vanilla_entity(native),
+            active_effects: Default::default(),
+            villager: None,
+            projectile: None,
+            state: image,
+            tick: state.tick,
+        },
+    );
+    let (mut restored, _, _) = fixture();
+    crate::core::restore_entity(&mut restored, pup_id.0, &checkpoint.entities[&pup_id.0]).unwrap();
+    let recovered = restored.entities.row(slot(&restored, pup_id));
+    assert_eq!(recovered.health, 37.0, "reopened pup health");
+    assert_wolf_maximum(recovered, 40.0);
+    assert_eq!(
+        recovered.appearance.health, 37.0,
+        "reopened pup appearance health"
+    );
+    assert_eq!(
+        recovered.loot.attributes, pup_attributes,
+        "reopened pup attributes"
+    );
+    assert_eq!(
+        recovered
+            .loot
+            .attributes
+            .iter()
+            .find(|a| a.id == "minecraft:max_health")
+            .map(|a| a.base),
+        Some(40.0),
+        "reopened pup max health"
+    );
+    assert!(recovered.entity_life.tamed);
+    assert_eq!(recovered.entity_life.taming.owner, Some(owner));
+    assert!(recovered.appearance.baby);
+    assert!(recovered.entity_life.child_ticks > 0);
 }
 
 #[test]

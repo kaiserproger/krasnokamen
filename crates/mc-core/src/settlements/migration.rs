@@ -7,6 +7,7 @@ use crate::boundary::{BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::natural_spawn::Rng;
 use crate::tick::TickState;
+use crate::tick::navigation;
 use crate::tick_budget::Consumer;
 use mc_domain::EntityId;
 use mc_physics::mth;
@@ -209,7 +210,11 @@ struct Walk {
 }
 
 pub(crate) fn target(state: &TickState, resident: uuid::Uuid) -> Option<BlockPos> {
-    state.settlements.migration.targets.get(&resident).copied()
+    state
+        .settlements
+        .charters
+        .target(state, resident)
+        .or_else(|| state.settlements.migration.targets.get(&resident).copied())
 }
 
 fn simulated(state: &TickState, anchor: [i32; 3]) -> bool {
@@ -416,6 +421,14 @@ fn empty(state: &TickState, slot: EntitySlot) -> bool {
             .all(|stack| stack.count <= 0)
 }
 
+pub(super) fn independent_resident(
+    state: &TickState,
+    source: SettlementId,
+    member: EntityId,
+) -> bool {
+    eligible(state, source, &Unit::Resident(member), false).is_ok()
+}
+
 /// Everything which could refuse a move is checked before membership changes.
 fn eligible(
     state: &TickState,
@@ -437,7 +450,8 @@ fn eligible(
         let slot = state.entities.slot_of(member).ok_or("member missing")?;
         let row = state.entities.row(slot);
         let v = row.villager.as_ref().ok_or("member is not a villager")?;
-        if !super::construction::founding::member_unreserved(state, source, member)
+        if state.settlements.charters.walking(row.uuid)
+            || !super::construction::founding::member_unreserved(state, source, member)
             || v.wandering
             || v.smelting.is_some()
             || v.data.profession == mc_villager::VillagerProfession::Builder
@@ -478,7 +492,7 @@ fn eligible(
 }
 
 #[derive(Debug, PartialEq)]
-enum Proof {
+pub(super) enum Proof {
     Reachable,
     Blocked,
     Deferred,
@@ -491,9 +505,7 @@ fn route(
     width: f64,
     height: f64,
 ) -> Proof {
-    let mut cache = std::mem::take(&mut state.villager_pois);
-    let mut path = std::mem::take(&mut cache.candidate_path);
-    let start = allocator::at(from);
+    let start = navigation::at(from);
     let horizontal = start
         .x
         .abs_diff(target.x)
@@ -501,13 +513,28 @@ fn route(
         .saturating_add(8)
         .max(48);
     let vertical = start.y.abs_diff(target.y).saturating_add(4).max(16);
-    let mut ctx = allocator::RouteCtx::tick(state, Consumer::Brain);
+    let mut ctx = navigation::RouteCtx {
+        world: &state.world,
+        registry: &state.registry,
+        dimension: state.dimension,
+        consumer: Consumer::Brain,
+        budget: &mut state.tick_budget,
+    };
     let result = if !ctx.admit() {
         Proof::Deferred
     } else {
         let found = allocator::find_path_ctx(
-            &mut ctx, &mut cache, from, target, width, height, &mut path, true, horizontal,
-            vertical, true,
+            &mut ctx,
+            &mut state.route_scratch,
+            from,
+            target,
+            width,
+            height,
+            &mut state.villager_pois.candidate_path,
+            true,
+            horizontal,
+            vertical,
+            usize::MAX,
         );
         if found {
             Proof::Reachable
@@ -522,9 +549,7 @@ fn route(
             Proof::Blocked
         }
     };
-    path.clear();
-    cache.candidate_path = path;
-    state.villager_pois = cache;
+    state.villager_pois.candidate_path.clear();
     result
 }
 
@@ -547,7 +572,7 @@ fn approach(state: &TickState, anchor: [i32; 3]) -> Option<BlockPos> {
                 z: anchor[2] + dz,
             };
             if simulated(state, [pos.x, pos.y, pos.z])
-                && allocator::standing(
+                && navigation::standing(
                     &state.world,
                     &state.registry,
                     pos,
@@ -563,7 +588,7 @@ fn approach(state: &TickState, anchor: [i32; 3]) -> Option<BlockPos> {
     None
 }
 
-fn unit_route(state: &mut TickState, members: &[EntityId], target: BlockPos) -> Proof {
+pub(super) fn unit_route(state: &mut TickState, members: &[EntityId], target: BlockPos) -> Proof {
     for &member in members {
         let Some(slot) = state.entities.slot_of(member) else {
             return Proof::Blocked;
@@ -579,7 +604,7 @@ fn unit_route(state: &mut TickState, members: &[EntityId], target: BlockPos) -> 
     Proof::Reachable
 }
 
-enum EdgeTravel<'a> {
+pub(super) enum EdgeTravel<'a> {
     Leaving(&'a [EntityId]),
     Entering(BlockPos),
 }
@@ -587,7 +612,7 @@ enum EdgeTravel<'a> {
 /// The geometry helper finds the outermost surface, not a route. Prove it
 /// first, then consider inward surface columns in descending distance order.
 /// Shared-budget denial defers the whole decision, never invents a route.
-fn proven_edge(
+pub(super) fn proven_edge(
     state: &mut TickState,
     anchor: [i32; 3],
     bearing: f32,
@@ -613,7 +638,7 @@ fn proven_edge(
                 .rev()
                 .find_map(|y| {
                     let cell = BlockPos { x, y, z };
-                    allocator::standing(
+                    navigation::standing(
                         &state.world,
                         &state.registry,
                         cell,
@@ -633,7 +658,7 @@ fn proven_edge(
             EdgeTravel::Leaving(members) => unit_route(state, members, point),
             EdgeTravel::Entering(goal) => route(
                 state,
-                allocator::centre(point),
+                navigation::centre(point),
                 goal,
                 ADULT_HALF_WIDTH,
                 ADULT_HEIGHT,
@@ -952,7 +977,7 @@ fn outside_arrivals(
         let Ok(entry) = proven_edge(state, anchor, bearing, EdgeTravel::Entering(goal)) else {
             break;
         };
-        let position = allocator::centre(entry);
+        let position = navigation::centre(entry);
         let entity = state.spawn_mob(type_id, position, ADULT_HEALTH);
         super::admit_arrival(state, destination, entity)
             .expect("fresh adult, existing route-proven settlement");

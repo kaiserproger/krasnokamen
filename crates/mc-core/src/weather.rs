@@ -3,13 +3,15 @@
 //! Natural storms and precipitation settle on the native block owner; bolts use
 //! the ordinary projectile intent/damage path.
 
-use crate::boundary::PlayerChange;
+use crate::boundary::{BlockPos, ChunkPos, PlayerChange};
 use crate::commands::Weather;
 use crate::config::CoreError;
 use crate::tick::TickState;
 
 #[path = "weather_lightning.rs"]
 pub(crate) mod lightning;
+#[path = "weather_rain.rs"]
+pub(crate) mod rain;
 #[path = "weather_surface.rs"]
 mod surface;
 const LEVEL_STEP_PER_TICK: f32 = 0.01;
@@ -303,82 +305,124 @@ pub(crate) fn rains_at(state: &TickState, pos: crate::boundary::BlockPos) -> boo
 /// Ticks between two precipitation samples of one chunk.
 const SETTLE_PERIOD: u64 = 16;
 
-/// The tick within [`SETTLE_PERIOD`] on which `chunk` is sampled.
-///
-/// Bottleneck: sampling every active chunk on `tick % 16 == 0` ran the whole
-/// worklist (and its column scans) in one tick, a 12 ms spike every 16th tick
-/// on native-100 against a sub-millisecond mean. Boundary: only the tick a
-/// chunk is sampled on moves; each active chunk is still sampled exactly once
-/// per sixteen ticks with the same RNG seeding by (tick, chunk), so vanilla's
-/// one-column-per-chunk-per-interval cadence is unchanged. Chunk (0, 0) keeps
-/// phase 0. Effect: the per-tick cost is a sixteenth of the burst. Removal:
-/// restore the `tick % 16` gate in `settle` and drop this function.
-fn settle_phase(chunk: crate::boundary::ChunkPos) -> u64 {
+/// Spread the established one-column-per-chunk cadence over sixteen ticks.
+fn settle_phase(chunk: ChunkPos) -> u64 {
     let mix = (chunk.x as u64).wrapping_mul(0xFF51_AFD7_ED55_8CCD)
         ^ (chunk.z as u64).wrapping_mul(0xC4CE_B9FE_1A85_EC53);
     mix >> 60
 }
 
-/// One column per active chunk per sixteen ticks, spread over the interval by
-/// [`settle_phase`]. Retain the worklist capacity; sorting fixes write/spawn
-/// order independent of the active hash-set layout.
-pub(crate) fn settle(state: &mut TickState, writes: &mut Vec<(crate::boundary::BlockPos, u32)>) {
+/// Demand is stable across quiet ticks. Populate only the phase being sampled:
+/// a moving player can invalidate the cache without making us sort sixteen
+/// phases in one tick. Residency and the block-ticking gate remain live.
+#[derive(Default)]
+pub(crate) struct SettleWork {
+    rain: rain::Work,
+    revision: Option<u64>,
+    ready: u16,
+    phases: [Vec<ChunkPos>; SETTLE_PERIOD as usize],
+    overlay: rustc_hash::FxHashSet<(i32, i32)>,
+}
+
+impl SettleWork {
+    fn prepare(&mut self, world: &crate::world::ChunkWorld, phase: usize) {
+        let revision = world.active_revision();
+        if self.revision != Some(revision) {
+            self.revision = Some(revision);
+            self.ready = 0;
+        }
+        let bit = 1 << phase;
+        if self.ready & bit == 0 {
+            let chunks = &mut self.phases[phase];
+            chunks.clear();
+            chunks.extend(
+                world
+                    .active_positions()
+                    .filter(|&pos| settle_phase(pos) == phase as u64),
+            );
+            chunks.sort_unstable_by_key(|pos| (pos.x, pos.z));
+            self.ready |= bit;
+        }
+    }
+}
+
+fn sample_column(seed: i64, tick: u64, chunk: ChunkPos) -> (i32, i32, crate::natural_spawn::Rng) {
+    let mut rng = crate::natural_spawn::Rng(
+        seed as u64
+            ^ tick.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (chunk.x as u64).wrapping_mul(0xD1B5_4A32_D192_ED03)
+            ^ (chunk.z as u64).wrapping_mul(0x94D0_49BB_1331_11EB),
+    );
+    let x = chunk.x * 16 + rng.below(16) as i32;
+    let z = chunk.z * 16 + rng.below(16) as i32;
+    (x, z, rng)
+}
+
+/// Sorting fixes write/spawn order independent of the active hash-set layout.
+pub(crate) fn settle(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>) {
     if !state.dimension.has_weather() {
         return;
     }
-    let phase = state.tick % SETTLE_PERIOD;
-    let mut chunks = std::mem::take(&mut state.weather_chunks);
-    chunks.clear();
-    chunks.extend(
-        state
-            .world
-            .active_positions()
-            .filter(|pos| settle_phase(*pos) == phase && state.world.is_block_active(pos.x, pos.z)),
-    );
-    chunks.sort_unstable_by_key(|pos| (pos.x, pos.z));
-    // Columns of chunks with pending overlay edits take the exact surface read.
-    let overlay = surface::overlay_columns(state);
-    for chunk in &chunks {
-        let mut rng = crate::natural_spawn::Rng(
-            state.world.seed() as u64
-                ^ state.tick.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                ^ (chunk.x as u64).wrapping_mul(0xD1B5_4A32_D192_ED03)
-                ^ (chunk.z as u64).wrapping_mul(0x94D0_49BB_1331_11EB),
-        );
-        let x = chunk.x * 16 + rng.below(16) as i32;
-        let z = chunk.z * 16 + rng.below(16) as i32;
-        let Some(pos) = surface::surface(state, &overlay, x, z) else {
-            continue;
-        };
-        if state.weather.0 == Weather::Thunder && rng.below(100_000) < 16 && rains_at(state, pos) {
-            let strike = lightning::attract(
-                state,
-                crate::boundary::BlockPos {
-                    y: pos.y + 1,
-                    ..pos
-                },
-            );
-            let bolt = crate::projectiles::ProjectileState::new(
-                crate::projectiles::ProjectileKind::Lightning,
-                None,
-                mc_data::ItemStack::EMPTY,
-            );
-            crate::projectiles::launch(
-                state,
-                bolt,
-                [
-                    f64::from(strike.x) + 0.5,
-                    f64::from(strike.y),
-                    f64::from(strike.z) + 0.5,
-                ],
-                [0.0; 3],
-            );
-        }
-        surface::precipitate(state, writes, pos, rng.below(u64::MAX));
+    let phase = (state.tick % SETTLE_PERIOD) as usize;
+    state.weather_work.prepare(&state.world, phase);
+    if state.weather_work.phases[phase].is_empty() {
+        return;
     }
-    state.weather_chunks = chunks;
+    let chunks = std::mem::take(&mut state.weather_work.phases[phase]);
+    let mut overlay = std::mem::take(&mut state.weather_work.overlay);
+    surface::overlay_columns(state, &mut overlay);
+    let seed = state.world.seed();
+    let tick = state.tick;
+    for &chunk in &chunks {
+        if !state.world.is_block_active(chunk.x, chunk.z) {
+            continue;
+        }
+        let (x, z, rng) = sample_column(seed, tick, chunk);
+        if let Some(pos) = surface::surface(state, &overlay, x, z) {
+            settle_surface(state, writes, pos, rng);
+        }
+    }
+    state.weather_work.phases[phase] = chunks;
+    state.weather_work.overlay = overlay;
+}
+
+fn settle_surface(
+    state: &mut TickState,
+    writes: &mut Vec<(BlockPos, u32)>,
+    pos: BlockPos,
+    mut rng: crate::natural_spawn::Rng,
+) {
+    if state.weather.0 == Weather::Thunder && rng.below(100_000) < 16 && rains_at(state, pos) {
+        let strike = lightning::attract(
+            state,
+            BlockPos {
+                y: pos.y + 1,
+                ..pos
+            },
+        );
+        let bolt = crate::projectiles::ProjectileState::new(
+            crate::projectiles::ProjectileKind::Lightning,
+            None,
+            mc_data::ItemStack::EMPTY,
+        );
+        crate::projectiles::launch(
+            state,
+            bolt,
+            [
+                f64::from(strike.x) + 0.5,
+                f64::from(strike.y),
+                f64::from(strike.z) + 0.5,
+            ],
+            [0.0; 3],
+        );
+    }
+    surface::precipitate(state, writes, pos, rng.below(u64::MAX));
 }
 
 #[cfg(test)]
 #[path = "weather_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "weather_settle_tests.rs"]
+mod settle_tests;

@@ -18,6 +18,8 @@ use crate::config::CoreError;
 use mc_chunk_loader::{ChunkLoadError, ChunkLoader, ChunkSource, Population};
 mod capture;
 mod clocks;
+mod crop_yield;
+mod fortresses;
 mod residency;
 
 /// All chunks in a square radius around a center chunk.
@@ -47,13 +49,18 @@ pub struct ChunkWorld {
     world_spawn_rotation: [f32; 2],
     /// Resident chunks by position.
     chunks: HashMap<ChunkPos, Arc<Chunk>>,
+    pub(crate) fortresses: fortresses::Starts,
     /// Authoritative per-block writes not yet folded into resident chunks.
     overlay: HashMap<(i32, i32, i32), u32>,
+    pub(crate) hydro: crate::fluids::hydro::Hydrology,
+    /// Invalidate only the affected exposed rain receivers, never the world.
+    pub(crate) rain_edits: HashSet<[i32; 2]>,
+    pub(crate) rain_addresses: crate::weather::rain::Addresses,
+    /// Only changed crop credits, drained with the same WAL batch as payment/loot.
+    crop_yield_changes: std::collections::BTreeMap<[i32; 3], bool>,
     /// Family changes remove old storage before final block-entity WAL images.
     block_entity_removed: Vec<mc_world::BlockPos>,
-    /// Admission already invalidated old storage; folding must preserve a new
-    /// block entity installed after that write, even if block edits coalesce.
-    block_entity_replaced: HashSet<(i32, i32, i32)>,
+
     /// Overlay-touched chunk positions, drained by `fold_overlay`.
     touched: Vec<ChunkPos>,
     /// Pending structural edits for villagers that can open mob-interactable doors.
@@ -74,8 +81,11 @@ pub struct ChunkWorld {
     /// resident (container edited while its chunk was evicted, or the
     /// chunk was never resident). The next checkpoint capture makes them
     /// resident (load-native-or-generate) and writes them; eviction
-    /// retains them until flushed.
-    dirty_absent: HashSet<ChunkPos>,
+    /// retains them until flushed. Values are exact cells whose old storage
+    /// must not hydrate, even if the final block has its original type.
+    dirty_absent: HashMap<ChunkPos, HashSet<mc_world::BlockPos>>,
+    /// Type only, for live inventory cells in nonresident columns.
+    cold_owners: HashMap<ChunkPos, HashMap<mc_world::BlockPos, u32>>,
     /// Chunks whose block-entity custody changed (edit or removal) since their
     /// last committed checkpoint. Unlike `dirty` it carries no metadata dirt
     /// (debt, light, inhabited time), so a quarantined chunk can tell real
@@ -117,6 +127,8 @@ pub struct ChunkWorld {
     /// Membership fence for lazy entity-clock mirrors. Content revisions and
     /// uninterrupted live accrual do not invalidate those mirrors.
     active_revision: u64,
+    /// Membership reconciled at `sim_tick`, invalidated on clock replacement.
+    active_clock_revision: Option<u64>,
     inhabited_time: HashMap<ChunkPos, InhabitedCounter>,
     inhabited_tick: u64,
     inhabited_active: Vec<ChunkPos>,
@@ -161,6 +173,8 @@ pub struct ChunkWorld {
     poi_revisions: HashSet<ChunkPos>,
     /// Mutation-owned hydration work, rather than a resident scan every tick.
     hydration_pending: HashSet<ChunkPos>,
+    /// Resident via storage or late travel, awaiting simulation demand.
+    pending_gameplay: std::collections::BTreeSet<(i32, i32)>,
     /// Eviction only revisits changed chunks, removed wants and checkpoint ACKs.
     eviction_check: HashSet<ChunkPos>,
     previous_want: HashSet<ChunkPos>,
@@ -248,7 +262,7 @@ struct RecentChunks {
 
 /// Evicted chunks kept for a return visit: about 12 view squares of
 /// radius 6 (169 chunks each).
-const RECENT_CHUNKS: usize = 2048;
+pub(crate) const RECENT_CHUNKS: usize = 2048;
 
 /// Tick-owned whole-chunk admission budget. A single chunk is the progress
 /// floor even when its measured cost exceeds this budget.
@@ -260,7 +274,8 @@ pub(crate) const ADMISSION_BUDGET_US: u128 = 8_000;
 const GENERATED_PENDING_MAX: usize = 1024;
 
 impl RecentChunks {
-    fn insert(&mut self, pos: ChunkPos, chunk: Arc<Chunk>) {
+    fn insert(&mut self, pos: ChunkPos, chunk: Arc<Chunk>) -> Option<ChunkPos> {
+        let mut evicted = None;
         self.stamp += 1;
         self.chunks.insert(pos, (chunk, self.stamp));
         self.order.push_back((pos, self.stamp));
@@ -274,6 +289,7 @@ impl RecentChunks {
                 .is_some_and(|(_, current)| *current == stamp)
             {
                 self.chunks.remove(&old);
+                evicted = Some(old);
             }
         }
         // Stale order entries are bounded too: compact once they dominate.
@@ -282,6 +298,7 @@ impl RecentChunks {
             self.order
                 .retain(|(pos, stamp)| chunks.get(pos).is_some_and(|(_, s)| s == stamp));
         }
+        evicted
     }
 
     fn take(&mut self, pos: ChunkPos) -> Option<Arc<Chunk>> {
@@ -315,7 +332,10 @@ pub(crate) struct SectionMatchCache {
 }
 
 /// Whether one section's palette (or its single state) holds a matching state.
-fn section_matches(section: &ChunkSection, matches: &mut impl FnMut(BlockStateId) -> bool) -> bool {
+pub(crate) fn section_matches(
+    section: &ChunkSection,
+    matches: &mut impl FnMut(BlockStateId) -> bool,
+) -> bool {
     if let Some(palette) = section.palette() {
         palette.iter().copied().any(matches)
     } else {
@@ -340,14 +360,14 @@ impl SectionMatchCache {
 /// Exact cell coverage of a previous negative contact probe.
 /// Slot-indexed users must also match `entity` after store compaction.
 #[derive(Clone, Copy)]
-pub(crate) struct ContactStamp<const N: usize = 0> {
+pub(crate) struct ContactStamp<Probes = [[i32; 3]; 0]> {
     pub(crate) entity: mc_domain::EntityId,
     pub(crate) position: [f64; 3],
     pub(crate) shape: [f64; 2],
     pub(crate) min: (i32, i32, i32),
     pub(crate) max: (i32, i32, i32),
-    /// Extra exact sample cells (contact uses support and eye); not a union box.
-    pub(crate) probes: [[i32; 3]; N],
+    /// Pass-specific extra samples and their observations, not a union box.
+    pub(crate) probes: Probes,
     pub(crate) revision: u64,
 }
 
@@ -378,6 +398,9 @@ pub fn worker_source(
     Arc::new(ChunkSource {
         native,
         dimension,
+        // dimension_type/*.json: the End has sky despite its Nether-like height.
+        has_skylight: dimension
+            != crate::native_checkpoint::dimension_id(crate::dimensions::Dimension::Nether),
         generator,
         blocks: Arc::clone(&registry.blocks),
         items: Arc::clone(&registry.items),
@@ -498,6 +521,33 @@ impl ChunkWorld {
         )
     }
 
+    /// Memory-only equivalent of the native world for a known dimension.
+    pub fn in_dimension(
+        seed: i64,
+        dimension: crate::dimensions::Dimension,
+        generator: Arc<dyn ChunkGenerator>,
+        registry: &crate::registry::CoreRegistry,
+        air: BlockStateId,
+        world_spawn: [i32; 3],
+    ) -> Self {
+        let source = worker_source(
+            seed,
+            None,
+            crate::native_checkpoint::dimension_id(dimension),
+            generator,
+            registry,
+            dimension.geometry(),
+        );
+        Self::from_source(
+            seed,
+            source,
+            air,
+            world_spawn,
+            Arc::clone(&registry.light),
+            Arc::clone(&registry.mob_interactable_doors),
+        )
+    }
+
     /// Attach the shared all-dimension native store before starting workers.
     /// `new` remains a memory-only constructor, even with a legacy directory.
     #[allow(clippy::too_many_arguments)]
@@ -540,6 +590,7 @@ impl ChunkWorld {
         // the edge and tick sharing the rest) and the tick stalled at ~110 ms.
         let workers = (crate::tick::worker_threads() / 2).max(1);
         let loader = ChunkLoader::spawn(Arc::clone(&source), workers);
+        let hydro = crate::weather::rain::initial_hydrology(source.dimension);
         Self {
             seed,
             source,
@@ -549,7 +600,12 @@ impl ChunkWorld {
             world_spawn,
             world_spawn_rotation: [0.0; 2],
             chunks: HashMap::default(),
+            fortresses: fortresses::Starts::new(seed),
             overlay: HashMap::default(),
+            hydro,
+            rain_edits: HashSet::default(),
+            rain_addresses: Default::default(),
+            crop_yield_changes: Default::default(),
             sim_debt: HashMap::default(),
             debt_changes: HashMap::default(),
             activity_changes: HashMap::default(),
@@ -563,12 +619,14 @@ impl ChunkWorld {
             active_set: HashSet::default(),
             block_only: HashSet::default(),
             active_revision: 0,
+            active_clock_revision: None,
             block_entity_removed: Vec::new(),
-            block_entity_replaced: HashSet::default(),
+
             touched: Vec::new(),
             route_touched: Vec::new(),
             dirty: HashSet::default(),
-            dirty_absent: HashSet::default(),
+            dirty_absent: HashMap::default(),
+            cold_owners: HashMap::default(),
             block_entity_dirty: HashSet::default(),
             dirty_sections: HashMap::default(),
             inhabited_time: HashMap::default(),
@@ -592,6 +650,7 @@ impl ChunkWorld {
             mob_interactable_doors,
             poi_revisions: HashSet::default(),
             hydration_pending: HashSet::default(),
+            pending_gameplay: Default::default(),
             eviction_check: HashSet::default(),
             previous_want: HashSet::default(),
             published: None,
@@ -685,6 +744,14 @@ impl ChunkWorld {
     pub(crate) fn storage_revision(&self, pos: ChunkPos) -> u64 {
         self.revisions.get(&pos).copied().unwrap_or(u64::MAX)
     }
+
+    /// Pending storage edits, without consuming the block-entity owner's work.
+    pub(crate) fn pending_hydration_chunks(&self) -> impl Iterator<Item = &Chunk> {
+        self.hydration_pending
+            .iter()
+            .filter_map(|&pos| self.chunk(pos))
+    }
+
     pub(crate) fn take_hydration_chunks(&mut self) -> Vec<ChunkPos> {
         let mut positions: Vec<_> = self.hydration_pending.drain().collect();
         positions.sort_unstable_by_key(|pos| (pos.x, pos.z));
@@ -696,6 +763,14 @@ impl ChunkWorld {
     /// them — evicting them would lose post-images the journal may already
     /// have pruned past. Returns evicted positions.
     pub fn evict_outside(&mut self, want: &HashMap<ChunkPos, i32>) -> Vec<ChunkPos> {
+        self.evict_with_owners(want, None)
+    }
+
+    pub(crate) fn evict_with_owners(
+        &mut self,
+        want: &HashMap<ChunkPos, i32>,
+        owners: Option<&crate::redstone::custody::BlockEntities>,
+    ) -> Vec<ChunkPos> {
         let mut evicted = Vec::new();
         let mut check = std::mem::take(&mut self.eviction_check);
         self.previous_want.retain(|pos| {
@@ -719,8 +794,13 @@ impl ChunkWorld {
                 continue;
             }
             if let Some(chunk) = self.chunks.remove(&pos) {
+                if let Some(owners) = owners {
+                    self.remember_cold_owners(&chunk, owners);
+                }
                 evicted.push(pos);
-                self.recent.insert(pos, chunk);
+                if let Some(old) = self.recent.insert(pos, chunk) {
+                    self.fortresses.forget(old);
+                }
                 tracing::debug!(
                     target: "chunk_residency",
                     dimension = self.source.dimension,
@@ -733,6 +813,7 @@ impl ChunkWorld {
         }
         self.eviction_check = check;
         for pos in &evicted {
+            self.pending_gameplay.remove(&(pos.x, pos.z));
             self.revisions.remove(pos);
             self.wire_revisions.remove(pos);
             self.villager_route_revisions.remove(pos);
@@ -745,8 +826,18 @@ impl ChunkWorld {
         if !evicted.is_empty() {
             self.active_revision += 1;
             self.published = None;
+            self.relight_evicted();
         }
         evicted
+    }
+
+    /// Admission already ran this tick. Close the whole removal batch before
+    /// gameplay and publication, even if nobody ever requests another chunk.
+    fn relight_evicted(&mut self) {
+        let updates = self.light.admit(&self.chunks, &[]);
+        for pos in self.install_light(updates) {
+            self.bump_wire_revision(pos);
+        }
     }
 
     /// Mark private block-entity custody dirty without changing wire content.
@@ -762,7 +853,7 @@ impl ChunkWorld {
             self.dirty.insert(chunk);
             self.bump_storage_revision(chunk);
         } else {
-            self.dirty_absent.insert(chunk);
+            self.dirty_absent.entry(chunk).or_default();
         }
     }
 
@@ -819,20 +910,20 @@ impl ChunkWorld {
             }
             return None;
         }
-        self.in_flight.remove(&pos);
-        Some(
-            capture
-                .deferred
-                .entry(pos)
-                .or_insert_with(|| DeferredChunkCapture {
-                    revision: self.revisions.get(&pos).copied().unwrap_or(0),
-                    cached: self.recent.take(pos),
-                    inhabited: None,
-                    debt: None,
-                    block_ticks: None,
-                    fluid_ticks: None,
-                }),
-        )
+        self.cancel_load(pos);
+        Some(capture.deferred.entry(pos).or_insert_with(|| {
+            DeferredChunkCapture {
+                revision: self.revisions.get(&pos).copied().unwrap_or(0),
+                cached: self
+                    .recent
+                    .take(pos)
+                    .inspect(|_| self.fortresses.forget(pos)),
+                inhabited: None,
+                debt: None,
+                block_ticks: None,
+                clear_fluid_ticks: false,
+            }
+        }))
     }
 
     /// Capture unavailable scheduled-work cells without making their chunks
@@ -866,51 +957,56 @@ impl ChunkWorld {
             .sort_by_key(|entry| (entry.pos.x, entry.pos.z));
     }
 
-    pub(crate) fn set_scheduled_fluid_ticks(
-        &mut self,
-        pos: ChunkPos,
-        ticks: Vec<mc_world::ScheduledFluidTick>,
-    ) {
-        let Some(chunk) = self.chunks.get_mut(&pos) else {
-            return;
-        };
-        if chunk.scheduled_fluid_ticks() == ticks {
-            return;
-        }
-        let chunk = Arc::make_mut(chunk);
-        chunk.load_scheduled_fluid_ticks(ticks);
-        chunk.mark_dirty();
-        self.dirty.insert(pos);
-        self.bump_storage_revision(pos);
-    }
-
-    /// Compose with block-work captures of the same absent chunk; never load
-    /// a second image that would overwrite its other scheduler or storage.
+    /// Compose after block work and storage. Even an empty resident projection
+    /// must reach the same transaction as the pages before it can be ACKed.
     pub(crate) fn capture_scheduled_fluid_ticks(
         &mut self,
         capture: &mut ChunkCapture,
-        absent: Vec<(ChunkPos, Vec<mc_world::ScheduledFluidTick>)>,
+        fluids: &crate::fluids::FluidTicks,
     ) {
         if capture.source.native.is_none() {
             return;
         }
-        for (pos, ticks) in absent {
+        let key = |entry: &CapturedChunk| (entry.pos.x, entry.pos.z);
+        capture.chunks.sort_unstable_by_key(key);
+        let frozen = capture.chunks.len();
+        for pos in fluids.pending_clears() {
             if self.chunks.contains_key(&pos) {
                 capture.deferred.remove(&pos);
-                self.set_scheduled_fluid_ticks(pos, ticks);
-                let image = self.captured_chunk(pos);
-                if let Some(entry) = capture.chunks.iter_mut().find(|entry| entry.pos == pos) {
-                    *entry = image;
-                } else {
-                    capture.chunks.push(image);
+                if capture.chunks[..frozen]
+                    .binary_search_by_key(&(pos.x, pos.z), key)
+                    .is_err()
+                {
+                    capture.chunks.push(self.captured_chunk(pos));
                 }
-            } else if let Some(deferred) = self.defer_checkpoint_chunk(pos, capture) {
-                deferred.fluid_ticks = Some(ticks);
+            } else {
+                self.defer_checkpoint_chunk(pos, capture);
             }
         }
-        capture
+        if capture.chunks.len() != frozen {
+            capture.chunks.sort_unstable_by_key(key);
+        }
+        capture.clear_covered_fluids(|key| fluids.covers(key));
+    }
+
+    /// Replay runs after ensuring the column and folding its block edits.
+    pub(crate) fn restore_opaque_block_entity(
+        &mut self,
+        column: ChunkPos,
+        pos: mc_world::BlockPos,
+        bytes: Option<Vec<u8>>,
+        replay: &crate::journal::Replay,
+        registry: &crate::registry::CoreRegistry,
+    ) -> Result<(), CoreError> {
+        // ensure_blocking finishes with either a resident column or its
+        // recorded load error. Opaque owners require the physical column.
+        let chunk = self
             .chunks
-            .sort_by_key(|entry| (entry.pos.x, entry.pos.z));
+            .get_mut(&column)
+            .ok_or_else(|| CoreError::Storage(self.failed[&column].to_string()))?;
+        replay.apply_opaque_block_entity(Arc::make_mut(chunk), pos, bytes, registry)?;
+        self.mark_block_entity_dirty(pos);
+        Ok(())
     }
 
     /// Store opaque vanilla block-entity NBT in its checkpointed chunk.
@@ -927,20 +1023,23 @@ impl ChunkWorld {
             return;
         }
         if let Some(chunk) = self.chunks.get_mut(&chunk_pos) {
-            let chunk = Arc::make_mut(chunk);
-            // A brewing stand promoted to opaque native owner state must not
-            // retain its imported typed shadow (Anvil serializes typed first).
-            chunk.brewing_stands.remove(&pos);
-            match bytes {
-                Some(bytes) => {
-                    chunk.block_entities.insert(pos, bytes);
-                }
-                None => {
-                    chunk.block_entities.remove(&pos);
-                }
-            }
+            Self::write_opaque(Arc::make_mut(chunk), pos, bytes);
         }
         self.mark_block_entity_dirty(pos);
+    }
+
+    pub(crate) fn write_opaque(chunk: &mut Chunk, pos: mc_world::BlockPos, bytes: Option<Vec<u8>>) {
+        // A brewing stand promoted to opaque native owner state must not
+        // retain its imported typed shadow (Anvil serializes typed first).
+        chunk.brewing_stands.remove(&pos);
+        match bytes {
+            Some(bytes) => {
+                chunk.block_entities.insert(pos, bytes);
+            }
+            None => {
+                chunk.block_entities.remove(&pos);
+            }
+        }
     }
     /// Replace imported shadows as well as opaque data when a command supplies a new image.
     pub(crate) fn install_command_block_entity(&mut self, pos: mc_world::BlockPos, bytes: Vec<u8>) {
@@ -1009,6 +1108,12 @@ impl ChunkWorld {
     /// Chunks with unfurled block edits visible to this tick's resident owners.
     pub(crate) fn pending_block_chunks(&self) -> &[ChunkPos] {
         &self.touched
+    }
+
+    /// Publication observes edits after the allocator's swap, including eviction.
+    /// The allocator remains the sole consumer of the event set.
+    pub(crate) fn pending_poi_revisions(&self) -> impl Iterator<Item = &ChunkPos> {
+        self.poi_revisions.iter()
     }
 
     /// Swap the pending POI revision event set into the caller's buffer.
@@ -1243,14 +1348,50 @@ impl ChunkWorld {
 
     /// Apply one authoritative block write.
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: u32) {
+        self.write_block_tracking_custody(x, y, z, state);
+    }
+
+    /// True on a confirmed family change, independent of residency. Only
+    /// the original serial writer may retire live slots on this transition;
+    /// the later block phase re-applies its writes after new owners can exist.
+    pub(crate) fn write_block_tracking_custody(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        state: u32,
+    ) -> bool {
         self.cancel_simulation_debt(ChunkPos {
             x: x.div_euclid(16),
             z: z.div_euclid(16),
         });
-        self.set_block_catch_up(x, y, z, state);
+        if (self.hydro.atmosphere.owed_q != 0
+            || !self.hydro.held.rows.is_empty()
+            || !self.hydro.cells.rows.is_empty()
+            || crate::fluids::hydro::kelp(&self.source.blocks, state))
+            && !self.write_refused(x, z)
+        {
+            let previous = self.block_at(x, y, z);
+            if previous != Some(state) {
+                let pos = mc_world::BlockPos { x, y, z };
+                if self.hydro.atmosphere.owed_q != 0 || !self.hydro.held.rows.is_empty() {
+                    crate::weather::rain::before_write(self, pos, state);
+                }
+                self.hydro
+                    .replaced(&self.source.blocks, pos, previous, state);
+            }
+        }
+        if !self.hydro.soil.rows.is_empty() && !self.write_refused(x, z) {
+            crate::farming::irrigation::replace(
+                &mut self.hydro,
+                &self.source.blocks,
+                mc_world::BlockPos { x, y, z },
+                state,
+            );
+        }
+        self.set_block_catch_up(x, y, z, state)
     }
 
-    /// Only the tick merge owner's catch-up transaction bypasses 001-f.
     /// Whether a block write to `(x, z)` targets a chunk whose storage
     /// admission already failed (quarantined). The setter silently refuses
     /// such a write, so journaling the tick's write list entry would lose the
@@ -1263,43 +1404,49 @@ impl ChunkWorld {
         })
     }
 
-    pub(crate) fn set_block_catch_up(&mut self, x: i32, y: i32, z: i32, state: u32) {
+    /// Only catch-up and replay bypass external-write debt cancellation.
+    pub(crate) fn set_block_catch_up(&mut self, x: i32, y: i32, z: i32, state: u32) -> bool {
         let previous = self.block_at(x, y, z);
         if previous == Some(state) {
-            return;
+            return false;
         }
         let chunk = ChunkPos {
             x: x.div_euclid(16),
             z: z.div_euclid(16),
         };
         if self.failed.contains_key(&chunk) {
-            return;
+            return false;
         }
+
+        let previous = previous.or_else(|| {
+            self.cold_owners
+                .get(&chunk)?
+                .get(&mc_world::BlockPos { x, y, z })
+                .copied()
+        });
+        let old = previous.and_then(|id| self.source.blocks.by_id(BlockStateId(id)));
         let same_family = previous
-            .and_then(|old| self.source.blocks.by_id(BlockStateId(old)))
-            .zip(self.source.blocks.by_id(BlockStateId(state)))
-            .is_some_and(|(old, new)| {
-                old.block.id == new.block.id
-                    || crate::copper::same_family(&old.block.id, &new.block.id)
-            });
-        if !same_family && let Some(resident) = self.chunks.get_mut(&chunk) {
-            self.block_entity_replaced.insert((x, y, z));
+            .is_some_and(|from| Self::same_storage_family(&self.source.blocks, from, state));
+        // Invalidate at the individual write, not just the folded post-image:
+        // a crop can be removed and replanted in the same tick.
+        if old.is_some_and(|old| {
+            crate::farming::harvest::ends_planting(&self.source.blocks, old, state)
+        }) {
+            self.set_fertilized(mc_world::BlockPos { x, y, z }, false);
+        }
+        let replaced = !same_family && previous.is_some();
+        if replaced {
             let cell = mc_world::BlockPos { x, y, z };
-            let removed = resident.block_entities.contains_key(&cell)
-                || resident.hoppers.contains_key(&cell)
-                || resident.chests.contains_key(&cell)
-                || resident.furnaces.contains_key(&cell)
-                || resident.brewing_stands.contains_key(&cell);
-            if removed {
-                let resident = Arc::make_mut(resident);
-                resident.block_entities.remove(&cell);
-                resident.hoppers.remove(&cell);
-                resident.chests.remove(&cell);
-                resident.furnaces.remove(&cell);
-                resident.brewing_stands.remove(&cell);
+            if let Some(resident) = self.chunks.get_mut(&chunk) {
+                if Self::discard_storage(resident, cell) {
+                    self.block_entity_removed.push(cell);
+                    self.dirty.insert(chunk);
+                    self.bump_revision(chunk);
+                }
+            } else {
+                // Retire the actual cold owner before the WAL samples live slots.
+                self.remove_container_storage(cell);
                 self.block_entity_removed.push(cell);
-                self.dirty.insert(chunk);
-                self.bump_revision(chunk);
             }
         }
         if !self.mob_interactable_door_toggle(previous, state)
@@ -1307,10 +1454,19 @@ impl ChunkWorld {
         {
             self.route_touched.push(chunk);
         }
+        if self.hydro.atmosphere.rate != 0 {
+            // A wall edit also changes whether a neighbouring dry cell is
+            // a closed rain collector.
+            self.rain_edits.insert([x, z]);
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                self.rain_edits.insert([x + dx, z + dz]);
+            }
+        }
         self.overlay.insert((x, y, z), state);
         if !self.touched.contains(&chunk) {
             self.touched.push(chunk);
         }
+        replaced
     }
 
     /// Fold the overlay into resident chunks (commit step).
@@ -1331,7 +1487,7 @@ impl ChunkWorld {
                 self.overlay.insert((x, y, z), state);
                 continue;
             };
-            let replaced_at_admission = self.block_entity_replaced.remove(&(x, y, z));
+
             let lx = x.rem_euclid(16) as u8;
             let lz = z.rem_euclid(16) as u8;
             let Some(previous) = chunk.get_block(lx, y, lz) else {
@@ -1340,28 +1496,9 @@ impl ChunkWorld {
             if previous.0 == state {
                 continue;
             }
-            let chunk = Arc::make_mut(chunk);
-            let same_family = self
-                .source
-                .blocks
-                .by_id(previous)
-                .zip(self.source.blocks.by_id(BlockStateId(state)))
-                .is_some_and(|(old, new)| {
-                    old.block.id == new.block.id
-                        || crate::copper::same_family(&old.block.id, &new.block.id)
-                });
-            if !same_family && !replaced_at_admission {
-                let cell = mc_world::BlockPos { x, y, z };
-                let removed = chunk.block_entities.remove(&cell).is_some()
-                    | chunk.hoppers.remove(&cell).is_some()
-                    | chunk.chests.remove(&cell).is_some()
-                    | chunk.furnaces.remove(&cell).is_some()
-                    | chunk.brewing_stands.remove(&cell).is_some();
-                if removed {
-                    self.block_entity_removed.push(cell);
-                }
-            }
-            chunk.set_block(lx, y, lz, BlockStateId(state));
+            // Resident writes retire the old owner immediately; cold writes
+            // do so on admission. Any storage here belongs to the new block.
+            Arc::make_mut(chunk).set_block(lx, y, lz, BlockStateId(state));
             if let Some((section, _)) = chunk.geometry().world_y_to_section(y) {
                 *self.dirty_sections.entry(pos).or_default() |= 1 << section;
             }
@@ -1403,6 +1540,25 @@ impl ChunkWorld {
         }
     }
 
+    /// Shared DH and resident snapshots are copied only for a changed light image.
+    pub(crate) fn install_chunk_light(
+        chunk: &mut Arc<Chunk>,
+        light: &mc_world::light::ChunkLight,
+    ) -> bool {
+        let changed = chunk
+            .section_lights
+            .iter()
+            .enumerate()
+            .any(|(index, section)| {
+                section.sky.as_ref() != light.sky.section(index)
+                    || section.block.as_ref() != light.block.section(index)
+            });
+        if changed {
+            Arc::make_mut(chunk).set_baked_light(light);
+        }
+        changed
+    }
+
     fn install_light(
         &mut self,
         updates: Vec<(ChunkPos, mc_world::light::ChunkLight)>,
@@ -1412,16 +1568,7 @@ impl ChunkWorld {
             let Some(chunk) = self.chunks.get_mut(&pos) else {
                 continue;
             };
-            let changed = chunk
-                .section_lights
-                .iter()
-                .enumerate()
-                .any(|(index, section)| {
-                    section.sky.as_ref() != light.sky.section(index)
-                        || section.block.as_ref() != light.block.section(index)
-                });
-            if changed {
-                Arc::make_mut(chunk).set_baked_light(&light);
+            if Self::install_chunk_light(chunk, &light) {
                 self.dirty.insert(pos);
                 revised.push(pos);
             }
@@ -1517,7 +1664,7 @@ struct DeferredChunkCapture {
     inhabited: Option<crate::journal::InhabitedTimeImage>,
     debt: Option<crate::journal::SimDebtImage>,
     block_ticks: Option<Vec<mc_world::ScheduledBlockTick>>,
-    fluid_ticks: Option<Vec<mc_world::ScheduledFluidTick>>,
+    clear_fluid_ticks: bool,
 }
 
 /// A quarantined chunk a checkpoint met: `unsaved` entries (block writes,
@@ -1566,9 +1713,32 @@ pub struct ChunkCapture {
 }
 
 impl ChunkCapture {
+    /// A worker or recent hit can predate a successful clear. Filter every
+    /// effective write, not just changes to the queue. Never mutate the base.
+    pub(crate) fn clear_covered_fluids(&mut self, covered: impl Fn(&[i32; 2]) -> bool) {
+        for image in &mut self.chunks {
+            if !image.chunk.scheduled_fluid_ticks().is_empty()
+                && covered(&[image.pos.x, image.pos.z])
+            {
+                Arc::make_mut(&mut image.chunk).load_scheduled_fluid_ticks(Vec::new());
+            }
+        }
+        for (pos, image) in &mut self.deferred {
+            image.clear_fluid_ticks = covered(&[pos.x, pos.z]);
+        }
+    }
+
     /// Quarantined chunks left out of this checkpoint, with their reasons.
     pub(crate) fn refused(&self) -> &[RefusedChunk] {
         &self.refused
+    }
+
+    pub(crate) fn unprojected_tick_chunks(&self) -> std::collections::BTreeSet<[i32; 2]> {
+        self.refused
+            .iter()
+            .filter(|entry| entry.scheduled != 0)
+            .map(|entry| [entry.error.pos.x, entry.error.pos.z])
+            .collect()
     }
 
     pub(crate) fn load_error(&self) -> Option<&ChunkLoadError> {
@@ -1657,8 +1827,8 @@ impl ChunkCapture {
             if let Some(ticks) = &image.block_ticks {
                 chunk.load_scheduled_block_ticks(ticks.clone());
             }
-            if let Some(ticks) = &image.fluid_ticks {
-                chunk.load_scheduled_fluid_ticks(ticks.clone());
+            if image.clear_fluid_ticks {
+                chunk.load_scheduled_fluid_ticks(Vec::new());
             }
             chunk.mark_dirty();
             visit(NativeChunkSnapshot {

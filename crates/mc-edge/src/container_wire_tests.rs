@@ -51,6 +51,7 @@ fn container_wire_nonempty_chest_must_not_disclose_items() {
         EncodeInputs {
             biomes: &biomes,
             blocks: &blocks,
+            motion_blocking: &TEST_MOTION_BLOCKING,
             block_entity_types: &types,
         },
     )
@@ -125,6 +126,7 @@ fn opaque_container_types_do_not_disclose_items_in_encoded_chunks() {
         EncodeInputs {
             biomes: &biomes,
             blocks: &blocks,
+            motion_blocking: &TEST_MOTION_BLOCKING,
             block_entity_types: &types,
         },
     )
@@ -234,6 +236,7 @@ fn furnace_chunk_packets_hide_items_and_timers_but_keep_persistence() {
         EncodeInputs {
             biomes: &biomes,
             blocks: &blocks,
+            motion_blocking: &TEST_MOTION_BLOCKING,
             block_entity_types: &types,
         },
     )
@@ -348,6 +351,7 @@ fn opaque_inventory_chunk_packets_hide_saved_fields_and_preserve_persistence() {
         EncodeInputs {
             biomes: &biomes,
             blocks: &blocks,
+            motion_blocking: &TEST_MOTION_BLOCKING,
             block_entity_types: &types,
         },
     )
@@ -456,6 +460,7 @@ fn brushable_chunk_update_hides_loot_and_preserves_rendered_item() {
         EncodeInputs {
             biomes: &biomes,
             blocks: &blocks,
+            motion_blocking: &TEST_MOTION_BLOCKING,
             block_entity_types: &types,
         },
     )

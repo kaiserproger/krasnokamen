@@ -5,7 +5,9 @@
 
 use mc_data::ItemStack;
 use mc_data::inventory_semantics_26_1_2::can_stack;
-use mc_data::recipes::{Ingredient, RecipeKind, crafting_recipe_matches, ingredient_accepts_stack};
+use mc_data::recipes::{
+    Ingredient, RecipeKind, assign_ingredients, crafting_recipe_matches, ingredient_accepts_stack,
+};
 
 use super::crafting::grid_input;
 use super::{ClickOutcome, ItemRules, Menu, PlayerInventory};
@@ -133,12 +135,11 @@ impl Menu {
             1
         };
         let mut grid = vec![ItemStack::EMPTY; grid.len()];
-        for amount in (1..=desired).rev() {
-            if let Some(picks) = pick_sources(rules, &cleared, &positions, amount) {
-                for (&(slot, _), kind) in positions.iter().zip(picks) {
-                    grid[slot] = take_simple(&mut cleared, &kind, amount);
-                }
-                break;
+        let mut sources = simple_sources(rules, &cleared);
+        if let Some((amount, picks)) = pick_sources(rules, &cleared, &sources, &positions, desired)
+        {
+            for (&(slot, _), source) in positions.iter().zip(picks) {
+                grid[slot] = sources[source].take(&mut cleared, amount);
             }
         }
         Some(Placement {
@@ -188,60 +189,101 @@ fn is_simple(stack: &ItemStack) -> bool {
         && stack.custom_name.is_none()
 }
 
-/// For each cell, the stack kind (item and components) to use, such that
-/// `amount` of every pick is available at once. Cells take the first matching
-/// kind in inventory order.
-fn pick_sources(
-    rules: &ItemRules<'_>,
-    inventory: &PlayerInventory,
-    positions: &[(usize, &Ingredient)],
-    amount: i32,
-) -> Option<Vec<ItemStack>> {
-    let mut remaining: Vec<(&ItemStack, i32, i32)> = Vec::new();
+/// Stackable slots of one kind, in inventory order. Keep the actual slots so
+/// a later cell can continue where a previous withdrawal exhausted a stack.
+struct Source {
+    slots: u64,
+    count: i32,
+    max: i32,
+}
+
+impl Source {
+    fn first_slot(&self) -> usize {
+        self.slots.trailing_zeros() as usize
+    }
+
+    fn take(&mut self, inventory: &mut PlayerInventory, amount: i32) -> ItemStack {
+        let mut taken = ItemStack::EMPTY;
+        while taken.count < amount {
+            let stack = &mut inventory.slots[self.first_slot()];
+            let part =
+                mc_data::inventory_semantics_26_1_2::take_from_stack(stack, amount - taken.count);
+            if stack.is_empty() {
+                self.slots &= self.slots - 1;
+            }
+            if taken.is_empty() {
+                taken = part;
+            } else {
+                taken.count += part.count;
+            }
+        }
+        taken
+    }
+}
+
+fn simple_sources(rules: &ItemRules<'_>, inventory: &PlayerInventory) -> Vec<Source> {
+    let mut sources: Vec<Source> = Vec::new();
     for slot in SOURCE_SLOTS {
         let stack = &inventory.slots[slot];
         if !is_simple(stack) {
             continue;
         }
-        match remaining
+        if let Some(source) = sources
             .iter_mut()
-            .find(|(kind, _, _)| can_stack(kind, stack))
+            .find(|source| can_stack(&inventory.slots[source.first_slot()], stack))
         {
-            Some((_, count, _)) => *count += stack.count,
-            None => remaining.push((stack, stack.count, rules.max_stack(stack))),
+            source.slots |= 1 << slot;
+            source.count += stack.count;
+        } else {
+            sources.push(Source {
+                slots: 1 << slot,
+                count: stack.count,
+                max: rules.max_stack(stack),
+            });
         }
     }
-    let mut picks = Vec::with_capacity(positions.len());
-    for (_, ingredient) in positions {
-        let (kind, count, _) = remaining.iter_mut().find(|(kind, count, max)| {
-            *count >= amount
-                && *max >= amount
-                && ingredient_accepts_stack(rules.items, rules.facts, rules.tags, kind, ingredient)
-        })?;
-        *count -= amount;
-        picks.push((*kind).clone());
-    }
-    Some(picks)
+    sources
 }
 
-/// Removes `amount` plain items stackable with `kind` from the source slots.
-fn take_simple(inventory: &mut PlayerInventory, kind: &ItemStack, amount: i32) -> ItemStack {
-    let mut taken = ItemStack::EMPTY;
-    for slot in SOURCE_SLOTS {
-        if taken.count >= amount {
-            break;
-        }
-        let stack = &mut inventory.slots[slot];
-        if !is_simple(stack) || !can_stack(stack, kind) {
-            continue;
-        }
-        let part =
-            mc_data::inventory_semantics_26_1_2::take_from_stack(stack, amount - taken.count);
-        if taken.is_empty() {
-            taken = part;
+fn pick_sources(
+    rules: &ItemRules<'_>,
+    inventory: &PlayerInventory,
+    sources: &[Source],
+    positions: &[(usize, &Ingredient)],
+    desired: i32,
+) -> Option<(i32, [usize; 9])> {
+    // A feasible assignment for N crafts also works for every smaller depth.
+    let mut best = None;
+    let mut low = 1;
+    let mut high = desired;
+    while low <= high {
+        let amount = (low + high) / 2;
+        let picks = assign_ingredients(
+            positions,
+            sources,
+            |source| {
+                if source.max < amount {
+                    0
+                } else {
+                    (source.count / amount) as usize
+                }
+            },
+            |(_, ingredient), source| {
+                ingredient_accepts_stack(
+                    rules.items,
+                    rules.facts,
+                    rules.tags,
+                    &inventory.slots[source.first_slot()],
+                    ingredient,
+                )
+            },
+        );
+        if let Some(picks) = picks {
+            best = Some((amount, picks));
+            low = amount + 1;
         } else {
-            taken.count += part.count;
+            high = amount - 1;
         }
     }
-    taken
+    best
 }

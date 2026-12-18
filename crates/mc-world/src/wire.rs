@@ -59,8 +59,10 @@ use mc_data::{Identifier, Registry};
 use mc_nbt::Tag;
 use thiserror::Error;
 
-use crate::block::BlockRegistry;
-use crate::chunk::{BIOME_VOLUME, BiomeSection, BlockPos, Chunk, LIGHT_LAYER_BYTES, SECTION_COUNT};
+use crate::block::{BlockRegistry, BlockStateId};
+use crate::chunk::{
+    BIOME_VOLUME, BiomeSection, BlockPos, Chunk, HEIGHTMAP_LEN, LIGHT_LAYER_BYTES, SECTION_COUNT,
+};
 use crate::light::{ChunkLight, LightLayer};
 use crate::section::SECTION_DIM;
 use crate::section::{ChunkSection, PackedBitArray, SECTION_VOLUME};
@@ -89,6 +91,8 @@ pub enum WireError {
     /// it instead of silently substituting.
     #[error("biome {0} not present in the supplied registry")]
     UnknownBiome(Identifier),
+    #[error("chunk heightmaps require the minecraft:blocks_motion_in_heightmap block tag")]
+    MissingMotionBlockingTag,
 }
 
 /// One heightmap entry ready for `LevelChunkWithLight.heightmaps`.
@@ -566,13 +570,85 @@ pub fn trial_spawner_update_tag(fields: &[(String, Tag)], active: bool) -> Tag {
     Tag::Compound(output)
 }
 
-/// Build the CLIENT-usage heightmaps from a chunk in the order
-/// vanilla emits them (`WORLD_SURFACE`, `MOTION_BLOCKING`,
-/// `MOTION_BLOCKING_NO_LEAVES`). Entries are skipped silently when
-/// the chunk has no heightmap of that name — vanilla rejects unknown
-/// keys but happily accepts a subset.
+/// The 26.3 `Heightmap.Types.MOTION_BLOCKING` predicate, indexed by state
+/// once per world. The tag contains block IDs, not state IDs; waterlogging
+/// is state-specific. Neither skylight nor render opacity governs rain.
+#[derive(Debug, Clone)]
+pub struct MotionBlocking(std::sync::Arc<[bool]>);
+
+impl MotionBlocking {
+    pub fn new(blocks: &BlockRegistry, tags: &mc_data::tags::TagsData) -> Result<Self, WireError> {
+        let tagged = tags
+            .raw_ids(
+                mc_data::tags::BLOCK_REGISTRY,
+                "minecraft:blocks_motion_in_heightmap",
+            )
+            .ok_or(WireError::MissingMotionBlockingTag)?;
+        let mut by_state = vec![false; blocks.len()];
+        for state in blocks.states() {
+            if state.id == state.block.default && tagged.contains(&state.block.raw_id) {
+                for id in &state.block.states {
+                    by_state[id.0 as usize] = true;
+                }
+            } else if state.has_fluid() {
+                by_state[state.id.0 as usize] = true;
+            }
+        }
+        Ok(Self(by_state.into()))
+    }
+
+    fn heights(&self, chunk: &Chunk, overrides: &[Option<ChunkSection>]) -> Vec<i64> {
+        let blocks = |id: BlockStateId| self.0[id.0 as usize];
+        let mut tops = [0; HEIGHTMAP_LEN];
+        let mut remaining = HEIGHTMAP_LEN;
+        for (index, section) in wire_sections(chunk, overrides).enumerate().rev() {
+            if section.is_empty() {
+                continue;
+            }
+            let has_blocker = match section.palette() {
+                Some(palette) => palette.iter().copied().any(blocks),
+                None => blocks(section.get(0, 0, 0)),
+            };
+            if !has_blocker {
+                continue;
+            }
+            let base = index * SECTION_DIM;
+            for (column, top) in tops.iter_mut().enumerate() {
+                if *top != 0 {
+                    continue;
+                }
+                let x = (column % SECTION_DIM) as u8;
+                let z = (column / SECTION_DIM) as u8;
+                let hit = (0..SECTION_DIM as u8)
+                    .rev()
+                    .find(|&y| blocks(section.get(x, y, z)));
+                if let Some(y) = hit {
+                    *top = (base + y as usize + 1) as u32;
+                    remaining -= 1;
+                }
+            }
+            if remaining == 0 {
+                break;
+            }
+        }
+        let bits = bits_for_distinct_values(chunk.geometry().height() as usize + 1);
+        pack_fixed_longs(bits, HEIGHTMAP_LEN, |column| tops[column])
+            .into_iter()
+            .map(|word| word as i64)
+            .collect()
+    }
+}
+
+/// Full packets replace only the maps supplied to Java's `LevelChunk`.
+/// Resident edits change the sections, not necessarily the saved heightmaps.
+/// Always project the rain surface from the same sections as the packet,
+/// including for old chunks whose stored map is missing or stale.
 #[must_use]
-pub fn client_heightmaps(chunk: &Chunk) -> Vec<HeightmapEntry> {
+pub fn client_heightmaps(
+    chunk: &Chunk,
+    motion_blocking: &MotionBlocking,
+    overrides: &[Option<ChunkSection>],
+) -> Vec<HeightmapEntry> {
     const ORDER: [(&str, i32); 3] = [
         ("WORLD_SURFACE", heightmap_type::WORLD_SURFACE),
         ("MOTION_BLOCKING", heightmap_type::MOTION_BLOCKING),
@@ -584,9 +660,14 @@ pub fn client_heightmaps(chunk: &Chunk) -> Vec<HeightmapEntry> {
     ORDER
         .iter()
         .filter_map(|(name, type_id)| {
-            chunk.heightmaps.get(*name).map(|h| HeightmapEntry {
+            let data = if *type_id == heightmap_type::MOTION_BLOCKING {
+                motion_blocking.heights(chunk, overrides)
+            } else {
+                chunk.heightmaps.get(*name)?.to_long_array()
+            };
+            Some(HeightmapEntry {
                 type_id: *type_id,
-                data: h.to_long_array(),
+                data,
             })
         })
         .collect()
@@ -738,6 +819,22 @@ pub fn encode_chunk_data_with_sections(
     encode_chunk_data_inner(chunk, biomes, blocks, &|state| state, overrides)
 }
 
+fn wire_sections<'a>(
+    chunk: &'a Chunk,
+    overrides: &'a [Option<ChunkSection>],
+) -> impl DoubleEndedIterator<Item = &'a ChunkSection> + ExactSizeIterator {
+    chunk
+        .sections
+        .iter()
+        .enumerate()
+        .map(move |(index, stored)| {
+            overrides
+                .get(index)
+                .and_then(Option::as_ref)
+                .unwrap_or(stored)
+        })
+}
+
 fn encode_chunk_data_inner(
     chunk: &Chunk,
     biomes: &Registry,
@@ -749,11 +846,7 @@ fn encode_chunk_data_inner(
     debug_assert_eq!(chunk.biomes.len(), chunk.geometry().section_count());
     let mut buf = Vec::with_capacity(chunk.geometry().section_count() * 16);
     let direct_bits = bits_for_distinct_values(blocks.len());
-    for (index, (stored, bsec)) in chunk.sections.iter().zip(chunk.biomes.iter()).enumerate() {
-        let sec = overrides
-            .get(index)
-            .and_then(Option::as_ref)
-            .unwrap_or(stored);
+    for (sec, bsec) in wire_sections(chunk, overrides).zip(&chunk.biomes) {
         // Both section counters are big-endian on the wire. The client uses
         // fluid_count as a fast gate before scanning entity/fluid overlap.
         buf.extend_from_slice(&(sec.non_air_count() as i16).to_be_bytes());
@@ -975,9 +1068,9 @@ pub const WIRE_LIGHT_SECTIONS: usize = SECTION_COUNT + 2;
 /// section is either listed in the `*_y_mask` with its 2048-byte
 /// nibble layer, or in the `empty_*_y_mask`. The below-world slab is
 /// emitted empty for both channels; the above-world slab is emitted
-/// as `sky=15` (open sky) and `block=0` (empty for block channel).
+/// open sky only in dimensions with skylight. Block light is empty above.
 #[must_use]
-pub fn encode_chunk_light(light: &ChunkLight) -> LightWire {
+pub fn encode_chunk_light(light: &ChunkLight, has_skylight: bool) -> LightWire {
     let section_count = light.section_count();
     let wire_light_sections = section_count + 2;
     assert!(wire_light_sections <= u64::BITS as usize);
@@ -995,7 +1088,11 @@ pub fn encode_chunk_light(light: &ChunkLight) -> LightWire {
     // In-world sections occupy slots 1..=section_count.
     for section_idx in 0..section_count {
         let slot = section_idx + 1;
-        let sky_layer = pack_section_layer(&light.sky, section_idx);
+        let sky_layer = if has_skylight {
+            pack_section_layer(&light.sky, section_idx)
+        } else {
+            None
+        };
         let block_layer = pack_section_layer(&light.block, section_idx);
         if let Some(sky_layer) = sky_layer {
             sky_mask |= 1 << slot;
@@ -1011,10 +1108,13 @@ pub fn encode_chunk_light(light: &ChunkLight) -> LightWire {
         }
     }
 
-    // The slot above the world is sky=15 (open sky), block empty.
     let top_slot = section_count + 1;
-    sky_mask |= 1 << top_slot;
-    sky_updates.push(vec![0xFF; LIGHT_LAYER_BYTES]);
+    if has_skylight {
+        sky_mask |= 1 << top_slot;
+        sky_updates.push(vec![0xFF; LIGHT_LAYER_BYTES]);
+    } else {
+        empty_sky_mask |= 1 << top_slot;
+    }
     empty_block_mask |= 1 << top_slot;
 
     LightWire {

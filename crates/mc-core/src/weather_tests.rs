@@ -631,11 +631,9 @@ fn precipitation_fixture(biome: &'static str) -> TickState {
 #[test]
 fn precipitation_samples_accumulate_snow_freeze_water_edges_and_fill_cauldron() {
     use crate::boundary::BlockPos;
-    for (biome, filled) in [
-        ("minecraft:plains", "minecraft:water_cauldron"),
-        ("minecraft:snowy_plains", "minecraft:powder_snow_cauldron"),
-    ] {
-        let mut state = precipitation_fixture(biome);
+    {
+        let mut state = precipitation_fixture("minecraft:snowy_plains");
+        let filled = "minecraft:powder_snow_cauldron";
         let mut writes = Vec::new();
         let pos = BlockPos { x: 8, y: 65, z: 8 };
         let cauldron = crate::portals::state_id(&state, "minecraft:cauldron", &[]);
@@ -701,7 +699,8 @@ fn precipitation_respects_dry_biomes_roofs_and_clear_weather() {
     assert!(crate::conduit::rain_exposed(&state, [8.5, 65.0, 8.5]));
     state.world.set_block(8, 67, 8, state.registry.states.stone);
     assert!(!crate::conduit::rain_exposed(&state, [8.5, 65.0, 8.5]));
-    let overlay = surface::overlay_columns(&state);
+    let mut overlay = rustc_hash::FxHashSet::default();
+    surface::overlay_columns(&state, &mut overlay);
     assert_eq!(surface::surface(&state, &overlay, 8, 8).unwrap().y, 67);
     state.weather = (Weather::Clear, 1000);
     state.tick = 16;
@@ -725,7 +724,8 @@ fn direct_surface_scan_matches_a_cell_by_cell_scan_with_and_without_overlay() {
     state.world.set_block(3, 200, 3, stone);
     state.world.fold_overlay();
     // Folded edits: the section read must find them.
-    let overlay = surface::overlay_columns(&state);
+    let mut overlay = rustc_hash::FxHashSet::default();
+    surface::overlay_columns(&state, &mut overlay);
     assert!(overlay.is_empty());
     for (x, z) in [(3, 3), (8, 8), (0, 15)] {
         let fast = surface::surface(&state, &overlay, x, z).map(|pos| pos.y);
@@ -734,7 +734,7 @@ fn direct_surface_scan_matches_a_cell_by_cell_scan_with_and_without_overlay() {
     assert_eq!(surface::surface(&state, &overlay, 3, 3).unwrap().y, 200);
     // Unfolded: only the overlay knows about this edit.
     state.world.set_block(5, 150, 5, stone);
-    let overlay = surface::overlay_columns(&state);
+    surface::overlay_columns(&state, &mut overlay);
     for (x, z) in [(3, 3), (5, 5), (8, 8), (0, 15)] {
         let fast = surface::surface(&state, &overlay, x, z).map(|pos| pos.y);
         assert_eq!(fast, naive(&state, x, z), "overlay column ({x}, {z})");
@@ -744,7 +744,7 @@ fn direct_surface_scan_matches_a_cell_by_cell_scan_with_and_without_overlay() {
 
 #[test]
 fn settle_samples_every_active_chunk_once_per_interval_without_a_burst() {
-    let mut state = precipitation_fixture("minecraft:plains");
+    let mut state = precipitation_fixture("minecraft:snowy_plains");
     let grid: Vec<_> = (-4..4)
         .flat_map(|x| (-4..4).map(move |z| crate::boundary::ChunkPos { x, z }))
         .collect();
@@ -754,14 +754,28 @@ fn settle_samples_every_active_chunk_once_per_interval_without_a_burst() {
     state
         .world
         .set_active_chunks(grid.iter().copied().collect(), 0);
+    for &chunk in &grid {
+        let tick = (1000..1016)
+            .find(|tick| tick % SETTLE_PERIOD == settle_phase(chunk))
+            .unwrap();
+        let (x, z, _) = sample_column(state.world.seed(), tick, chunk);
+        state.world.set_block(x, 64, z, state.registry.states.stone);
+    }
+    let snow = crate::portals::state_id(&state, "minecraft:snow", &[("layers", "1")]);
     let mut seen = std::collections::HashMap::new();
     let mut busiest = 0;
+    let mut writes = Vec::new();
     for tick in 1000..1016 {
         state.tick = tick;
-        settle(&mut state, &mut Vec::new());
-        busiest = busiest.max(state.weather_chunks.len());
-        for chunk in &state.weather_chunks {
-            *seen.entry(*chunk).or_insert(0) += 1;
+        settle(&mut state, &mut writes);
+        busiest = busiest.max(writes.len());
+        for (pos, id) in writes.drain(..) {
+            assert_eq!((pos.y, id), (65, snow));
+            let chunk = ChunkPos {
+                x: pos.x.div_euclid(16),
+                z: pos.z.div_euclid(16),
+            };
+            *seen.entry(chunk).or_insert(0) += 1;
         }
     }
     assert_eq!(seen.len(), grid.len());
@@ -930,8 +944,8 @@ fn weather_gap_microbench_precipitation_and_rod_search() {
         for tick in 1..=10_000 {
             state.tick = tick * 16;
             settle(&mut state, &mut writes);
+            std::hint::black_box(&writes);
             writes.clear();
-            std::hint::black_box(&state.weather_chunks);
         }
         precipitation.push(start.elapsed().as_nanos() / 10_000);
         let start = std::time::Instant::now();

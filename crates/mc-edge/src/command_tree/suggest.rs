@@ -99,6 +99,10 @@ fn push_settlement_actions(
         for &(action, _) in SETTLEMENT_HELP {
             push_suggestion(out, prefix, action);
         }
+    } else if argument_index == 4 && second == Some("invite") {
+        for role in SETTLEMENT_ROLES {
+            push_suggestion(out, prefix, role);
+        }
     } else if argument_index == 3
         && let Some(domain @ ("production" | "commerce" | "payroll" | "caravan")) = second
     {

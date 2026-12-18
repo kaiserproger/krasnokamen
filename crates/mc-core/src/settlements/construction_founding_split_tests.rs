@@ -678,3 +678,125 @@ fn founding_refuses_a_family_whose_child_is_in_another_world() {
     assert_eq!(admitted.household, key);
     assert_eq!(households::members(&state, parent, &key), members);
 }
+
+fn mark_outbound(state: &mut TickState, members: &[EntityId]) {
+    for &entity in members {
+        let uuid = state
+            .entities
+            .row(state.entities.slot_of(entity).unwrap())
+            .uuid;
+        crate::settlements::migration::founding_fixture::mark_outbound(state, uuid);
+        assert!(crate::settlements::migration::target(state, uuid).is_some());
+    }
+}
+
+#[test]
+fn founding_refuses_a_whole_family_already_walking_to_migrate() {
+    let (mut state, parent, mut expedition) = tests::prepared(0);
+    let migrants = households::members(&state, parent, &expedition.household);
+    state.settlements.get_mut(parent).unwrap().founding = None;
+    let record = state.settlements.get(parent).unwrap();
+    expedition.destination = [
+        record.anchor[0] + i32::try_from(record.radius).unwrap() + 40,
+        200,
+        record.anchor[2],
+    ];
+    tests::flat_site(&mut state, &expedition);
+    // Every member carries the departure target a real outbound walk sets.
+    mark_outbound(&mut state, &migrants);
+    // An unpaid active employment rides along: the refusal must not lose it.
+    let worker = state
+        .entities
+        .row(state.entities.slot_of(migrants[0]).unwrap())
+        .uuid;
+    state
+        .settlements
+        .get_mut(parent)
+        .unwrap()
+        .economy
+        .commerce
+        .employments
+        .insert(
+            "1".into(),
+            crate::settlements::commerce::Employment {
+                worker,
+                treasury: crate::settlements::inventory::Endpoint::VillagerCarry { uuid: worker },
+                wage: 1,
+                period_ticks: 100,
+                next_due: 0,
+                legacy_owed: 0,
+                budget: 10,
+                earned: 5,
+                paid: 2,
+                active: true,
+                attempt: 0,
+                settled: None,
+            },
+        );
+    let before = tests::civil_image(&state);
+    admit(&mut state, parent);
+    assert!(
+        state.settlements.get(parent).unwrap().founding.is_none(),
+        "a family committed to migration cannot also found a daughter"
+    );
+    assert_eq!(
+        tests::civil_image(&state),
+        before,
+        "the refusal keeps the family, its heirlooms and every record intact"
+    );
+    for &entity in &migrants {
+        let uuid = state
+            .entities
+            .row(state.entities.slot_of(entity).unwrap())
+            .uuid;
+        assert!(
+            crate::settlements::migration::target(&state, uuid).is_some(),
+            "the walk commitment survives the refused founding"
+        );
+    }
+}
+
+#[test]
+fn founding_plan_cancels_rather_than_hands_over_a_walking_household() {
+    let (mut state, parent, expedition) = tests::prepared(4);
+    let migrants = households::members(&state, parent, &expedition.household);
+    mark_outbound(&mut state, &migrants);
+    let before = tests::members(&state);
+    assert!(!plan(&mut state, parent));
+    let record = state.settlements.get(parent).unwrap();
+    assert!(
+        record.founding.is_none(),
+        "the expedition is released instead of stealing the walking family"
+    );
+    assert!(
+        state.settlements.find("colony_2").is_none(),
+        "no daughter is founded from a migrating family"
+    );
+    assert_eq!(
+        tests::members(&state),
+        before,
+        "family identity and property survive the cancellation"
+    );
+    for &entity in &migrants {
+        let slot = state.entities.slot_of(entity).unwrap();
+        let v = state.entities.row(slot).villager.as_ref().unwrap();
+        assert_eq!(v.settlement, Some(parent));
+        assert_eq!(v.household.as_deref(), Some(expedition.household.as_str()));
+        let uuid = state.entities.row(slot).uuid;
+        assert!(crate::settlements::migration::target(&state, uuid).is_some());
+    }
+}
+
+#[test]
+fn founding_refuses_to_split_a_family_whose_adults_are_all_walking() {
+    let (mut state, parent, key, members, _) = prepared_split();
+    mark_outbound(&mut state, &members[..3]);
+    let before = tests::civil_image(&state);
+    admit(&mut state, parent);
+    assert!(
+        state.settlements.get(parent).unwrap().founding.is_none(),
+        "no split pair may be taken from a family already walking out"
+    );
+    assert_eq!(tests::civil_image(&state), before);
+    assert_eq!(households::members(&state, parent, &key), members);
+}

@@ -84,4 +84,9 @@ pub(crate) fn valid(state: &TickState, actor: EntityId, partner: EntityId, child
     }
     offspring(&state.registry, first, second) == Some(child)
         && mc_target_grid::distance(state.entities.pos(a), state.entities.pos(b)) < 3.0
+        && (!state
+            .registry
+            .blueprint(first)
+            .is_some_and(|bp| bp.name == "minecraft:panda")
+            || super::panda_bamboo_nearby(state, state.entities.pos(a)))
 }

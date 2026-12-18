@@ -10,6 +10,11 @@ use crate::tick::{TickState, run_tick};
 use crate::world::ChunkWorld;
 use mc_domain::{ConnectionId, DigAction, EntityId, Hand};
 
+#[path = "farming/irrigation_tests.rs"]
+mod irrigation_tests;
+#[path = "farming_yield_tests.rs"]
+mod yield_tests;
+
 /// Platform height; its top face is `Y + 1`.
 pub(crate) const Y: i32 = 200;
 /// Every cell of every section ticks about once per tick.
@@ -94,6 +99,15 @@ pub(crate) fn block(state: &TickState, name: &str, props: &[(&str, &str)]) -> u3
 pub(crate) fn put(state: &mut TickState, x: i32, y: i32, z: i32, id: u32) {
     state.world.set_block(x, y, z, id);
     state.world.fold_overlay();
+}
+
+/// An already paid deposit, independent of the display property.
+pub(crate) fn saturated(state: &mut TickState, x: i32, z: i32) {
+    state
+        .world
+        .hydro
+        .soil
+        .put(BlockPos { x, y: Y, z }, Some(576));
 }
 
 fn plant(state: &mut TickState, x: i32, y: i32, z: i32, name: &str, props: &[(&str, &str)]) {
@@ -431,6 +445,7 @@ fn zero_random_tick_speed_freezes_crop_growth_and_farmland_drying() {
 #[test]
 fn bone_meal_advances_crops_and_is_spent() {
     let (mut state, player) = setup();
+    saturated(&mut state, 1, 0);
     let farmland = block(&state, "farmland", &[("moisture", "7")]);
     put(&mut state, 1, Y, 0, farmland);
     plant(&mut state, 1, Y + 1, 0, "wheat", &[("age", "0")]);
@@ -486,11 +501,20 @@ fn farmland_near_water_soaks_and_far_dry_farmland_turns_to_dirt() {
     put(&mut state, -8, Y, -8, dry);
     put(&mut state, -8, Y, -6, dry);
     plant(&mut state, -8, Y + 1, -6, "wheat", &[("age", "0")]);
-    run(&mut state, 20);
-    assert_eq!(
-        at(&state, 2, Y, 2),
-        block(&state, "farmland", &[("moisture", "7")]),
-        "water within four blocks"
+    let wet = block(&state, "farmland", &[("moisture", "7")]);
+    let mut soaked = false;
+    for _ in 0..20 {
+        run(&mut state, 1);
+        soaked |= at(&state, 2, Y, 2) == wet;
+    }
+    assert!(soaked, "the nearby well initially saturates the bed");
+    assert!(
+        state
+            .world
+            .hydro
+            .soil
+            .get(BlockPos { x: 2, y: Y, z: 2 })
+            .is_some()
     );
     assert_eq!(
         at(&state, -8, Y, -8),
@@ -518,6 +542,7 @@ fn sapling_grows_an_oak_tree() {
     state
         .gamerules
         .insert("random_tick_speed".into(), FAST.into());
+    saturated(&mut state, -5, -5);
     plant(&mut state, -5, Y + 1, -5, "oak_sapling", &[("stage", "0")]);
     let log = block(&state, "oak_log", &[("axis", "y")]);
     for _ in 0..600 {
@@ -552,6 +577,7 @@ fn grass_spreads_to_dirt_with_air_above() {
         .insert("random_tick_speed".into(), FAST.into());
     let grass = state.registry.states.grass_block;
     put(&mut state, -9, Y, -9, grass);
+    saturated(&mut state, -9, -8);
     let stone = state.registry.states.stone;
     put(&mut state, -8, Y + 1, -9, stone);
     run(&mut state, 30);
@@ -608,6 +634,7 @@ fn open_sky_crops_grow_at_night_because_crops_gate_on_undarkened_light() {
         .insert("random_tick_speed".into(), FAST.into());
     plant(&mut state, 0, Y, 0, "farmland", &[("moisture", "7")]);
     plant(&mut state, 0, Y + 1, 0, "wheat", &[("age", "0")]);
+    saturated(&mut state, 0, 0);
     let young = at(&state, 0, Y + 1, 0);
     assert_eq!(state.brightness(0, Y + 1, 0), 4);
     assert!(state.raw_brightness(0, Y + 1, 0) >= 9);
@@ -625,6 +652,8 @@ mod leaves_tests;
 mod plants_tests;
 #[path = "signs_tests.rs"]
 mod signs_tests;
+#[path = "soil_cover_tests.rs"]
+mod soil_cover;
 
 #[test]
 fn bone_meal_reaches_column_tips_beyond_twenty_five_blocks() {
@@ -648,61 +677,97 @@ fn bone_meal_reaches_column_tips_beyond_twenty_five_blocks() {
 }
 
 #[test]
-fn kelp_bonemeal_grows_into_flowing_and_falling_water_under_air() {
-    for level in ["1", "8"] {
+fn kelp_bonemeal_extends_into_one_water_cell_and_releases_exact_stock() {
+    use crate::fluids::{Fluid, hydro};
+    for (level, q) in [(0, 48_000), (1, 42_000), (8, 6_000)] {
         let (mut state, player) = setup();
+        state
+            .gamerules
+            .insert("random_tick_speed".into(), "0".into());
         let tip = block(&state, "kelp", &[("age", "0")]);
-        let water = block(&state, "water", &[("level", level)]);
-        let air = state.registry.states.air;
-        put(&mut state, -3, Y + 1, 1, tip);
-        put(&mut state, -3, Y + 2, 1, water);
-        put(&mut state, -3, Y + 3, 1, air);
-        near(&mut state, player, -3, Y + 1, 1);
-        give(&mut state, player, "bone_meal", 1);
-        use_on(&mut state, -3, Y + 1, 1, 1);
+        let base = BlockPos {
+            x: -3,
+            y: Y + 1,
+            z: 1,
+        };
+        let head = BlockPos { y: Y + 2, ..base };
+        let water = state.registry.states.water_levels[level];
+        put(&mut state, -3, base.y, 1, tip);
+        put(&mut state, -3, head.y, 1, water);
+        assert_eq!(at(&state, -3, Y + 3, 1), state.registry.states.air);
+        assert_eq!(hydro::free(&state, head, Fluid::Water), Some(q));
+        near(&mut state, player, -3, base.y, 1);
+        give(&mut state, player, "bone_meal", 2);
+        use_on(&mut state, -3, base.y, 1, 1);
         assert_eq!(
-            at(&state, -3, Y + 1, 1),
-            block(&state, "kelp_plant", &[]),
-            "water level {level}"
-        );
-        assert_eq!(
-            at(&state, -3, Y + 2, 1),
+            at(&state, -3, head.y, 1),
             block(&state, "kelp", &[("age", "1")]),
-            "water level {level}"
+            "one cell, level {level}"
         );
-        assert!(
-            held(&state, player).is_empty(),
-            "bone meal consumed for water level {level}"
-        );
+        assert_eq!(at(&state, -3, base.y, 1), block(&state, "kelp_plant", &[]));
+        assert_eq!(held(&state, player).count, 1);
+        assert_eq!(hydro::free(&state, head, Fluid::Water), None);
+        use_on(&mut state, -3, base.y, 1, 1);
+        assert_eq!(at(&state, -3, Y + 3, 1), state.registry.states.air);
+        assert_eq!(held(&state, player).count, 1, "no meal spent on air");
+        dig(&mut state, -3, base.y, 1);
+        assert_eq!(hydro::free(&state, base, Fluid::Water), Some(48_000));
+        assert_eq!(hydro::free(&state, head, Fluid::Water), Some(q));
+        assert_eq!(dropped(&state), [("kelp".into(), 1), ("kelp".into(), 1)]);
     }
 }
 
 #[test]
-fn kelp_random_ticks_grow_into_flowing_and_falling_water_under_air() {
-    for level in ["1", "8"] {
-        let (mut state, _) = setup();
-        state
-            .gamerules
-            .insert("random_tick_speed".into(), FAST.into());
-        let tip = block(&state, "kelp", &[("age", "0")]);
-        let water = block(&state, "water", &[("level", level)]);
-        let air = state.registry.states.air;
-        put(&mut state, -3, Y + 1, 1, tip);
-        put(&mut state, -3, Y + 2, 1, water);
-        put(&mut state, -3, Y + 3, 1, air);
-        let plant = block(&state, "kelp_plant", &[]);
-        let grown = (0..2000).any(|_| {
-            let _ = run_tick(&mut state, &[]);
-            at(&state, -3, Y + 1, 1) == plant
-        });
-        assert!(grown, "kelp grew naturally into water level {level}");
-        assert_eq!(
-            at(&state, -3, Y + 2, 1),
-            block(&state, "kelp", &[("age", "1")]),
-            "water level {level}"
-        );
+fn kelp_random_ticks_extend_into_one_water_cell_and_release_exact_stock() {
+    use crate::fluids::{Fluid, hydro};
+    let (mut state, _) = setup();
+    state.refresh_active_chunks(state.tick);
+    state
+        .gamerules
+        .insert("random_tick_speed".into(), FAST.into());
+    let tip = block(&state, "kelp", &[("age", "0")]);
+    let plant = block(&state, "kelp_plant", &[]);
+    let cases = [(0, 0, 48_000), (6, 8, 6_000), (3, 1, 42_000)];
+    let air = state.registry.states.air;
+    for (x, level, q) in cases {
+        let water = state.registry.states.water_levels[level];
+        put(&mut state, x, Y + 1, 1, tip);
+        put(&mut state, x, Y + 2, 1, water);
+        let head = BlockPos { x, y: Y + 2, z: 1 };
+        assert_eq!(hydro::free(&state, head, Fluid::Water), Some(q));
+        assert_eq!(at(&state, x, Y + 3, 1), air);
     }
+    for _ in 0..128 {
+        state.tick += 1;
+        crate::farming::run(&mut state, &mut Vec::new(), &mut Vec::new());
+        if cases
+            .iter()
+            .all(|&(x, ..)| at(&state, x, Y + 1, 1) == plant)
+        {
+            break;
+        }
+    }
+    for (x, level, q) in cases {
+        let floor = BlockPos { x, y: Y, z: 1 };
+        let base = BlockPos { y: Y + 1, ..floor };
+        let head = BlockPos { y: Y + 2, ..floor };
+        assert_eq!(at(&state, x, Y + 1, 1), plant, "one cell, level {level}");
+        assert_eq!(
+            at(&state, x, Y + 2, 1),
+            block(&state, "kelp", &[("age", "1")])
+        );
+        assert_eq!(at(&state, x, Y + 3, 1), air);
+        assert_eq!(hydro::free(&state, head, Fluid::Water), None);
+        put(&mut state, x, Y, 1, air);
+        crate::tick::pop_unsupported(&mut state, &mut vec![(floor, air)], &mut Vec::new());
+        assert_eq!(hydro::free(&state, base, Fluid::Water), Some(48_000));
+        assert_eq!(hydro::free(&state, head, Fluid::Water), Some(q));
+    }
+    assert_eq!(dropped(&state), vec![("kelp".into(), 1); 6]);
 }
+
+#[path = "carrier_tests.rs"]
+mod carrier_tests;
 
 #[test]
 fn wheat_seeds_refuse_planting_in_darkness_but_accept_light() {
@@ -908,6 +973,7 @@ fn bone_meal_grows_azalea_and_fungi_but_rejects_wrong_soil() {
     let dirt = state.registry.states.dirt;
     put(&mut state, -6, Y, 2, dirt);
     plant(&mut state, -6, Y + 1, 2, "azalea", &[]);
+    saturated(&mut state, -6, 2);
     near(&mut state, player, -6, Y + 1, 2);
     // One 45% roll per meal: repeat until the tree lands.
     give(&mut state, player, "bone_meal", 20);
@@ -1032,6 +1098,9 @@ fn flowering_azalea_and_warped_fungus_grow_with_bone_meal() {
         let soil = block(&state, soil, &[]);
         put(&mut state, 0, Y, -6, soil);
         plant(&mut state, 0, Y + 1, -6, plant_name, &[]);
+        if plant_name == "flowering_azalea" {
+            saturated(&mut state, 0, -6);
+        }
         near(&mut state, player, 0, Y + 1, -6);
         give(&mut state, player, "bone_meal", 32);
         let trunk = block(&state, trunk, &[("axis", "y")]);
@@ -1048,6 +1117,7 @@ fn flowering_azalea_and_warped_fungus_grow_with_bone_meal() {
 #[test]
 fn planted_mangrove_propagule_grows_with_bone_meal() {
     let (mut state, player) = setup();
+    saturated(&mut state, 0, -6);
     plant(
         &mut state,
         0,
@@ -1863,7 +1933,9 @@ fn placed_sniffer_egg_cracks_on_each_scheduled_boundary() {
 fn frogspawn_gameplay_write_schedules_and_hatches_at_deadline() {
     let (mut state, _) = setup();
     state.gamerules.insert("spawn_mobs".into(), "false".into());
+    let stone = state.registry.states.stone;
     let water = state.registry.states.water_levels[0];
+    put(&mut state, 0, Y - 1, -2, stone);
     put(&mut state, 0, Y, -2, water);
     let start = state.tick;
     run_tick(
@@ -2200,6 +2272,7 @@ fn bone_meal_cadence_gates_azalea_fungus_and_mangrove() {
     let dirt = state.registry.states.dirt;
     put(&mut state, -6, Y, 2, dirt);
     plant(&mut state, -6, Y + 1, 2, "azalea", &[]);
+    saturated(&mut state, -6, 2);
     near(&mut state, player, -6, Y + 1, 2);
     give(&mut state, player, "bone_meal", 20);
     for _ in 0..20 {
@@ -2218,6 +2291,7 @@ fn bone_meal_cadence_gates_azalea_fungus_and_mangrove() {
     let dirt0 = state.registry.states.dirt;
     put(&mut state, -6, Y, 2, dirt0);
     plant(&mut state, -6, Y + 1, 2, "azalea", &[]);
+    saturated(&mut state, -6, 2);
     near(&mut state, player, -6, Y + 1, 2);
     give(&mut state, player, "bone_meal", 1);
     use_on(&mut state, -6, Y + 1, 2, 1);
@@ -2289,8 +2363,41 @@ fn ice_random_tick_melts_in_block_light() {
     put(&mut state, 0, Y + 1, 0, ice);
     put(&mut state, -9, Y + 1, 0, ice);
     put(&mut state, 1, Y + 1, 0, glowstone);
-    run(&mut state, 30);
-    assert_eq!(at(&state, 0, Y + 1, 0), state.registry.states.water);
+    // Isolate the platform's other water from the evaporation budget.
+    let stone = state.registry.states.stone;
+    put(&mut state, 5, Y + 1, 2, stone);
+    let volume = |state: &TickState, x, z| {
+        crate::fluids::hydro::free(
+            state,
+            BlockPos { x, y: Y + 1, z },
+            crate::fluids::Fluid::Water,
+        )
+        .unwrap_or(0)
+    };
+    let mut melted = false;
+    for _ in 0..30 {
+        run(&mut state, 1);
+        if !melted && at(&state, 0, Y + 1, 0) != ice {
+            assert_eq!(at(&state, 0, Y + 1, 0), state.registry.states.water);
+            assert_eq!(volume(&state, 0, 0), 48_000);
+            melted = true;
+        }
+    }
+    assert!(melted);
+    let mut spread = 0_u64;
+    for x in -10..=10 {
+        for z in -10..=10 {
+            if (x, z) != (0, 0) {
+                spread += u64::from(volume(&state, x, z));
+            }
+        }
+    }
+    let remaining = volume(&state, 0, 0);
+    assert!(remaining >= 6_000 && spread >= 6_000);
+    assert_eq!(
+        spread + u64::from(remaining) + state.world.hydro.vapour.rows.values().sum::<u64>(),
+        48_000
+    );
     assert_eq!(
         at(&state, -9, Y + 1, 0),
         ice,

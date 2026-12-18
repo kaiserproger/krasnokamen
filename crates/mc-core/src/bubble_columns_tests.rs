@@ -73,12 +73,25 @@ fn bubble_columns_disconnect_above_a_replaced_middle_block() {
     place(&mut state, base, soul);
     run(&mut state, 100);
     let stone = state.registry.states.stone;
+    let top = above(base, 4);
     place(&mut state, above(base, 2), stone);
-    run(&mut state, 100);
+    run(&mut state, 15);
+    assert_eq!(
+        cell(&state, top),
+        water,
+        "the severed column released its bucket"
+    );
+    let before: u64 = state.world.hydro.vapour.rows.values().sum();
+    run(&mut state, 85);
     assert_eq!(cell(&state, above(base, 1)), up);
     assert_eq!(cell(&state, above(base, 2)), stone);
     assert_eq!(cell(&state, above(base, 3)), water);
-    assert_eq!(cell(&state, above(base, 4)), water);
+    // One clear-weather service interval exposes just the freed top.
+    let q = hydro::free(&state, top, Fluid::Water).expect("open top");
+    let loss = state.world.hydro.vapour.rows.values().sum::<u64>() - before;
+    assert_eq!(u64::from(q) + loss, 48_000);
+    assert_eq!(loss, 3);
+    assert_eq!(cell(&state, top), state.registry.states.water_levels[1]);
 }
 
 #[test]

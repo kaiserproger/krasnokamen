@@ -1,10 +1,7 @@
 //! One admitted row's decision step and the pickup intents it stages.
-//! Byte-exact move out of `entity_phase.rs`; the decision order is unchanged.
+//! Movement and look requests are selected before the shared physics step.
 
 use super::*;
-
-/// Ticks between a mob's melee hits (vanilla `MeleeAttackGoal`).
-pub(in crate::tick) const MELEE_ATTACK_INTERVAL: u32 = 20;
 
 /// Intent without a sequence number (assigned at drain time).
 pub(in crate::tick) struct RawIntent {
@@ -21,9 +18,10 @@ pub(in crate::tick) struct StepCtx<'a> {
     pub(in crate::tick) entities: &'a crate::entities::EntityStore,
     pub(in crate::tick) battle: &'a crate::battle::BattleState,
     pub(in crate::tick) retained_targets:
-        &'a rustc_hash::FxHashMap<EntityId, (mc_target_grid::Target, f64)>,
+        &'a rustc_hash::FxHashMap<EntityId, crate::hostile::ChaseTarget>,
     pub(in crate::tick) players: mc_target_grid::TargetGrid<'a>,
     pub(in crate::tick) passive: passive_follow::Context<'a>,
+    pub(super) land_goals: &'a land_route::Goals,
     pub(in crate::tick) dolphin_toys: &'a [[f64; 3]],
     pub(in crate::tick) dolphin_targets: &'a std::collections::HashMap<EntityId, [f64; 3]>,
     pub(in crate::tick) villagers: mc_target_grid::TargetGrid<'a>,
@@ -66,14 +64,12 @@ pub(in crate::tick) fn step_entity(
             mc_physics::EntityBody {
                 position: mc_physics::Vec3::new(row.pos[0], row.pos[1], row.pos[2]),
                 velocity: mc_physics::Vec3::new(row.vel[0], row.vel[1], row.vel[2]),
-                aabb: mc_physics::Aabb {
-                    half_width: row.half_width,
-                    height: row.height,
-                },
+                aabb: row.aabb(),
                 on_ground: row.ground,
             },
             &sampler,
             row.no_gravity,
+            (row.id, tick),
         );
         return (
             MoveWrite {
@@ -83,8 +79,10 @@ pub(in crate::tick) fn step_entity(
                 vel: [body.velocity.x, body.velocity.y, body.velocity.z],
                 ground: body.on_ground,
                 wall_climbing: false,
+                snapped: false,
                 horizontal_impulse: [0.0; 2],
                 spider_leap: None,
+                land_step: None,
                 rotation: row.rotation,
                 air_supply: row.air_supply,
             },
@@ -101,8 +99,10 @@ pub(in crate::tick) fn step_entity(
                 vel: row.vel,
                 ground: row.ground,
                 wall_climbing: false,
+                snapped: false,
                 horizontal_impulse: [0.0; 2],
                 spider_leap: None,
+                land_step: None,
                 rotation: row.rotation,
                 air_supply: row.air_supply,
             },
@@ -118,8 +118,10 @@ pub(in crate::tick) fn step_entity(
                 vel: [0.0; 3],
                 ground: row.ground,
                 wall_climbing: false,
+                snapped: false,
                 horizontal_impulse: [0.0; 2],
                 spider_leap: None,
+                land_step: None,
                 rotation: row.rotation,
                 air_supply: row.air_supply,
             },
@@ -131,11 +133,43 @@ pub(in crate::tick) fn step_entity(
     // executing (its horizontal velocity); physics and collision run every
     // tick either way.
     let think = row.think;
+    let animal = livestock::autonomous(row, ctx);
+    if row.standing
+        && let Some(kind) = animal
+        && ctx.entities.row(row.slot).controls.no_ai
+    {
+        let (write, drowning) = livestock::without_travel(kind, row, ctx);
+        if drowning {
+            intents.push(drowning_intent(row.id));
+        }
+        return (write, intents);
+    }
+    let sampler = WorkerSampler { block_at, registry };
+    let mut horse_node = None;
+    let mut idle_drive = |target: &mut _| {
+        let drive = passive_follow::idle(row, ctx, target);
+        if animal == Some(livestock::Animal::Horse) {
+            passive_follow::navigate_horse(
+                row,
+                &sampler,
+                drive,
+                target.as_ref(),
+                row.ground.then_some(&ctx.land_goals.horse_nodes),
+                &mut horse_node,
+            )
+        } else {
+            drive
+        }
+    };
+    let mut passive_target = None;
+    let mut pursuit = None;
+    let mut wolf_target = None;
     let mut look_target = None;
     let mut vel = [0.0; 3];
     let mut vertical_velocity = row.vel[1];
     let mut impulse = row.horizontal_impulse;
     let mut started_spider_leap = false;
+    let mut flight_drag = None;
     if row.battle {
         if !row.standing {
             let index = row.slot.0 as usize;
@@ -157,12 +191,18 @@ pub(in crate::tick) fn step_entity(
     } else if let RareMotion::Plugin(target) = row.rare_motion {
         vel = mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
         look_target = Some(target);
-    } else if row.standing || row.spider_leaping {
+    } else if row.standing || row.has_ai_flag(ReadRow::SPIDER_LEAPING) {
         // An active leap owns MOVE until landing, even if a collision killed its impulse.
         // Riding/sitting also suppress decisions but not gravity or collision.
         if row.standing && row.leash_follow {
             vel = row.vel;
         }
+    } else if let RareMotion::Ghast(drive) = row.rare_motion {
+        // The carried velocity already includes hit impulses. MOVE adds thrust
+        // even off the walker decision ring; the collision kernel clips it once.
+        vel = drive.velocity(row.vel);
+        impulse = [0.0; 2];
+        flight_drag = Some(f64::from(drive.drag));
     } else if row.panic_multiplier > 0.0 {
         // Rare branch only: the one `last_player_hit` cold read on the
         // worker path.
@@ -181,7 +221,7 @@ pub(in crate::tick) fn step_entity(
             row.pos,
             panic_source,
         );
-    } else if row.avoids_armadillos
+    } else if row.has_ai_flag(ReadRow::AVOIDS_ARMADILLOS)
         && let Some(threat) =
             crate::armadillo::avoidance_target(ctx.entities, ctx.world, ctx.registry, row.pos)
     {
@@ -214,6 +254,37 @@ pub(in crate::tick) fn step_entity(
     {
         vel = mc_entity_motion::steer(row.movement, row.pos, target, speed);
         look_target = Some(target);
+    } else if let RareMotion::CompanionSnap(target) = row.rare_motion {
+        return (
+            MoveWrite {
+                slot: row.slot,
+                chase_target: None,
+                pos: target,
+                vel: [0.0; 3],
+                ground: true,
+                wall_climbing: false,
+                snapped: true,
+                horizontal_impulse: [0.0; 2],
+                spider_leap: None,
+                land_step: None,
+                rotation: row.rotation,
+                air_supply: row.air_supply,
+            },
+            intents,
+        );
+    } else if let RareMotion::CompanionWalk(target) | RareMotion::CompanionJump(target) =
+        row.rare_motion
+    {
+        vel = mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
+        look_target = Some(target);
+        if matches!(row.rare_motion, RareMotion::CompanionJump(_)) {
+            // Match the native hop input: the generic solver applies gravity
+            // and drag before integrating this tick's launch.
+            vertical_velocity = mc_physics::LIVING_JUMP_SPEED_BLOCKS_PER_SECOND / 0.98
+                + mc_physics::GRAVITY_BLOCKS_PER_SECOND_SQUARED * mc_physics::TICK_SECONDS;
+        }
+    } else if row.rare_motion == RareMotion::CompanionHold {
+        // No path while an active follow goal stops or waits for a safe landing.
     } else if !row.breed_ready
         && let Some((target, speed)) = crate::sniffer::drive(ctx.entities.row(row.slot))
     {
@@ -229,18 +300,16 @@ pub(in crate::tick) fn step_entity(
             && row.vel == [0.0; 3]
             && row.levitation <= 0.0
             && row.horizontal_impulse == [0.0; 2]
+            && !(animal.is_some() && livestock::awake(row.id, tick, row.rotation))
             && !(row.floats_in_fluid
                 && mc_physics::fluid_reaches_swim_threshold(
                     mc_physics::EntityBody {
                         position: mc_physics::Vec3::new(row.pos[0], row.pos[1], row.pos[2]),
                         velocity: mc_physics::Vec3::ZERO,
-                        aabb: mc_physics::Aabb {
-                            half_width: row.half_width,
-                            height: row.height,
-                        },
+                        aabb: row.aabb(),
                         on_ground: true,
                     },
-                    &WorkerSampler { block_at, registry },
+                    &sampler,
                 ))
             && unchanged_entity_footprint(
                 row.pos,
@@ -258,8 +327,10 @@ pub(in crate::tick) fn step_entity(
                     vel: [0.0; 3],
                     ground: true,
                     wall_climbing: false,
+                    snapped: false,
                     horizontal_impulse: [0.0; 2],
                     spider_leap: None,
+                    land_step: None,
                     rotation: row.rotation,
                     air_supply: row.air_supply,
                 },
@@ -271,11 +342,20 @@ pub(in crate::tick) fn step_entity(
             row.vel[1],
             row.vel[2] - row.horizontal_impulse[1],
         ];
+    } else if crate::piglin::is_piglin_type(row.type_id)
+        && let Some(threat) = crate::piglin::anger::avoid(ctx.entities, row.slot)
+    {
+        let away = [
+            row.pos[0] * 2.0 - threat[0],
+            row.pos[1],
+            row.pos[2] * 2.0 - threat[2],
+        ];
+        vel = mc_entity_motion::steer(row.movement, row.pos, away, f64::from(row.speed));
     } else if let RareMotion::Gold(target) = row.rare_motion {
         vel = mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed));
         look_target = Some(target);
     } else if crate::piglin::is_hoglin_type(row.type_id)
-        && let Some(target) = crate::piglin::warped_fungus(row.pos, registry, block_at)
+        && let Some(target) = crate::piglin::warped_fungus(row.pos, registry, ctx.world, block_at)
     {
         let away = [
             row.pos[0] * 2.0 - target[0],
@@ -289,13 +369,34 @@ pub(in crate::tick) fn step_entity(
         && let Some(target) = crate::armadillo::flee_target(ctx.entities, row.pos)
     {
         vel = mc_entity_motion::steer(row.movement, row.pos, target, f64::from(row.speed) * 1.2);
+    } else if row.special
+        == Some(crate::hostile::Special::Native(
+            mc_blueprint::GoalKind::SonicBoom,
+        ))
+    {
+        // Only the anger owner may select a victim and commit either attack.
+        if let Some(at) = crate::warden::pursuit(ctx.entities, row.slot, ctx.players.table()) {
+            look_target = Some(at);
+            if mc_target_grid::distance(row.pos, at) > f64::from(row.attack_reach) {
+                vel = mc_entity_motion::steer(row.movement, row.pos, at, f64::from(row.speed));
+            }
+        }
     } else if row.chaser && !row.breed_ready {
         // Goals by priority: MeleeAttack, MeleeChase, Wander. Only chasers
         // need the nearest live player (compact table, no full-row scan).
-        let mut nearest = if row.has_retained_target {
+        let retained = if row.has_retained_target {
             ctx.retained_targets.get(&row.id).copied()
         } else {
             None
+        };
+        let mut nearest = retained.map(|m| ((m.id, m.last_seen), m.distance));
+        let visible = retained.is_none_or(crate::hostile::ChaseTarget::visible);
+        // Native brains and anger goals own their own senses.
+        let detectable = |id| {
+            !row.retain_target
+                || ctx.entities.slot_of(id).is_some_and(|victim| {
+                    crate::hostile::sees(ctx.world, registry, ctx.entities, row.slot, victim)
+                })
         };
         let sight = f64::from(if row.is_enderman {
             64.0
@@ -313,13 +414,13 @@ pub(in crate::tick) fn step_entity(
         // and table order break distance ties, as one linear scan did.
         if nearest.is_none() && !row.battle {
             if !golem {
-                players.consider(&mut nearest, row.pos, sight, |(id, _)| {
-                    row.enderman_target.is_none_or(|target| target == *id)
+                players.consider_visible(&mut nearest, row.pos, sight, |(id, _)| {
+                    row.enderman_target.is_none_or(|target| target == *id) && detectable(*id)
                 });
             }
             if hunts_villagers {
                 ctx.villagers
-                    .consider(&mut nearest, row.pos, sight, |_| true);
+                    .consider_visible(&mut nearest, row.pos, sight, |(id, _)| detectable(*id));
             }
             if golem {
                 // Vanilla IronGolem.canAttackType: a player-created golem never
@@ -330,19 +431,22 @@ pub(in crate::tick) fn step_entity(
                     Some(crate::special_mobs::Retained::PlayerIronGolem)
                 );
                 ctx.golem_targets
-                    .consider(&mut nearest, row.pos, sight, |(id, _)| {
+                    .consider_visible(&mut nearest, row.pos, sight, |(id, _)| {
                         !(spared
                             && ctx.entities.slot_of(*id).is_some_and(|slot| {
                                 matches!(ctx.entities.body(slot).kind, EntityKind::Player { .. })
                             }))
+                            && detectable(*id)
                     });
             }
             if row.hunts_living {
                 ctx.zoglin_targets
-                    .consider(&mut nearest, row.pos, sight, |(id, _)| *id != row.id);
+                    .consider_visible(&mut nearest, row.pos, sight, |(id, _)| {
+                        *id != row.id && detectable(*id)
+                    });
             }
         }
-        let target_admitted = !row.dark_aggro
+        let target_admitted = !row.has_ai_flag(ReadRow::DARK_AGGRO)
             || ctx
                 .entities
                 .row(row.slot)
@@ -360,13 +464,28 @@ pub(in crate::tick) fn step_entity(
             chase_target = nearest;
         }
         let mut acted = false;
-        if let Some(((target, target_pos), dist)) = nearest
+        // A running fuse already owns `standing`. Give a newly acquired
+        // target in ignition reach the same priority before the first step.
+        if let RareMotion::AvoidEntity(at, sprint) = row.rare_motion
+            && !(row.special == Some(crate::hostile::Special::Swell)
+                && visible
+                && nearest.is_some_and(|(_, d)| d < f64::from(row.attack_reach)))
+        {
+            let speed = f64::from(row.speed) * if sprint { 1.2 } else { 1.0 };
+            vel = mc_entity_motion::steer(row.movement, row.pos, at, speed);
+            acted = true;
+        } else if let Some(((target, target_pos), dist)) = nearest
             && target_admitted
         {
             look_target = Some(target_pos);
             let unarmed_archer = row.special == Some(crate::hostile::Special::Ranged)
                 && crate::hostile::bow_hand(ctx.registry, ctx.entities.row(row.slot)).is_none();
-            let in_reach = if unarmed_archer || row.spider {
+            let wolf_pursuit = retained
+                .as_ref()
+                .is_some_and(crate::hostile::ChaseTarget::wolf_pursuit);
+            let in_reach = if !visible {
+                false
+            } else if row.has_ai_flag(ReadRow::MELEE_CONTACT) || unarmed_archer || wolf_pursuit {
                 crate::hostile::mob_melee_in_range(registry, ctx.entities, row.slot, target)
             } else {
                 dist <= f64::from(row.attack_reach)
@@ -374,7 +493,8 @@ pub(in crate::tick) fn step_entity(
             if row.standing {
                 // A creeper mid-fuse stands still.
                 acted = true;
-            } else if row.spider
+            } else if visible
+                && row.has_ai_flag(ReadRow::SPIDER)
                 && let Some(launch) = spider_leap(row, ctx.world.game_tick(), target_pos, dist)
                 && !crate::hostile::spider_has_controlling_rider(registry, ctx.entities, row.slot)
             {
@@ -393,15 +513,28 @@ pub(in crate::tick) fn step_entity(
                     && !matches!(
                         row.special,
                         Some(crate::hostile::Special::Native(
-                            mc_blueprint::GoalKind::SonicBoom | mc_blueprint::GoalKind::VexLife
+                            mc_blueprint::GoalKind::VexLife
                         ))
                     );
-                let attack_damage = if row.is_slime_size_one {
+                let mut attack_damage = if row.has_ai_flag(ReadRow::SLIME_SIZE_ONE) {
                     0.0
                 } else {
                     (row.attack_damage + row.melee_bonus).max(0.0)
                 };
-                if !ranged && attack_damage > 0.0 && row.attack_cooldown == 0 {
+                // MeleeAttackGoal counts down before checking the next swing.
+                // Motion applies that decrement after this decision.
+                if !ranged && attack_damage > 0.0 && row.attack_cooldown <= 1 {
+                    if row.has_ai_flag(ReadRow::ROLL_MELEE_DAMAGE) && attack_damage >= 1.0 {
+                        // Stock adults with base 6 hit for one of 3..=8 before
+                        // difficulty or defenses. No RNG is needed until a swing.
+                        let mut rng = crate::natural_spawn::Rng(
+                            ctx.world.seed() as u64
+                                ^ ctx.world.game_tick().rotate_left(32)
+                                ^ u64::from(row.id.0 as u32),
+                        );
+                        attack_damage =
+                            attack_damage * 0.5 + rng.below(attack_damage as u64) as f32;
+                    }
                     intents.push(RawIntent {
                         actor: row.id,
                         kind: IntentKind::DamageEntity {
@@ -442,6 +575,8 @@ pub(in crate::tick) fn step_entity(
                 }
                 acted = true;
             } else if dist > 0.5 {
+                pursuit = Some(target_pos);
+                wolf_target = wolf_pursuit.then_some(target);
                 vel = mc_entity_motion::steer(
                     row.movement,
                     row.pos,
@@ -452,7 +587,7 @@ pub(in crate::tick) fn step_entity(
             }
         }
         if !acted {
-            vel = passive_follow::idle(row, ctx, &mut look_target);
+            vel = idle_drive(&mut passive_target);
         }
     } else if row.breed_ready {
         // Goals by priority: Breed, Wander.
@@ -500,7 +635,7 @@ pub(in crate::tick) fn step_entity(
                 .map(|component| component * component)
                 .sum::<f64>()
                 .sqrt();
-            look_target = Some(other.pos);
+            passive_target = Some((passive_follow::Focus::Mate(other.slot), other.pos));
             vel = [
                 delta[0] / distance.max(0.001) * f64::from(row.speed),
                 0.0,
@@ -533,10 +668,22 @@ pub(in crate::tick) fn step_entity(
             }
         }
         if !bred {
-            vel = passive_follow::idle(row, ctx, &mut look_target);
+            vel = idle_drive(&mut passive_target);
         }
     } else {
-        vel = passive_follow::idle(row, ctx, &mut look_target);
+        vel = idle_drive(&mut passive_target);
+    }
+    let mut land_step = pursuit
+        .or_else(|| passive_target.as_ref().map(|(_, pos)| *pos))
+        .and_then(|target| ctx.land_goals.redirect(row, &sampler, target, &mut vel))
+        .or_else(|| horse_node.map(land_route::Step::Horse));
+    if land_step.is_none()
+        && let Some(target) = wolf_target
+        && row.ground
+        && row.movement == mc_blueprint::MovementClass::Walker
+        && (vel[0] != 0.0 || vel[2] != 0.0)
+    {
+        land_step = Some(ctx.land_goals.pursue(row, ctx, target, &mut vel));
     }
     if !row.standing
         && crate::dolphin::is_dolphin(row.type_id)
@@ -553,7 +700,6 @@ pub(in crate::tick) fn step_entity(
     {
         vel = drive;
     }
-    let sampler = WorkerSampler { block_at, registry };
     // Only a hopping body needs its blueprint's delay scale and jump bonus; the
     // registry lookup and the cold row's slime size would otherwise be paid by
     // every mob every tick.
@@ -567,26 +713,67 @@ pub(in crate::tick) fn step_entity(
         });
         (scale, lift)
     });
+    let horse_tempt = animal == Some(livestock::Animal::Horse)
+        && row.ground
+        && matches!(passive_target, Some((passive_follow::Focus::Food(_), _)));
     let battle_motion = row.battle && !row.standing;
-    let motion = mc_entity_motion::step(
+    let facing = if battle_motion {
+        ctx.battle.facing.of(row.slot)
+    } else if flight_drag.is_some() {
+        // GhastLookGoal writes the final yaw with the shooter's live target.
+        Some(mc_entity_motion::Facing::Set {
+            rotation: row.rotation,
+            body: row.rotation[0],
+        })
+    } else if animal.is_some() {
+        Some(livestock::facing(
+            row,
+            ctx,
+            vel,
+            passive_target.map(|(focus, _)| focus),
+        ))
+    } else {
+        if let Some((_, target)) = passive_target {
+            look_target = Some(target);
+        }
+        None
+    };
+    let mut body = mc_physics::EntityBody {
+        position: mc_physics::Vec3::new(row.pos[0], row.pos[1], row.pos[2]),
+        velocity: mc_physics::Vec3::new(row.vel[0], vertical_velocity, row.vel[2]),
+        aabb: row.aabb(),
+        on_ground: row.ground,
+    };
+    let driving = vel[0] != 0.0 || vel[2] != 0.0;
+    let relative_walk = if horse_tempt && !mc_physics::body_overlaps_fluid(body, &sampler) {
+        // AbstractHorse.TemptGoal (26.3) uses 1.25 times movement speed.
+        // MoveControl applies forward input along the *turned* heading.
+        // Finishing the path clears input, not remaining travel.
+        if driving && let Some(mc_entity_motion::Facing::Set { body: yaw, .. }) = facing {
+            let speed = f64::from(row.speed) * 1.25;
+            let angle = f64::from(yaw).to_radians();
+            vel[0] = -f64::from(mth::sin(angle)) * speed;
+            vel[2] = f64::from(mth::cos(angle)) * speed;
+        }
+        for axis in [&mut body.velocity.x, &mut body.velocity.z] {
+            if axis.abs() < 0.003 / mc_physics::TICK_SECONDS {
+                *axis = 0.0;
+            }
+        }
+        true
+    } else {
+        row.relative_walk && driving && !row.standing && !row.battle
+    };
+    let mut motion = mc_entity_motion::step(
         mc_entity_motion::MotionInput {
-            body: mc_physics::EntityBody {
-                position: mc_physics::Vec3::new(row.pos[0], row.pos[1], row.pos[2]),
-                velocity: mc_physics::Vec3::new(row.vel[0], vertical_velocity, row.vel[2]),
-                aabb: mc_physics::Aabb {
-                    half_width: row.half_width,
-                    height: row.height,
-                },
-                on_ground: row.ground,
-            },
+            body,
             movement: row.movement,
             drive: vel,
+            relative_walk,
             impulse,
             rotation: row.rotation,
             look_target,
-            facing: battle_motion
-                .then(|| ctx.battle.facing.of(row.slot))
-                .flatten(),
+            facing,
             battle_facing: battle_motion,
             legacy_facing: row.battle,
             mount_yaw: if battle_motion && look_target.is_none() {
@@ -613,7 +800,7 @@ pub(in crate::tick) fn step_entity(
             hops: row.hops && !row.standing,
             hop_delay_scale: hop.map_or(1, |(delay, _)| delay),
             hop_lift: hop.map_or(0.0, |(_, lift)| lift),
-            hop_aggressive: row.hop_aggressive,
+            hop_aggressive: row.has_ai_flag(ReadRow::HOP_AGGRESSIVE),
             climbs_walls: row.climbs_walls,
             floats_in_fluid: row.floats_in_fluid,
             aquatic_control: row.aquatic_control,
@@ -627,20 +814,25 @@ pub(in crate::tick) fn step_entity(
         &sampler,
         chunk_loaded,
     );
+    if let Some(drag) = flight_drag {
+        motion.body.velocity.x *= drag;
+        motion.body.velocity.y *= drag;
+        motion.body.velocity.z *= drag;
+    }
+    if let Some(land_route::Step::Pursue(axis)) = land_step {
+        // Only a forward step that actually cleared terrain can be lost
+        // to player contact between the worker and ordered writeback.
+        let axis = usize::from(axis);
+        let at = motion.body.position;
+        if !motion.body.on_ground
+            || at.y != row.pos[1]
+            || ([at.x, at.y, at.z][axis] - row.pos[axis]) * vel[axis] <= 0.0
+        {
+            land_step = None;
+        }
+    }
     if motion.drowning {
-        intents.push(RawIntent {
-            actor: row.id,
-            kind: IntentKind::DamageEntity {
-                target: row.id,
-                amount: 2.0,
-                kind: mc_survival::DamageKind::Drowning,
-                source: None,
-            },
-            footprint: Footprint {
-                entity_writes: vec![row.id],
-                ..Default::default()
-            },
-        });
+        intents.push(drowning_intent(row.id));
     }
     (
         MoveWrite {
@@ -658,9 +850,11 @@ pub(in crate::tick) fn step_entity(
             ],
             ground: motion.body.on_ground,
             wall_climbing: motion.wall_climbing,
+            snapped: false,
             horizontal_impulse: motion.impulse,
+            land_step,
             spider_leap: if motion.body.on_ground {
-                row.spider_leaping.then_some(false)
+                row.has_ai_flag(ReadRow::SPIDER_LEAPING).then_some(false)
             } else {
                 started_spider_leap.then_some(true)
             },
@@ -669,6 +863,22 @@ pub(in crate::tick) fn step_entity(
         },
         intents,
     )
+}
+
+fn drowning_intent(id: EntityId) -> RawIntent {
+    RawIntent {
+        actor: id,
+        kind: IntentKind::DamageEntity {
+            target: id,
+            amount: 2.0,
+            kind: mc_survival::DamageKind::Drowning,
+            source: None,
+        },
+        footprint: Footprint {
+            entity_writes: vec![id],
+            ..Default::default()
+        },
+    }
 }
 
 /// Mob activation rings in chunks around each player (see the entity
@@ -705,47 +915,70 @@ pub(in crate::tick) fn collect_pickup_intents_from(
     seq_counter: &HashMap<EntityId, u32>,
     intents: &mut Vec<Intent>,
 ) {
-    let mut players: Vec<(EntityId, [f64; 3])> = Vec::new();
-    let mut items: Vec<(EntityId, [f64; 3])> = Vec::new();
+    if item_slots.size_hint().1 == Some(0) {
+        return;
+    }
+    let mut players = Vec::new();
     for slot in player_slots {
         let body = &bodies[slot.0 as usize];
         if body.alive {
             players.push((body.id, positions[slot.0 as usize]));
         }
     }
+    if players.is_empty() {
+        return;
+    }
+    let mut emit = |player, item| {
+        intents.push(Intent {
+            actor: player,
+            seq: seq_counter.get(&player).copied().unwrap_or(0),
+            kind: IntentKind::PickupItem {
+                item,
+                count: i32::MAX,
+            },
+            footprint: Footprint {
+                entity_reads: vec![player],
+                item_take: Some(item),
+                ..Default::default()
+            },
+        });
+    };
+    let slots = item_slots.size_hint().0;
+    if pickup_tiles::use_tiles(players.len(), slots) {
+        let items = item_slots.filter_map(|slot| {
+            let body = &bodies[slot.0 as usize];
+            (body.alive && body.pickup_delay == 0).then(|| (body.id, positions[slot.0 as usize]))
+        });
+        pickup_tiles::collect(&players, items, can_pickup, emit);
+        return;
+    }
+    if let &[(player, [x, y, z])] = players.as_slice() {
+        for slot in item_slots {
+            let body = &bodies[slot.0 as usize];
+            if !body.alive || body.pickup_delay != 0 {
+                continue;
+            }
+            let [a, b, c] = positions[slot.0 as usize];
+            if pickup_tiles::in_reach(x, y, z, a, b, c) && can_pickup(player, body.id) {
+                emit(player, body.id);
+                break;
+            }
+        }
+        return;
+    }
+    let mut items = Vec::with_capacity(slots);
     for slot in item_slots {
         let body = &bodies[slot.0 as usize];
         if body.alive && body.pickup_delay == 0 {
             items.push((body.id, positions[slot.0 as usize]));
         }
     }
-    for (player, player_pos) in &players {
-        for (item, item_pos) in &items {
-            let dx = item_pos[0] - player_pos[0];
-            let dy = item_pos[1] - player_pos[1];
-            let dz = item_pos[2] - player_pos[2];
-            // Vanilla Player.aiStep checks the player's box inflated by
-            // (1, .5, 1), intersecting the item's .25-wide/.25-high box.
-            if dx.abs() >= 1.425 || dz.abs() >= 1.425 || dy <= -0.75 || dy >= 2.3 {
+    for (player, [x, y, z]) in players {
+        for &(item, [a, b, c]) in &items {
+            if !pickup_tiles::in_reach(x, y, z, a, b, c) || !can_pickup(player, item) {
                 continue;
             }
-            if !can_pickup(*player, *item) {
-                continue;
-            }
-            let next = seq_counter.get(player).copied().unwrap_or(0);
-            intents.push(Intent {
-                actor: *player,
-                seq: next,
-                kind: IntentKind::PickupItem {
-                    item: *item,
-                    count: i32::MAX,
-                },
-                footprint: Footprint {
-                    entity_reads: vec![*player],
-                    item_take: Some(*item),
-                    ..Default::default()
-                },
-            });
+            emit(player, item);
             break;
         }
     }

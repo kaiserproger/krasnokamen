@@ -57,6 +57,14 @@ fn new_26_3_components_survive_command_admission_and_durable_inventory_storage()
         elements: vec![text("A"); 4],
     });
     for (name, value) in [
+        (
+            "bucket_entity_data",
+            fields(vec![
+                ("Age", Tag::Int(-5)),
+                ("Health", Tag::Float(7.5)),
+                ("AgeLocked", Tag::Byte(1)),
+            ]),
+        ),
         ("attack_animation", fields(vec![])),
         ("interact_animation", fields(vec![("type", text("stab"))])),
         ("block_transformer", text("minecraft:axe")),
@@ -113,6 +121,7 @@ fn new_26_3_components_survive_command_admission_and_durable_inventory_storage()
 fn new_26_3_component_classes_reject_invalid_command_shapes() {
     let items = crate::items::krasnokamen_required_items();
     for (name, value) in [
+        ("bucket_entity_data", Tag::String("not a compound".into())),
         ("waxed", Tag::Byte(1)),
         ("cushion/color", Tag::String("infrared".into())),
         (

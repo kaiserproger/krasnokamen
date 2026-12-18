@@ -7,6 +7,11 @@ use mc_domain::{EntityId, Hand};
 use mc_nbt::Tag;
 use mc_physics::mth;
 
+#[path = "end_portals_motion.rs"]
+pub(crate) mod motion;
+
+const PORTAL: &str = "minecraft:end_portal";
+
 pub(crate) const PLATFORM: BlockPos = BlockPos {
     x: 100,
     y: 48,
@@ -85,7 +90,7 @@ pub(crate) fn activate(
             }) {
                 continue;
             }
-            let portal = state_id(state, "minecraft:end_portal", &[]);
+            let portal = state_id(state, PORTAL, &[]);
             for x in -1..=1 {
                 for z in -1..=1 {
                     write(
@@ -304,6 +309,28 @@ pub(crate) struct Gateway {
 pub(crate) struct GatewayAge {
     pub age: i64,
     pub stored_age: i64,
+}
+
+/// Seed only missing clocks on admission. A storage revision also queues
+/// hydration, but its NBT age can be older than the live clock.
+pub(crate) fn decode_clocks(
+    state: &TickState,
+    chunk: &mc_world::Chunk,
+) -> Result<Vec<(BlockPos, GatewayAge)>, String> {
+    let mut clocks = Vec::new();
+    for &pos in chunk.block_entities.keys() {
+        if named(state, pos, "end_gateway") && !state.gateway_ages.contains_key(&pos) {
+            let age = stored_gateway(state, pos)?.age;
+            clocks.push((
+                pos,
+                GatewayAge {
+                    age,
+                    stored_age: age,
+                },
+            ));
+        }
+    }
+    Ok(clocks)
 }
 
 pub(crate) fn validate_gateways(state: &TickState) -> Result<(), String> {
@@ -788,39 +815,44 @@ pub(crate) fn after_blocks(state: &mut TickState, writes: &[(BlockPos, u32)]) {
 
 /// Age advances in memory; only gateway transitions enter the WAL.
 pub(crate) fn tick(state: &mut TickState) {
-    let gateways: Vec<_> = state
-        .world
-        .active_positions()
-        .filter_map(|pos| state.world.chunk(pos))
-        .flat_map(|chunk| chunk.block_entities.keys().copied())
-        .filter(|pos| named(state, *pos, "end_gateway"))
-        .collect();
-    for pos in gateways {
+    // Placement and data edits install their clocks immediately; hydration
+    // supplies imported ones. Only beam transitions need the rest of the NBT.
+    let mut transitions = Vec::new();
+    state.gateway_ages.retain(|&pos, clock| {
+        let (cx, cz) = (pos.x.div_euclid(16), pos.z.div_euclid(16));
+        if !state.world.is_block_active(cx, cz) {
+            return state.world.has_chunk(cx, cz);
+        }
+        let previous = clock.age;
+        clock.age = previous.saturating_add(1);
+        if previous == clock.stored_age && clock.age != previous {
+            state.world.mark_block_entity_dirty(pos);
+        }
+        if clock.age == 200 || clock.age % 2400 == 0 {
+            transitions.push(pos);
+        }
+        true
+    });
+    for pos in transitions {
         let Ok(mut image) = gateway(state, pos) else {
             continue;
         };
-        let previous_age = image.age;
-        image.age = image.age.saturating_add(1);
-        let clock = state.gateway_ages.entry(pos).or_insert(GatewayAge {
-            age: previous_age,
-            stored_age: previous_age,
-        });
-        let changed_since_store = previous_age == clock.stored_age && image.age != previous_age;
-        clock.age = image.age;
-        if changed_since_store {
-            state.world.mark_block_entity_dirty(pos);
-        }
-        if image.cooldown_until <= state.tick && image.age % 2400 == 0 {
+        if image.age != 200 {
+            if image.cooldown_until > state.tick {
+                continue;
+            }
             image.cooldown_until = state.tick.saturating_add(40);
-            save_gateway(state, pos, image);
-        } else if previous_age < 200 && image.age >= 200 {
-            save_gateway(state, pos, image);
         }
+        save_gateway(state, pos, image);
     }
 }
 
 pub(crate) fn checkpoint(state: &mut TickState) {
-    let positions: Vec<_> = state.gateway_ages.keys().copied().collect();
+    let positions: Vec<_> = state
+        .gateway_ages
+        .iter()
+        .filter_map(|(&pos, clock)| (clock.age != clock.stored_age).then_some(pos))
+        .collect();
     for pos in positions {
         let Ok(image) = gateway(state, pos) else {
             continue;

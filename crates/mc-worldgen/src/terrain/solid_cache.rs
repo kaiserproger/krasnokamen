@@ -106,7 +106,7 @@ impl SolidCache {
     pub(crate) fn around(
         &self,
         pos: ChunkPos,
-        fill: impl Fn(ChunkPos) -> ChunkSolids,
+        fill: impl Fn(&[Key]) -> Vec<ChunkSolids>,
     ) -> SolidGrid {
         let keys = ring(pos);
         let mut state = self.lock();
@@ -123,13 +123,9 @@ impl SolidCache {
                     cache: self,
                     keys: claimed,
                 };
-                let filled: Vec<_> = claims
-                    .keys
-                    .iter()
-                    .map(|&key| (key, fill(ChunkPos { x: key.0, z: key.1 })))
-                    .collect();
+                let filled = fill(&claims.keys);
                 state = self.lock();
-                for (key, solids) in filled {
+                for (&key, solids) in claims.keys.iter().zip(filled) {
                     state.solids.insert(key, solids);
                 }
                 drop(state);

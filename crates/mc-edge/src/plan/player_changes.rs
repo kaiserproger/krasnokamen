@@ -5,7 +5,9 @@
 //! in queue order: `Joined` adopts the core's entity id and a respawn or
 //! dimension change resets the cached world view before later changes.
 
-use mc_core::boundary::{BossBarChange, PlayerAttribute, PlayerChange, TitleChange};
+use mc_core::boundary::{
+    BossBarChange, PlayerAttribute, PlayerChange, TitleChange, TravelRotation,
+};
 use mc_data::item_stack::ItemStack;
 use mc_domain::ConnectionId;
 use mc_protocol::codec::Identifier;
@@ -39,16 +41,18 @@ pub fn plan_player_changes(
     changes: &[PlayerChange],
     viewer: &mut ViewerState,
 ) -> Vec<PlannedPacket> {
-    plan_routed_player_changes(changes, viewer)
+    plan_routed_player_changes(changes, viewer).0
 }
 
 /// Route world-backed updates through the snapshot planner instead of the
-/// reliable lane, which can overtake an already queued chunk packet.
+/// reliable lane, which can overtake an already queued chunk packet. The
+/// second result fences the previous level before any reliable frame is sent.
 pub(crate) fn plan_routed_player_changes(
     changes: &[PlayerChange],
     viewer: &mut ViewerState,
-) -> Vec<PlannedPacket> {
+) -> (Vec<PlannedPacket>, bool) {
     let mut out = Vec::new();
+    let mut reset_level = false;
     for change in changes {
         if let PlayerChange::BlockEntityData { position, .. } = change {
             let chunk = (position.x.div_euclid(16), position.z.div_euclid(16));
@@ -57,10 +61,10 @@ pub(crate) fn plan_routed_player_changes(
                 viewer.pending_block_entities.insert(*position);
             }
         } else {
-            plan_change(change, viewer, &mut out);
+            reset_level |= plan_change(change, viewer, &mut out);
         }
     }
-    out
+    (out, reset_level)
 }
 
 /// Concatenate the frames planned since `start` into one reliable packet, so a
@@ -79,7 +83,11 @@ fn merge_frames(out: &mut Vec<PlannedPacket>, start: usize) {
     }
 }
 
-fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<PlannedPacket>) {
+fn plan_change(
+    change: &PlayerChange,
+    viewer: &mut ViewerState,
+    out: &mut Vec<PlannedPacket>,
+) -> bool {
     let conn = viewer.connection;
     match change {
         PlayerChange::Map { update } => push_reliable(
@@ -253,7 +261,7 @@ fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<Pl
         PlayerChange::Roster {
             players, removed, ..
         } => plan_roster(viewer, out, players, removed),
-        PlayerChange::TextBurst { lines } => plan_text_burst(lines, viewer, out),
+        PlayerChange::TextBurst { lines } => return plan_text_burst(lines, viewer, out),
         PlayerChange::StyledChat { content, .. } => push_styled_chat(out, conn, content),
         PlayerChange::PluginClientSound { sound, .. } => push_reliable(
             out,
@@ -413,6 +421,7 @@ fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<Pl
             speed,
             count,
             force,
+            alternative,
         } => push_reliable(
             out,
             conn,
@@ -423,6 +432,7 @@ fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<Pl
                 speed: *speed,
                 count: *count,
                 force: *force,
+                alternative: *alternative,
             },
         ),
         PlayerChange::MenuOpened {
@@ -570,35 +580,31 @@ fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<Pl
                 teleport_id: *teleport_id,
                 dimension: *dimension,
                 position: *position,
-                yaw: *yaw,
-                pitch: *pitch,
+                rotation: TravelRotation::Absolute([*yaw, *pitch]),
                 game_mode: *game_mode,
                 portal_cooldown: 0,
                 travel: false,
             };
-            plan_respawn(&respawn, viewer, out);
+            return plan_respawn(&respawn, viewer, out);
         }
         PlayerChange::DimensionChanged {
             teleport_id,
             dimension,
             position,
-            yaw,
-            pitch,
+            rotation,
             game_mode,
             portal_cooldown,
-            ..
         } => {
             let respawn = Respawn {
                 teleport_id: *teleport_id,
                 dimension: *dimension,
                 position: *position,
-                yaw: *yaw,
-                pitch: *pitch,
+                rotation: *rotation,
                 game_mode: *game_mode,
                 portal_cooldown: i32::from(*portal_cooldown),
                 travel: true,
             };
-            plan_respawn(&respawn, viewer, out);
+            return plan_respawn(&respawn, viewer, out);
         }
         PlayerChange::GameModeChanged { game_mode, .. } => plan_game_mode(out, conn, *game_mode),
         PlayerChange::DifficultyChanged { difficulty, .. } => push_reliable(
@@ -608,6 +614,22 @@ fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<Pl
                 difficulty: *difficulty,
                 locked: false,
             },
+        ),
+        PlayerChange::Damage {
+            source_type_id,
+            cause,
+            direct,
+            source_position,
+        } => push_reliable(
+            out,
+            conn,
+            &super::entity_events::damage_packet(
+                viewer.entity_id,
+                *source_type_id,
+                *cause,
+                *direct,
+                *source_position,
+            ),
         ),
         PlayerChange::Health {
             health,
@@ -719,10 +741,11 @@ fn plan_change(change: &PlayerChange, viewer: &mut ViewerState, out: &mut Vec<Pl
             },
         ),
     }
+    false
 }
 
-/// Adopt the core's entity id and seed the client's first-view surfaces.
-/// Window zero comes only from the core's authoritative MenuContents.
+/// Adopt the core's entity id and position. As with the socket prelude,
+/// inventory, health and experience come from the ordered changes after Joined.
 fn plan_joined(
     viewer: &mut ViewerState,
     out: &mut Vec<PlannedPacket>,
@@ -739,28 +762,9 @@ fn plan_joined(
     viewer.dimension = dimension;
     // The initial join burst uses the connection's first teleport id.
     push_reliable(out, conn, &position_sync(1, position, yaw, pitch));
-    push_reliable(
-        out,
-        conn,
-        &ClientboundSetHealth {
-            health: 20.0,
-            food: 20,
-            saturation: 5.0,
-        },
-    );
-    push_reliable(
-        out,
-        conn,
-        &ClientboundSetExperience {
-            experience_progress: 0.0,
-            total_experience: 0,
-            experience_level: 0,
-        },
-    );
 }
 
-/// Refresh the cached profiles for the whole visible roster, invalidate the
-/// pairing of any tracked player whose UUID changed, then announce the diff.
+/// Announce the tab-list diff before admitting the corresponding player bodies.
 fn plan_roster(
     viewer: &mut ViewerState,
     out: &mut Vec<PlannedPacket>,
@@ -768,22 +772,6 @@ fn plan_roster(
     removed: &[uuid::Uuid],
 ) {
     let conn = viewer.connection;
-    if !removed.is_empty() {
-        viewer
-            .player_profiles
-            .retain(|_, uuid| !removed.contains(uuid));
-    }
-    for player in players {
-        let previous = viewer.player_profiles.insert(player.entity, player.uuid);
-        if previous != Some(player.uuid)
-            && player.entity != viewer.entity_id
-            && viewer.tracked_entities.contains_key(&player.entity)
-        {
-            // Invalidate pairing on the world FIFO, where camera release,
-            // removal and re-add stay ordered even behind a queue backlog.
-            viewer.entity_unsent(player.entity);
-        }
-    }
     if !removed.is_empty() {
         push_reliable(
             out,
@@ -794,6 +782,7 @@ fn plan_roster(
         );
     }
     if !players.is_empty() {
+        let before = out.len();
         push_reliable(
             out,
             conn,
@@ -823,7 +812,11 @@ fn plan_roster(
                     .collect(),
             },
         );
+        if out.len() == before {
+            return;
+        }
     }
+    viewer.replace_player_profiles(players);
 }
 
 /// One `Scoreboard` change can carry many events that the client must apply in
@@ -844,12 +837,18 @@ fn plan_scoreboard_events(
 
 /// A compacted run of chat lines: plan each line, then merge the run into one
 /// reliable slot.
-fn plan_text_burst(lines: &[PlayerChange], viewer: &mut ViewerState, out: &mut Vec<PlannedPacket>) {
+fn plan_text_burst(
+    lines: &[PlayerChange],
+    viewer: &mut ViewerState,
+    out: &mut Vec<PlannedPacket>,
+) -> bool {
     let start = out.len();
+    let mut reset_level = false;
     for line in lines {
-        plan_change(line, viewer, out);
+        reset_level |= plan_change(line, viewer, out);
     }
     merge_frames(out, start);
+    reset_level
 }
 
 /// Full menu contents. Window 0 (the player inventory) is always 46 slots on
@@ -1007,8 +1006,8 @@ fn plan_sign_editor(
     );
 }
 
-/// A block event (chest open, note-block note, ...): install the event's block
-/// state, then the event itself.
+/// Transient block actions (note, bell, ...): install the action's state first.
+/// Container lids are retained animation targets on the chunk FIFO instead.
 fn plan_block_event(
     out: &mut Vec<PlannedPacket>,
     conn: ConnectionId,
@@ -1087,29 +1086,34 @@ struct Respawn {
     teleport_id: i32,
     dimension: mc_core::dimensions::Dimension,
     position: [f64; 3],
-    yaw: f32,
-    pitch: f32,
+    rotation: TravelRotation,
     game_mode: u8,
     portal_cooldown: i32,
     travel: bool,
 }
 
-fn plan_respawn(respawn: &Respawn, viewer: &mut ViewerState, out: &mut Vec<PlannedPacket>) {
+fn plan_respawn(respawn: &Respawn, viewer: &mut ViewerState, out: &mut Vec<PlannedPacket>) -> bool {
     let conn = viewer.connection;
-    if respawn.travel || viewer.dimension != respawn.dimension {
+    // A death in another dimension can arrive as Respawned alone. Make
+    // one decision for both the retained view and the writer generation.
+    let reset_level = respawn.travel || viewer.dimension != respawn.dimension;
+    if reset_level {
         // The client builds a new level: drop the whole cached view.
         viewer.dimension = respawn.dimension;
         viewer.loaded_chunks.clear();
         viewer.chunk_sync = None;
         viewer.chunk_repairs.clear();
+        viewer.container_lids = Default::default();
         viewer.untrack_all();
         // The new level holds none of the old view: a later publish must not
         // treat the pre-travel base as delivered (entity_interest seeds a
         // retained view that the travel cleared).
         viewer.entity_interest.forget();
         viewer.seats.clear();
+        viewer.wagon_displays.clear();
         viewer.entity_tick = None;
         viewer.pending_blocks.clear();
+        viewer.pending_block_entities.clear();
         viewer.block_entity_updates.clear();
         viewer.light_baseline = Default::default();
         viewer.weather_baseline = Default::default();
@@ -1145,16 +1149,15 @@ fn plan_respawn(respawn: &Respawn, viewer: &mut ViewerState, out: &mut Vec<Plann
             data_to_keep: if respawn.travel { 3 } else { 0 },
         },
     );
-    push_reliable(
-        out,
-        conn,
-        &position_sync(
-            respawn.teleport_id,
-            respawn.position,
-            respawn.yaw,
-            respawn.pitch,
-        ),
-    );
+    let [yaw, pitch] = respawn.rotation.angles();
+    let mut sync = position_sync(respawn.teleport_id, respawn.position, yaw, pitch);
+    if matches!(respawn.rotation, TravelRotation::EndPortal { .. }) {
+        // Java 26.3 EndPortalBlock: X_ROT | DELTA_X/Y/Z | ROTATE_DELTA.
+        // Respawn retained the local velocity. Do not add a server copy.
+        sync.pitch = 0.0;
+        sync.relative_flags = 0x1f0;
+    }
+    push_reliable(out, conn, &sync);
     push_reliable(out, conn, &abilities_for_mode(respawn.game_mode));
     // The 26.1.2 client's Respawn opens LevelLoadingScreen waiting for the
     // server; only this event (vanilla `sendLevelInfo`) moves it on, with no
@@ -1167,6 +1170,7 @@ fn plan_respawn(respawn: &Respawn, viewer: &mut ViewerState, out: &mut Vec<Plann
             value: 0.0,
         },
     );
+    reset_level
 }
 
 fn position_sync(
@@ -1194,7 +1198,7 @@ fn stack_or_empty(stack: &Option<ItemStack>) -> ItemStack {
 }
 
 /// Client-tracked attributes by `minecraft:attribute` registry order in 26.3.
-fn attribute_snapshot(attribute: &PlayerAttribute) -> Option<EntityAttributeSnapshot> {
+pub(super) fn attribute_snapshot(attribute: &PlayerAttribute) -> Option<EntityAttributeSnapshot> {
     let id = match attribute.kind {
         "armor" => 1,
         "armor_toughness" => 2,
@@ -1202,8 +1206,10 @@ fn attribute_snapshot(attribute: &PlayerAttribute) -> Option<EntityAttributeSnap
         "attack_speed" => 5,
         "block_interaction_range" => 8,
         "entity_interaction_range" => 13,
+        "jump_strength" => 19,
         "knockback_resistance" => 20,
         "max_health" => 23,
+        "mining_efficiency" => 24,
         "movement_efficiency" => 25,
         "movement_speed" => 26,
         "oxygen_bonus" => 28,

@@ -4,22 +4,47 @@ use super::*;
 fn chunk_batch_initial_limit_ack_resume_and_ten_batch_ceiling() {
     let mut state = ChunkBatchState::default();
     assert_eq!(state.allowance(), 9);
-    state.sent(9);
+    state.sent(9, 900);
     for _ in 0..100 {
         assert_eq!(state.allowance(), 0);
     }
     state.acknowledge(64.0);
     for _ in 0..10 {
         assert_eq!(state.allowance(), 16);
-        state.sent(16);
+        state.sent(16, 1600);
     }
     for _ in 0..100 {
         assert_eq!(state.allowance(), 0);
     }
     state.acknowledge(4.0);
     assert_eq!(state.allowance(), 4);
-    state.sent(4);
+    state.sent(4, 400);
     assert_eq!(state.allowance(), 0);
+}
+
+#[test]
+fn chunk_batch_writer_take_does_not_release_network_bytes() {
+    let mut state = ChunkBatchState::default();
+    state.acknowledge(16.0);
+    let window = state.terrain_credit();
+    assert!(state.allowance() >= 2);
+    let first = state.sent(2, window - 1);
+    state.taken(first);
+    assert_eq!(state.terrain_credit(), 1);
+    assert!(state.allowance() > 0);
+    let second = state.sent(1, 500);
+    assert_eq!(state.allowance(), 0);
+    assert!(!state.can_send(1));
+    state.discarded(second);
+    assert_eq!(state.terrain_credit(), 1);
+    assert!(state.can_send(1));
+    let third = state.sent(1, 500);
+    state.acknowledge(16.0);
+    assert_eq!(state.terrain_credit(), window - 500);
+    state.discarded(first);
+    assert_eq!(state.terrain_credit(), window - 500);
+    state.discarded(third);
+    assert_eq!(state.terrain_credit(), window);
 }
 
 #[test]
@@ -45,17 +70,24 @@ fn chunk_batch_fractional_quota_accumulates_without_idle_burst_or_limit_credit()
     let mut state = ChunkBatchState::default();
     state.acknowledge(0.25);
     assert_eq!(state.allowance(), 1); // ACK with no outstanding batch resets quota to one.
-    state.sent(1);
+    state.sent(1, 100);
     assert_eq!(state.allowance(), 0);
     assert_eq!(state.allowance(), 0);
     assert_eq!(state.allowance(), 0);
     assert_eq!(state.allowance(), 1);
-    state.sent(1);
+    state.sent(1, 100);
     for _ in 0..100 {
         state.allowance();
     }
     assert_eq!(state.quota, 1.0);
-    state.unacknowledged.resize(state.limit, (u64::MAX, 0));
+    state.unacknowledged.resize(
+        state.limit,
+        PendingBatch {
+            id: u64::MAX,
+            chunks: 0,
+            bytes: 0,
+        },
+    );
     let quota = state.quota;
     for _ in 0..100 {
         assert_eq!(state.allowance(), 0);
@@ -82,7 +114,7 @@ fn chunk_batch_unsolicited_ack_matches_vanilla_zero_debt_semantics() {
     assert_eq!(state.quota, 1.0);
     assert!(state.unacknowledged.is_empty());
     assert_eq!(state.allowance(), 1);
-    let batch = state.sent(1);
+    let batch = state.sent(1, 100);
     state.acknowledge(4.0);
     assert_eq!(state.quota, 1.0);
     state.discarded(batch);

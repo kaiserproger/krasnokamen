@@ -194,9 +194,9 @@ fn route_progress_defers_builder_stall_recovery_until_movement_stops() {
         state.settlements.get(id).unwrap().projects[0].builder,
         Some((state.entities.row(builder).uuid, None))
     );
-    let distance = super::super::allocator::distance(
+    let distance = crate::tick::navigation::distance(
         state.entities.pos(builder),
-        super::super::allocator::centre(waypoint),
+        crate::tick::navigation::centre(waypoint),
     );
     let v = state.entities.row_mut(builder).villager.as_mut().unwrap();
     v.navigation_progress_len = v.navigation_path.len();
@@ -1569,7 +1569,7 @@ fn a_lost_builder_does_not_leave_an_unpaid_autonomous_upgrade_holding_the_planne
     // has no record of the lost incumbent.
     rebind_lost_builders(&mut state, id);
     assert_eq!(
-        unbound_project(&state.settlements, id).as_deref(),
+        unbound_project(&state, id).map(|project| project.structure.as_str()),
         Some(upgrade.as_str()),
         "losing the builder leaves the gatherer unable to take the upgrade"
     );
@@ -1828,7 +1828,7 @@ fn a_released_builder_is_not_rebound_before_an_unshunned_builder() {
     }
     let released_uuid = state.entities.row(released).uuid;
     let second_uuid = state.entities.row(second).uuid;
-    let mut cache = super::super::allocator::PoiCache::default();
+    let mut cache = crate::tick::navigation::RouteScratch::default();
     let mut path = Vec::new();
     assert!(
         super::builders::probe_storage(&mut state, id, released, &mut cache, &mut path),
@@ -1911,7 +1911,7 @@ fn ready_pair(b: &mut Bench) -> (uuid::Uuid, Option<uuid::Uuid>) {
 }
 
 fn assert_reaches_storage(bench: &mut Bench, slot: crate::entities::EntitySlot) {
-    let mut cache = super::super::allocator::PoiCache::default();
+    let mut cache = crate::tick::navigation::RouteScratch::default();
     let mut path = Vec::new();
     assert!(
         super::builders::probe_storage(&mut bench.state, bench.id, slot, &mut cache, &mut path),

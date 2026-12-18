@@ -12,6 +12,7 @@ use crate::boundary::{BlockPos, PlayerChange};
 use crate::registry::CoreRegistry;
 use crate::tick::{BlockEntityState, TickState, spawn_item_entity};
 use mc_domain::{ConnectionId, EntityId};
+use mc_inventory::ItemRules;
 
 pub(crate) type BrewingStands = BTreeMap<(i32, i32, i32), BrewingState>;
 /// Opaque brewing-stand images of one chunk: (cell, timers, slots).
@@ -117,17 +118,37 @@ impl BrewingState {
         [self.brew_time, self.fuel]
     }
 
+    fn can_refuel(&self, rules: &ItemRules<'_>, fuel: &ItemStack) -> bool {
+        self.fuel <= 0 && !fuel.is_empty() && rules.brewing_input_allowed(4, fuel)
+    }
+
     /// The ingredient fence runs before the final decrement. Cancellation spends
     /// the already-debited batch fuel but never consumes ingredient or bottles.
-    fn tick(&mut self, slots: &mut [ItemStack], items: &ItemRegistry) -> (Option<ItemStack>, bool) {
+    fn tick(
+        &mut self,
+        slots: &mut [ItemStack],
+        rules: &ItemRules<'_>,
+    ) -> (Option<ItemStack>, bool) {
         let mut progressed = false;
-        if self.fuel <= 0 && is_named(items, &slots[4], "blaze_powder") {
+        if self.can_refuel(rules, &slots[4]) {
             decrement_stack(&mut slots[4]);
             self.fuel = 20;
         }
-        let brewable = slots[..3]
-            .iter()
-            .any(|bottle| mc_data::stations::brewing_result(bottle, &slots[3], items).is_some());
+        if self.brew_time == 0 && self.fuel == 0 {
+            return (None, false);
+        }
+        // Loaded slots need the same identity checks as menu and hopper inserts.
+        // Only vanilla ingredients can start a batch, so its persisted raw id is
+        // sufficient once the live ingredient is revalidated on every tick.
+        let ingredient = rules.vanilla_item(&slots[3]);
+        let mix = |bottle: &ItemStack, reagent: &ItemStack| {
+            rules.vanilla_item(bottle)?;
+            mc_data::stations::brewing_result(bottle, reagent, rules.items)
+        };
+        let brewable = ingredient.is_some()
+            && slots[..3]
+                .iter()
+                .any(|bottle| mix(bottle, &slots[3]).is_some());
         if self.brew_time > 0 {
             if !brewable || self.ingredient != Some(slots[3].item_id) {
                 self.brew_time = 0;
@@ -137,17 +158,16 @@ impl BrewingState {
                 progressed = true;
                 if self.brew_time == 0 {
                     for i in 0..3 {
-                        if let Some(result) =
-                            mc_data::stations::brewing_result(&slots[i], &slots[3], items)
-                        {
+                        if let Some(result) = mix(&slots[i], &slots[3]) {
                             slots[i] = result;
                         }
                     }
-                    let dragon_breath = is_named(items, &slots[3], "dragon_breath");
+                    let dragon_breath = ingredient.is_some_and(|id| id.path() == "dragon_breath");
                     decrement_stack(&mut slots[3]);
                     self.ingredient = None;
                     if dragon_breath {
-                        let bottle = items
+                        let bottle = rules
+                            .items
                             .id_of(
                                 &Identifier::parse("minecraft:glass_bottle").expect("vanilla id"),
                             )
@@ -162,7 +182,7 @@ impl BrewingState {
                     }
                 }
             }
-        } else if brewable && self.fuel > 0 {
+        } else if brewable {
             self.fuel -= 1;
             self.brew_time = 400;
             self.ingredient = Some(slots[3].item_id);
@@ -264,13 +284,6 @@ impl BrewingState {
             slots,
         ))
     }
-}
-
-fn is_named(items: &ItemRegistry, stack: &ItemStack, name: &str) -> bool {
-    !stack.is_empty()
-        && items
-            .name_of(stack.item_id)
-            .is_some_and(|id| id.path() == name)
 }
 
 fn is_stand(registry: &CoreRegistry, id: u32) -> bool {
@@ -432,6 +445,7 @@ fn run_inner(
     mut sample: Option<CorePerfSample<'_>>,
 ) {
     let registry = Arc::clone(&state.registry);
+    let rules = registry.item_rules();
     let mut stands = std::mem::take(&mut state.brewing);
     for (key, _) in &state.block_entities {
         if let Some((sample, region_for)) = sample.as_mut()
@@ -492,19 +506,14 @@ fn run_inner(
         let ingredient_before = stand.ingredient;
         let fuel_count = state.block_entities[key].slots[4].count;
         let completing = stand.brew_time == 1;
-        let changes_inventory = completing
-            || (stand.fuel <= 0
-                && is_named(
-                    &registry.items,
-                    &state.block_entities[key].slots[4],
-                    "blaze_powder",
-                ));
+        let changes_inventory =
+            completing || stand.can_refuel(&rules, &state.block_entities[key].slots[4]);
         let (remainder, progressed) = if changes_inventory
             && crate::plugin_inventories::has_reservations_for_block(state, pos)
         {
             let mut candidate = state.block_entities[key].slots.clone();
             let mut next = stand.clone();
-            let (remainder, progressed) = next.tick(&mut candidate, &registry.items);
+            let (remainder, progressed) = next.tick(&mut candidate, &rules);
             if crate::plugin_inventories::below_block_floors(state, pos, &candidate) {
                 (None, false)
             } else {
@@ -515,7 +524,7 @@ fn run_inner(
         } else {
             stand.tick(
                 &mut state.block_entities.get_mut(key).unwrap().slots,
-                &registry.items,
+                &rules,
             )
         };
         let record = &state.block_entities[key];

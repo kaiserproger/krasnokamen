@@ -111,7 +111,10 @@ pub(crate) fn use_on(
         return false;
     };
     let connection = state.players[&entity].connection;
-    if crate::tick::held_debit_below_floor(state, entity, hand, 1) {
+    if !crate::fluids::vessel_active(state, pos)
+        || crate::tick::held_debit_below_floor(state, entity, hand, 1)
+    {
+        crate::build_precommit::repair(state, connection, vec![pos]);
         return true;
     }
     // Lower one water level (1 becomes an empty cauldron), visible to merge.
@@ -135,6 +138,10 @@ pub(crate) fn use_on(
             .0
     };
     state.world.set_block(pos.x, pos.y, pos.z, next);
+    state
+        .world
+        .hydro
+        .evaporate(u64::from(crate::fluids::hydro::BOTTLE));
     if let Some((_, value)) = state
         .merge_block_writes
         .iter_mut()

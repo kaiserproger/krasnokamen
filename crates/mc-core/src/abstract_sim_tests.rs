@@ -525,7 +525,7 @@ fn item_admission_after_slice_cancels_debt_in_its_spawn_wal_batch() {
     assert!(entries.iter().any(|entry| matches!(entry, JournalEntry::SimDebt { image } if image.chunk == [0, 0] && image.remaining == 0)));
 }
 
-fn plant_crop(state: &mut TickState, x: i32) -> (u32, u32) {
+fn plant_crop(state: &mut TickState, x: i32) -> u32 {
     let farmland = state
         .registry
         .blocks
@@ -542,12 +542,6 @@ fn plant_crop(state: &mut TickState, x: i32) -> (u32, u32) {
         .by_name_and_props(&wheat, &[("age".into(), "0".into())])
         .unwrap()
         .0;
-    let grown = state
-        .registry
-        .blocks
-        .by_name_and_props(&wheat, &[("age".into(), "7".into())])
-        .unwrap()
-        .0;
     for dx in -1..=1 {
         for dz in -1..=1 {
             if state.world.has_chunk((x + dx).div_euclid(16), 0) {
@@ -556,18 +550,23 @@ fn plant_crop(state: &mut TickState, x: i32) -> (u32, u32) {
         }
     }
     state.world.set_block(x, 100, 8, young);
+    state
+        .world
+        .hydro
+        .soil
+        .put(BlockPos { x, y: 99, z: 8 }, Some(576));
     state.world.fold_overlay();
     state
         .gamerules
         .insert("random_tick_speed".into(), "4096".into());
-    (young, grown)
+    young
 }
 
 #[test]
 fn frozen_game_clock_never_spends_existing_catch_up_debt() {
     let mut state = fixture(&[CHUNK]);
     furnace(&mut state, CELL, 8);
-    let (young, _) = plant_crop(&mut state, 4);
+    let young = plant_crop(&mut state, 4);
     let stack = ItemStack::new(item(&state, "minecraft:stone"), 1);
     let id = crate::tick::spawn_item_entity(&mut state, [10.5, 100.5, 8.5], stack);
     let slot = state.entities.slot_of(id).unwrap();
@@ -594,12 +593,18 @@ fn frozen_game_clock_never_spends_existing_catch_up_debt() {
 }
 
 #[test]
-fn crop_catch_up_grows_expected_stages_and_spends_chunk_time() {
+fn crop_catch_up_leaves_wet_crop_idle_while_furnace_spends_chunk_time() {
     let mut state = fixture(&[CHUNK]);
-    let (_, grown) = plant_crop(&mut state, 8);
+    furnace(&mut state, CELL, 8);
+    let young = plant_crop(&mut state, 4);
+    let bed = BlockPos { x: 4, y: 99, z: 8 };
+    assert!(state.raw_brightness(4, 100, 8) >= 9);
     owe(&mut state, &[CHUNK], 200);
     step(&mut state);
-    assert_eq!(state.world.block_at(8, 100, 8), Some(grown));
+    assert_eq!(state.world.block_at(4, 100, 8), Some(young));
+    assert_eq!(state.world.hydro.soil.get(bed), Some(576));
+    assert!(state.world.hydro.vapour.rows.is_empty());
+    assert_eq!(state.block_entities[&CELL].slots[2].count, 1);
     assert_eq!(state.world.simulation_debt(CHUNK), 0);
 }
 
@@ -610,7 +615,7 @@ fn crop_catch_up_missing_neighbour_hydration_or_light_does_not_grow() {
     state
         .world
         .reject_resident(neighbor, "fixture missing crop-neighbour data".into());
-    let (young, _) = plant_crop(&mut state, 15);
+    let young = plant_crop(&mut state, 15);
     owe(&mut state, &[CHUNK], 200);
     step(&mut state);
     assert_eq!(state.world.block_at(15, 100, 8), Some(young));
@@ -618,13 +623,18 @@ fn crop_catch_up_missing_neighbour_hydration_or_light_does_not_grow() {
     state
         .world
         .reject_resident(CHUNK, "fixture missing crop light data".into());
-    assert!(crate::farming::catch_up_crops(&state, CHUNK, 200).is_empty());
+    step(&mut state);
+    assert!(!state.world.has_chunk(CHUNK.x, CHUNK.z));
+    assert_eq!(
+        state.world.hydro.soil.get(BlockPos { x: 15, y: 99, z: 8 }),
+        Some(576)
+    );
 }
 
 #[test]
 fn crop_catch_up_dark_loaded_crop_does_not_grow() {
     let mut state = fixture(&[CHUNK]);
-    let (young, _) = plant_crop(&mut state, 8);
+    let young = plant_crop(&mut state, 8);
     // Vanilla crops gate on undarkened light (`getRawBrightness(pos, 0)`), so
     // night alone never stops an open-sky crop; sealing the crop and its
     // farmland inside stone does (light also seeps in through open sides).

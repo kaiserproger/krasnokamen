@@ -14,6 +14,7 @@ pub(crate) mod building_commands;
 mod building_discovery;
 pub mod buildings;
 mod caravan;
+pub(crate) mod charter;
 pub(crate) mod commands;
 mod commerce;
 pub mod construction;
@@ -29,6 +30,7 @@ pub(crate) mod economy_commands;
 pub(crate) mod economy_customization;
 pub(crate) mod forestry;
 pub(crate) mod layout;
+pub(crate) mod management;
 pub(crate) mod migration;
 pub mod presentation;
 mod production;
@@ -43,10 +45,14 @@ pub(crate) mod ui;
 pub(crate) mod ui_text;
 pub use ui_text::{guide, welcome};
 pub(crate) fn tick(state: &mut TickState, changes: &mut crate::boundary::ChangeSet) -> u64 {
+    let mut phase = crate::profiling::Scope::new("forestry_retire");
     forestry::retire_missing(state);
+    phase.next("allocator");
     let elapsed = allocator::tick(state, changes);
+    phase.next("construction");
     let writes = state.plugin_block_writes.len();
     construction::tick(state);
+    phase.next("schedule_fluids");
     // Executor writes land after this tick's `fluids::schedule`. A builder
     // filling a liquid source leaves the flow it used to feed without a due
     // fluid tick, so the remaining flow would never recede; schedule the cells
@@ -55,9 +61,13 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut crate::boundary::ChangeS
         let pos = state.plugin_block_writes[index].0;
         crate::fluids::schedule_around(state, pos);
     }
+    phase.next("army");
     army::tick(state);
+    phase.next("transit");
     let arrivals = transit::tick(state, changes);
+    phase.next("migration");
     migration::tick(state, changes, &arrivals);
+    charter::tick(state);
     elapsed
 }
 
@@ -98,6 +108,9 @@ fn bind_validated(
         .as_ref()
         .filter(|villager| body.alive && !villager.wandering && villager.conversion_time.is_none())
         .ok_or("a living resident villager is required")?;
+    if state.settlements.charters.walking(row.uuid) {
+        return Err("villager is travelling to found a settlement");
+    }
     if villager.settlement.is_some_and(|existing| existing != id) {
         return Err("villager already belongs to another settlement");
     }
@@ -251,33 +264,15 @@ pub(crate) fn owner_connection(
 /// Retain authenticated names for offline presentation without changing the
 /// UUID used for ownership checks. No string copies or dirty idle-tick images.
 pub(crate) fn refresh_owner_names(state: &mut TickState) {
-    let roster = std::sync::Arc::clone(&state.dimension_globals.roster);
-    let refresh = |world: &mut TickState| {
-        let connections = &world.connections;
-        world.settlements.refresh_owner_names(|uuid| {
-            connections
-                .all_connections()
-                .find_map(|connection| {
-                    (connections.uuid_of(connection) == Some(uuid))
-                        .then(|| {
-                            connections
-                                .entity_of(connection)
-                                .and_then(|entity| connections.name_of(entity))
-                        })
-                        .flatten()
-                })
-                .or_else(|| {
-                    roster
-                        .iter()
-                        .find(|player| player.uuid == uuid)
-                        .map(|player| player.name.as_str())
-                })
-        });
-    };
+    let roster = &state.dimension_globals.roster;
     for world in state.other_dimensions.values_mut() {
-        refresh(world);
+        world
+            .settlements
+            .refresh_owner_names(&world.connections, roster);
     }
-    refresh(state);
+    state
+        .settlements
+        .refresh_owner_names(&state.connections, roster);
 }
 
 /// Dimension ticks temporarily take sibling worlds out of the owner. Resolve

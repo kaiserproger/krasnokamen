@@ -231,7 +231,7 @@ fn combat_policy(name: &'static str, hostile: bool) -> (MobCombatPolicy, Option<
     }
     match name {
         "minecraft:creeper" => (MobCombatPolicy::CreeperFuse, None),
-        "minecraft:skeleton" | "minecraft:stray" | "minecraft:bogged" => {
+        "minecraft:skeleton" | "minecraft:stray" | "minecraft:bogged" | "minecraft:parched" => {
             (MobCombatPolicy::Arrow, None)
         }
         "minecraft:blaze" => (MobCombatPolicy::SmallFireball, None),

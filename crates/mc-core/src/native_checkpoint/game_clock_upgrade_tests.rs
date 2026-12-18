@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "game_clock_upgrade_fluid_tests.rs"]
+mod fluid_projection;
+
 fn villager(value: u64) -> crate::villager::VillagerState {
     crate::villager::VillagerState {
         brain_clock: true,

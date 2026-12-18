@@ -9,11 +9,9 @@
 //! forever: no moves, no `PlayerLoaded`, harness timeout. The native client
 //! has no such gate, so only java catches the regression.
 
-use std::sync::Arc;
-
-use mc_core::boundary::{ChangeSet, TickOutput, WorldSnapshot};
 use mc_domain::EntityId;
 use mc_protocol::packets::Packet;
+use mc_protocol::packets::play::{ClientboundKeepAlive, ClientboundSetHealth, ClientboundSetTime};
 
 use super::{GameEvent, JoinBurst};
 
@@ -28,39 +26,17 @@ async fn loopback_pair() -> (crate::connection::Connection, crate::connection::C
     )
 }
 
-fn empty_output() -> TickOutput {
-    TickOutput {
-        tick: 40,
-        snapshot: Arc::new(WorldSnapshot {
-            tick: 40,
-            game_time: 1,
-            day_time: 100,
-            day_time_rate: 1.0,
-            ..Default::default()
-        }),
-        changes: Arc::new(ChangeSet::default()),
-        times: Default::default(),
-    }
-}
-
-/// Read burst frames until the closing time sync: the burst ends with
-/// container + health + a second `SetTime`, so the second time packet bounds
-/// the read without depending on the chunk count (zero here).
+/// Delimit the entire socket prelude independently of the packets under test.
 async fn read_burst_ids(conn: &mut crate::connection::Connection) -> Vec<(i32, Vec<u8>)> {
     let mut out = Vec::new();
-    let mut time_seen = 0u32;
-    // Hard cap: the static burst is ~20 packets; never spin forever.
     for _ in 0..64 {
         let frame = conn.read_frame_play().await.expect("burst frame decodes");
-        if frame.id == mc_protocol::packets::play::ClientboundSetTime::ID {
-            time_seen += 1;
+        if frame.id == ClientboundKeepAlive::ID {
+            return out;
         }
         out.push((frame.id, frame.body.to_vec()));
-        if time_seen >= 2 {
-            break;
-        }
     }
-    out
+    panic!("join burst did not end within 64 frames");
 }
 
 /// An empty recipe catalog: the burst only needs it to encode.
@@ -85,13 +61,11 @@ fn empty_recipes() -> crate::recipes::RecipePackets {
 async fn join_burst_carries_load_start_before_center() {
     let (mut client, mut server) = loopback_pair().await;
     let data = mc_data::krasnokamen_required_data();
-    let out = empty_output();
     let recipes = empty_recipes();
     let server_task = tokio::spawn(async move {
         super::send_join_burst(JoinBurst {
             conn: &mut server,
             data: &data,
-            out: &out,
             viewer_entity: EntityId(7),
             dimension: Default::default(),
             pos: [8.0, 80.0, 8.0],
@@ -99,6 +73,7 @@ async fn join_burst_carries_load_start_before_center() {
             view_distance: 4,
             simulation_distance: 3,
             game_mode: 0,
+            selected_slot: 0,
             recipes: &recipes,
             op_level: 0,
             plugin_commands: &[],
@@ -106,22 +81,18 @@ async fn join_burst_carries_load_start_before_center() {
         })
         .await
         .unwrap();
+        server
+            .send_packet(&ClientboundKeepAlive { id: 1 })
+            .await
+            .unwrap();
     });
 
     let frames = read_burst_ids(&mut client).await;
     server_task.await.unwrap();
     let ids: Vec<i32> = frames.iter().map(|(id, _)| *id).collect();
-    let clocks: Vec<_> = frames
-        .iter()
-        .filter(|(id, _)| *id == mc_protocol::packets::play::ClientboundSetTime::ID)
-        .map(|(_, body)| {
-            mc_protocol::packets::play::ClientboundSetTime::decode(&mut &body[..]).unwrap()
-        })
-        .collect();
-    assert_eq!(
-        clocks,
-        vec![mc_protocol::packets::play::ClientboundSetTime::overworld(1, 100, 1.0); 2],
-        "both initial and closing time sync must preserve simulated age after held ticks"
+    assert!(
+        !ids.contains(&ClientboundSetTime::ID),
+        "a prelude clock would precede the first authoritative game age"
     );
     let (_, body) = frames
         .iter()
@@ -178,13 +149,11 @@ async fn join_burst_carries_load_start_before_center() {
 async fn join_burst_syncs_the_restored_player_rotation() {
     let (mut client, mut server) = loopback_pair().await;
     let data = mc_data::krasnokamen_required_data();
-    let out = empty_output();
     let recipes = empty_recipes();
     let server_task = tokio::spawn(async move {
         super::send_join_burst(JoinBurst {
             conn: &mut server,
             data: &data,
-            out: &out,
             viewer_entity: EntityId(7),
             dimension: Default::default(),
             pos: [-12.5, 70.0, 33.5],
@@ -192,6 +161,7 @@ async fn join_burst_syncs_the_restored_player_rotation() {
             view_distance: 4,
             simulation_distance: 3,
             game_mode: 0,
+            selected_slot: 0,
             recipes: &recipes,
             op_level: 0,
             plugin_commands: &[],
@@ -199,9 +169,17 @@ async fn join_burst_syncs_the_restored_player_rotation() {
         })
         .await
         .unwrap();
+        server
+            .send_packet(&ClientboundKeepAlive { id: 1 })
+            .await
+            .unwrap();
     });
     let frames = read_burst_ids(&mut client).await;
     server_task.await.unwrap();
+    assert!(
+        !frames.iter().any(|(id, _)| *id == ClientboundSetHealth::ID),
+        "a prelude health packet would override the restored vitals until the Join tail"
+    );
     let (_, body) = frames
         .iter()
         .find(|(id, _)| *id == mc_protocol::packets::play::SynchronizePlayerPosition::ID)

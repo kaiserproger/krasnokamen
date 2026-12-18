@@ -224,6 +224,7 @@ fn run(state: &mut TickState, context: Context, mut input: &str) -> Result<Tag, 
     if lethal {
         world.entities.row_mut(slot).health = 0.0;
         if world.entities.body(slot).alive {
+            crate::vehicles::carriage::release_animal(world, slot);
             world.entities.body_mut(slot).alive = false;
             world.entities.begin_dying(slot);
         }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use mc_data::{Identifier, ItemStack};
 use serde::{Deserialize, Serialize};
 
-use crate::entities::{ColdRow, EntityKind};
+use crate::entities::{ColdRow, EntityKind, EntitySlot};
 use crate::intent::{Footprint, Intent, IntentKind, InvClaim};
 use crate::tick::{TickState, spawn_item_entity};
 use mc_domain::{EntityId, Hand};
@@ -156,36 +156,22 @@ pub fn breed_ready(body: &crate::entities::Body, row: &ColdRow) -> bool {
 }
 
 /// Species prerequisites from OLD passive_mobs authority; no session state.
+/// Pandas feed into love on this rule alone (Java `Panda.mobInteract` has
+/// no bamboo check); bamboo gates the birth itself, for the breeding panda
+/// only — see [`breeding::valid`].
 pub fn can_breed(state: &TickState, body: &crate::entities::Body, row: &ColdRow) -> bool {
-    if !can_breed_in(&state.registry, &state.entities, body, row) {
-        return false;
-    }
-    // Panda courtship requires at least eight bamboo blocks nearby.
-    let EntityKind::Mob { type_id } = body.kind else {
-        return false;
-    };
-    if state
-        .registry
-        .blueprint(type_id)
-        .is_some_and(|blueprint| blueprint.name == "minecraft:panda")
-    {
-        return state
-            .entities
-            .slot_of(body.id)
-            .is_some_and(|slot| panda_bamboo_nearby(state, state.entities.pos(slot)));
-    }
-    true
+    can_breed_in(&state.registry, &state.entities, body, row)
 }
 
-/// True when at least eight bamboo blocks grow within five blocks.
+/// Java PandaBreedGoal searches the square shells of radius 0..=7
+/// from the initiating panda's block upwards; the first bamboo suffices.
 fn panda_bamboo_nearby(state: &TickState, pos: [f64; 3]) -> bool {
     let cx = pos[0].floor() as i32;
     let cy = pos[1].floor() as i32;
     let cz = pos[2].floor() as i32;
-    let mut count = 0;
-    for dx in -5..=5 {
-        for dy in -5..=5 {
-            for dz in -5..=5 {
+    for dx in -7..=7 {
+        for dy in 0..=2 {
+            for dz in -7..=7 {
                 let Some(current) = state.world.block_at(cx + dx, cy + dy, cz + dz) else {
                     continue;
                 };
@@ -194,10 +180,7 @@ fn panda_bamboo_nearby(state: &TickState, pos: [f64; 3]) -> bool {
                     continue;
                 };
                 if block.block.id.path() == "bamboo" {
-                    count += 1;
-                    if count == 8 {
-                        return true;
-                    }
+                    return true;
                 }
             }
         }
@@ -230,7 +213,13 @@ pub(crate) fn can_breed_in(
         mc_blueprint::BreedingRule::TamedHealthyUnmounted => {
             row.entity_life.tamed
                 && !crate::mounts::occupied(entities, &row.entity_life.mount)
-                && row.health >= blueprint.params.max_health
+                && row.health
+                    >= crate::entity_loot::effective_attribute(
+                        &registry.item_rules(),
+                        row,
+                        "max_health",
+                        f64::from(blueprint.params.max_health),
+                    ) as f32
         }
         mc_blueprint::BreedingRule::Sterile => false,
         mc_blueprint::BreedingRule::Unrestricted => true,
@@ -274,21 +263,35 @@ pub fn feed(state: &mut TickState, target: EntityId) {
     }
 }
 
+/// Apply one age boundary. A hoglin's baby box cannot be doubled to grow
+/// back into the adult. Other bodies keep their live size modifiers.
+pub(crate) fn resize_for_age(state: &mut TickState, slot: EntitySlot, baby: bool) {
+    let body = state.entities.body(slot);
+    let (half_width, height) = match body.kind {
+        EntityKind::Mob { type_id } if crate::piglin::is_hoglin_type(type_id) => {
+            let blueprint = state.registry.blueprint(type_id).expect("hoglin blueprint");
+            mc_blueprint::blueprint_dimensions(blueprint, baby, false)
+        }
+        _ => {
+            let scale = if baby { 0.5 } else { 2.0 };
+            (body.half_width * scale, body.height * scale)
+        }
+    };
+    state.entities.set_half_width(slot, half_width);
+    state.entities.body_mut(slot).height = height;
+}
+
 pub fn make_child(state: &mut TickState, id: EntityId) {
     let Some(slot) = state.entities.slot_of(id) else {
         return;
     };
-    if !state.entities.row(slot).appearance.baby {
-        let half_width = state.entities.body(slot).half_width * 0.5;
-        state.entities.set_half_width(slot, half_width);
-    }
-    let (body, row) = state.entities.parts_mut(slot);
+    let row = state.entities.row_mut(slot);
     row.entity_life.child_ticks = CHILD_TICKS;
     row.breed_cooldown = 0;
     row.love = 0;
     if !row.appearance.baby {
-        body.height *= 0.5;
         Arc::make_mut(&mut row.appearance).baby = true;
+        resize_for_age(state, slot, true);
     }
     state.appearance_changed.push(id);
 }
@@ -447,20 +450,14 @@ pub fn breed(
     // variant, chosen by a fair coin (cow, pig and chicken alike).
     let variant = inherited_variant(state, actor, partner, type_id);
     // Only a retained love cause credits the player; the breeding actors are mobs.
-    let advancement_breeding = [actor, partner].into_iter().find_map(|parent| {
-        let slot = state.entities.slot_of(parent)?;
-        let cause = state.entities.row(slot).entity_life.taming.love_cause?;
-        let player_slot = state.entities.slot_of_uuid(cause)?;
-        let player = state.entities.body(player_slot).id;
-        state.players.contains_key(&player).then(|| {
-            (
-                player,
-                serde_json::json!({
-                    "parent": crate::advancements::entity_snapshot(state, actor),
-                    "partner": crate::advancements::entity_snapshot(state, partner),
-                }),
-            )
-        })
+    let advancement_breeding = breeder.map(|player| {
+        (
+            player,
+            serde_json::json!({
+                "parent": crate::advancements::entity_snapshot(state, actor),
+                "partner": crate::advancements::entity_snapshot(state, partner),
+            }),
+        )
     });
     for id in [actor, partner] {
         if let Some(slot) = state.entities.slot_of(id) {
@@ -481,45 +478,53 @@ pub fn breed(
     else {
         return;
     };
-    if let Some(birth) = breeding::egg_birth(&state.registry, first, second) {
-        stage_egg_birth(state, actor, partner, pos, birth, advancement_breeding);
-        if let Some(player) = breeder.and_then(|id| state.players.get_mut(&id)) {
-            player
-                .statistics
-                .increment_custom(mc_data::statistics::CustomStat::AnimalsBred, 1);
-        }
-        return;
-    }
-    let health = state
-        .registry
-        .blueprint(type_id)
-        .map_or(10.0, |blueprint| blueprint.params.max_health);
-    state.merge_spawns.push(crate::tick::MergeSpawn {
-        pos,
-        type_id,
-        health,
-        taming: crate::taming::inherit(state, actor, partner, type_id),
-        wool,
-        variant,
-        advancement_breeding,
-    });
     if let Some(player) = breeder.and_then(|id| state.players.get_mut(&id)) {
         player
             .statistics
             .increment_custom(mc_data::statistics::CustomStat::AnimalsBred, 1);
     }
+    if crate::command_rules::boolean(state, crate::command_rules::BoolRule::MOB_DROPS) {
+        state.merge_breed_xp.push(state.entities.pos(a));
+    }
+    if let Some(birth) = breeding::egg_birth(&state.registry, first, second) {
+        stage_egg_birth(state, actor, pos, birth);
+        // Vanilla finalizes breeding now, with no child in the criterion.
+        // Laying and hatching only consume egg custody; neither is a new mating.
+        if let Some((player, evidence)) = advancement_breeding {
+            crate::advancements::trigger(state, player, "minecraft:bred_animals", evidence);
+        }
+        return;
+    }
+    let taming = crate::taming::inherit(state, actor, partner, type_id);
+    // Birth sets current health once. Loading a damaged pet must not heal it.
+    let health = state.registry.blueprint(type_id).map_or(10.0, |blueprint| {
+        if type_id & mc_blueprint::CUSTOM_TYPE_FLAG == 0
+            && blueprint.name == "minecraft:wolf"
+            && taming.as_ref().is_some_and(|t| t.owner.is_some())
+        {
+            crate::taming::TAMED_WOLF_MAX_HEALTH
+        } else {
+            blueprint.params.max_health
+        }
+    });
+    state.merge_spawns.push(crate::tick::MergeSpawn {
+        pos,
+        type_id,
+        health,
+        taming,
+        wool,
+        variant,
+        advancement_breeding,
+    });
 }
 
 /// Stage an egg-laying birth at merge. Parents already paid love/cooldown.
 fn stage_egg_birth(
     state: &mut TickState,
     actor: EntityId,
-    partner: EntityId,
     pos: [f64; 3],
     birth: breeding::EggBirth,
-    advancement_breeding: Option<(EntityId, serde_json::Value)>,
 ) {
-    let _ = (partner, advancement_breeding);
     match birth {
         breeding::EggBirth::SnifferEgg => {
             if let Some(id) = item(state, "minecraft:sniffer_egg") {
@@ -743,7 +748,8 @@ pub fn interact(
     // bucket: the food is consumed but its bucket is not destroyed. A single
     // bucket is swapped in hand; a stacked remainder rides merge_gives at
     // merge (see the FeedAnimal arm) so it never overwrites the survivors.
-    let remainder = axolotl_bucket_remainder(state, body, row, &held).filter(|_| held.count == 1);
+    let remainder =
+        axolotl_bucket_remainder(state, body, row, &held).filter(|_| !creative && held.count == 1);
     let take = if matches!(kind, IntentKind::FeedAnimal { .. }) {
         i32::from(!creative)
     } else {
@@ -764,7 +770,7 @@ pub fn interact(
                 expect_count: held.count,
                 take,
                 put_item: remainder,
-                put_count: i32::from(remainder.is_some() && !creative && held.count == 1),
+                put_count: i32::from(remainder.is_some()),
             }],
             ..Default::default()
         },
@@ -1027,8 +1033,6 @@ pub fn advance(state: &mut TickState) {
         let tadpole_clock = matches!(body.kind, EntityKind::Mob { type_id }
             if Some(type_id) == tadpole)
             && !row.entity_life.age_lock.locked;
-        let mut changed = false;
-        let mut half_width = None;
         if row.breed_cooldown > 0
             || row.love > 0
             || (row.entity_life.child_ticks > 0 && !row.entity_life.age_lock.locked)
@@ -1046,19 +1050,10 @@ pub fn advance(state: &mut TickState) {
                 row.love = 0;
                 if row.entity_life.child_ticks == 0 && row.appearance.baby {
                     Arc::make_mut(&mut row.appearance).baby = false;
-                    let body = state.entities.body_mut(slot);
-                    half_width = Some(body.half_width * 2.0);
-                    body.height *= 2.0;
-                    state.appearance_changed.push(body.id);
-                    changed = true;
+                    resize_for_age(state, slot, false);
+                    state.appearance_changed.push(state.entities.body(slot).id);
                 }
             }
-        }
-        if let Some(half_width) = half_width {
-            state.entities.set_half_width(slot, half_width);
-        }
-        if changed {
-            let _ = state.entities.row_mut(slot);
         }
     }
     slots.clear();

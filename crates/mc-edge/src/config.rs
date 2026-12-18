@@ -24,7 +24,7 @@ pub struct EdgeConfig {
     /// Offline-mode flag (online-mode verification is a later milestone).
     #[serde(default)]
     pub auth: AuthSection,
-    /// Optional read-only operator dashboard.
+    /// Optional operator dashboard with separately enabled profiling.
     #[serde(default)]
     pub dashboard: DashboardSection,
     /// Optional authenticated Minecraft Server Management Protocol endpoint.
@@ -170,6 +170,8 @@ pub struct ResourcePackSection {
     /// JSON text component; empty omits the prompt.
     pub prompt: String,
     pub id: Option<uuid::Uuid>,
+    /// Exact custom item models in this ZIP, shared by all its recipients.
+    pub item_models: std::sync::Arc<std::collections::BTreeSet<mc_data::Identifier>>,
 }
 
 /// `[distant_horizons]`: server-sampled terrain, independent of native `[lod]`.
@@ -226,6 +228,9 @@ pub struct ServerSection {
     /// Vanilla Overworld protected spawn radius; inactive when ops.json is empty.
     #[serde(default = "default_spawn_protection")]
     pub spawn_protection: u32,
+    /// Base natural monster allowance per Overworld observer (1..=70).
+    #[serde(default)]
+    pub overworld_monster_cap: mc_core::config::OverworldMonsterCap,
     /// Opt-in per-tick input log under `<world_dir>/input-log/` for replay
     /// from a checkpoint (see `docs/OPERATING.md`). Off by default.
     #[serde(default)]
@@ -252,6 +257,7 @@ impl Default for ServerSection {
             pause_when_empty_seconds: default_pause_when_empty_seconds(),
             enable_command_block: false,
             spawn_protection: default_spawn_protection(),
+            overworld_monster_cap: Default::default(),
             input_log: false,
             worldgen_gpu: false,
             whitelist: None,
@@ -625,13 +631,19 @@ pub struct DashboardSection {
     /// HTTP port.
     #[serde(default = "default_dashboard_port")]
     pub port: u16,
-    /// Non-loopback binds additionally require this flag; without it the
-    /// dashboard refuses to bind a remote address.
+    /// The startup gate recognizes this option, but the dashboard HTTP
+    /// listener itself accepts only numeric loopback addresses.
     #[serde(default)]
     pub allow_remote: bool,
     /// Optional bearer token required by the Prometheus `/metrics` scrape.
     #[serde(default)]
     pub metrics_bearer_token: Option<String>,
+    /// Separate opt-in for the local profiler. Never grants scrape access.
+    #[serde(default)]
+    pub profiler_token: Option<String>,
+    /// Compressed operator reports, relative to the process working directory.
+    #[serde(default)]
+    pub profiler_dir: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for DashboardSection {
@@ -645,6 +657,11 @@ impl std::fmt::Debug for DashboardSection {
                 "metrics_bearer_token",
                 &self.metrics_bearer_token.as_deref().map(redacted),
             )
+            .field(
+                "profiler_token",
+                &self.profiler_token.as_deref().map(redacted),
+            )
+            .field("profiler_dir", &self.profiler_dir)
             .finish()
     }
 }
@@ -657,6 +674,8 @@ impl Default for DashboardSection {
             port: default_dashboard_port(),
             allow_remote: false,
             metrics_bearer_token: None,
+            profiler_token: None,
+            profiler_dir: None,
         }
     }
 }
@@ -933,6 +952,7 @@ fn unknown_leaves(table: &toml::Table) -> Vec<String> {
                 "pause_when_empty_seconds",
                 "enable_command_block",
                 "spawn_protection",
+                "overworld_monster_cap",
                 "input_log",
                 "worldgen_gpu",
                 "whitelist",
@@ -1018,6 +1038,8 @@ fn unknown_leaves(table: &toml::Table) -> Vec<String> {
                 "port",
                 "allow_remote",
                 "metrics_bearer_token",
+                "profiler_token",
+                "profiler_dir",
             ],
         ),
         (
@@ -1047,7 +1069,7 @@ fn unknown_leaves(table: &toml::Table) -> Vec<String> {
         ("query", &["enabled", "port"]),
         (
             "resource_pack",
-            &["url", "sha1", "required", "prompt", "id"],
+            &["url", "sha1", "required", "prompt", "id", "item_models"],
         ),
         (
             "recorder",
@@ -1144,6 +1166,7 @@ mod tests {
              [proxy]\nmode = \"velocity\"\nsecret = \"proxy-hunter2\"\n\
              [msmp]\nenabled = true\nbearer_token = \"msmp-hunter2\"\n\
              [dashboard]\nmetrics_bearer_token = \"metrics-hunter2\"\n\
+             profiler_token = \"capture-hunter2\"\n\
              [rcon]\nenabled = true\npassword = \"rcon-hunter2\"\n",
             None,
         )
@@ -1153,11 +1176,12 @@ mod tests {
             "proxy-hunter2",
             "msmp-hunter2",
             "metrics-hunter2",
+            "capture-hunter2",
             "rcon-hunter2",
         ] {
             assert!(!debug.contains(secret), "{secret} leaked in {debug}");
         }
-        assert_eq!(debug.matches("<redacted>").count(), 4, "{debug}");
+        assert_eq!(debug.matches("<redacted>").count(), 5, "{debug}");
         // The surrounding settings stay readable so the dump is still usable.
         assert!(debug.contains("RconSection"), "{debug}");
         assert!(debug.contains("0.0.0.0"), "{debug}");
@@ -1322,6 +1346,27 @@ mod tests {
         assert!(!off.server.accepts_transfers);
         let on = EdgeConfig::from_toml("[server]\naccepts_transfers = true\n", None).unwrap();
         assert!(on.server.accepts_transfers);
+    }
+
+    #[test]
+    fn ordinary_monster_limit_reaches_core_and_invalid_values_fail_config_loading() {
+        for (text, expected) in [
+            ("", 70),
+            ("[server]\noverworld_monster_cap=1", 1),
+            ("[server]\noverworld_monster_cap=48", 48),
+            ("[server]\noverworld_monster_cap=70", 70),
+        ] {
+            let cfg = EdgeConfig::from_toml(text, None).unwrap();
+            assert_eq!(
+                crate::server::core_config(&cfg).overworld_monster_cap.get(),
+                expected
+            );
+            assert!(unknown_leaves(&toml::from_str(text).unwrap()).is_empty());
+        }
+        for bad in ["0", "71", "-1", "48.5"] {
+            let text = format!("[server]\noverworld_monster_cap={bad}");
+            assert!(EdgeConfig::from_toml(&text, None).is_err(), "{text}");
+        }
     }
 
     #[test]

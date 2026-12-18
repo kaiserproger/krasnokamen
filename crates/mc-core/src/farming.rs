@@ -9,13 +9,13 @@
 //! and the same tick always rolls the same.
 //!
 //! Crops use raw local light; saplings use day/weather-darkened light.
-//! Hydration, soil cover and spreading dirt run only for sampled cells.
+//! Hydration and spreading dirt run only for sampled cells. Paths use block ticks.
 //! Plant/tree shapes use shared rules; leaf distance uses native block ticks.
 
 use mc_data::ItemStack;
 use mc_world::{BlockRegistry, BlockStateId, Chunk, ChunkSection, SECTION_DIM};
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use crate::boundary::{BlockPos, ChunkPos};
 use crate::config::CoreError;
@@ -27,6 +27,12 @@ use mc_plants::{
     properties::{prop, with_prop},
     roll::{Roll, hash, mix},
 };
+
+#[path = "farming_yield.rs"]
+pub(crate) mod harvest;
+pub(crate) mod irrigation;
+#[path = "farming_soil.rs"]
+pub(crate) mod soil;
 
 /// What a block state means to farming.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +49,7 @@ enum Kind {
     Sapling,
     Plant,
     Leaves,
+    Lava,
     Copper,
     /// Renewable minerals: pointed dripstone and budding amethyst.
     Mineral,
@@ -62,6 +69,7 @@ impl Kind {
                 | Self::Sapling
                 | Self::Plant
                 | Self::Leaves
+                | Self::Lava
                 | Self::Copper
                 | Self::Mineral
                 | Self::Ice
@@ -78,11 +86,18 @@ fn kind_of(path: &str) -> Kind {
     match path {
         "dirt" => Kind::Dirt,
         "dirt_path" => Kind::DirtPath,
-        "podzol" | "coarse_dirt" | "rooted_dirt" | "moss_block" | "mud" => Kind::Soil,
+        "podzol"
+        | "coarse_dirt"
+        | "rooted_dirt"
+        | "moss_block"
+        | "pale_moss_block"
+        | "mud"
+        | "muddy_mangrove_roots" => Kind::Soil,
         "grass_block" => Kind::Grass,
         "mycelium" => Kind::Mycelium,
         "farmland" => Kind::Farmland,
         "ice" => Kind::Ice,
+        "lava" => Kind::Lava,
         "snow" => Kind::Snow,
         "wheat" | "carrots" | "potatoes" | "beetroots" | "torchflower_crop" => Kind::Crop,
         "bamboo_sapling" | "cactus" | "sugar_cane" | "bamboo" | "nether_wart" | "melon_stem"
@@ -151,16 +166,65 @@ impl FarmStates {
         self.kind(state) == Kind::Farmland
     }
 
-    /// Whether anything in the section can random tick.
-    fn section_ticks(&self, section: &ChunkSection) -> bool {
+    /// One bit per four consecutive Z rows at a given Y. `Some(0)` is still
+    /// eligible: a palette can retain an unused ticking slot, and a pending
+    /// write can put a ticking block anywhere in that section.
+    fn tick_bands(&self, section: &ChunkSection) -> Option<u64> {
         if section.is_empty() {
-            return false;
+            return None;
         }
-        match section.palette() {
-            Some(palette) => palette.iter().any(|state| self.kind(state.0).ticks()),
-            None => self.kind(section.get(0, 0, 0).0).ticks(),
+        let (Some(palette), Some(indices)) = (section.palette(), section.indices()) else {
+            let kind = self.kind(section.get(0, 0, 0).0);
+            return kind.ticks().then_some(u64::MAX);
+        };
+        let mut slots = palette
+            .iter()
+            .enumerate()
+            .filter_map(|(i, id)| self.kind(id.0).ticks().then_some(i as u64));
+        let first = slots.next()?;
+        let bits = u32::from(indices.bits_per_entry());
+        let lane = (1_u64 << bits) - 1;
+        // Keep only bits shared by every ticking palette index. If none
+        // agree, we can still rule out all-zero words when slot zero is inert.
+        let mut common = lane;
+        for slot in slots {
+            common &= !(first ^ slot);
+            if common == 0 {
+                return Some(if first == 0 {
+                    u64::MAX
+                } else {
+                    packed_bands(indices, |word| word != 0)
+                });
+            }
+        }
+
+        // Repeat the comparison in each packed lane, excluding high padding.
+        // Subtracting one detects a zero lane by its high bit. A borrow into
+        // another lane is harmless: we only need ANY match in the whole word.
+        let low = (u64::MAX >> (64 % bits)) / lane;
+        let high = low << (bits - 1);
+        let target = low * first;
+        let check = low * common;
+        Some(packed_bands(indices, |word| {
+            let diff = (word ^ target) & check;
+            diff.wrapping_sub(low) & !diff & high != 0
+        }))
+    }
+}
+
+/// A packed word covers at most 64 cells. Include both ends if it straddles
+/// two bands, clipping the last word's padding to the section.
+fn packed_bands(indices: &mc_world::PackedBitArray, possible: impl Fn(u64) -> bool) -> u64 {
+    let per_word = 64 / usize::from(indices.bits_per_entry());
+    let mut bands = 0;
+    for (i, &word) in indices.words().iter().enumerate() {
+        if possible(word) {
+            let start = i * per_word;
+            let end = (start + per_word - 1).min(mc_world::SECTION_VOLUME - 1);
+            bands |= (1 << (start / 64)) | (1 << (end / 64));
         }
     }
+    bands
 }
 
 /// Palette eligibility is derived from committed chunks, not the tick overlay.
@@ -168,9 +232,22 @@ impl FarmStates {
 /// edits and reloads; unchanged chunks never rescan their palettes.
 #[derive(Default)]
 pub(crate) struct FarmSections {
-    chunks: FxHashMap<ChunkPos, (u64, u32)>,
+    chunks: FxHashMap<ChunkPos, (u64, TickMask)>,
     active_revision: Option<u64>,
     active_chunks: Vec<ChunkPos>,
+    /// Batch masks follow active traversal order at this world revision.
+    mask_revision: Option<u64>,
+    ticking_sections: usize,
+    batches: Vec<Batch>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct TickMask {
+    sections: u32,
+    /// Dense sections never need a band lookup.
+    filtered: u32,
+    /// Conservative 64-cell candidates, only for committed reads.
+    bands: [u64; u32::BITS as usize],
 }
 
 impl FarmSections {
@@ -181,7 +258,12 @@ impl FarmSections {
         }
         // Membership changes also fence eviction/reload and chunk-map order.
         // Keep the original chunk traversal order for overlapping plant plans.
-        self.chunks.retain(|pos, _| world.has_chunk(pos.x, pos.z));
+        self.mask_revision = None;
+        // Revisions fence reloads even without eager eviction. Bound the
+        // cache by residency without probing every cached position on moves.
+        if self.chunks.len() > world.resident_count() {
+            self.chunks.retain(|pos, _| world.has_chunk(pos.x, pos.z));
+        }
         self.active_chunks.clear();
         self.active_chunks.extend(
             world
@@ -192,24 +274,27 @@ impl FarmSections {
         self.active_revision = Some(revision);
     }
 
-    /// Eligibility of every section of `chunk`, bit per section index.
-    fn compute(farming: &FarmStates, chunk: &Chunk) -> u32 {
+    fn compute(farming: &FarmStates, chunk: &Chunk) -> TickMask {
         debug_assert_eq!(chunk.sections.len(), chunk.geometry().section_count());
-        chunk
-            .sections
-            .iter()
-            .enumerate()
-            .fold(0, |mask, (index, section)| {
-                mask | (u32::from(farming.section_ticks(section)) << index)
-            })
+        let mut mask = TickMask::default();
+        for (index, section) in chunk.sections.iter().enumerate() {
+            if let Some(bands) = farming.tick_bands(section) {
+                mask.sections |= 1 << index;
+                if bands != u64::MAX {
+                    mask.filtered |= 1 << index;
+                    mask.bands[index] = bands;
+                }
+            }
+        }
+        mask
     }
 
     /// The cached eligibility of `pos` when it was computed at `revision`.
-    fn cached(&self, pos: ChunkPos, revision: u64) -> Option<u32> {
+    fn cached(&self, pos: ChunkPos, revision: u64) -> Option<&TickMask> {
         self.chunks
             .get(&pos)
             .filter(|(cached, _)| *cached == revision)
-            .map(|(_, mask)| *mask)
+            .map(|(_, mask)| mask)
     }
 
     /// Serial reference lookup used by the cache and equivalence tests.
@@ -219,11 +304,14 @@ impl FarmSections {
             x: chunk.pos.x,
             z: chunk.pos.z,
         };
-        let cached = self.chunks.entry(pos).or_insert((u64::MAX, 0));
+        let cached = self
+            .chunks
+            .entry(pos)
+            .or_insert_with(|| (u64::MAX, TickMask::default()));
         if cached.0 != revision {
             *cached = (revision, Self::compute(farming, chunk));
         }
-        cached.1
+        cached.1.sections
     }
 }
 
@@ -409,12 +497,8 @@ pub(crate) fn plan_use_intent_at(
     }
     let current = state.world.block_at(clicked.x, clicked.y, clicked.z)?;
     let kind = farming.kind(current);
-    if item == "bone_meal" && kind != Kind::Crop {
-        let plan = state.registry.plant_rules().bonemeal(
-            state,
-            clicked,
-            use_hash(planning_tick, entity, clicked),
-        )?;
+    if item == "bone_meal" {
+        let plan = meal_plan(state, clicked, use_hash(planning_tick, entity, clicked))?;
         let slot = crate::tick::held_slot_index(player, hand);
         let footprint = Footprint {
             block_expect: plan.expects,
@@ -447,7 +531,7 @@ pub(crate) fn plan_use_intent_at(
             return None;
         }
         (
-            farming.farmland[0],
+            irrigation::tilled(state, clicked),
             Some((above, air)),
             i32::from(!player.creative()),
             0,
@@ -486,9 +570,6 @@ pub(crate) fn plan_use_intent_at(
             i32::from(!player.creative()),
             0,
         )
-    } else if item == "bone_meal" && kind == Kind::Crop {
-        let grown = bone_meal_state(state, clicked, use_hash(planning_tick, entity, clicked))?;
-        (grown, None, 0, i32::from(!player.creative()))
     } else {
         return None;
     };
@@ -596,6 +677,11 @@ pub(crate) fn accepted_use(state: &mut TickState, intent: &Intent, pos: BlockPos
     if !paid {
         return;
     }
+    if let IntentKind::Cultivate { held, .. } = &intent.kind
+        && intent.footprint.inv[0].take == 1
+    {
+        harvest::paid_meal(state, pos, held);
+    }
     if let Some(current) = state.world.block_at(pos.x, pos.y, pos.z)
         && let Some(block) = state.registry.blocks.by_id(BlockStateId(current))
         && matches!(
@@ -656,13 +742,31 @@ pub(crate) fn trample_intent(
     })
 }
 
-/// Shared crop bone-meal planner for player uses and native dispensers.
-pub(crate) fn bone_meal_state(state: &TickState, pos: BlockPos, seed: u64) -> Option<u32> {
-    let blocks = &state.registry.blocks;
+/// Share the same read fences, shape and water cost across both meal users.
+pub(crate) fn meal_plan(
+    state: &TickState,
+    pos: BlockPos,
+    seed: u64,
+) -> Option<mc_plants::rules::Plan> {
     let current = state.world.block_at(pos.x, pos.y, pos.z)?;
-    if state.registry.farming.kind(current) != Kind::Crop {
+    let mut plan = if state.registry.farming.kind(current) == Kind::Crop {
+        mc_plants::rules::Plan {
+            expects: vec![(pos, current)],
+            writes: vec![(pos, bone_meal_state(state, current, seed)?)],
+            drip: None,
+        }
+    } else {
+        state.registry.plant_rules().bonemeal(state, pos, seed)?
+    };
+    if !crate::tick::carriers::plants_paid(state, &plan.writes) {
         return None;
     }
+    irrigation::Growth::plan(state, pos, &plan.writes)?.prepare_meal(state, &mut plan)?;
+    Some(plan)
+}
+
+fn bone_meal_state(state: &TickState, current: u32, seed: u64) -> Option<u32> {
+    let blocks = &state.registry.blocks;
     let (age, max) = age_of(blocks, current)?;
     if age >= max && !is_block(blocks, current, "torchflower_crop") {
         return None;
@@ -687,7 +791,8 @@ pub(crate) fn bone_meal_state(state: &TickState, pos: BlockPos, seed: u64) -> Op
     with_prop(blocks, current, "age", &(age + grown).min(max).to_string())
 }
 
-/// What a random tick decided for one cell.
+/// Random ticks only propose edits. The serial owner rechecks water and
+/// target occupancy against earlier draws before committing any growth.
 struct Change {
     at: BlockPos,
     /// The state the decision was made on; stale decisions are dropped.
@@ -697,9 +802,12 @@ struct Change {
 
 enum Outcome {
     Set(Vec<(BlockPos, u32)>),
+    Irrigate,
     Plants(mc_plants::rules::Plan),
     LeafDecay,
     LeafRefresh,
+    /// Recheck the sampled lava and its ignition target on the serial image.
+    Lava(BlockPos),
     /// The block pops off and drops its loot.
     Pop,
     /// Egg blocks hatch: rewrite cells, then spawn live babies.
@@ -712,21 +820,74 @@ enum Outcome {
 /// Random-tick every loaded section once. New states go to the world and
 /// `writes`; popped crops drop their loot into `spawned`.
 pub fn run(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>, spawned: &mut Vec<EntityId>) {
-    let air = state.registry.states.air;
     let speed =
         crate::command_rules::integer(state, crate::command_rules::IntRule::RANDOM_TICK_SPEED)
             .max(0) as u32;
-    for Change { at, was, outcome } in sample(state, speed, PARALLEL_MIN_CHUNKS) {
+    let changes = sample(state, speed, PARALLEL_MIN_CHUNKS);
+    let start = writes.len();
+    apply(state, changes, spawned, writes);
+    crate::tick::blocks::finish_writes(writes, start);
+}
+
+/// World writes remain immediate: later preimages, loot and scheduling see
+/// every intermediate state, not the compacted list for the next phase.
+fn apply(
+    state: &mut TickState,
+    changes: Vec<Change>,
+    spawned: &mut Vec<EntityId>,
+    writes: &mut Vec<(BlockPos, u32)>,
+) {
+    let air = state.registry.states.air;
+    for Change { at, was, outcome } in changes {
         if state.world.block_at(at.x, at.y, at.z) != Some(was) {
             continue;
         }
         let cells = match outcome {
-            Outcome::Set(cells) => cells,
-            Outcome::Plants(plan) => {
+            Outcome::Irrigate => {
+                irrigation::tend(state, at, was, writes);
+                continue;
+            }
+            Outcome::Set(cells) => {
+                match state.registry.farming.kind(was) {
+                    Kind::Ice if !crate::enchantment_locations::admit_melt(state, at) => continue,
+                    Kind::Grass if cells.first().is_some_and(|&(target, _)| target != at) => {
+                        for (target, next) in cells {
+                            if irrigation::spread(state, at, target, writes) {
+                                state.world.set_block(target.x, target.y, target.z, next);
+                                writes.push((target, next));
+                            }
+                        }
+                        continue;
+                    }
+                    Kind::Crop | Kind::Plant
+                        if !irrigation::Growth::plan(state, at, &cells)
+                            .is_some_and(|growth| growth.pay(state, Some(writes))) =>
+                    {
+                        continue;
+                    }
+                    _ => {}
+                }
+                cells
+            }
+            Outcome::Lava(target) => {
+                if let Some(next) = crate::fire::ignite_lava_air(state, target) {
+                    writes.push((target, next));
+                }
+                continue;
+            }
+            Outcome::Plants(mut plan) => {
                 if plan
                     .expects
                     .iter()
                     .any(|(pos, id)| state.world.block_at(pos.x, pos.y, pos.z) != Some(*id))
+                {
+                    continue;
+                }
+                let Some(growth) = irrigation::Growth::plan(state, at, &plan.writes) else {
+                    continue;
+                };
+                if !crate::tick::carriers::admit_growth(state, &mut plan)
+                    || !growth.pay(state, Some(writes))
                 {
                     continue;
                 }
@@ -770,7 +931,6 @@ pub fn run(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>, spawned: &m
         };
         for (pos, new) in cells {
             state.world.set_block(pos.x, pos.y, pos.z, new);
-            writes.retain(|(written, _)| *written != pos);
             writes.push((pos, new));
         }
     }
@@ -783,98 +943,154 @@ pub fn run(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>, spawned: &m
 /// on ~10% of ticks while sampling itself took ~40 us per tick.
 const PARALLEL_MIN_CHUNKS: usize = 256;
 
-/// A sampled cell whose block can random tick, with the roll stream after the
-/// three coordinate draws. `settled` holds the outcome already decided on the
-/// pool for kinds whose tick reads only the world and the registry (grass and
-/// mycelium); `None` leaves the cell to `tick_cell`.
-struct Hit {
-    at: BlockPos,
-    id: u32,
-    kind: Kind,
-    roll: u64,
-    settled: Option<Option<Outcome>>,
+/// Keep the old minimum pool grain, but collect sparse hits together instead
+/// of allocating a vector for every chunk that produced a hit.
+const BATCH_CHUNKS: usize = 16;
+
+/// Enough for a full batch of 32-section masks at default speed, including
+/// Vec growth rounding. An unusually fast rule must not pin its peak forever.
+const MAX_RETAINED_HITS: usize = 2048;
+
+#[derive(Default)]
+struct Batch {
+    masks: [TickMask; BATCH_CHUNKS],
+    ticking_sections: usize,
+    hits: Vec<Hit>,
+    /// Publish changed lanes without staging another copy of the band masks.
+    fresh: Vec<(ChunkPos, u64, usize)>,
 }
 
-/// One chunk's sampled hits and, when its eligibility cache entry was stale,
-/// the recomputed `(chunk, revision, mask)`.
-type Visit = (Vec<Hit>, Option<(ChunkPos, u64, u32)>);
+enum Hit {
+    Settled(Change),
+    /// Resume the independent stream immediately after its x, y and z draws.
+    Pending {
+        at: BlockPos,
+        id: u32,
+        kind: Kind,
+        roll: u64,
+    },
+}
 
-/// `speed` random cells of every section that can tick, and what each does.
-///
-/// Bottleneck: the serial pass that looked up every active chunk, its
-/// revision and its cached eligibility (three hash probes per chunk, about
-/// 5,400 chunks on native-100) before the parallel draw. Boundary: looking up
-/// the chunk and its eligibility, drawing coordinates and classifying the
-/// sampled block are pure reads of the world, so one pass per chunk does them
-/// on the pool; stale eligibility entries are computed there and written back
-/// serially, and `tick_cell` then runs serially over the hits in the original
-/// chunk/section/sample order. Effect: the per-chunk probes leave the tick
-/// thread. Removal: build the `(chunk, mask)` work list serially again.
+/// `speed` random cells of every eligible section. Only committed palettes
+/// decide eligibility; pending edits change reads, never the draw set.
 fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change> {
     let mut changes = Vec::new();
     if speed == 0 {
         return changes;
     }
-    state.farm_sections.refresh_active(&state.world);
-    let registry: &crate::registry::CoreRegistry = &state.registry;
-    let farming = &registry.farming;
     let world = &state.world;
+    state.farm_sections.refresh_active(world);
+    if state.farm_sections.active_chunks.is_empty() {
+        state.farm_sections.batches.clear();
+        return changes;
+    }
+    let revision = world.revision_now();
+    let previous = state.farm_sections.mask_revision;
+    let unchanged = previous == Some(revision);
+    if unchanged && state.farm_sections.ticking_sections == 0 {
+        return changes;
+    }
+    let mut batches = std::mem::take(&mut state.farm_sections.batches);
     let sections = &state.farm_sections;
-    // Only chunks with pending overlay edits need the overlay-aware read;
-    // elsewhere it returns exactly the committed section cell.
-    let overlay_chunks: FxHashSet<(i32, i32)> = world
-        .overlay_entries()
-        .map(|((x, _, z), _)| (x.div_euclid(16), z.div_euclid(16)))
-        .collect();
-    let (seed, tick) = (world.seed() as u64, state.tick);
-    let visit = |pos: &ChunkPos| -> Visit {
-        let chunk = world.chunk(*pos).expect("cached active resident chunk");
-        let revision = world.chunk_revision(pos.x, pos.z);
-        let (ticking, fresh) = match sections.cached(*pos, revision) {
-            Some(mask) => (mask, None),
-            None => {
-                let mask = FarmSections::compute(farming, chunk);
-                (mask, Some((*pos, revision, mask)))
-            }
-        };
-        let mut hits = Vec::new();
-        if ticking != 0 {
-            let overlay = overlay_chunks.contains(&(pos.x, pos.z));
-            sample_chunk(
-                world, registry, overlay, seed, tick, speed, chunk, ticking, &mut hits,
-            );
-        }
-        (hits, fresh)
-    };
     let active = &sections.active_chunks;
-    let visited: Vec<Visit> = if active.len() >= min_parallel {
-        active.par_iter().with_min_len(16).map(visit).collect()
-    } else {
-        active.iter().map(visit).collect()
+    let registry: &crate::registry::CoreRegistry = &state.registry;
+    let mut overlays = FxHashMap::<ChunkPos, u32>::default();
+    let geometry = world.geometry();
+    for ((x, y, z), _) in world.overlay_entries() {
+        if let Some((index, _)) = geometry.world_y_to_section(y) {
+            let pos = ChunkPos {
+                x: x.div_euclid(16),
+                z: z.div_euclid(16),
+            };
+            *overlays.entry(pos).or_default() |= 1 << index;
+        }
+    }
+    let tick_prefix = hash(&[world.seed() as u64, state.tick]);
+    let visit = |(positions, batch): (&[ChunkPos], &mut Batch)| {
+        if unchanged && batch.ticking_sections == 0 {
+            return;
+        }
+        batch.ticking_sections = 0;
+        for (lane, &pos) in positions.iter().enumerate() {
+            // Stable membership keeps lane identities. Every committed edit
+            // after the previous pass has a strictly newer chunk revision.
+            let mask = &mut batch.masks[lane];
+            let current = if unchanged {
+                revision
+            } else {
+                world.chunk_revision(pos.x, pos.z)
+            };
+            let mut stale = previous.is_none_or(|last| current > last);
+            if previous.is_none()
+                && let Some(cached) = sections.cached(pos, current)
+            {
+                *mask = *cached;
+                stale = false;
+            }
+            if !stale && mask.sections == 0 {
+                continue;
+            }
+            let chunk = world.chunk(pos).expect("cached active resident chunk");
+            if stale {
+                *mask = FarmSections::compute(&registry.farming, chunk);
+                batch.fresh.push((pos, current, lane));
+            }
+            if mask.sections != 0 {
+                batch.ticking_sections += mask.sections.count_ones() as usize;
+                let overlay = overlays.get(&pos).copied().unwrap_or(0);
+                sample_chunk(
+                    world,
+                    registry,
+                    overlay,
+                    tick_prefix,
+                    speed,
+                    chunk,
+                    mask,
+                    &mut batch.hits,
+                );
+            }
+        }
     };
-    for (_, fresh) in &visited {
-        if let Some((pos, revision, mask)) = fresh {
-            state.farm_sections.chunks.insert(*pos, (*revision, *mask));
-        }
-    }
-    for Hit {
-        at,
-        id,
-        kind,
-        roll,
-        settled,
-    } in visited.into_iter().flat_map(|(hits, _)| hits)
+    batches.resize_with(active.len().div_ceil(BATCH_CHUNKS), Batch::default);
+    // Sparse projections can have far fewer draws than active chunks.
+    if active.len() >= min_parallel
+        && (!unchanged || sections.ticking_sections.saturating_mul(speed as usize) >= min_parallel)
     {
-        match settled {
-            Some(Some(outcome)) => changes.push(Change {
-                at,
-                was: id,
-                outcome,
-            }),
-            Some(None) => {}
-            None => tick_cell(state, at, id, kind, &mut Roll::new(roll), &mut changes),
+        active
+            .par_chunks(BATCH_CHUNKS)
+            .zip(batches.par_iter_mut())
+            .for_each(visit);
+    } else {
+        active
+            .chunks(BATCH_CHUNKS)
+            .zip(&mut batches)
+            .for_each(visit);
+    }
+    // Each range owns its output slot. Replay in chunk/section/draw order,
+    // independent of which worker finished first.
+    state.farm_sections.mask_revision = Some(revision);
+    state.farm_sections.ticking_sections = 0;
+    for batch in &mut batches {
+        state.farm_sections.ticking_sections += batch.ticking_sections;
+        for (pos, revision, lane) in batch.fresh.drain(..) {
+            state
+                .farm_sections
+                .chunks
+                .insert(pos, (revision, batch.masks[lane]));
+        }
+        for hit in batch.hits.drain(..) {
+            match hit {
+                Hit::Settled(change) => changes.push(change),
+                Hit::Pending { at, id, kind, roll } => {
+                    tick_cell(state, at, id, kind, &mut Roll::new(roll), &mut changes);
+                }
+            }
+        }
+        if batch.hits.capacity() > MAX_RETAINED_HITS {
+            batch.hits = Vec::new();
         }
     }
+    state.farm_sections.batches = batches;
     changes
 }
 
@@ -882,140 +1098,70 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
 fn sample_chunk(
     world: &crate::world::ChunkWorld,
     registry: &crate::registry::CoreRegistry,
-    overlay: bool,
-    seed: u64,
-    tick: u64,
+    overlay: u32,
+    tick_prefix: u64,
     speed: u32,
     chunk: &Chunk,
-    mut ticking: u32,
+    mask: &TickMask,
     hits: &mut Vec<Hit>,
 ) {
+    let mut ticking = mask.sections;
+    let filtered = mask.filtered & !overlay;
+    // Same six-part hash fold, each shared prefix computed just once.
+    let chunk_prefix = mix(mix(tick_prefix ^ chunk.pos.x as u64) ^ chunk.pos.z as u64);
+    let bottom = chunk.geometry().min_y();
     while ticking != 0 {
         let index = ticking.trailing_zeros() as usize;
         ticking &= ticking - 1;
         let section = &chunk.sections[index];
-        // The sample hash folds seed/tick/chunk/section identically for
-        // every draw in this section: fold that prefix once so per-sample
-        // work is one `mix`, with bit-identical `Roll` seeds (same draws,
-        // order and distribution as the full six-part fold).
-        let prefix = hash(&[
-            seed,
-            tick,
-            chunk.pos.x as u64,
-            chunk.pos.z as u64,
-            index as u64,
-        ]);
-        let base_y = chunk.geometry().min_y() + (index * SECTION_DIM) as i32;
+        let prefix = mix(chunk_prefix ^ index as u64);
+        let base_y = bottom + (index * SECTION_DIM) as i32;
+        let edited = overlay & (1 << index) != 0;
+        let filter = filtered & (1 << index) != 0;
         for sample in 0..u64::from(speed) {
             let mut roll = Roll::new(mix(prefix ^ sample));
-            let local = [roll.below(16), roll.below(16), roll.below(16)];
-            let at = BlockPos {
-                x: chunk.pos.x * 16 + local[0] as i32,
-                y: base_y + local[1] as i32,
-                z: chunk.pos.z * 16 + local[2] as i32,
-            };
-            let mut id = section
-                .get(local[0] as u8, local[1] as u8, local[2] as u8)
-                .0;
-            if overlay {
-                id = world.block_at(at.x, at.y, at.z).unwrap_or(id);
+            let x = roll.below(16) as u8;
+            let y = roll.below(16) as u8;
+            let z = roll.below(16) as u8;
+            if filter && mask.bands[index] & (1 << (y * 4 + z / 4)) == 0 {
+                continue;
             }
+            let position = || BlockPos {
+                x: chunk.pos.x * 16 + i32::from(x),
+                y: base_y + i32::from(y),
+                z: chunk.pos.z * 16 + i32::from(z),
+            };
+            let id = if edited {
+                let at = position();
+                world.block_at(at.x, at.y, at.z).expect("resident sample")
+            } else {
+                section.get(x, y, z).0
+            };
             let kind = registry.farming.kind(id);
-            if kind.ticks() {
-                // Bottleneck: grass hits (most random-tick hits on native-100) ran
-                // `grass` serially on the tick thread, ~0.9 us each. Boundary: it
-                // reads only the world and the registry, all of which are already
-                // final for this pass (writes apply after sampling), and uses the
-                // same roll stream, so the outcome and the hit order are those of
-                // `tick_cell`. Effect: the grass tick leaves the tick thread.
-                // Removal: leave `settled` as `None` for every kind.
-                let settled = matches!(kind, Kind::Grass | Kind::Mycelium)
-                    .then(|| grass(world, registry, at, &mut Roll::new(roll.seed())));
-                hits.push(Hit {
+            if !kind.ticks() {
+                continue;
+            }
+            let at = position();
+            if matches!(kind, Kind::Grass | Kind::Mycelium) {
+                // Only the sampled cell can use the section fast path. Grass
+                // reads above and across seams through the full world overlay.
+                if let Some(outcome) = grass(world, registry, at, &mut roll) {
+                    hits.push(Hit::Settled(Change {
+                        at,
+                        was: id,
+                        outcome,
+                    }));
+                }
+            } else {
+                hits.push(Hit::Pending {
                     at,
                     id,
                     kind,
                     roll: roll.seed(),
-                    settled,
                 });
             }
         }
     }
-}
-
-/// Replays only cereal-crop random samples over a bounded debt interval.
-/// Intermediate stages stay local until the merge owner validates block_expect.
-/// Light, moisture and random-tick speed come from the current resident
-/// snapshot; this does not reconstruct historical weather or farmland drying.
-pub(crate) fn catch_up_crops(
-    state: &TickState,
-    pos: ChunkPos,
-    elapsed: u64,
-) -> Vec<(BlockPos, u32, u32)> {
-    let Some(chunk) = state.world.chunk(pos) else {
-        return Vec::new();
-    };
-    let speed =
-        crate::command_rules::integer(state, crate::command_rules::IntRule::RANDOM_TICK_SPEED)
-            .max(0) as u64;
-    let start = state.tick.wrapping_sub(state.world.simulation_debt(pos));
-    let mut images: FxHashMap<BlockPos, (u32, u32)> = FxHashMap::default();
-    for (index, section) in chunk.sections.iter().enumerate() {
-        let eligible = match section.palette() {
-            Some(palette) => palette
-                .iter()
-                .any(|id| state.registry.farming.kind(id.0) == Kind::Crop),
-            None => state.registry.farming.kind(section.get(0, 0, 0).0) == Kind::Crop,
-        };
-        if !eligible {
-            continue;
-        }
-        for offset in 0..elapsed {
-            for sample in 0..speed {
-                let mut roll = Roll::new(hash(&[
-                    state.world.seed() as u64,
-                    start.wrapping_add(offset),
-                    pos.x as u64,
-                    pos.z as u64,
-                    index as u64,
-                    sample,
-                ]));
-                let local = [roll.below(16), roll.below(16), roll.below(16)];
-                let at = BlockPos {
-                    x: pos.x * 16 + local[0] as i32,
-                    y: chunk.geometry().min_y() + (index * SECTION_DIM) as i32 + local[1] as i32,
-                    z: pos.z * 16 + local[2] as i32,
-                };
-                let Some(initial) = state.world.block_at(at.x, at.y, at.z) else {
-                    continue;
-                };
-                let current = images.get(&at).map_or(initial, |(_, next)| *next);
-                if state.registry.farming.kind(current) != Kind::Crop
-                    || state.world.light_at(at.x, at.y, at.z).is_none()
-                    || (-1..=1).any(|dx| {
-                        (-1..=1).any(|dz| {
-                            [at.y - 1, at.y]
-                                .into_iter()
-                                .any(|y| state.world.block_at(at.x + dx, y, at.z + dz).is_none())
-                        })
-                    })
-                {
-                    continue;
-                }
-                if let Some(Outcome::Set(cells)) = crop(state, at, current, &mut roll)
-                    && let Some((_, next)) = cells.into_iter().next()
-                {
-                    images.insert(at, (initial, next));
-                }
-            }
-        }
-    }
-    let mut images: Vec<_> = images
-        .into_iter()
-        .map(|(at, (initial, next))| (at, initial, next))
-        .collect();
-    images.sort_unstable_by_key(|(at, _, _)| (at.x, at.y, at.z));
-    images
 }
 
 /// One live birth staged by an egg hatch: mob type, position, health.
@@ -1077,7 +1223,7 @@ fn tick_cell(
 ) {
     let outcome = match kind {
         Kind::Crop => crop(state, at, id, roll),
-        Kind::Farmland => farmland(state, at, id),
+        Kind::Farmland => Some(Outcome::Irrigate),
         Kind::Grass | Kind::Mycelium => grass(&state.world, &state.registry, at, roll),
         Kind::Ice | Kind::Snow => {
             let light = state
@@ -1105,6 +1251,16 @@ fn tick_cell(
             }
         }
         Kind::Sapling => sapling(state, at, id, roll),
+        Kind::Lava => {
+            crate::fire::lava_tick(state, at, roll, |target| {
+                out.push(Change {
+                    at,
+                    was: id,
+                    outcome: Outcome::Lava(target),
+                });
+            });
+            return;
+        }
         Kind::Copper => {
             let gate = roll.below(u32::MAX);
             let scan = roll.below(u32::MAX);
@@ -1133,7 +1289,8 @@ fn tick_cell(
                     None
                 }
             } else if !can_stand(state, id, at) {
-                Some(Outcome::Pop)
+                // A random draw cannot pre-empt the vine's scheduled support check.
+                (!is_block(&state.registry.blocks, id, "twisting_vines")).then_some(Outcome::Pop)
             } else {
                 state
                     .registry
@@ -1194,8 +1351,14 @@ fn crop(state: &TickState, at: BlockPos, id: u32, roll: &mut Roll) -> Option<Out
     let (age, max) = age_of(blocks, id)?;
     let torchflower = is_block(blocks, id, "torchflower_crop");
     let pitcher = is_block(blocks, id, "pitcher_crop");
-    if state.raw_brightness(at.x, at.y, at.z) < 9
-        || (!torchflower && age >= max)
+    if (!torchflower && age >= max)
+        || state
+            .world
+            .hydro
+            .soil
+            .get(BlockPos { y: at.y - 1, ..at })
+            .is_none_or(|q| q < irrigation::STAGE)
+        || state.raw_brightness(at.x, at.y, at.z) < 9
         || roll.below((25.0 / growth_speed(state, at, id)) as u32 + 1) != 0
         || (is_block(blocks, id, "beetroots") && roll.below(3) != 0)
         || (torchflower && roll.below(3) == 0)
@@ -1215,13 +1378,24 @@ fn crop(state: &TickState, at: BlockPos, id: u32, roll: &mut Roll) -> Option<Out
     let mut writes = vec![(at, grown)];
     if pitcher && age + 1 >= 3 {
         let above = BlockPos { y: at.y + 1, ..at };
-        let previous = state.world.block_at(above.x, above.y, above.z)?;
-        if previous != state.registry.states.air && !is_block(blocks, previous, "pitcher_crop") {
+        if !pitcher_space(state, above) {
             return None;
         }
         writes.push((above, with_prop(blocks, grown, "half", "upper")?));
     }
     Some(Outcome::Set(writes))
+}
+
+fn pitcher_space(state: &TickState, above: BlockPos) -> bool {
+    let blocks = &state.registry.blocks;
+    state
+        .world
+        .block_at(above.x, above.y, above.z)
+        .is_some_and(|id| {
+            id == state.registry.states.air
+                || (is_block(blocks, id, "pitcher_crop")
+                    && prop(blocks, id, "half") == Some("upper"))
+        })
 }
 
 /// Vanilla `CropBlock.getGrowthSpeed`: farmland under and around the crop
@@ -1233,10 +1407,15 @@ fn growth_speed(state: &TickState, at: BlockPos, crop: u32) -> f32 {
         for dz in -1..=1 {
             let mut gain = match state.world.block_at(at.x + dx, at.y - 1, at.z + dz) {
                 Some(id) if farming.kind(id) == Kind::Farmland => {
-                    if id == farming.farmland[0] {
-                        1.0
-                    } else {
+                    let bed = BlockPos {
+                        x: at.x + dx,
+                        y: at.y - 1,
+                        z: at.z + dz,
+                    };
+                    if state.world.hydro.soil.get(bed).is_some() {
                         3.0
+                    } else {
+                        1.0
                     }
                 }
                 _ => 0.0,
@@ -1262,55 +1441,6 @@ fn growth_speed(state: &TickState, at: BlockPos, crop: u32) -> f32 {
     speed
 }
 
-/// Vanilla `FarmBlock.randomTick`: water within four blocks (same level or
-/// one above) soaks it to 7; otherwise it dries one step at a time, and
-/// bone-dry farmland without a crop turns to dirt.
-fn farmland(state: &TickState, at: BlockPos, id: u32) -> Option<Outcome> {
-    let states = &state.registry.states;
-    let farming = &state.registry.farming;
-    let above = state.world.block_at(at.x, at.y + 1, at.z)?;
-    if covered_farmland(state, at, id) {
-        return Some(Outcome::Set(vec![(at, states.dirt)]));
-    }
-    let wet = (-4..=4).any(|dx| {
-        (-4..=4).any(|dz| {
-            (0..=1).any(|dy| {
-                state
-                    .world
-                    .block_at(at.x + dx, at.y + dy, at.z + dz)
-                    .is_some_and(|near| {
-                        states.water_levels.contains(&near)
-                            || prop(&state.registry.blocks, near, "waterlogged") == Some("true")
-                            || is_block(&state.registry.blocks, near, "kelp")
-                            || is_block(&state.registry.blocks, near, "kelp_plant")
-                            || is_block(&state.registry.blocks, near, "seagrass")
-                            || is_block(&state.registry.blocks, near, "tall_seagrass")
-                    })
-            })
-        })
-    }) || crate::conduit::rain_exposed(
-        state,
-        [f64::from(at.x), f64::from(at.y), f64::from(at.z)],
-    );
-    let moisture = farming.farmland.iter().position(|state| *state == id)?;
-    let new = if wet {
-        (moisture < 7).then_some(farming.farmland[7])?
-    } else if moisture > 0 {
-        farming.farmland[moisture - 1]
-    } else if farming.kind(above) == Kind::Crop
-        || is_block(&state.registry.blocks, above, "melon_stem")
-        || is_block(&state.registry.blocks, above, "pumpkin_stem")
-        || is_block(&state.registry.blocks, above, "attached_melon_stem")
-        || is_block(&state.registry.blocks, above, "pitcher_crop")
-        || is_block(&state.registry.blocks, above, "attached_pumpkin_stem")
-    {
-        return None;
-    } else {
-        states.dirt
-    };
-    Some(Outcome::Set(vec![(at, new)]))
-}
-
 /// Cover checks are also used by the event-driven neighbor settlement.
 pub(crate) fn covered_farmland(state: &TickState, at: BlockPos, id: u32) -> bool {
     if state.registry.farming.kind(id) != Kind::Farmland {
@@ -1332,27 +1462,6 @@ pub(crate) fn covered_farmland(state: &TickState, at: BlockPos, id: u32) -> bool
         })
 }
 
-fn grass_survives(
-    world: &crate::world::ChunkWorld,
-    registry: &crate::registry::CoreRegistry,
-    at: BlockPos,
-) -> bool {
-    let Some(above) = world.block_at(at.x, at.y + 1, at.z) else {
-        return true;
-    };
-    if is_block(&registry.blocks, above, "snow")
-        && prop(&registry.blocks, above, "layers") == Some("1")
-    {
-        return true;
-    }
-    !registry.states.water_levels.contains(&above)
-        && prop(&registry.blocks, above, "waterlogged") != Some("true")
-        && registry
-            .light
-            .opacity(above)
-            .is_none_or(|opacity| opacity < 15)
-}
-
 /// Grass and mycelium share survival/light rules, preserving their own family.
 /// Reads only the world and the registry so the sampling pool can run it.
 fn grass(
@@ -1361,10 +1470,13 @@ fn grass(
     at: BlockPos,
     roll: &mut Roll,
 ) -> Option<Outcome> {
-    if !grass_survives(world, registry, at) {
+    if world
+        .block_at(at.x, at.y + 1, at.z)
+        .is_some_and(|above| soil::grass_cover(registry, above) == soil::GrassCover::Buried)
+    {
         return Some(Outcome::Set(vec![(at, registry.states.dirt)]));
     }
-    // Vanilla `getRawBrightness(pos, 0)`: sky and block light, no day darkening.
+    // The brightness threshold is for spreading, never for survival.
     if world
         .light_at(at.x, at.y + 1, at.z)
         .map_or(0, |(sky, block)| sky.max(block))
@@ -1381,16 +1493,10 @@ fn grass(
             z: at.z + roll.below(3) as i32 - 1,
         };
         if kind_in(world, registry, target.x, target.y, target.z) == Kind::Dirt
-            && grass_survives(world, registry, target)
+            && let Some(above) = world.block_at(target.x, target.y + 1, target.z)
+            && soil::grass_cover(registry, above) == soil::GrassCover::Open
         {
-            let above = world.block_at(target.x, target.y + 1, target.z)?;
-            let snowy = if is_block(&registry.blocks, above, "snow") {
-                "true"
-            } else {
-                "false"
-            };
-            let grown = with_prop(&registry.blocks, source, "snowy", snowy)?;
-            cells.push((target, grown));
+            cells.push((target, soil::snowy_state(registry, source, above)));
         }
     }
     (!cells.is_empty()).then_some(Outcome::Set(cells))

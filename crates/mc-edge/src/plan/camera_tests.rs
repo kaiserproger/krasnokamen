@@ -84,7 +84,7 @@ fn camera_never_binds_untracked_target_and_debt_survives_full_or_lost_queue() {
         cameras(&plan_viewer(&available, &mut viewer, 1, &cache)),
         [2]
     );
-    viewer.world_frame_unsent();
+    viewer.world_frame_unsent(0);
     let repair = plan_viewer(&available, &mut viewer, 1, &cache);
     assert_eq!(cameras(&repair), [1, 2]);
     let add = repair.iter().position(|p| p.id == AddEntity::ID).unwrap();

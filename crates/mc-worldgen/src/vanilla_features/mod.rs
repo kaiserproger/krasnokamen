@@ -64,7 +64,7 @@ pub(crate) use tree::{JavaHashSet, java_hash};
 
 use mc_data::Identifier;
 use mc_data::block_facts::{SturdyFace, has_full_sturdy_face};
-use mc_data::collision_shapes::{COLLISION_UNITS_PER_BLOCK, vanilla_collision_shapes};
+use mc_data::collision_shapes::vanilla_collision_shapes;
 use mc_data::vanilla_feature_closure::BlockStateSpec;
 use mc_world::{BlockPos, BlockRegistry, BlockStateId};
 use std::sync::Arc;
@@ -326,30 +326,8 @@ impl<'a> BlockSemantics<'a> {
     /// no block the closure reaches sets either.
     #[must_use]
     pub fn is_solid(&self, state: BlockStateId) -> bool {
-        let Some(shape) = self.collision_shape(state) else {
-            return false;
-        };
-        if shape.is_empty() {
-            return false;
-        }
-        let mut bounds = [i16::MAX, i16::MAX, i16::MAX, i16::MIN, i16::MIN, i16::MIN];
-        for collision_box in shape.iter() {
-            let [min_x, min_y, min_z, max_x, max_y, max_z] = collision_box.coordinates();
-            for (index, value) in [min_x, min_y, min_z].into_iter().enumerate() {
-                bounds[index] = bounds[index].min(value);
-            }
-            for (index, value) in [max_x, max_y, max_z].into_iter().enumerate() {
-                bounds[index + 3] = bounds[index + 3].max(value);
-            }
-        }
-        let units = f64::from(COLLISION_UNITS_PER_BLOCK);
-        let sizes = [
-            f64::from(bounds[3] - bounds[0]) / units,
-            f64::from(bounds[4] - bounds[1]) / units,
-            f64::from(bounds[5] - bounds[2]) / units,
-        ];
-        let average = (sizes[0] + sizes[1] + sizes[2]) / 3.0;
-        average >= 0.729_166_666_666_666_6 || sizes[1] >= 1.0
+        self.collision_shape(state)
+            .is_some_and(|shape| shape.meets_solid_bounds())
     }
 
     /// Vanilla `BlockState.is(Block)`.

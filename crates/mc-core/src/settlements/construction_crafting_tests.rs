@@ -117,6 +117,23 @@ fn missing_ingredient_refuses_atomically() {
 }
 
 #[test]
+fn stock_gaps_share_both_chests_without_spending_or_truncating_counts() {
+    let state = state();
+    let seed = item(&state, "minecraft:wheat_seeds");
+    let log = item(&state, "minecraft:oak_log");
+    let dirt = item(&state, "minecraft:dirt");
+    let images = [
+        image(vec![stock(seed, 1), stock(log, i32::MAX), stock(dirt, 1)]),
+        image(vec![stock(log, i32::MAX), stock(seed, 2), ItemStack::EMPTY]),
+    ];
+    let bill = [(seed, 12), (log, u32::MAX), (seed, 3), (dirt, 4), (seed, 5)];
+    assert_eq!(
+        missing_base(&state, &bill, &images),
+        [(seed, 9), (log, 1), (dirt, 3), (seed, 2)]
+    );
+}
+
+#[test]
 fn no_room_refuses() {
     let state = state();
     let stone = item(&state, "minecraft:stone");
@@ -513,6 +530,85 @@ fn impossible_raw_bill_is_rejected_before_recursive_boolean_proof() {
         &[(door, 3), (log, 1)],
         &chest(vec![stock(log, 3)])
     ));
+}
+
+#[test]
+fn preparation_log_unlocks_planks_once_and_unchanged_stock_reuses_the_proof() {
+    use crate::plugin_structures::settlement_builds as executor;
+    use crate::settlements::construction::tests::{attempt, fund, request_started};
+
+    let (mut state, id, builder, expected, _, _) = crate::settlements::forestry::tests::forest();
+    fund(&mut state, "storage", 1);
+    request_started(&mut state, id, "storage");
+    let project = &state.settlements.get(id).unwrap().projects[0];
+    assert_eq!(project.origin, expected.origin);
+    let handle = project.structure.clone();
+    let log = item(&state, "minecraft:birch_log");
+    let bill = [(item(&state, "minecraft:birch_planks"), 4)];
+    let trunk = crate::settlements::allocator::tests::block(&state, "minecraft:birch_log", &[]);
+    crate::plugin_structures::reset_ledger_stats();
+    let (at, before) = (0..64)
+        .find_map(|_| {
+            assert!(executor::clearing(&state, id, &handle));
+            let at @ [x, y, z] = executor::next_cell(&state, id, &handle).unwrap().unwrap();
+            let before = (state.world.block_at(x, y, z) == Some(trunk))
+                .then(|| executor::source_images(&state, id));
+            attempt(&mut state, id, builder);
+            before
+                .filter(|_| state.world.block_at(x, y, z) == Some(state.registry.states.air))
+                .map(|images| (at, images))
+        })
+        .expect("the builder never felled the first birch log");
+    let after = executor::source_images(&state, id);
+    let [old] = before.as_slice() else {
+        panic!("expected one founding chest")
+    };
+    let [new] = after.as_slice() else {
+        panic!("expected the same chest")
+    };
+    assert_eq!(old.endpoint, new.endpoint);
+    assert!(!old.slots.iter().any(|s| s.item_id == log && !s.is_empty()));
+    let mut changes = old.slots.iter().zip(&new.slots).filter(|(a, b)| a != b);
+    let (empty, credit) = changes.next().expect("missing log credit");
+    assert!(empty.is_empty());
+    assert_eq!(*credit, stock(log, 1));
+    assert!(changes.next().is_none(), "another slot changed on this cut");
+
+    // Both probes run against the same registry and post-cut world. Only
+    // the physical source image differs, not the recipe or the bill.
+    super::reset_scan_stats();
+    assert!(!can_fund(&state, &bill, &before));
+    let dry = super::scan_stats();
+    assert_eq!(
+        (
+            dry.unreachable_rejections,
+            dry.funding_calls,
+            dry.recipes_scanned
+        ),
+        (1, 0, 0),
+        "{dry:?}"
+    );
+    super::reset_scan_stats();
+    assert!(can_fund(&state, &bill, &after));
+    let fresh = super::scan_stats();
+    assert!(
+        fresh.funding_calls == 1 && fresh.recipes_scanned > 0,
+        "{fresh:?}"
+    );
+    let unchanged = executor::source_images(&state, id);
+    assert_eq!(unchanged[0].slots, new.slots, "funding consumed stock");
+    super::reset_scan_stats();
+    assert!(can_fund(&state, &bill, &unchanged));
+    let warm = super::scan_stats();
+    assert_eq!(
+        (warm.memo_hits, warm.funding_calls, warm.recipes_scanned),
+        (1, 0, 0),
+        "{warm:?}"
+    );
+    eprintln!(
+        "prep first_log={at:?} empty={dry:?} credited={fresh:?} unchanged={warm:?} {:?}",
+        crate::plugin_structures::ledger_stats()
+    );
 }
 
 #[test]

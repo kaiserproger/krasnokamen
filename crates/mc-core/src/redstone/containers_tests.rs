@@ -504,6 +504,139 @@ fn hopper_solid_lid_prevents_entity_suction() {
     assert!(state.merge_consumed_items.is_empty());
 }
 
+/// Vanilla 26.3 `HopperBlockEntity.suckInItems`: a full-collision block above
+/// a grid-aligned hopper blocks entity suction unless it is tagged
+/// `does_not_block_hoppers`, whose 26.3 contents are exactly `#beehives`
+/// (`beehive` + `bee_nest`). Stone (existing test above) still blocks.
+#[test]
+fn hopper_beehives_do_not_block_entity_suction() {
+    for hive in ["beehive", "bee_nest"] {
+        let mut state = state();
+        place(&mut state, HOPPER, "hopper", &[]);
+        let above = super::super::offset(HOPPER, (0, 1, 0)).unwrap();
+        place(&mut state, above, hive, &[("honey_level", "5")]);
+        // One room left in the bowl: slots 0..4 are full of non-stacking dirt
+        // and slot 4 holds 63 honeycomb, so of a 2-stack dropped at the hive
+        // centre exactly one honeycomb enters and one remains on the entity.
+        let dirt = item(&state, "dirt", 64);
+        for index in 0..4 {
+            set_slot(&mut state, HOPPER, index, dirt.clone());
+        }
+        let bowl = item(&state, "honeycomb", 63);
+        set_slot(&mut state, HOPPER, 4, bowl);
+        let dropped = item(&state, "honeycomb", 2);
+        let id = spawn_item_entity(&mut state, [3.5, f64::from(above.y) + 0.5, 3.5], dropped);
+        let slot = state.entities.slot_of(id).unwrap();
+        assert_eq!(total(&state), 321);
+        step(&mut state);
+        assert_eq!(
+            state.block_entities[&key(HOPPER)].slots[4],
+            item(&state, "honeycomb", 64),
+            "{hive} must not block suction"
+        );
+        assert_eq!(state.entities.row(slot).item.as_ref().unwrap().count, 1);
+        assert!(!state.merge_consumed_items.contains(&slot));
+        assert!(state.appearance_changed.contains(&id));
+        assert_eq!(total(&state), 321);
+    }
+}
+
+/// A dispenser above the hopper is a source container in vanilla: the hopper
+/// pulls one stack from its slots and never falls back to entity suction in
+/// the dispenser cell, even when the dispenser is empty.
+#[test]
+fn hopper_dispenser_above_pulls_container_without_entity_suction() {
+    // Empty dispenser first (its binding must not shadow the `state()`
+    // helper for the second scenario): container mode still wins, so no
+    // suction fallback into the dispenser cell.
+    let mut empty = state();
+    place(&mut empty, HOPPER, "hopper", &[]);
+    let above = super::super::offset(HOPPER, (0, 1, 0)).unwrap();
+    place(&mut empty, above, "dispenser", &[("facing", "down")]);
+    let dropped = item(&empty, "dirt", 2);
+    let id = spawn_item_entity(&mut empty, [3.5, f64::from(above.y) + 0.5, 3.5], dropped);
+    let slot = empty.entities.slot_of(id).unwrap();
+    step(&mut empty);
+    assert!(
+        empty.block_entities[&key(HOPPER)]
+            .slots
+            .iter()
+            .all(ItemStack::is_empty)
+    );
+    assert_eq!(empty.entities.row(slot).item.as_ref().unwrap().count, 2);
+    assert!(!empty.merge_consumed_items.contains(&slot));
+
+    // Loaded dispenser: exactly one item moves, both remainders stay put.
+    let mut loaded = state();
+    place(&mut loaded, HOPPER, "hopper", &[]);
+    let above = super::super::offset(HOPPER, (0, 1, 0)).unwrap();
+    place(&mut loaded, above, "dispenser", &[("facing", "down")]);
+    let stones = item(&loaded, "stone", 3);
+    set_slot(&mut loaded, above, 0, stones);
+    let dropped = item(&loaded, "dirt", 2);
+    let id = spawn_item_entity(&mut loaded, [3.5, f64::from(above.y) + 0.5, 3.5], dropped);
+    let slot = loaded.entities.slot_of(id).unwrap();
+    step(&mut loaded);
+    assert_eq!(
+        loaded.block_entities[&key(above)].slots[0],
+        item(&loaded, "stone", 2)
+    );
+    assert_eq!(
+        loaded.block_entities[&key(HOPPER)].slots[0],
+        item(&loaded, "stone", 1)
+    );
+    assert_eq!(loaded.entities.row(slot).item.as_ref().unwrap().count, 2);
+    assert!(!loaded.merge_consumed_items.contains(&slot));
+}
+
+/// Actual honeycomb collection: shears dispensed into a full beehive sitting
+/// on a hopper spawn honeycomb entities inside the hive cell; the hopper
+/// below must gather all three through the hive (8-tick cooldowns between).
+#[test]
+fn hive_harvest_honeycomb_is_collected_by_hopper_below_beehive() {
+    let mut state = state();
+    let hive = super::super::offset(HOPPER, (0, 1, 0)).unwrap();
+    let dispenser_pos = super::super::offset(hive, (1, 0, 0)).unwrap();
+    place(&mut state, HOPPER, "hopper", &[]);
+    place(&mut state, hive, "beehive", &[("honey_level", "5")]);
+    place(
+        &mut state,
+        dispenser_pos,
+        "dispenser",
+        &[("facing", "west")],
+    );
+    let shears = item(&state, "shears", 1);
+    set_slot(&mut state, dispenser_pos, 0, shears);
+    let mut spawned = Vec::new();
+    trigger(&mut state, dispenser_pos, &mut Vec::new(), &mut spawned);
+    assert_eq!(spawned.len(), 3);
+    let block = super::super::at(&state, hive).unwrap();
+    assert_eq!(super::super::prop(block, "honey_level"), Some("0"));
+    assert_eq!(
+        state.block_entities[&key(dispenser_pos)].slots[0].damage,
+        Some(1)
+    );
+    assert_eq!(total(&state), 4);
+    for _ in 0..40 {
+        step(&mut state);
+    }
+    let collected: i32 = state.block_entities[&key(HOPPER)]
+        .slots
+        .iter()
+        .map(|stack| stack.count)
+        .sum();
+    assert_eq!(
+        collected, 3,
+        "all harvested honeycomb must reach the hopper"
+    );
+    for entity in spawned {
+        let slot = state.entities.slot_of(entity).unwrap();
+        assert!(state.merge_consumed_items.contains(&slot));
+        assert_eq!(state.entities.row(slot).item.as_ref().unwrap().count, 0);
+    }
+    assert_eq!(total(&state), 4);
+}
+
 #[test]
 fn dropper_inserts_or_ejects_but_never_ejects_blocked_container_transfer() {
     let mut state = state();
@@ -754,6 +887,14 @@ fn automation_regression_special_buckets() {
         item(&nether, "bucket", 1)
     );
     assert_eq!(fish.len(), 1);
+    assert_eq!(
+        nether
+            .world
+            .hydro
+            .vapour
+            .get(nether.world.hydro.atmosphere.step + 1_200),
+        Some(48_000)
+    );
 }
 
 #[test]
@@ -1084,19 +1225,58 @@ fn chest_comparator_analog_uses_slot_fullness_and_component_stack_limit() {
 }
 
 #[test]
+fn dispenser_kelp_meal_closes_one_falling_layer_without_spending_on_air() {
+    use crate::fluids::{Fluid, hydro};
+    let mut state = state();
+    place(&mut state, HOPPER, "dispenser", &[("facing", "east")]);
+    let at = BlockPos {
+        x: HOPPER.x + 1,
+        ..HOPPER
+    };
+    let head = BlockPos { y: at.y + 1, ..at };
+    let floor = BlockPos { y: at.y - 1, ..at };
+    place(&mut state, floor, "stone", &[]);
+    place(&mut state, at, "kelp", &[("age", "0")]);
+    place(&mut state, head, "water", &[("level", "8")]);
+    let bone = item(&state, "bone_meal", 2);
+    set_slot(&mut state, HOPPER, 0, bone);
+    for _ in 0..2 {
+        trigger(&mut state, HOPPER, &mut Vec::new(), &mut Vec::new());
+        assert_eq!(state.block_entities[&key(HOPPER)].slots[0].count, 1);
+        assert_eq!(kind(&state, head), Some("kelp"));
+        assert_eq!(hydro::free(&state, head, Fluid::Water), None);
+        assert_eq!(state.world.hydro.cells.get(head).unwrap().q, 6_000);
+    }
+}
+
+#[test]
 fn dispenser_bone_meal_grows_crop_and_failed_optional_action_keeps_item() {
     let mut state = state();
     place(&mut state, HOPPER, "dispenser", &[("facing", "east")]);
     let target = super::super::offset(HOPPER, (1, 0, 0)).unwrap();
+    let below = super::super::offset(target, (0, -1, 0)).unwrap();
+    place(&mut state, below, "farmland", &[("moisture", "7")]);
     place(&mut state, target, "wheat", &[("age", "0")]);
     let bone = item(&state, "bone_meal", 2);
     set_slot(&mut state, HOPPER, 0, bone);
     let mut writes = Vec::new();
     let mut spawned = Vec::new();
     trigger(&mut state, HOPPER, &mut writes, &mut spawned);
+    assert_eq!(state.block_entities[&key(HOPPER)].slots[0].count, 2);
+    assert!(writes.is_empty() && spawned.is_empty());
+    assert!(state.world.hydro.vapour.rows.is_empty());
+    state.world.hydro.soil.put(below, Some(576));
+    trigger(&mut state, HOPPER, &mut writes, &mut spawned);
     assert_eq!(state.block_entities[&key(HOPPER)].slots[0].count, 1);
     assert!(!writes.is_empty());
     assert!(spawned.is_empty());
+    let grown = state.world.block_at(target.x, target.y, target.z).unwrap();
+    let (age, _) = crate::farming::age_of(&state.registry.blocks, grown).unwrap();
+    assert!(age > 0);
+    assert_eq!(
+        state.world.hydro.soil.get(below),
+        Some(576 - age as u16 * 40)
+    );
     place(&mut state, target, "wheat", &[("age", "7")]);
     trigger(&mut state, HOPPER, &mut writes, &mut spawned);
     assert_eq!(state.block_entities[&key(HOPPER)].slots[0].count, 1);
@@ -1284,6 +1464,93 @@ fn hopper_furnace_insertion_uses_top_input_and_side_fuel_slots() {
     assert_eq!(state.block_entities[&key(furnace)].slots[0].count, 1);
     assert!(state.block_entities[&key(furnace)].slots[2].is_empty());
     assert_eq!(total(&state), 4);
+}
+
+/// Vanilla 26.3 `AbstractFurnaceBlockEntity.canPlaceItem(1, bucket)` holds
+/// only while fuel slot 1 does not already contain a bucket: a side hopper
+/// moves exactly one bucket into an empty fuel slot, then refuses and the
+/// next bucket stays in the sender. Through the top face a bucket goes to
+/// input slot 0, never to fuel.
+#[test]
+fn hopper_furnace_side_bucket_refused_when_fuel_slot_already_bucket() {
+    let mut state = state();
+    let furnace = super::super::offset(HOPPER, (1, 0, 0)).unwrap();
+    place(&mut state, HOPPER, "hopper", &[("facing", "east")]);
+    place(&mut state, furnace, "furnace", &[]);
+    let buckets = item(&state, "bucket", 2);
+    set_slot(&mut state, HOPPER, 0, buckets);
+    step(&mut state);
+    assert_eq!(state.block_entities[&key(furnace)].slots[1].count, 1);
+    assert_eq!(state.block_entities[&key(HOPPER)].slots[0].count, 1);
+
+    let mut state = state_with_dir(None, true);
+    place(&mut state, HOPPER, "hopper", &[("facing", "east")]);
+    place(&mut state, furnace, "furnace", &[]);
+    let held = item(&state, "bucket", 1);
+    set_slot(&mut state, furnace, 1, held);
+    let buckets = item(&state, "bucket", 2);
+    set_slot(&mut state, HOPPER, 0, buckets);
+    step(&mut state);
+    assert_eq!(state.block_entities[&key(furnace)].slots[1].count, 1);
+    assert_eq!(state.block_entities[&key(HOPPER)].slots[0].count, 2);
+    assert_eq!(total(&state), 3);
+
+    let mut state = state_with_dir(None, true);
+    let top = super::super::offset(furnace, (0, 1, 0)).unwrap();
+    place(&mut state, furnace, "furnace", &[]);
+    place(&mut state, top, "hopper", &[("facing", "down")]);
+    let buckets = item(&state, "bucket", 2);
+    set_slot(&mut state, top, 0, buckets);
+    step(&mut state);
+    assert_eq!(state.block_entities[&key(furnace)].slots[0].count, 1);
+    assert!(state.block_entities[&key(furnace)].slots[1].is_empty());
+    assert_eq!(state.block_entities[&key(top)].slots[0].count, 1);
+}
+
+/// Vanilla 26.3 furnace `SLOTS_FOR_DOWN` is `[2, 1]` and placement through a
+/// face defers to `canPlaceItem`, so a dropper below pointing up inserts fuel
+/// (and a bucket, subject to the fuel-slot bucket rule) into slot 1, while
+/// slot 2 and non-fuel items never enter through the bottom face.
+#[test]
+fn dropper_below_furnace_inserts_fuel_through_bottom_face_only() {
+    let furnace = super::super::offset(HOPPER, (1, 0, 0)).unwrap();
+    let below = super::super::offset(furnace, (0, -1, 0)).unwrap();
+
+    let mut state = state();
+    place(&mut state, furnace, "furnace", &[]);
+    place(&mut state, below, "dropper", &[("facing", "up")]);
+    let coal = item(&state, "coal", 2);
+    set_slot(&mut state, below, 0, coal);
+    trigger(&mut state, below, &mut Vec::new(), &mut Vec::new());
+    assert_eq!(state.block_entities[&key(furnace)].slots[1].count, 1);
+    assert!(state.block_entities[&key(furnace)].slots[0].is_empty());
+    assert!(state.block_entities[&key(furnace)].slots[2].is_empty());
+    assert_eq!(state.block_entities[&key(below)].slots[0].count, 1);
+
+    let mut state = state_with_dir(None, true);
+    place(&mut state, furnace, "furnace", &[]);
+    place(&mut state, below, "dropper", &[("facing", "up")]);
+    let held = item(&state, "bucket", 1);
+    set_slot(&mut state, furnace, 1, held);
+    let buckets = item(&state, "bucket", 2);
+    set_slot(&mut state, below, 0, buckets);
+    trigger(&mut state, below, &mut Vec::new(), &mut Vec::new());
+    assert_eq!(state.block_entities[&key(furnace)].slots[1].count, 1);
+    assert_eq!(state.block_entities[&key(below)].slots[0].count, 2);
+
+    let mut state = state_with_dir(None, true);
+    place(&mut state, furnace, "furnace", &[]);
+    place(&mut state, below, "dropper", &[("facing", "up")]);
+    let stone = item(&state, "stone", 2);
+    set_slot(&mut state, below, 0, stone);
+    trigger(&mut state, below, &mut Vec::new(), &mut Vec::new());
+    assert!(
+        state.block_entities[&key(furnace)]
+            .slots
+            .iter()
+            .all(ItemStack::is_empty)
+    );
+    assert_eq!(state.block_entities[&key(below)].slots[0].count, 2);
 }
 
 #[test]
@@ -1502,6 +1769,82 @@ fn hopper_brewing_sides_keep_ingredient_fuel_and_bottle_custody_separate() {
     assert_eq!(total(&state), 5);
 }
 
+/// Vanilla 26.3 `BrewingStandBlockEntity` sided slots: up `[3]`, down
+/// `[0, 1, 2, 3]`, sides `[0, 1, 2, 4]`, each still gated by `canPlaceItem`.
+/// Hence a glass bottle enters only through side/bottom bottle slots (top
+/// refuses and the bottle stays in the sender), blaze powder is fuel only
+/// from the side but an ingredient (slot 3) from top/bottom, and a brewing
+/// ingredient enters slot 3 from top/bottom but never from the side. The
+/// bottom face is exercised with an upward dropper, the only sender that
+/// can insert upward; each accepted case moves exactly one item.
+#[test]
+fn brewing_faces_bottle_powder_ingredient_follow_vanilla_sided_slots() {
+    #[derive(Clone, Copy)]
+    enum Sender {
+        Top,
+        Side,
+        Bottom,
+    }
+    let cases: [(&str, Sender, Option<usize>); 9] = [
+        ("glass_bottle", Sender::Top, None),
+        ("glass_bottle", Sender::Side, Some(0)),
+        ("glass_bottle", Sender::Bottom, Some(0)),
+        ("nether_wart", Sender::Side, None),
+        ("nether_wart", Sender::Top, Some(3)),
+        ("nether_wart", Sender::Bottom, Some(3)),
+        ("blaze_powder", Sender::Side, Some(4)),
+        ("blaze_powder", Sender::Top, Some(3)),
+        ("blaze_powder", Sender::Bottom, Some(3)),
+    ];
+    for (name, sender, expected) in cases {
+        let mut state = state_with_dir(None, true);
+        let stand = super::super::offset(HOPPER, (1, 0, 0)).unwrap();
+        let top = super::super::offset(stand, (0, 1, 0)).unwrap();
+        let below = super::super::offset(stand, (0, -1, 0)).unwrap();
+        place(&mut state, stand, "brewing_stand", &[]);
+        let stack = item(&state, name, 2);
+        let sender_pos = match sender {
+            Sender::Top => {
+                place(&mut state, top, "hopper", &[("facing", "down")]);
+                set_slot(&mut state, top, 0, stack);
+                top
+            }
+            Sender::Side => {
+                place(&mut state, HOPPER, "hopper", &[("facing", "east")]);
+                set_slot(&mut state, HOPPER, 0, stack);
+                HOPPER
+            }
+            Sender::Bottom => {
+                place(&mut state, below, "dropper", &[("facing", "up")]);
+                set_slot(&mut state, below, 0, stack);
+                below
+            }
+        };
+        match sender {
+            Sender::Bottom => trigger(&mut state, below, &mut Vec::new(), &mut Vec::new()),
+            _ => step(&mut state),
+        }
+        let wanted_id = item_id(&state, name).unwrap();
+        for (index, slot) in state.block_entities[&key(stand)].slots.iter().enumerate() {
+            if Some(index) == expected {
+                assert_eq!(slot.item_id, wanted_id, "{name} slot {index}");
+                assert_eq!(slot.count, 1, "{name} slot {index}");
+            } else {
+                assert!(
+                    slot.is_empty(),
+                    "{name} through {expected:?}-slot face: stand slot {index} must stay empty, got {slot:?}"
+                );
+            }
+        }
+        assert_eq!(
+            state.block_entities[&key(sender_pos)].slots[0].count,
+            if expected.is_some() { 1 } else { 2 },
+            "{name} expected stand slot {expected:?}"
+        );
+        assert_eq!(total(&state), 2, "{name} expected stand slot {expected:?}");
+    }
+}
+
 #[test]
 fn dispenser_flint_primes_tnt_without_duplicate_spawn_or_direct_air_publication() {
     let mut state = state();
@@ -1535,6 +1878,7 @@ fn s9_dispenser_bone_meal_grows_torchflower() {
     place(&mut state, HOPPER, "dispenser", &[("facing", "east")]);
     place(&mut state, below, "farmland", &[("moisture", "7")]);
     place(&mut state, target, "torchflower_crop", &[("age", "0")]);
+    state.world.hydro.soil.put(below, Some(576));
     let bone = item(&state, "bone_meal", 2);
     set_slot(&mut state, HOPPER, 0, bone);
     trigger(&mut state, HOPPER, &mut Vec::new(), &mut Vec::new());
@@ -1554,6 +1898,7 @@ fn dispenser_bone_meal_applies_complete_multicell_tree_plan_once() {
     place(&mut state, HOPPER, "dispenser", &[("facing", "east")]);
     place(&mut state, below, "dirt", &[]);
     place(&mut state, target, "oak_sapling", &[("stage", "1")]);
+    state.world.hydro.soil.put(below, Some(576));
     let expected = (0..128)
         .find_map(|tick| {
             state.tick = tick;
@@ -2024,7 +2369,7 @@ fn dispenser_water_evaporates_in_nether_but_lava_roundtrips() {
 }
 
 #[test]
-fn dispenser_bucket_can_empty_into_an_existing_source() {
+fn dispenser_bucket_can_empty_into_an_existing_source_only_with_real_capacity() {
     for fluid in ["water", "lava"] {
         let mut state = state();
         let target = super::super::offset(HOPPER, (1, 0, 0)).unwrap();
@@ -2036,11 +2381,178 @@ fn dispenser_bucket_can_empty_into_an_existing_source() {
         trigger(&mut state, HOPPER, &mut Vec::new(), &mut spawned);
         assert_eq!(kind(&state, target), Some(fluid));
         assert_eq!(
+            kind(
+                &state,
+                BlockPos {
+                    x: target.x + 1,
+                    ..target
+                }
+            ),
+            Some(fluid)
+        );
+        assert_eq!(
             state.block_entities[&key(HOPPER)].slots[0],
             item(&state, "bucket", 1)
         );
         assert!(spawned.is_empty());
     }
+}
+
+#[test]
+fn dispenser_bucket_refuses_if_capacity_is_one_short_and_admits_the_last_quantum() {
+    use crate::fluids::{Fluid, hydro};
+    let mut state = state();
+    place(&mut state, HOPPER, "dispenser", &[("facing", "east")]);
+    let first = BlockPos {
+        x: HOPPER.x + 1,
+        ..HOPPER
+    };
+    let second = BlockPos {
+        x: first.x + 1,
+        ..first
+    };
+    for at in [first, second] {
+        for step in [(0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
+            place(
+                &mut state,
+                super::super::offset(at, step).unwrap(),
+                "stone",
+                &[],
+            );
+        }
+    }
+    place(
+        &mut state,
+        BlockPos {
+            x: second.x + 1,
+            ..second
+        },
+        "stone",
+        &[],
+    );
+    let full = item(&state, "cod_bucket", 1);
+    set_slot(&mut state, HOPPER, 0, full.clone());
+    let mut writes = Vec::new();
+    let mut spawned = Vec::new();
+    hydro::write(&mut state, first, Fluid::Water, 24_000, &mut Vec::new());
+    hydro::write(&mut state, second, Fluid::Water, 24_001, &mut Vec::new());
+    trigger(&mut state, HOPPER, &mut writes, &mut spawned);
+    assert!(writes.is_empty() && spawned.is_empty());
+    assert_eq!(state.block_entities[&key(HOPPER)].slots[0], full);
+    assert_eq!(hydro::free(&state, first, Fluid::Water), Some(24_000));
+    assert_eq!(hydro::free(&state, second, Fluid::Water), Some(24_001));
+    hydro::write(&mut state, second, Fluid::Water, 24_000, &mut Vec::new());
+    trigger(&mut state, HOPPER, &mut writes, &mut spawned);
+    assert_eq!(spawned.len(), 1);
+    assert_eq!(writes.len(), 2);
+    assert_eq!(
+        state.block_entities[&key(HOPPER)].slots[0],
+        item(&state, "bucket", 1)
+    );
+    for at in [first, second] {
+        assert_eq!(hydro::free(&state, at, Fluid::Water), Some(48_000));
+    }
+}
+
+#[test]
+fn dispenser_bucket_never_draws_or_ejects_across_an_inactive_seam() {
+    let mut state = state();
+    let source = BlockPos { x: 15, ..HOPPER };
+    let target = BlockPos { x: 16, ..HOPPER };
+    place(&mut state, source, "dispenser", &[("facing", "east")]);
+    let before = state.world.has_chunk(1, 0);
+    assert!(!state.world.is_block_active(1, 0));
+    for name in [
+        "water_bucket",
+        "bucket",
+        "glass_bottle",
+        "tadpole_bucket",
+        "lava_bucket",
+    ] {
+        let held = item(&state, name, 1);
+        set_slot(&mut state, source, 0, held.clone());
+        let mut writes = Vec::new();
+        let mut spawned = Vec::new();
+        trigger(&mut state, source, &mut writes, &mut spawned);
+        assert_eq!(state.world.has_chunk(target.x.div_euclid(16), 0), before);
+        assert_eq!(state.block_entities[&key(source)].slots[0], held);
+        assert!(writes.is_empty() && spawned.is_empty());
+    }
+}
+
+#[test]
+fn dispenser_bucket_bottle_pays_two_cells_and_returns_a_real_water_potion() {
+    use crate::fluids::{Fluid, hydro};
+    let mut state = state();
+    place(&mut state, HOPPER, "dispenser", &[("facing", "east")]);
+    let first = BlockPos {
+        x: HOPPER.x + 1,
+        ..HOPPER
+    };
+    let second = BlockPos {
+        x: first.x + 1,
+        ..first
+    };
+    for pos in [first, second] {
+        hydro::write(&mut state, pos, Fluid::Water, 10_000, &mut Vec::new());
+    }
+    let bottles = item(&state, "glass_bottle", 2);
+    set_slot(&mut state, HOPPER, 0, bottles);
+    let mut writes = Vec::new();
+    let mut spawned = Vec::new();
+    trigger(&mut state, HOPPER, &mut writes, &mut spawned);
+    assert_eq!(hydro::free(&state, first, Fluid::Water), Some(0));
+    assert_eq!(hydro::free(&state, second, Fluid::Water), Some(4_000));
+    let slots = &state.block_entities[&key(HOPPER)].slots;
+    assert_eq!(slots[0], item(&state, "glass_bottle", 1));
+    assert!(crate::bottles::water(&state, &slots[1]));
+    assert_eq!(slots[1].count, 1);
+    assert!(spawned.is_empty());
+    assert_eq!(writes.len(), 2);
+}
+
+#[test]
+fn dispenser_bucket_overflow_ejects_one_paid_potion_and_cauldron_refuses_top_up() {
+    let mut state = state();
+    place(&mut state, HOPPER, "dispenser", &[("facing", "east")]);
+    let target = BlockPos {
+        x: HOPPER.x + 1,
+        ..HOPPER
+    };
+    place(&mut state, target, "water_cauldron", &[("level", "2")]);
+    let full = item(&state, "water_bucket", 1);
+    set_slot(&mut state, HOPPER, 0, full.clone());
+    let mut writes = Vec::new();
+    let mut spawned = Vec::new();
+    trigger(&mut state, HOPPER, &mut writes, &mut spawned);
+    assert!(writes.is_empty() && spawned.is_empty());
+    assert_eq!(state.block_entities[&key(HOPPER)].slots[0], full);
+    let glass = item(&state, "glass_bottle", 2);
+    state
+        .block_entities
+        .get_mut(&key(HOPPER))
+        .unwrap()
+        .slots
+        .fill(glass);
+    trigger(&mut state, HOPPER, &mut writes, &mut spawned);
+    assert_eq!(writes.len(), 1);
+    assert_eq!(
+        super::super::prop(super::super::at(&state, target).unwrap(), "level"),
+        Some("1")
+    );
+    assert_eq!(
+        state.block_entities[&key(HOPPER)]
+            .slots
+            .iter()
+            .map(|s| s.count)
+            .sum::<i32>(),
+        17
+    );
+    assert_eq!(spawned.len(), 1);
+    let slot = state.entities.slot_of(spawned[0]).unwrap();
+    let drop = state.entities.row(slot).item.as_ref().unwrap().full_stack();
+    assert!(crate::bottles::water(&state, &drop));
+    assert_eq!(drop.count, 1);
 }
 
 #[test]

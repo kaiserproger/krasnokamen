@@ -9,15 +9,19 @@
 //! are simply discarded on arrival instead of being cancelled in place.
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::Arc;
 use std::sync::mpsc;
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
 use mc_world::native::{NativeError, NativeStore};
+use mc_world::structure_starts::NativeStart;
 use mc_world::{BlockRegistry, Chunk, ChunkGenerator, ChunkPos};
+use tokio::sync::oneshot;
 
 mod population;
 mod structure;
+#[cfg(test)]
+mod survey_tests;
 pub use population::Population;
 pub use structure::StructureCatalog;
 
@@ -45,6 +49,7 @@ impl std::error::Error for ChunkLoadError {}
 pub struct ChunkSource {
     pub native: Option<Arc<NativeStore>>,
     pub dimension: u32,
+    pub has_skylight: bool,
     pub generator: Arc<dyn ChunkGenerator>,
     pub blocks: Arc<BlockRegistry>,
     pub items: Arc<mc_data::items::ItemRegistry>,
@@ -58,8 +63,8 @@ pub struct ChunkSource {
 impl ChunkSource {
     /// Generate only when the native store reports no coverage. Failed reads
     /// remain failed, including imported all-air and malformed stored chunks.
-    pub fn load_or_generate(&self, pos: ChunkPos) -> Result<Produced, ChunkLoadError> {
-        let (mut chunk, generated) = match self.load_native(pos)? {
+    pub fn load_unlit(&self, pos: ChunkPos) -> Result<Produced, ChunkLoadError> {
+        let (chunk, generated) = match self.load_native(pos)? {
             Some(chunk) => (chunk, false),
             None => (self.generate(pos), true),
         };
@@ -69,12 +74,45 @@ impl ChunkSource {
                 NativeError::Invalid("loaded/generated chunk position or geometry mismatch"),
             ));
         }
+        Ok((chunk, generated))
+    }
+
+    /// Prepare a validated column for admission or terrain publication.
+    pub fn load_or_generate(&self, pos: ChunkPos) -> Result<Produced, ChunkLoadError> {
+        let (mut chunk, generated) = self.load_unlit(pos)?;
+        // A complete pre-upgrade image may still contain daylight in the Nether.
+        // Correct the effective copy here: terrain sampling and deferred saves
+        // never go through resident light admission. Keep the original base.
+        if !chunk.has_skylight && !generated {
+            // A missing sky layer must not trigger an isolated rebake of a
+            // complete block channel: light from adjacent chunks would be lost.
+            // Unlike in-world layers, absent boundary arrays are already final.
+            for section in &mut chunk.section_lights {
+                if !section
+                    .sky
+                    .as_ref()
+                    .is_some_and(mc_world::LightSection::is_zero)
+                {
+                    section.sky = Some(mc_world::LightSection::uniform(0));
+                    chunk.dirty = true;
+                }
+            }
+            for section in &mut chunk.boundary_section_lights {
+                if let Some(sky) = &mut section.sky
+                    && !sky.is_zero()
+                {
+                    *sky = mc_world::LightSection::uniform(0);
+                    chunk.dirty = true;
+                }
+            }
+        }
         mc_light::bake_missing(&mut chunk, &self.light);
         Ok((chunk, generated))
     }
 
     fn generate(&self, pos: ChunkPos) -> Chunk {
         let mut chunk = self.generator.generate(pos);
+        chunk.has_skylight = self.has_skylight;
         if let Some(population) = &self.population {
             population.populate(&mut chunk);
         }
@@ -93,11 +131,12 @@ impl ChunkSource {
                 &self.items,
                 &self.chest_loot,
             )
-            .and_then(|chunk| {
-                if let Some(chunk) = &chunk
-                    && let Some(catalog) = &self.structure_catalog
-                {
-                    catalog.observe(chunk).map_err(NativeError::Source)?;
+            .and_then(|mut chunk| {
+                if let Some(chunk) = &mut chunk {
+                    chunk.has_skylight = self.has_skylight;
+                    if let Some(catalog) = &self.structure_catalog {
+                        catalog.observe(chunk).map_err(NativeError::Source)?;
+                    }
                 }
                 Ok(chunk)
             })
@@ -120,6 +159,10 @@ impl ChunkSource {
                 || Ok(Some(self.generate(pos))),
             )
             .and_then(|base| base.ok_or(NativeError::Invalid("missing checkpoint baseline")))
+            .map(|mut base| {
+                base.has_skylight = self.has_skylight;
+                base
+            })
             .map_err(|error| self.load_error(pos, error))
     }
 
@@ -152,16 +195,81 @@ pub(crate) type Loaded = (
     std::thread::Result<Result<Produced, ChunkLoadError>>,
 );
 
+/// Overlapping requests share each metadata read, but each ticket waits for
+/// its own dependencies on a worker. Cancelling the first ticket cannot
+/// strand a second ticket or publish an unadmitted chunk to the simulation.
+pub struct StartProbe {
+    pos: ChunkPos,
+    name: &'static str,
+    result: OnceLock<Result<NativeStart, String>>,
+}
+
+impl StartProbe {
+    #[must_use]
+    pub fn new(pos: ChunkPos, name: &'static str) -> Self {
+        Self {
+            pos,
+            name,
+            result: OnceLock::new(),
+        }
+    }
+
+    /// None until a worker has actually completed this shared read.
+    pub fn result(&self) -> Option<Result<NativeStart, &str>> {
+        self.result
+            .get()
+            .map(|read| read.as_ref().copied().map_err(String::as_str))
+    }
+}
+
+struct Job {
+    pos: ChunkPos,
+    ticket: u64,
+    starts: Vec<Arc<StartProbe>>,
+    survey: Option<oneshot::Sender<std::thread::Result<()>>>,
+}
+
+impl Job {
+    fn read_starts(&self, source: &ChunkSource) {
+        let mut reader = None;
+        for start in &self.starts {
+            start.result.get_or_init(|| {
+                let store = source.native.as_ref().ok_or("no native store")?;
+                let snapshot = reader.get_or_insert_with(|| store.checkpoint_reader());
+                snapshot
+                    .as_ref()
+                    .map_err(ToString::to_string)?
+                    .native_structure_bounds_at(source.dimension, start.pos, start.name)
+                    .map_err(|error| error.to_string())
+            });
+        }
+    }
+
+    fn run(self, source: &ChunkSource) -> Result<Produced, ChunkLoadError> {
+        let produced = source.load_or_generate(self.pos)?;
+        self.read_starts(source);
+        Ok(produced)
+    }
+}
+
+struct Survey {
+    pos: ChunkPos,
+    ticket: u64,
+    done: oneshot::Receiver<std::thread::Result<()>>,
+}
+
 /// Fixed pool of chunk workers with one producer of jobs and one consumer of
 /// results, used by both the live world and offline pregeneration.
 pub struct ChunkLoader {
     /// Per-worker bounded job queues: the bound, not bookkeeping, keeps at
     /// most [`JOBS_PER_WORKER`] requests queued at a worker.
-    jobs: Vec<mpsc::SyncSender<(ChunkPos, u64)>>,
+    jobs: Vec<mpsc::SyncSender<Job>>,
     next_worker: usize,
     done: tokio::sync::mpsc::UnboundedReceiver<Loaded>,
     pending: usize,
     workers: Vec<JoinHandle<()>>,
+    native: bool,
+    survey: Option<Survey>,
 }
 
 impl ChunkLoader {
@@ -170,16 +278,22 @@ impl ChunkLoader {
         let mut jobs = Vec::new();
         let mut handles = Vec::new();
         for index in 0..workers.max(1) {
-            let (job_tx, job_rx) = mpsc::sync_channel::<(ChunkPos, u64)>(JOBS_PER_WORKER);
+            let (job_tx, job_rx) = mpsc::sync_channel::<Job>(JOBS_PER_WORKER);
             let source = Arc::clone(&source);
             let done_tx = done_tx.clone();
             handles.push(
                 std::thread::Builder::new()
                     .name(format!("chunk-load-{index}"))
                     .spawn(move || {
-                        for (pos, ticket) in job_rx {
-                            let chunk =
-                                catch_unwind(AssertUnwindSafe(|| source.load_or_generate(pos)));
+                        for mut job in job_rx {
+                            if let Some(done) = job.survey.take() {
+                                let _ = done.send(catch_unwind(AssertUnwindSafe(|| {
+                                    job.read_starts(&source)
+                                })));
+                                continue;
+                            }
+                            let (pos, ticket) = (job.pos, job.ticket);
+                            let chunk = catch_unwind(AssertUnwindSafe(|| job.run(&source)));
                             if done_tx.send((pos, ticket, chunk)).is_err() {
                                 return;
                             }
@@ -195,22 +309,120 @@ impl ChunkLoader {
             done,
             pending: 0,
             workers: handles,
+            native: source.native.is_some(),
+            survey: None,
         }
     }
 
     /// Hand one request to the first worker with queue room, starting after
     /// the last one used. Never blocks; `false` when every queue is full.
     pub fn try_submit(&mut self, pos: ChunkPos, ticket: u64, ready: usize) -> bool {
-        if self.pending + ready >= READY_LOADS_MAX {
+        self.try_submit_with_starts(pos, ticket, ready, Vec::new())
+    }
+
+    /// Read optional neighbouring native start metadata under the same job
+    /// and queue bounds, never generating a missing neighbour.
+    pub fn try_submit_with_starts(
+        &mut self,
+        pos: ChunkPos,
+        ticket: u64,
+        ready: usize,
+        starts: Vec<Arc<StartProbe>>,
+    ) -> bool {
+        if !self.post(
+            Job {
+                pos,
+                ticket,
+                starts,
+                survey: None,
+            },
+            ready,
+        ) {
+            return false;
+        }
+        self.pending += 1;
+        true
+    }
+
+    /// A synchronous checkpoint admission already has the chunk. Reuse the
+    /// same bounded queues to fetch only the missing neighbourhood, never a
+    /// second block image. At most one such job can be outstanding per pool.
+    pub fn try_survey(
+        &mut self,
+        pos: ChunkPos,
+        ticket: u64,
+        ready: usize,
+        starts: Vec<Arc<StartProbe>>,
+    ) -> bool {
+        if !self.native || self.survey.is_some() {
+            return false;
+        }
+        let (tx, done) = oneshot::channel();
+        if !self.post(
+            Job {
+                pos,
+                ticket,
+                starts,
+                survey: Some(tx),
+            },
+            ready,
+        ) {
+            return false;
+        }
+        self.survey = Some(Survey { pos, ticket, done });
+        true
+    }
+
+    pub fn surveying(&self) -> bool {
+        self.survey.is_some()
+    }
+
+    /// `blocking` is reserved for the offline/initial-load barrier. Returning
+    /// the ticket signals completion, not success: the caller resolves each
+    /// shared StartProbe and quarantines missing as well as failed reads.
+    pub fn join_survey(&mut self, blocking: bool) -> Option<(ChunkPos, u64)> {
+        let survey = self.survey.as_mut()?;
+        let (pos, ticket) = (survey.pos, survey.ticket);
+        let result = if blocking {
+            self.survey.take()?.done.blocking_recv().ok()
+        } else {
+            let result = match survey.done.try_recv() {
+                Ok(result) => Some(result),
+                Err(oneshot::error::TryRecvError::Empty) => return None,
+                Err(oneshot::error::TryRecvError::Closed) => None,
+            };
+            self.survey = None;
+            result
+        };
+        match result {
+            Some(Ok(())) => {}
+            Some(Err(panic)) => resume_unwind(panic),
+            None => tracing::error!(
+                ?pos,
+                ticket,
+                "chunk start survey worker closed without a result"
+            ),
+        }
+        Some((pos, ticket))
+    }
+
+    fn post(&mut self, mut job: Job, ready: usize) -> bool {
+        if (!self.native && !job.starts.is_empty())
+            || self.pending + ready + usize::from(self.surveying()) >= READY_LOADS_MAX
+        {
             return false;
         }
         let workers = self.jobs.len();
         for offset in 0..workers {
             let worker = (self.next_worker + offset) % workers;
-            if self.jobs[worker].try_send((pos, ticket)).is_ok() {
-                self.next_worker = worker + 1;
-                self.pending += 1;
-                return true;
+            match self.jobs[worker].try_send(job) {
+                Ok(()) => {
+                    self.next_worker = worker + 1;
+                    return true;
+                }
+                Err(
+                    mpsc::TrySendError::Full(rejected) | mpsc::TrySendError::Disconnected(rejected),
+                ) => job = rejected,
             }
         }
         false

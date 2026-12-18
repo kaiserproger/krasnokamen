@@ -12,8 +12,11 @@ use crate::boundary::{BlockPos, ChangeSet, ChunkPos};
 use crate::entities::EntitySlot;
 use crate::registry::CoreRegistry;
 use crate::tick::TickState;
+use crate::tick::navigation::{
+    self, Goal, RouteCtx, RouteScratch, at, centre, clear_body, distance,
+};
 use crate::tick_budget::{Consumer, Kind};
-use crate::villager::VillagerState;
+use crate::villager::{RouteOwner, VillagerState};
 use mc_domain::EntityId;
 use mc_villager::VillagerProfession as Profession;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -23,11 +26,6 @@ use std::collections::{BTreeSet, BinaryHeap, VecDeque};
 // `distance` returns squared blocks. Keep workstation use/profession reach
 // wider than the pathfinder's adjacent-cell endpoint (including cell offsets).
 pub(crate) const JOB_SITE_REACH_SQUARED: f64 = 3.0 * 3.0;
-/// Rises above the departure floor at which a living-entity jump (0.42
-/// blocks/tick decaying under gravity; ticks above one block: 1.157, 1.234,
-/// 1.229, 1.144) can cross a ledge edge: the free-flight height first, then
-/// the heights a low departure ceiling caps the rise to (just over one block).
-const JUMP_CROSSING_RISES: [f64; 3] = [1.16, 1.10, 1.05];
 pub(crate) const PICKUP_REACH: f64 = 1.425;
 pub(crate) const POI_REFRESH_CHUNKS_PER_TICK: usize = 8;
 
@@ -41,13 +39,6 @@ pub(crate) enum PoiKind {
 pub(crate) struct Poi {
     pub(crate) pos: BlockPos,
     pub(crate) kind: PoiKind,
-}
-#[derive(Clone, Copy)]
-pub(crate) struct Node {
-    pos: BlockPos,
-    parent: usize,
-    cost: u32,
-    expanded: bool,
 }
 pub(crate) struct ChunkPois {
     pub(crate) revision: u64,
@@ -70,8 +61,8 @@ pub(crate) struct HomeSearch {
     pub(crate) no_candidates: bool,
 }
 
-/// Shared tick-owner POI, sensor and brain-admission scratch. Route/node
-/// ownership stays here; brain scheduling methods live with the brain.
+/// Shared tick-owner POI, sensor and brain-admission scratch.
+/// Brain scheduling methods live with the brain.
 #[derive(Default)]
 pub(crate) struct PoiCache {
     pub(crate) kinds: Vec<Option<PoiKind>>,
@@ -83,6 +74,8 @@ pub(crate) struct PoiCache {
     pub(crate) near_sensor_chunks: FxHashSet<ChunkPos>,
     pub(crate) homes: FxHashMap<BlockPos, std::collections::BTreeSet<EntityId>>,
     pub(crate) jobs: FxHashMap<BlockPos, std::collections::BTreeSet<EntityId>>,
+    /// Rebuilt from moving residents, then extended in brain execution order.
+    pub(crate) errands: FxHashMap<BlockPos, EntityId>,
     pub(crate) occupied_beds: FxHashSet<BlockPos>,
     pub(crate) previous_occupied_beds: FxHashSet<BlockPos>,
     pub(crate) newborn_homes: Vec<(EntityId, BlockPos)>,
@@ -113,12 +106,6 @@ pub(crate) struct PoiCache {
     pub(crate) golems: Vec<EntitySlot>,
     pub(crate) candidates: Vec<(f64, Poi)>,
     pub(crate) candidate_path: Vec<BlockPos>,
-    pub(crate) nodes: Vec<Node>,
-    pub(crate) visited: FxHashMap<BlockPos, usize>,
-    pub(crate) standing_cache: FxHashMap<BlockPos, Option<[f64; 3]>>,
-    #[cfg(test)]
-    pub(crate) disable_standing_memo: bool,
-    pub(crate) open: BinaryHeap<Reverse<(u32, u32, u32, usize)>>,
     pub(crate) brain_bands: [Vec<u64>; 8],
     pub(crate) brain_due: BinaryHeap<Reverse<(u64, EntityId, u64)>>,
     pub(crate) profile_updates: Vec<EntityId>,
@@ -238,6 +225,9 @@ impl PoiCache {
         if entry.revision != revision && !entry.queued {
             // Never offer a stale workstation while its bounded rescan is
             // pending. Existing claims still validate against live blocks.
+            if !entry.pois.is_empty() {
+                self.presentation.replace_pois(pos, &[]);
+            }
             entry.pois.clear();
             entry.queued = true;
             self.pending_chunks.push_back(pos);
@@ -261,7 +251,10 @@ impl PoiCache {
                 let revision = state.world.chunk_revision(pos.x, pos.z);
                 self.queue_poi_revision(pos, revision);
             } else {
-                unloaded |= self.chunks.remove(&pos).is_some();
+                if self.chunks.remove(&pos).is_some() {
+                    self.presentation.replace_pois(pos, &[]);
+                    unloaded = true;
+                }
             }
         }
         if unloaded {
@@ -368,7 +361,9 @@ impl PoiCache {
         let body = state.entities.body(slot);
         let row = state.entities.row(slot);
         let id = body.id;
-        let missing = if active(state, slot) {
+        // Walkers still need active brains and physics, not a second job,
+        // home or meeting point. This also gates previously queued searches.
+        let missing = if active(state, slot) && !state.settlements.charters.walking(row.uuid) {
             let v = row.villager.as_ref().unwrap();
             usize::from(v.home.is_none())
                 + usize::from(v.meeting_point.is_none())
@@ -497,23 +492,6 @@ fn claim_chunks(claims: [Option<BlockPos>; 3]) -> [Option<ChunkPos>; 5] {
     chunks
 }
 
-pub(crate) fn at(pos: [f64; 3]) -> BlockPos {
-    BlockPos {
-        x: pos[0].floor() as i32,
-        y: pos[1].ceil() as i32,
-        z: pos[2].floor() as i32,
-    }
-}
-pub(crate) fn centre(pos: BlockPos) -> [f64; 3] {
-    [
-        f64::from(pos.x) + 0.5,
-        f64::from(pos.y),
-        f64::from(pos.z) + 0.5,
-    ]
-}
-pub(crate) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
-    (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
-}
 pub(crate) fn active(state: &TickState, slot: EntitySlot) -> bool {
     let body = state.entities.body(slot);
     let row = state.entities.row(slot);
@@ -648,351 +626,38 @@ pub(crate) fn release_members(state: &mut TickState, members: &[EntityId]) {
         let old = [v.home, v.job_site, v.meeting_point];
         clear_pois(v);
         v.sleeping = false;
+        v.seat = None;
         v.partner = None;
         v.courtship_until = None;
         v.courtship_started_tick = None;
+        v.ration_at = 0;
+        v.ration_target = None;
         v.navigation_path.clear();
         v.navigation_target = None;
         v.navigation_chunks.clear();
         v.navigation_repath_at = 0;
+        v.navigation_search_failed = false;
+        v.navigation_progress_len = 0;
+        v.navigation_progress_next = None;
+        v.navigation_progress_dist_sq = 0.0;
+        v.route_owner = RouteOwner::Directed;
+        v.work_navigation = None;
+        v.motion_geometry.clear();
         v.poi_validation = PoiValidation::default();
-        state.villager_pois.update_claims(id, old, [None; 3]);
-        state.villager_pois.search_at.insert(id, state.tick);
+        let cache = &mut state.villager_pois;
+        cache.home_search.remove(&id);
+        cache.home_scan_waiters.remove(&id);
+        cache.far_bed_tried.remove(&id);
+        cache.update_claims(id, old, [None; 3]);
+        cache.search_at.insert(id, state.tick);
+        cache.dirty_claim(id);
     }
 }
 
-/// Disjoint tick borrows for route search: world/registry reads plus the one
-/// global budget, with the dimension and consumer whose allowance is charged.
-pub(crate) struct RouteCtx<'a> {
-    pub(crate) world: &'a crate::world::ChunkWorld,
-    pub(crate) registry: &'a std::sync::Arc<CoreRegistry>,
-    pub(crate) dimension: crate::dimensions::Dimension,
-    pub(crate) consumer: Consumer,
-    pub(crate) budget: &'a mut crate::tick_budget::Budget,
-}
-
-impl<'a> RouteCtx<'a> {
-    pub(crate) fn tick(state: &'a mut TickState, consumer: Consumer) -> Self {
-        Self {
-            world: &state.world,
-            registry: &state.registry,
-            dimension: state.dimension,
-            consumer,
-            budget: &mut state.tick_budget,
-        }
-    }
-
-    pub(crate) fn admit(&mut self) -> bool {
-        self.budget
-            .note_demand(self.dimension, self.consumer, Kind::PathNode, 1);
-        self.budget
-            .allowance(self.dimension, self.consumer, Kind::PathNode)
-            > 0
-            // Full brain admission already paid its decision before processing.
-            && (self.consumer == Consumer::Brain
-                || self
-                    .budget
-                    .try_charge(self.dimension, self.consumer, Kind::Decision, 1))
-    }
-}
-
-/// Exact shape overlap, not the material classification: stairs/slabs/fences
-/// retain their real collision geometry and unloaded blocks remain obstacles.
-/// Spawn/placement clearance: any fluid in the body or its support refuses.
-pub(crate) fn clear_body(
-    world: &crate::world::ChunkWorld,
-    registry: &std::sync::Arc<CoreRegistry>,
-    pos: [f64; 3],
-    width: f64,
-    height: f64,
-) -> bool {
-    body_clear(world, registry, pos, width, height, false, false)
-}
-
-/// Walking clearance for routes and motion. Like vanilla ground navigation a
-/// body may wade through water that covers only its feet (a shallow flow or a
-/// one-block ford, e.g. spring water spilling over village streets and
-/// bridges); water reaching the head cell and all lava still refuse.
-pub(crate) fn clear_body_for_route(
-    world: &crate::world::ChunkWorld,
-    registry: &std::sync::Arc<CoreRegistry>,
-    pos: [f64; 3],
-    width: f64,
-    height: f64,
-    can_open_doors: bool,
-) -> bool {
-    body_clear(world, registry, pos, width, height, can_open_doors, true)
-}
-
-fn body_clear(
-    world: &crate::world::ChunkWorld,
-    registry: &std::sync::Arc<CoreRegistry>,
-    pos: [f64; 3],
-    width: f64,
-    height: f64,
-    can_open_doors: bool,
-    wade: bool,
-) -> bool {
-    let min = [pos[0] - width, pos[1] + 1e-6, pos[2] - width];
-    let max = [pos[0] + width, pos[1] + height - 1e-6, pos[2] + width];
-    let foot = min[1].floor() as i32;
-    // A body shorter than one block has its head in the foot row, so a ford
-    // also needs a dry row above the feet: a pond floor is not a ford.
-    let top = (max[1].floor() as i32).max(if wade { foot + 1 } else { foot });
-    for x in min[0].floor() as i32..=max[0].floor() as i32 {
-        for y in (foot - 1)..=top {
-            for z in min[2].floor() as i32..=max[2].floor() as i32 {
-                let Some(id) = world.block_at(x, y, z) else {
-                    return false;
-                };
-                // Fractional-height floors put water in the sampled row below
-                // the feet; it cannot obstruct a walking body above the floor.
-                match registry.materials.classify(id) {
-                    mc_physics::BlockMaterial::Lava => return false,
-                    mc_physics::BlockMaterial::Water if !wade || y > foot => return false,
-                    _ => {}
-                }
-                let Some(boxes) = registry.collision_boxes.get(id as usize) else {
-                    return false;
-                };
-                for shape in boxes.iter() {
-                    let b = shape.as_blocks();
-                    if min[0] < f64::from(x) + b[3] - 1e-6
-                        && max[0] > f64::from(x) + b[0] + 1e-6
-                        && min[1] < f64::from(y) + b[4] - 1e-6
-                        && max[1] > f64::from(y) + b[1] + 1e-6
-                        && min[2] < f64::from(z) + b[5] - 1e-6
-                        && max[2] > f64::from(z) + b[2] + 1e-6
-                        && !(can_open_doors && crate::villager::doors::interactable(registry, id))
-                    {
-                        return false;
-                    }
-                }
-            }
-        }
-    }
-    true
-}
-pub(crate) fn standing(
-    world: &crate::world::ChunkWorld,
-    registry: &std::sync::Arc<CoreRegistry>,
-    cell: BlockPos,
-    width: f64,
-    height: f64,
-) -> Option<[f64; 3]> {
-    standing_for_route(world, registry, cell, width, height, false)
-}
-
-/// `can_open_doors` marks the villager navigation profile: such a body opens
-/// `#mob_interactable_doors` and, like vanilla `setCanFloat`, floats over deep
-/// water (see [`floating_stand`]).
-pub(crate) fn standing_for_route(
-    world: &crate::world::ChunkWorld,
-    registry: &std::sync::Arc<CoreRegistry>,
-    cell: BlockPos,
-    width: f64,
-    height: f64,
-    can_open_doors: bool,
-) -> Option<[f64; 3]> {
-    let id = world.block_at(cell.x, cell.y - 1, cell.z)?;
-    let shapes = registry.collision_boxes.get(id as usize)?;
-    let top = shapes
-        .iter()
-        .filter_map(|b| {
-            let b = b.as_blocks();
-            (b[0] <= 0.5 && b[3] >= 0.5 && b[2] <= 0.5 && b[5] >= 0.5 && b[4] <= 1.0)
-                .then_some(b[4])
-        })
-        .max_by(f64::total_cmp);
-    let Some(top) = top else {
-        return if can_open_doors {
-            floating_stand(world, registry, cell, width, height)
-        } else {
-            None
-        };
-    };
-    let pos = [
-        f64::from(cell.x) + 0.5,
-        f64::from(cell.y - 1) + top,
-        f64::from(cell.z) + 0.5,
-    ];
-    clear_body_for_route(world, registry, pos, width, height, can_open_doors).then_some(pos)
-}
-
-/// A swimmer's feet rest this far below the water surface (vanilla swims up
-/// until the water is shallower than its 0.4-block fluid jump threshold).
-const FLOAT_DEPTH: f64 = 0.3;
-
-/// Vanilla `setCanFloat` with `WalkNodeEvaluator`: a floating mob uses the
-/// water surface as its floor. Over water at least two blocks deep (shallower
-/// water is waded on its bed) the first row above the water is standable with
-/// the feet [`FLOAT_DEPTH`] under the surface, if the body fits there.
-pub(crate) fn floating_stand(
-    world: &crate::world::ChunkWorld,
-    registry: &std::sync::Arc<CoreRegistry>,
-    cell: BlockPos,
-    width: f64,
-    height: f64,
-) -> Option<[f64; 3]> {
-    let deep = (1..=2).all(|below| {
-        world
-            .block_at(cell.x, cell.y - below, cell.z)
-            .is_some_and(|id| registry.materials.classify(id) == mc_physics::BlockMaterial::Water)
-    });
-    let pos = [
-        f64::from(cell.x) + 0.5,
-        f64::from(cell.y) - FLOAT_DEPTH,
-        f64::from(cell.z) + 0.5,
-    ];
-    (deep && clear_body_for_route(world, registry, pos, width, height, true)).then_some(pos)
-}
-
-/// The body falls straight down the landing column from `from_y` to the
-/// landing position `end`; every unit-spaced body position on the way (a body
-/// is taller than one block) must be clear.
-fn drop_shaft_clear(
-    world: &crate::world::ChunkWorld,
-    registry: &std::sync::Arc<CoreRegistry>,
-    end: [f64; 3],
-    from_y: f64,
-    width: f64,
-    height: f64,
-    can_open_doors: bool,
-) -> bool {
-    let mut y = from_y;
-    while y > end[1] + 1e-6 {
-        if !clear_body_for_route(
-            world,
-            registry,
-            [end[0], y, end[2]],
-            width,
-            height,
-            can_open_doors,
-        ) {
-            return false;
-        }
-        y -= 1.0;
-    }
-    true
-}
-
-/// Whether a body walks from the standing point `begin` to the adjacent
-/// standing point `end`: the navigator's own edge rule, shared so a planner that
-/// proves a route proves the graph the router searches. A jump requires
-/// headroom over the starting column; a drop traverses the edge horizontally
-/// before falling. A real jump (above step height) clears the ledge only while
-/// the body is high, so the crossing needs headroom at the highest height the
-/// departure column lets the jump reach.
-pub(crate) fn walk_edge(
-    world: &crate::world::ChunkWorld,
-    registry: &std::sync::Arc<CoreRegistry>,
-    begin: [f64; 3],
-    end: [f64; 3],
-    width: f64,
-    height: f64,
-    can_open_doors: bool,
-) -> bool {
-    let clear =
-        |pos: [f64; 3]| clear_body_for_route(world, registry, pos, width, height, can_open_doors);
-    let travel_y = begin[1].max(end[1]);
-    let crossing_y = if end[1] > begin[1] + mc_physics::STEP_HEIGHT {
-        JUMP_CROSSING_RISES
-            .iter()
-            .map(|rise| begin[1] + rise)
-            .find(|&y| clear([begin[0], y, begin[2]]))
-            .map_or(travel_y, |y| y.max(travel_y))
-    } else {
-        travel_y
-    };
-    clear([begin[0], travel_y, begin[2]])
-        && clear([
-            (begin[0] + end[0]) * 0.5,
-            crossing_y,
-            (begin[2] + end[2]) * 0.5,
-        ])
-        && (end[1] >= begin[1]
-            || drop_shaft_clear(
-                world,
-                registry,
-                end,
-                travel_y,
-                width,
-                height,
-                can_open_doors,
-            ))
-}
-/// Highest a body may hover above the floor it just left, measured from that
-/// floor: a jump rises 1.25 blocks.
-const JUMP_APEX: f64 = 1.3;
-
-/// Whether a collision top lies under the body's feet.
-fn resting(ctx: &RouteCtx<'_>, body: [f64; 3], width: f64) -> bool {
-    let row = (body[1] - 1e-4).floor() as i32;
-    for x in (body[0] - width).floor() as i32..=(body[0] + width).floor() as i32 {
-        for z in (body[2] - width).floor() as i32..=(body[2] + width).floor() as i32 {
-            let boxes = ctx
-                .world
-                .block_at(x, row, z)
-                .and_then(|id| ctx.registry.collision_boxes.get(id as usize));
-            for shape in boxes.into_iter().flat_map(|boxes| boxes.iter()) {
-                let b = shape.as_blocks();
-                if (f64::from(row) + b[4] - body[1]).abs() < 1e-3
-                    && body[0] - width < f64::from(x) + b[3] - 1e-6
-                    && body[0] + width > f64::from(x) + b[0] + 1e-6
-                    && body[2] - width < f64::from(z) + b[5] - 1e-6
-                    && body[2] + width > f64::from(z) + b[2] + 1e-6
-                {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
-/// Cell a route starts from. A body mid-jump hovers above its floor, so its
-/// cell is one or two rows too high: a step the floor cannot make looks like a
-/// one-block rise, and a builder jumping at a two-block wall replanned the same
-/// impossible route forever. Such a body starts from the floor it left.
-fn grounded_start(
-    ctx: &RouteCtx<'_>,
-    cache: &mut PoiCache,
-    body: [f64; 3],
-    width: f64,
-    height: f64,
-    can_open_doors: bool,
-) -> BlockPos {
-    let cell = at(body);
-    if resting(ctx, body, width) {
-        return cell;
-    }
-    (0..=2)
-        .map(|drop| BlockPos {
-            y: cell.y - drop,
-            ..cell
-        })
-        .find(|&below| {
-            standing_memo(ctx, cache, below, width, height, can_open_doors)
-                .is_some_and(|floor| floor[1] <= body[1] + 1e-6 && body[1] - floor[1] <= JUMP_APEX)
-        })
-        .unwrap_or(cell)
-}
-
-fn heuristic(a: BlockPos, b: BlockPos) -> u32 {
-    (a.x.abs_diff(b.x) + a.z.abs_diff(b.z) + a.y.abs_diff(b.y)).saturating_mul(10)
-}
-
-/// Weighted A* keeps a POI route bounded when a nearby target is behind a
-/// wall: favour closing the remaining distance over flooding every equally
-/// short street on the wrong side. Routes need only be valid, not shortest.
-fn search_priority(cost: u32, pos: BlockPos, target: BlockPos) -> (u32, u32) {
-    let remaining = heuristic(pos, target);
-    (cost.saturating_add(remaining.saturating_mul(8)), remaining)
-}
 #[cfg(test)]
 pub(crate) fn find_path(
     state: &mut TickState,
-    cache: &mut PoiCache,
+    cache: &mut RouteScratch,
     start: [f64; 3],
     target: BlockPos,
     width: f64,
@@ -1001,86 +666,26 @@ pub(crate) fn find_path(
 ) -> bool {
     let mut ctx = RouteCtx::tick(state, Consumer::Allocator);
     find_path_ctx(
-        &mut ctx, cache, start, target, width, height, path, false, 48, 16, true,
-    )
-}
-
-pub(crate) fn find_path_exact(
-    state: &mut TickState,
-    cache: &mut PoiCache,
-    start: [f64; 3],
-    target: BlockPos,
-    width: f64,
-    height: f64,
-    path: &mut Vec<BlockPos>,
-) -> bool {
-    let mut ctx = RouteCtx::tick(state, Consumer::Allocator);
-    find_path_exact_ctx(&mut ctx, cache, start, target, width, height, path)
-}
-
-pub(crate) fn find_path_exact_ctx(
-    ctx: &mut RouteCtx<'_>,
-    cache: &mut PoiCache,
-    start: [f64; 3],
-    target: BlockPos,
-    width: f64,
-    height: f64,
-    path: &mut Vec<BlockPos>,
-) -> bool {
-    if !ctx.admit() {
-        return false;
-    }
-    let cell = at(start);
-    let horizontal = cell
-        .x
-        .abs_diff(target.x)
-        .max(cell.z.abs_diff(target.z))
-        .saturating_add(8)
-        .clamp(48, 128);
-    let vertical = cell.y.abs_diff(target.y).saturating_add(4).clamp(16, 128);
-    find_path_ctx(
-        ctx, cache, start, target, width, height, path, true, horizontal, vertical, false,
-    )
-}
-
-/// Tick-owned route search over disjoint world/registry/budget borrows.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn find_path_ctx(
-    ctx: &mut RouteCtx<'_>,
-    cache: &mut PoiCache,
-    start: [f64; 3],
-    target: BlockPos,
-    width: f64,
-    height: f64,
-    path: &mut Vec<BlockPos>,
-    exact: bool,
-    horizontal: u32,
-    vertical: u32,
-    can_open_doors: bool,
-) -> bool {
-    find_path_limited_ctx(
-        ctx,
+        &mut ctx,
         cache,
         start,
         target,
         width,
         height,
         path,
-        exact,
-        horizontal,
-        vertical,
-        can_open_doors,
+        false,
+        48,
+        16,
         usize::MAX,
     )
 }
 
-/// The ordinary native router with an additional caller-owned expansion cap.
-/// Admission still belongs to RouteCtx and every expanded node charges the
-/// same global budget. A false result includes truncation.
+/// Resident routes can open doors. Beds and bells are proximity goals;
+/// other loaded targets require a clear interaction ray unless routing exactly.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn find_path_limited_ctx(
+pub(crate) fn find_path_ctx(
     ctx: &mut RouteCtx<'_>,
-    cache: &mut PoiCache,
+    cache: &mut RouteScratch,
     start: [f64; 3],
     target: BlockPos,
     width: f64,
@@ -1089,168 +694,30 @@ pub(crate) fn find_path_limited_ctx(
     exact: bool,
     horizontal: u32,
     vertical: u32,
-    can_open_doors: bool,
     node_limit: usize,
 ) -> bool {
-    path.clear();
-    cache.nodes.clear();
-    cache.visited.clear();
-    cache.open.clear();
-    cache.standing_cache.clear();
-    let body = start;
-    let start = grounded_start(ctx, cache, body, width, height, can_open_doors);
-    cache.nodes.push(Node {
-        pos: start,
-        parent: 0,
-        cost: 0,
-        expanded: false,
-    });
-    cache.visited.insert(start, 0);
-    let (score, remaining) = search_priority(0, start, target);
-    cache.open.push(Reverse((score, remaining, 0, 0)));
-    let mut closest = 0;
-    let mut expanded = 0;
-    while let Some(Reverse((_, _, queued_cost, index))) = cache.open.pop() {
-        let node = cache.nodes[index];
-        // A cheaper predecessor may have superseded this queued entry. Do not
-        // spend one of the shared tick nodes expanding it a second time.
-        if node.cost != queued_cost {
-            continue;
-        }
-        // An A* node needs expansion at most once. Retaining the first route
-        // is sufficient for navigation and prevents terrain alternatives from
-        // repeatedly consuming the shared per-tick allowance.
-        if cache.nodes[index].expanded {
-            continue;
-        }
-        cache.nodes[index].expanded = true;
-        if expanded == node_limit {
-            break;
-        }
-        expanded += 1;
-        if !ctx
-            .budget
-            .try_charge(ctx.dimension, ctx.consumer, Kind::PathNode, 1)
-        {
-            break;
-        }
-        if heuristic(node.pos, target) < heuristic(cache.nodes[closest].pos, target) {
-            closest = index;
-        }
-        let reached = if exact {
-            node.pos == target
-        } else {
-            node.pos.x.abs_diff(target.x) <= 1
-                && node.pos.z.abs_diff(target.z) <= 1
-                && node.pos.y.abs_diff(target.y) <= 1
-        };
-        if reached {
-            let mut i = index;
-            while i != 0 {
-                path.push(cache.nodes[i].pos);
-                i = cache.nodes[i].parent;
-            }
-            return true;
-        }
-        if cache.nodes.len() >= 8_192 {
-            break;
-        }
-        // The first node is where the body really is: a rim over water or a
-        // ledge edge has no standable support below its cell centre.
-        let begin = standing_memo(ctx, cache, node.pos, width, height, can_open_doors)
-            .unwrap_or_else(|| if index == 0 { body } else { centre(node.pos) });
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            for dy in [0, 1, -1, -2, -3] {
-                let next = BlockPos {
-                    x: node.pos.x + dx,
-                    y: node.pos.y + dy,
-                    z: node.pos.z + dz,
-                };
-                // A resident's loaded-margin shortcut can freeze its brain
-                // outside simulation distance while nearby hostiles still tick.
-                // Other route consumers keep their own residency policy.
-                if ctx.consumer == Consumer::Brain
-                    && !ctx
-                        .world
-                        .is_active(next.x.div_euclid(16), next.z.div_euclid(16))
-                {
-                    continue;
-                }
-                if start.x.abs_diff(next.x) > horizontal
-                    || start.z.abs_diff(next.z) > horizontal
-                    || start.y.abs_diff(next.y) > vertical
-                {
-                    continue;
-                }
-                if cache
-                    .visited
-                    .get(&next)
-                    .is_some_and(|&index| cache.nodes[index].expanded)
-                {
-                    continue;
-                }
-                let Some(end) = standing_memo(ctx, cache, next, width, height, can_open_doors)
-                else {
-                    continue;
-                };
-                if !walk_edge(
-                    ctx.world,
-                    ctx.registry,
-                    begin,
-                    end,
-                    width,
-                    height,
-                    can_open_doors,
-                ) {
-                    continue;
-                }
-                // Vanilla WATER has malus 8.0 (our cardinal step costs 10).
-                // Being standable is not a preference: without this cost a
-                // work route cuts through a roofed well's water bed, from
-                // which its swimming body cannot clear the rim and low roof.
-                let water_cost = if ctx
-                    .world
-                    .block_at(next.x, end[1].floor() as i32, next.z)
-                    .is_some_and(|id| {
-                        ctx.registry.materials.classify(id) == mc_physics::BlockMaterial::Water
-                    }) {
-                    80
-                } else {
-                    0
-                };
-                let cost = node.cost + 10 + dy.unsigned_abs() * 4 + water_cost;
-                if let Some(&old) = cache.visited.get(&next) {
-                    if cache.nodes[old].cost <= cost {
-                        break;
-                    }
-                    cache.nodes[old].parent = index;
-                    cache.nodes[old].cost = cost;
-                    let (score, remaining) = search_priority(cost, next, target);
-                    cache.open.push(Reverse((score, remaining, cost, old)));
-                } else {
-                    let i = cache.nodes.len();
-                    cache.nodes.push(Node {
-                        pos: next,
-                        parent: index,
-                        cost,
-                        expanded: false,
-                    });
-                    cache.visited.insert(next, i);
-                    let (score, remaining) = search_priority(cost, next, target);
-                    cache.open.push(Reverse((score, remaining, cost, i)));
-                }
-                break;
-            }
-        }
-    }
-    // Navigation may still flee/stroll toward the closest reachable cell;
-    // POI acquisition requires the successful return and never claims it.
-    while closest != 0 {
-        path.push(cache.nodes[closest].pos);
-        closest = cache.nodes[closest].parent;
-    }
-    false
+    let goal = if exact {
+        Goal::Exact
+    } else if ctx
+        .world
+        .block_at(target.x, target.y, target.z)
+        .is_some_and(|id| {
+            !matches!(
+                poi_kind(ctx.registry, id),
+                Some(PoiKind::Home | PoiKind::Bell)
+            )
+        })
+    {
+        Goal::Interaction
+    } else {
+        Goal::Adjacent
+    };
+    navigation::find_path_limited_ctx(
+        ctx, cache, start, target, width, height, path, goal, horizontal, vertical, true,
+        node_limit,
+    )
 }
+
 /// Settlement housing scope for POI admission. Bound villagers claim only
 /// POIs inside their settlement anchor radius; a bound villager whose record
 /// is absent from the local registry (foreign dimension) acquires nothing;
@@ -1297,12 +764,45 @@ pub(crate) fn roofed(
     registry: &CoreRegistry,
     pos: BlockPos,
 ) -> bool {
-    (pos.y + 1..world.geometry().max_y()).any(|y| {
-        world
-            .block_at(pos.x, y, pos.z)
-            .and_then(|id| registry.collision_boxes.get(id as usize))
+    let collides = |id: u32| {
+        registry
+            .collision_boxes
+            .get(id as usize)
             .is_some_and(|shapes| !shapes.is_empty())
-    })
+    };
+    // Pending additions and removals override storage, even in absent chunks.
+    if !world.overlay_is_empty() {
+        return (pos.y + 1..world.geometry().max_y())
+            .any(|y| world.block_at(pos.x, y, pos.z).is_some_and(collides));
+    }
+
+    // Night shelter probes many open columns. Resolve each chunk once and
+    // check uniform sky sections once, not once per block up to build height.
+    let Some(chunk) = world.chunk(ChunkPos {
+        x: pos.x.div_euclid(16),
+        z: pos.z.div_euclid(16),
+    }) else {
+        return false;
+    };
+    let geometry = chunk.geometry();
+    let start = (pos.y + 1).max(geometry.min_y());
+    let Some((first, mut low)) = geometry.world_y_to_section(start) else {
+        return false;
+    };
+    let x = pos.x.rem_euclid(16) as u8;
+    let z = pos.z.rem_euclid(16) as u8;
+    for section in &chunk.sections[first..] {
+        let end = if section.palette().is_none() {
+            low + 1
+        } else {
+            16
+        };
+        if (low..end).any(|y| collides(section.get(x, y, z).0)) {
+            return true;
+        }
+        low = 0;
+    }
+    false
 }
 
 /// Settlement residents sleep only in roofed beds and shelter otherwise, so a
@@ -1342,23 +842,24 @@ pub(crate) fn house_beds<'a>(
         .buildings
         .values()
         .filter(|b| b.kind == super::buildings::BuildingKind::House)
-        .flat_map(move |building| {
-            let [min_x, _, min_z] = building.bounds.min.map(|c| c.div_euclid(16));
-            let [max_x, _, max_z] = building.bounds.max.map(|c| c.div_euclid(16));
-            (min_x..=max_x)
-                .flat_map(move |x| {
-                    (min_z..=max_z).filter_map(move |z| cache.chunks.get(&ChunkPos { x, z }))
-                })
-                .flat_map(move |chunk| chunk.pois.iter().map(move |poi| (building, *poi)))
-                .filter(move |(_, poi)| {
-                    poi.kind == PoiKind::Home
-                        && [poi.pos.x, poi.pos.y, poi.pos.z]
-                            .into_iter()
-                            .enumerate()
-                            .all(|(i, p)| {
-                                p >= building.bounds.min[i] && p <= building.bounds.max[i]
-                            })
-                })
+        .flat_map(move |building| beds_in(cache, building.bounds).map(move |poi| (building, poi)))
+}
+
+/// POI admission order is the allocator's chunk order and each chunk's scan order.
+pub(super) fn beds_in(
+    cache: &PoiCache,
+    bounds: mc_script::ScriptWorldBounds,
+) -> impl Iterator<Item = Poi> + '_ {
+    let [min_x, _, min_z] = bounds.min.map(|c| c.div_euclid(16));
+    let [max_x, _, max_z] = bounds.max.map(|c| c.div_euclid(16));
+    (min_x..=max_x)
+        .flat_map(move |x| {
+            (min_z..=max_z).filter_map(move |z| cache.chunks.get(&ChunkPos { x, z }))
+        })
+        .flat_map(|chunk| chunk.pois.iter().copied())
+        .filter(move |poi| {
+            poi.kind == PoiKind::Home
+                && super::buildings::inside(bounds, [poi.pos.x, poi.pos.y, poi.pos.z])
         })
 }
 
@@ -1425,15 +926,7 @@ fn acquire(
                         pos: BlockPos { x, y, z },
                         kind: PoiKind::Job(profession),
                     };
-                    if state.world.block_at(x, y, z).is_some_and(|id| {
-                        building.natural_zone
-                            || super::buildings::workstation_matches(
-                                &state.registry,
-                                building.kind,
-                                id,
-                            )
-                    }) && scope_allows(scope, poi.pos)
-                    {
+                    if building.live_station(state, poi.pos) && scope_allows(scope, poi.pos) {
                         if cache.claimed(owner, poi) {
                             farm_claimed |= profession == Profession::Farmer;
                         } else {
@@ -1506,8 +999,17 @@ fn acquire(
             budget: &mut state.tick_budget,
         };
         let reached = find_path_ctx(
-            &mut ctx, cache, pos, poi.pos, half_width, height, &mut path, false, horizontal,
-            vertical, true,
+            &mut ctx,
+            &mut state.route_scratch,
+            pos,
+            poi.pos,
+            half_width,
+            height,
+            &mut path,
+            false,
+            horizontal,
+            vertical,
+            usize::MAX,
         );
         let nodes_empty = ctx
             .budget
@@ -1523,6 +1025,8 @@ fn acquire(
             cache.search_needs.get_mut(&owner).unwrap().2.candidates[kind_index] = 0;
             v.navigation_target = Some(poi.pos);
             capture_route(state, v, pos, true);
+            v.route_owner = RouteOwner::Proposal;
+            v.navigation_search_failed = false;
             v.navigation_repath_at = tick_now + 40;
             return Some(poi.pos);
         }
@@ -1555,7 +1059,7 @@ pub(crate) fn staff_gatherer(state: &mut TickState, id: SettlementId, profession
         }
         let row = state.entities.row(slot);
         let v = row.villager.as_ref().unwrap();
-        if v.age < 0 || v.settlement != Some(id) {
+        if v.age < 0 || v.settlement != Some(id) || state.settlements.charters.walking(row.uuid) {
             continue;
         }
         // A profession without a claimed job is not a staffed source.
@@ -1603,10 +1107,7 @@ pub(crate) fn staff_gatherer(state: &mut TickState, id: SettlementId, profession
                 };
                 if !cache.claimed(owner, poi)
                     && state.world.is_active(x.div_euclid(16), z.div_euclid(16))
-                    && state.world.block_at(x, y, z).is_some_and(|block| {
-                        building.natural_zone
-                            || super::buildings::workstation_matches(&state.registry, kind, block)
-                    })
+                    && building.live_station(state, poi.pos)
                 {
                     cache
                         .candidates
@@ -1631,7 +1132,7 @@ pub(crate) fn staff_gatherer(state: &mut TickState, id: SettlementId, profession
             let reached = admitted
                 && find_path_ctx(
                     &mut ctx,
-                    &mut cache,
+                    &mut state.route_scratch,
                     start,
                     job,
                     width,
@@ -1644,7 +1145,7 @@ pub(crate) fn staff_gatherer(state: &mut TickState, id: SettlementId, profession
                         .saturating_add(8)
                         .clamp(48, 512),
                     from.y.abs_diff(job.y).saturating_add(4).clamp(16, 512),
-                    true,
+                    usize::MAX,
                 );
             if reached
                 && path.iter().all(|pos| {
@@ -1676,6 +1177,8 @@ pub(crate) fn staff_gatherer(state: &mut TickState, id: SettlementId, profession
         v.navigation_target = Some(job);
         std::mem::swap(&mut v.navigation_path, &mut path);
         capture_route(state, &mut v, start, true);
+        v.route_owner = RouteOwner::Proposal;
+        v.navigation_search_failed = false;
         v.navigation_repath_at = state.tick + 40;
         cache.update_claims(owner, before, [v.home, v.job_site, v.meeting_point]);
         state.entities.row_mut(slot).villager = Some(v);
@@ -1875,10 +1378,13 @@ pub(crate) fn search_free_bed(
     slot: EntitySlot,
     path: &mut Vec<BlockPos>,
 ) -> BedSearch {
+    let row = state.entities.row(slot);
+    if state.settlements.charters.walking(row.uuid) {
+        return BedSearch::NoCandidate;
+    }
     let mut miss = BedSearch::NoCandidate;
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);
-    let row = state.entities.row(slot);
     let settlement = row.villager.as_ref().and_then(|v| v.settlement);
     let (owner, half_width, height, claimed_home, scope) = (
         body.id,
@@ -1914,7 +1420,17 @@ pub(crate) fn search_free_bed(
             budget: &mut state.tick_budget,
         };
         if find_path_ctx(
-            &mut ctx, cache, pos, poi.pos, half_width, height, path, false, 48, 16, true,
+            &mut ctx,
+            &mut state.route_scratch,
+            pos,
+            poi.pos,
+            half_width,
+            height,
+            path,
+            false,
+            48,
+            16,
+            usize::MAX,
         ) {
             return BedSearch::Found(poi.pos);
         }
@@ -1983,8 +1499,17 @@ pub(crate) fn search_free_bed(
             budget: &mut state.tick_budget,
         };
         if find_path_ctx(
-            &mut ctx, cache, pos, poi.pos, half_width, height, path, false, horizontal, vertical,
-            true,
+            &mut ctx,
+            &mut state.route_scratch,
+            pos,
+            poi.pos,
+            half_width,
+            height,
+            path,
+            false,
+            horizontal,
+            vertical,
+            usize::MAX,
         ) {
             return BedSearch::Found(poi.pos);
         }
@@ -2007,6 +1532,9 @@ pub(crate) fn search_free_bed(
 pub(crate) fn tick(state: &mut TickState, _changes: &mut ChangeSet) -> u64 {
     let begin = std::time::Instant::now();
     let mut cache = std::mem::take(&mut state.villager_pois);
+    // The allocator owns both drains. Publication can be skipped between
+    // allocator passes; observe the exact input rows before either swap.
+    cache.presentation.observe(state);
     cache.changed.clear();
     state.entities.swap_brain_changes(&mut cache.changed);
     state.world.swap_poi_revisions(&mut cache.revised_chunks);
@@ -2214,6 +1742,7 @@ impl PoiCtx<'_> {
 
     fn validate(&self, cache: &PoiCache, owner: EntityId, v: &mut VillagerState) {
         let dimension = self.dimension.name();
+        let memories = [v.home, v.job_site, v.meeting_point];
         let foreign_home = v.home.is_some() && v.home_dimension != dimension;
         let foreign_meeting = v.meeting_point.is_some() && v.meeting_point_dimension != dimension;
         let foreign_job = v.job_site.is_some() && v.job_site_dimension != dimension;
@@ -2311,6 +1840,18 @@ impl PoiCtx<'_> {
             // keep professions/offers while waiting for certification.
             lose_profession(v);
         }
+        // The owner can lose a claim on a tick with no full brain admission.
+        // Do not let skipped motion walk the revoked goal until the next wake.
+        if v.navigation_target.is_some()
+            && memories.contains(&v.navigation_target)
+            && ![v.home, v.job_site, v.meeting_point].contains(&v.navigation_target)
+        {
+            v.navigation_path.clear();
+            v.navigation_chunks.clear();
+            v.navigation_target = None;
+            v.navigation_repath_at = 0;
+            v.navigation_search_failed = false;
+        }
         // A cleared/replaced memory must not retain a verdict for later reuse.
         for (known, pos) in
             v.poi_validation
@@ -2366,6 +1907,7 @@ pub(crate) fn capture_route(
     start: [f64; 3],
     can_open_doors: bool,
 ) {
+    v.route_owner = RouteOwner::Directed;
     v.navigation_can_open_doors = can_open_doors;
     v.navigation_chunks.clear();
     v.motion_geometry.clear();
@@ -2419,21 +1961,4 @@ pub(crate) fn route_changed(state: &TickState, v: &VillagerState) -> bool {
                 || current != revision
                 || pending.contains(&chunk)
         })
-}
-
-fn standing_memo(
-    ctx: &RouteCtx<'_>,
-    cache: &mut PoiCache,
-    cell: BlockPos,
-    width: f64,
-    height: f64,
-    can_open_doors: bool,
-) -> Option<[f64; 3]> {
-    #[cfg(test)]
-    if cache.disable_standing_memo {
-        return standing_for_route(ctx.world, ctx.registry, cell, width, height, can_open_doors);
-    }
-    *cache.standing_cache.entry(cell).or_insert_with(|| {
-        standing_for_route(ctx.world, ctx.registry, cell, width, height, can_open_doors)
-    })
 }

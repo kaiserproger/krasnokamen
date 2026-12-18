@@ -5,7 +5,7 @@
 //! representative supported/unsupported raws, plus the recipe-expansion
 //! diagnostic (bed reports wool, not planks, when wood is covered).
 
-use super::{SourceReason, can_produce, missing_explanation, missing_source};
+use super::{Image, SourceReason, Sources};
 use crate::entities::EntitySlot;
 use crate::settlements::SettlementId;
 use crate::settlements::allocator::tests::{test_state, villager};
@@ -16,6 +16,25 @@ use mc_villager::{Activity, VillagerProfession};
 
 fn state() -> TickState {
     test_state()
+}
+
+fn missing_explanation(
+    state: &TickState,
+    id: SettlementId,
+    item: u32,
+    images: &[Image],
+) -> Option<(u32, SourceReason)> {
+    // Ask about one unit through the same physical deficit filter as waiting_with.
+    crate::settlements::construction_crafting::missing_base(state, &[(item, 1)], images).first()?;
+    Sources::new(state, state.settlements.get(id).unwrap(), images).missing_explanation(item)
+}
+
+fn missing_source(state: &TickState, id: SettlementId, item: u32, images: &[Image]) -> Option<u32> {
+    missing_explanation(state, id, item, images).map(|(leaf, _)| leaf)
+}
+
+fn can_produce(state: &TickState, id: SettlementId, item: u32, images: &[Image]) -> bool {
+    missing_source(state, id, item, images).is_none()
 }
 
 fn item(state: &TickState, name: &str) -> u32 {
@@ -415,6 +434,25 @@ fn farmer_plus_workshop_supplies_wheat() {
 }
 
 #[test]
+fn certified_farm_still_needs_a_farmer_not_another_meadow() {
+    use crate::settlements::construction::{request_build, tests, waiting};
+    let (mut state, id, _) = tests::fixture();
+    request_build(&mut state, id, "farm").unwrap();
+    certify(
+        &mut state,
+        id,
+        BuildingKind::Workshop(VillagerProfession::Farmer),
+    );
+    let seed = waiting(&state, id)
+        .into_iter()
+        .flat_map(|kind| kind.needs)
+        .find(|need| need.item == "minecraft:wheat_seeds")
+        .unwrap();
+    assert_eq!(seed.source_reason, Some(SourceReason::Farmer));
+    assert_eq!(seed.total - seed.have, 12);
+}
+
+#[test]
 fn unsupported_item_reports_itself() {
     let mut state = state();
     let id = settle(&mut state);
@@ -496,6 +534,158 @@ fn stocked_leaf_satisfies_without_worker() {
     assert!(can_produce(&state, id, wool, &images));
     assert_eq!(missing_source(&state, id, wool, &images), None);
     assert!(!can_produce(&state, id, white_bed, &images));
+}
+
+#[test]
+fn queued_bill_prefers_canonical_registry_order_but_accepts_a_stocked_alternative() {
+    use crate::settlements::construction::{request_build, tests, waiting};
+    use mc_data::recipes::{Ingredient, IngredientAlternative, RecipeKind, ShapelessRecipe};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    let (mut state, id, _) = tests::fixture();
+    request_build(&mut state, id, "storage").unwrap();
+    let oak = item(&state, "oak_log");
+    let birch = item(&state, "birch_log");
+    let stone = item(&state, "cobblestone");
+    let name = |text: &str| mc_data::Identifier::parse(text).unwrap();
+    let tag = name("test:logs");
+    let registry = Arc::make_mut(&mut state.registry);
+    let planks = registry
+        .recipes
+        .iter()
+        .find(|recipe| recipe.result.item == name("oak_planks"))
+        .unwrap();
+    let recipe = |id, input| mc_data::recipes::Recipe {
+        id,
+        kind: RecipeKind::Shapeless(ShapelessRecipe {
+            ingredients: vec![Ingredient {
+                alternatives: vec![input],
+            }],
+        }),
+        ..planks.clone()
+    };
+    registry.recipes = vec![
+        recipe(
+            name("alternate"),
+            IngredientAlternative::Item(name("cobblestone")),
+        ),
+        recipe(name("oak_planks"), IngredientAlternative::Tag(tag.clone())),
+    ];
+    let logs = |ids| {
+        Arc::new(mc_data::tags::TagsData::from_registries(BTreeMap::from([
+            (
+                name(mc_data::tags::ITEM_REGISTRY),
+                BTreeMap::from([(tag.clone(), ids)]),
+            ),
+        ])))
+    };
+    registry.tags = logs(vec![oak as i32, birch as i32]);
+    registry.refresh_recipe_indexes();
+    let shortage = |state: &TickState| {
+        let line = waiting(state, id)
+            .into_iter()
+            .flat_map(|kind| kind.needs)
+            .find(|need| need.item == "minecraft:oak_planks")
+            .unwrap();
+        (line.source_item, line.source_reason)
+    };
+    assert_eq!(
+        shortage(&state),
+        (
+            Some("minecraft:birch_log".into()),
+            Some(SourceReason::LumberCamp)
+        )
+    );
+    let registry = Arc::make_mut(&mut state.registry);
+    registry.tags = logs(vec![oak as i32]);
+    registry.refresh_recipe_indexes();
+    certify(&mut state, id, BuildingKind::LumberCamp);
+    assert_eq!(
+        shortage(&state),
+        (
+            Some("minecraft:oak_log".into()),
+            Some(SourceReason::Lumberjack)
+        )
+    );
+    state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots[0] =
+        mc_data::ItemStack::new(stone, 1);
+    assert_eq!(shortage(&state), (None, None));
+}
+
+#[test]
+fn canonical_wool_cost_tracks_repeated_tag_cells_yield_and_reload() {
+    use crate::settlements::construction::{executor, tests};
+    use mc_data::recipes::{Ingredient, IngredientAlternative, RecipeKind, ShapelessRecipe};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    let (mut state, id, _) = tests::fixture();
+    let name = |id: &str| mc_data::Identifier::parse(id).unwrap();
+    let wool = item(&state, "minecraft:red_wool");
+    let planks = item(&state, "minecraft:oak_planks");
+    let tag = name("test:colored_fiber");
+    let registry = Arc::make_mut(&mut state.registry);
+    registry.tags = Arc::new(mc_data::tags::TagsData::from_registries(BTreeMap::from([
+        (
+            name(mc_data::tags::ITEM_REGISTRY),
+            BTreeMap::from([(tag.clone(), vec![wool as i32])]),
+        ),
+    ])));
+    let mut recipe = registry
+        .recipes
+        .iter()
+        .find(|r| r.result.item == name("oak_planks"))
+        .unwrap()
+        .clone();
+    recipe.id = recipe.result.item.clone();
+    recipe.result.count = 4;
+    let tagged = IngredientAlternative::Tag(tag);
+    recipe.kind = RecipeKind::Shapeless(ShapelessRecipe {
+        ingredients: vec![
+            Ingredient {
+                alternatives: vec![tagged.clone()],
+            },
+            Ingredient {
+                alternatives: vec![tagged, IngredientAlternative::Item(name("red_wool"))],
+            },
+            // The isolated line stays unfundable even with all the wool.
+            Ingredient {
+                alternatives: vec![IngredientAlternative::Item(name("diamond"))],
+            },
+        ],
+    });
+    registry.recipes = vec![recipe];
+    registry.refresh_recipe_indexes();
+    let mut stock = executor::source_images(&state, id);
+    stock[0].slots[0] = mc_data::ItemStack::new(planks, 1);
+    stock[0].slots[1] = mc_data::ItemStack::new(wool, 3);
+    assert!(super::needs_wool(&state, &[(planks, 6)], &stock));
+    assert!(!super::needs_wool(&state, &[(planks, 5)], &stock));
+    stock[0].slots[1].count = 4;
+    assert!(!super::needs_wool(&state, &[(planks, 6)], &stock));
+    stock[0].slots[1].count = 3;
+    let registry = Arc::make_mut(&mut state.registry);
+    registry.recipes[0].id = name("minecraft:alternative_planks");
+    registry.refresh_recipe_indexes();
+    assert!(!super::needs_wool(&state, &[(planks, 6)], &stock));
+}
+
+#[test]
+fn colorless_project_admits_workers_but_does_not_mask_the_next_concrete_bed() {
+    use crate::settlements::construction::{request_build, smelting_tests, tests, wool_demand};
+    let (mut state, id, _) = tests::fixture();
+    smelting_tests::start_bill(&mut state, id, &[("minecraft:red_carpet", 3)]);
+    request_build(&mut state, id, "house").unwrap();
+    let bed = item(&state, "minecraft:white_bed");
+    state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots[0] = mc_data::ItemStack::new(bed, 1);
+    assert_eq!(wool_demand(&state, id).map(|need| need.color), Some(None));
+    state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots[0] = mc_data::ItemStack::EMPTY;
+    sheep(&mut state, [8.5, 201.0, 8.5], 14);
+    assert_eq!(
+        wool_demand(&state, id).and_then(|need| need.color),
+        Some(14)
+    );
 }
 
 #[test]

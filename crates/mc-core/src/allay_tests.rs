@@ -251,7 +251,7 @@ fn allay_reacquires_item_after_round_trip_between_dimensions() {
         allay,
         Dimension::Nether,
         before,
-        [0.0; 2],
+        crate::boundary::TravelRotation::Absolute([0.0; 2]),
         &mut changes,
     )
     .unwrap();
@@ -260,7 +260,7 @@ fn allay_reacquires_item_after_round_trip_between_dimensions() {
         allay,
         Dimension::Overworld,
         before,
-        [0.0; 2],
+        crate::boundary::TravelRotation::Absolute([0.0; 2]),
         &mut changes,
     )
     .unwrap();
@@ -351,6 +351,165 @@ fn played_note_block_is_liked_for_thirty_seconds() {
             .is_none()
     );
 }
+#[test]
+fn tuned_note_routes_two_allays_cargo_through_stone_but_not_wool() {
+    use crate::boundary::PlayerChange;
+    use crate::tick::run_tick;
+
+    let note = BlockPos { x: 6, ..POS };
+    let connection = ConnectionId(1);
+    let starts = [[3.5, 201.2, 4.5], [11.5, 201.2, 4.5]];
+    let drops = [[1.5, 201.25, 1.5], [12.5, 201.25, 10.5]];
+    let receiver = [14.5, 201.0, 12.5];
+    let mut observations = Vec::new();
+    for wall in ["minecraft:white_wool", "minecraft:stone"] {
+        let mut state = state(None);
+        for x in 0..16 {
+            for z in 0..16 {
+                place(&mut state, BlockPos { x, y: 200, z }, "minecraft:stone");
+            }
+        }
+        for y in 201..=203 {
+            for z in 3..=5 {
+                place(&mut state, BlockPos { x: 9, y, z }, wall);
+            }
+        }
+        place(&mut state, note, "minecraft:note_block");
+        let actor = joined(&mut state);
+        let player_slot = state.entities.slot_of(actor).unwrap();
+        let samples = [
+            item(&state, "minecraft:diamond", 1),
+            item(&state, "minecraft:emerald", 1),
+        ];
+        let allays = starts.map(|pos| mob(&mut state, "minecraft:allay", pos));
+        let allay =
+            |state: &TickState, index: usize| state.entities.slot_of(allays[index]).unwrap();
+        for i in 0..2 {
+            let [x, _, z] = starts[i];
+            state.entities.set_pos(player_slot, [x, 201.0, z + 1.0]);
+            state.players.get_mut(&actor).unwrap().inventory.slots[0] = samples[i].clone();
+            run_tick(
+                &mut state,
+                &[PlayerInput::InteractEntity {
+                    connection,
+                    target: allays[i],
+                    hand: Hand::Main,
+                    location: [0.0; 3],
+                }],
+            );
+            assert!(state.players[&actor].inventory.slots[0].is_empty());
+        }
+        state.entities.set_pos(player_slot, [5.5, 201.0, 4.5]);
+        let (_, outbox, _) = run_tick(
+            &mut state,
+            &[PlayerInput::UseItemOn {
+                connection,
+                position: note,
+                face: 4,
+                hand: Hand::Main,
+                cursor: [0.0, 0.5, 0.5],
+                sequence: 1,
+            }],
+        );
+        let pitch = block(&state, note)
+            .unwrap()
+            .properties
+            .iter()
+            .find_map(|(key, value)| (key == "note").then_some(value.as_str()));
+        assert_eq!(pitch, Some("1"), "{wall}: the player did not tune the note");
+        let actions = outbox
+            .iter()
+            .filter(|(recipient, _)| *recipient == connection)
+            .flat_map(|(_, changes)| changes)
+            .filter(|change| {
+                matches!(change, PlayerChange::BlockEvent {
+                position, action: 0, parameter: 0, ..
+            } if *position == note)
+            })
+            .count();
+
+        state.entities.set_pos(player_slot, receiver);
+        for _ in 0..24 {
+            run_tick(&mut state, &[]);
+        }
+        let heard = allays.map(|id| {
+            let slot = state.entities.slot_of(id).unwrap();
+            state.entities.row(slot).allay.as_ref().unwrap().note
+        });
+        let cargo = [
+            item(&state, "minecraft:diamond", 3),
+            item(&state, "minecraft:emerald", 5),
+        ];
+        let originals = std::array::from_fn::<_, 2, _>(|i| {
+            assert!(
+                distance(state.entities.pos(allay(&state, i)), drops[i]) > 4.0,
+                "{wall}: cargo must require pursuit"
+            );
+            crate::tick::spawn_item_entity(&mut state, drops[i], cargo[i].clone())
+        });
+        let mut pickups = [None; 2];
+        for _ in 0..180 {
+            run_tick(&mut state, &[]);
+            for i in 0..2 {
+                let row = state.entities.row(allay(&state, i)).allay.as_ref().unwrap();
+                if pickups[i].is_none()
+                    && state.entities.slot_of(originals[i]).is_none()
+                    && row.inventory == cargo[i]
+                {
+                    pickups[i] = Some(state.tick);
+                }
+            }
+        }
+        assert!(
+            pickups.iter().all(Option::is_some),
+            "{wall}: pickups {pickups:?}"
+        );
+
+        let mut destinations = [(0, 0, 0); 2]; // (inventory, landed at note, anywhere else)
+        for (i, expected) in cargo.iter().enumerate() {
+            let row = state.entities.row(allay(&state, i)).allay.as_ref().unwrap();
+            assert_eq!(row.held, samples[i], "{wall}: changed sample {i}");
+            assert!(row.inventory.is_empty(), "{wall}: allay kept cargo {i}");
+            destinations[i].0 = state.players[&actor]
+                .inventory
+                .slots
+                .iter()
+                .filter(|stack| stack.item_id == expected.item_id)
+                .map(|stack| stack.count)
+                .sum::<i32>();
+            for slot in state.entities.slots() {
+                let Some(stack) = &state.entities.row(slot).item else {
+                    continue;
+                };
+                if stack.item_id != expected.item_id {
+                    continue;
+                }
+                let [x, y, z] = state.entities.pos(slot);
+                if state.entities.ground(slot)
+                    && (x - f64::from(note.x) - 0.5).abs() < 1.0
+                    && (z - f64::from(note.z) - 0.5).abs() < 1.0
+                    && (y - f64::from(note.y) - 1.0).abs() < 0.25
+                {
+                    destinations[i].1 += stack.count;
+                } else {
+                    destinations[i].2 += stack.count;
+                }
+            }
+        }
+        println!(
+            "{wall}: actions={actions} heard={heard:?} pickups={pickups:?} destinations={destinations:?}"
+        );
+        observations.push((actions, heard, destinations));
+    }
+    assert_eq!(
+        observations,
+        [
+            (1, [Some(note), None], [(0, 3, 0), (5, 0, 0)]),
+            (1, [Some(note), Some(note)], [(0, 3, 0), (0, 5, 0)]),
+        ]
+    );
+}
+
 #[test]
 fn player_entity_interaction_dispatch_gives_allay_held_item() {
     let mut state = state(None);
@@ -719,6 +878,46 @@ fn lethal_attack_drops_allay_custody_once_and_disk_wal_replays_once() {
 }
 
 #[test]
+fn vanished_target_does_not_redirect_an_allay_to_a_replacement_in_the_same_slot() {
+    let mut state = state(None);
+    let p = centre(POS);
+    let allay = mob(&mut state, "minecraft:allay", p);
+    let slot = state.entities.slot_of(allay).unwrap();
+    let sample = item(&state, "minecraft:diamond", 1);
+    state.entities.row_mut(slot).allay.as_mut().unwrap().held = sample;
+    let stack = item(&state, "minecraft:diamond", 7);
+    let old = crate::tick::spawn_item_entity(&mut state, [p[0] + 6.0, p[1], p[2]], stack);
+    let old_slot = state.entities.slot_of(old).unwrap();
+    state.entities.body_mut(old_slot).pickup_delay = 0;
+    state.tick = 20;
+    let mut changes = ChangeSet::default();
+    run(&mut state, &mut changes);
+    assert_eq!(state.allay_targets[&allay], old);
+    let stack = |state: &TickState| {
+        let carried = state.entities.row(old_slot).item.as_ref().unwrap();
+        carried.full_stack()
+    };
+    let removed = stack(&state);
+    state.remove_entity(old_slot);
+    let new = crate::tick::spawn_item_entity(&mut state, p, removed.clone());
+    assert_ne!(old, new);
+    assert_eq!(state.entities.slot_of(new), Some(old_slot));
+    state.entities.body_mut(old_slot).pickup_delay = 0;
+    state.tick = 21;
+    run(&mut state, &mut changes);
+    assert!(changes.entities_removed.is_empty());
+    let allay = state.entities.row(slot).allay.as_ref().unwrap();
+    assert!(allay.inventory.is_empty());
+    assert_eq!(stack(&state), removed);
+    state.tick = 40;
+    run(&mut state, &mut changes);
+    assert_eq!(changes.entities_removed, [new]);
+    let allay = state.entities.row(slot).allay.as_ref().unwrap();
+    assert_eq!(allay.inventory, removed);
+    assert!(state.entities.slot_of_any(new).is_none());
+}
+
+#[test]
 fn collection_sensor_uses_fresh_nearby_chunks_every_twenty_ticks() {
     let mut original = state(None);
     let ids = [
@@ -742,16 +941,17 @@ fn collection_sensor_uses_fresh_nearby_chunks_every_twenty_ticks() {
     original.tick = 19;
     run(&mut original, &mut ChangeSet::default());
     assert!(original.entities.slot_of(near).is_some());
+    let items = crate::natural_spawn::PickupItems::around(
+        &original.entities,
+        std::iter::once(centre(POS)),
+        32.0,
+    );
+    assert!(items.nearby(centre(POS), 32.0).eq([near]));
     original.tick = 20;
     run(&mut original, &mut ChangeSet::default());
     assert!(original.entities.slot_of_any(near).is_none());
     assert!(original.entities.slot_of(far).is_some());
-    assert!(
-        !original
-            .spawn_census
-            .nearby_entities(centre(POS), 32.0)
-            .any(|id| id == far)
-    );
+    assert!(!items.nearby(centre(POS), 32.0).any(|id| id == far));
     // The second allay sees the stale ID remaining in this tick's chunk bucket,
     // revalidates it against the live store, and cannot duplicate its cargo.
     assert_eq!(

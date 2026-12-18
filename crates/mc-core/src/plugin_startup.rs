@@ -89,6 +89,7 @@ pub fn apply(
             &registry.items,
         )
         .map_err(|error| CoreError::Registry(error.to_string()))?;
+    crate::vehicles::carriage::admit(registry)?;
     let declarations = client_bundles
         .iter()
         .filter_map(|bundle| mc_loader::declared_carrier_block(bundle).transpose())
@@ -274,13 +275,65 @@ pub fn world_identity(registry: &CoreRegistry) -> Result<Vec<u8>, CoreError> {
             .blueprints
             .iter()
             .filter(|(key, _)| key & mc_blueprint::CUSTOM_TYPE_FLAG != 0)
-            .map(|(_, blueprint)| format!("{blueprint:?}"))
+            .map(|(_, blueprint)| blueprint_identity(blueprint))
             .collect(),
         ore_profile: registry
             .plugin_ore_profile
             .map_or("vanilla", PluginWorldgenOreProfile::contract_name),
     })
     .map_err(|error| CoreError::Registry(format!("serializing native plugin startup: {error}")))
+}
+
+/// Schema 1 stored debug-shaped records. Keep their names and order here, not
+/// in the runtime types' derived Debug. Exhaustive destructuring makes every
+/// new field require an explicit checkpoint policy.
+fn blueprint_identity(blueprint: &mc_blueprint::MobBlueprint) -> String {
+    macro_rules! record {
+        ($ty:ident($value:expr) { $($field:ident $(=> $view:ident)? $(if $emit:expr)?),+ $(,)? }) => {{
+            let mc_blueprint::$ty { $($field,)+ } = $value;
+            std::fmt::from_fn(move |fmt| {
+                let mut record = fmt.debug_struct(stringify!($ty));
+                $(
+                    $(if $emit)? {
+                        $(let $field = &$view($field);)?
+                        record.field(stringify!($field), $field);
+                    }
+                )+
+                record.finish()
+            })
+        }};
+    }
+
+    fn capability_identity(c: &mc_blueprint::Capabilities) -> impl std::fmt::Debug + '_ {
+        // The four fields were introduced together. Absent/disabled means
+        // the original policy; opting into any of them pins the full extension.
+        let extended = c.melee_contact
+            || c.age_rolled_melee.is_some()
+            || c.parched_bow
+            || c.immune_to_weakness;
+        record!(Capabilities(c) {
+            burns_in_daylight, resists_magic, dark_aggro_only, aggressive_arms,
+            hurt_by_water, fall_damage_immune, climbs_walls,
+            melee_contact if extended, age_rolled_melee if extended,
+            spider_attack, floats_in_fluid, relative_walk, head_follows_body, hops,
+            hop_delay_scale, hop_lift_per_size, avoids_armadillos, inverted_healing,
+            aquatic, explodes, temptable, follows_adults, crossbreed, leashable,
+            ageable, milkable, equipment_pickup, prefers_gold_equipment, prefers_trident,
+            breeding, equipment, poison_melee, poison_arrows,
+            parched_bow if extended, immune_to_weakness if extended,
+            hurt_by_snowballs, ignores_wind_charges, splits_on_death, slime_spawn_rules,
+            ignores_nether_spawn_light, hunts_villagers, hunts_monsters, hunts_living,
+            ignored_by_monster_hunters, ignored_by_living_hunters, guard_hostile,
+            taming, riding, food, size_profile, equine_body_armor, drowns_to,
+        })
+    }
+
+    record!(MobBlueprint(blueprint) {
+        name, type_id, movement, goals, sensors, params, half_width, height,
+        offspring, breed_food, loot_table, category, wool, spawn_weight,
+        capabilities => capability_identity,
+    })
+    .to_string()
 }
 
 /// Apply worldgen declarations to the generator that will actually own chunks.

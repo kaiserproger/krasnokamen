@@ -15,6 +15,15 @@ pub(crate) fn prepare_edit(
     next.cat_relax = current.cat_relax.clone();
     next.mount.input = current.mount.input;
     next.mount.vehicle = current.mount.vehicle;
+    if !image.lethal && !crate::vehicles::carriage::permits_edit(state, slot, next) {
+        return Err("Unload or unhitch the animal before changing its wagon eligibility".into());
+    }
+    if let (Some(bee), Some(live)) = (&mut image.state.bee, &state.entities.row(slot).bee) {
+        bee.search_cooldown_until = live.search_cooldown_until;
+        if bee.flower != live.flower {
+            bee.pollination = 0;
+        }
+    }
 
     if equipment_touched {
         let equipment = image.equipment.get_or_insert_with(Default::default);

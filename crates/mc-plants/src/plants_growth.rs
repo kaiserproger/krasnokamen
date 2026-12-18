@@ -33,6 +33,16 @@ fn air(read: &Read<'_, impl PlantBlockRead>, at: BlockPos) -> bool {
     get(read, at) == Some(read.rules.air)
 }
 
+fn source_water(read: &Read<'_, impl PlantBlockRead>, at: BlockPos) -> bool {
+    get(read, at).is_some_and(|id| {
+        let blocks = read.rules.blocks;
+        blocks
+            .by_id(BlockStateId(id))
+            .is_some_and(|state| state.block.id.path() == "water")
+            && prop(blocks, id, "level") == Some("0")
+    })
+}
+
 pub(super) fn random(
     read: &Read<'_, impl PlantBlockRead>,
     at: BlockPos,
@@ -76,7 +86,8 @@ fn extend(
     };
     let target = BlockPos { y: at.y + dy, ..at };
     if name == "kelp" {
-        // KelpBlock.canGrowInto accepts every WATER block state.
+        // KelpBlock.canGrowInto accepts every water level, but not a
+        // waterlogged occupant. The host retains this cell's actual stock.
         if path(read, target)? != "water" {
             return None;
         }
@@ -208,8 +219,12 @@ pub(super) fn bonemeal(
             // Walk the whole cultivated column: bone meal acts on the tip
             // however far it stands above the clicked segment.
             for _ in 0..512 {
-                if path(read, tip)? == family {
+                let segment = path(read, tip)?;
+                if segment == family {
                     return extend(read, tip, get(read, tip)?, true, &mut Roll::new(seed));
+                }
+                if family == "kelp" && segment != "kelp_plant" {
+                    return None;
                 }
                 tip.y += dy;
             }
@@ -218,7 +233,7 @@ pub(super) fn bonemeal(
         "short_grass" | "fern" | "seagrass" => {
             let above = BlockPos { y: at.y + 1, ..at };
             if name == "seagrass" {
-                if path(read, above)? != "water" {
+                if !source_water(read, above) {
                     return None;
                 }
             } else if !air(read, above) {
@@ -799,7 +814,7 @@ fn sea_pickle_growth(
                     y: cell.y - 1,
                     ..cell
                 };
-                if coral(path(read, soil)?) && path(read, cell)? == "water" && roll.below(6) == 0 {
+                if coral(path(read, soil)?) && source_water(read, cell) && roll.below(6) == 0 {
                     let count = (roll.below(3) + 1).to_string();
                     edits.push(edit(cell, with_prop(blocks, id, "pickles", &count)?));
                 }
@@ -816,6 +831,7 @@ pub(super) fn dripstone(
     at: BlockPos,
     id: u32,
     seed: u64,
+    drip: &mut Option<(BlockPos, mc_data::block_facts::FluidKind)>,
 ) -> Option<Vec<PlantBlockEdit>> {
     let blocks = read.rules.blocks;
     // Pinned PointedDripstoneBlock.randomTick: fluid transfer and growth run
@@ -832,12 +848,15 @@ pub(super) fn dripstone(
     let source = BlockPos { y: cap.y + 1, ..at };
     let source_id = get(read, source)?;
     let source_name = path(read, source)?;
-    let water = (source_name == "water" && prop(blocks, source_id, "level") == Some("0"))
-        || prop(blocks, source_id, "waterlogged") == Some("true");
-    let lava = source_name == "lava" && prop(blocks, source_id, "level") == Some("0");
-    if !water && !lava {
-        return None;
-    }
+    // After the first bottle the donor is no longer a source block. Exact
+    // payment is checked by the host; a waterlogged support cannot be split.
+    use mc_data::block_facts::FluidKind;
+    let full = prop(blocks, source_id, "level") == Some("0");
+    let kind = match source_name {
+        "water" => FluidKind::Water,
+        "lava" if full => FluidKind::Lava,
+        _ => return None,
+    };
     // findTip: follow the down column (at most 11 cells) to its tip.
     let is_tip = |state| matches!(prop(blocks, state, "thickness"), Some("tip" | "tip_merge"));
     let (mut tip, mut tip_id) = (at, id);
@@ -860,14 +879,15 @@ pub(super) fn dripstone(
     if prop(blocks, tip_id, "waterlogged") == Some("true") {
         return None;
     }
-    if water
+    if kind == FluidKind::Water
+        && full
         && cap_name == "dripstone_block"
         && at.y - tip.y < 8
         && let Some(growth) = grow_dripstone(read, tip, tip_id, &mut roll)
     {
         return Some(growth);
     }
-    if roll.below(256) >= if lava { 15 } else { 45 } {
+    if roll.below(256) >= if kind == FluidKind::Lava { 15 } else { 45 } {
         return None;
     }
     for distance in 1..=10 {
@@ -878,7 +898,9 @@ pub(super) fn dripstone(
         match path(read, cell)? {
             "air" => {}
             "cauldron" | "water_cauldron" | "lava_cauldron" => {
-                return fill_cauldron(read, cell, if lava { "lava" } else { "water" });
+                let edits = fill_cauldron(read, cell, kind)?;
+                *drip = Some((source, kind));
+                return Some(edits);
             }
             _ => return None,
         }
@@ -890,42 +912,30 @@ pub(super) fn dripstone(
 fn fill_cauldron(
     read: &Read<'_, impl PlantBlockRead>,
     cell: BlockPos,
-    fluid: &str,
+    fluid: mc_data::block_facts::FluidKind,
 ) -> Option<Vec<PlantBlockEdit>> {
     let blocks = read.rules.blocks;
     let current = get(read, cell)?;
     let entry = blocks.by_id(BlockStateId(current))?;
-    let name = entry.block.id.path().to_owned();
+    let name = entry.block.id.path();
+    if fluid == mc_data::block_facts::FluidKind::Lava {
+        if name != "cauldron" {
+            return None;
+        }
+        return Some(vec![edit(cell, named(read, "lava_cauldron")?)]);
+    }
     let level = entry
         .properties
         .iter()
         .find(|(key, _)| key == "level")
         .and_then(|(_, value)| value.parse::<u8>().ok())
         .unwrap_or(0);
-    let target = if fluid == "lava" {
-        "lava_cauldron"
-    } else {
-        "water_cauldron"
-    };
-    if name == "cauldron" {
-        // Vanilla lava drips fill an empty cauldron completely; water drips
-        // add one level per success.
-        let filled = named(read, target)?;
-        return Some(vec![edit(
-            cell,
-            if fluid == "lava" {
-                filled
-            } else {
-                with_prop(blocks, filled, "level", "1")?
-            },
-        )]);
-    }
-    if name != target || level >= 3 {
+    if !matches!(name, "cauldron" | "water_cauldron") || level >= 3 {
         return None;
     }
-    let id = mc_data::Identifier::parse(format!("minecraft:{target}")).ok()?;
-    let next = blocks.by_name_and_props(&id, &[("level".into(), (level + 1).to_string())])?;
-    Some(vec![edit(cell, next.0)])
+    let filled = named(read, "water_cauldron")?;
+    let next = with_prop(blocks, filled, "level", &(level + 1).to_string())?;
+    Some(vec![edit(cell, next)])
 }
 
 /// Water-fed stalactite/stalagmite growth: extend the down tip into air, or

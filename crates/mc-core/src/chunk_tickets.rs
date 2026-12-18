@@ -14,7 +14,7 @@
 //! chunks, API/plugin tickets) stay in [`TickState::tickets`]; this module also
 //! diffs them into the WAL so removals are recorded.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use uuid::Uuid;
@@ -39,8 +39,8 @@ pub(crate) struct ChunkTickets {
     held: FxHashMap<ChunkPos, u64>,
     /// `held` keys, sorted so equality checks and iteration are stable.
     pearl_chunks: Vec<ChunkPos>,
-    /// Players online in the other dimensions, published by the coordinator.
-    remote_online: FxHashSet<Uuid>,
+    /// Pearl custody needs connection membership, not a cross-world position.
+    remote_online: Option<Arc<FxHashSet<Uuid>>>,
     /// Durable ticket image last written to the WAL.
     journaled: BTreeMap<String, (ChunkPos, i32)>,
 }
@@ -51,9 +51,8 @@ impl ChunkTickets {
         &self.pearl_chunks
     }
 
-    /// Replace the set of owners online in dimensions other than this one.
-    pub(crate) fn set_remote_online(&mut self, online: &FxHashSet<Uuid>) {
-        self.remote_online.clone_from(online);
+    fn set_remote_online(&mut self, online: Option<&Arc<FxHashSet<Uuid>>>) {
+        self.remote_online = online.cloned();
     }
 }
 
@@ -94,7 +93,11 @@ pub(crate) fn owner_online(state: &TickState, owner: Uuid) -> bool {
         .entities
         .slot_of_uuid_any(owner)
         .is_some_and(|slot| matches!(state.entities.body(slot).kind, EntityKind::Player { .. }))
-        || state.chunk_tickets.remote_online.contains(&owner)
+        || state
+            .chunk_tickets
+            .remote_online
+            .as_deref()
+            .is_some_and(|online| online.contains(&owner))
 }
 /// Tell every world which players are online anywhere, so a pearl ticket
 /// outlives its owner changing dimension. Single-world servers need nothing:
@@ -109,9 +112,10 @@ pub(crate) fn publish_online(root: &mut TickState) {
                 .filter_map(|connection| world.connections.uuid_of(connection)),
         );
     }
-    root.chunk_tickets.set_remote_online(&online);
+    let online = (!online.is_empty()).then(|| Arc::new(online));
+    root.chunk_tickets.set_remote_online(online.as_ref());
     for world in root.other_dimensions.values_mut() {
-        world.chunk_tickets.set_remote_online(&online);
+        world.chunk_tickets.set_remote_online(online.as_ref());
     }
 }
 

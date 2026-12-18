@@ -702,7 +702,6 @@ fn copper_build_pattern_replaces_body_with_matching_chest_exactly_once() {
 
 #[test]
 fn breaking_other_chest_half_finishes_native_golem_interaction_in_commit() {
-    use crate::boundary::PlayerChange;
     use mc_data::entity_data_value::EntityDataValue;
     use mc_domain::DigAction;
 
@@ -719,19 +718,27 @@ fn breaking_other_chest_half_finishes_native_golem_interaction_in_commit() {
     let destination = BlockPos { x: 6, ..A };
     install(&mut state, destination, "chest", "single", vec![]);
     let id = golem(&mut state, [1.5, 201.0, 1.5]);
-    for _ in 0..21 {
-        run_tick(&mut state, &[]);
-        if state
-            .entities
-            .row(state.entities.slot_of(id).unwrap())
-            .appearance
-            .equipment[0]
-            .is_some()
-        {
-            break;
-        }
-    }
+    let opened = (0..21)
+        .find_map(|_| {
+            let (out, _, _) = run_tick(&mut state, &[]);
+            state
+                .entities
+                .row(state.entities.slot_of(id).unwrap())
+                .appearance
+                .equipment[0]
+                .is_some()
+                .then_some(out)
+        })
+        .expect("the golem took from the double chest");
     assert!(state.open_containers.contains(&id));
+    for pos in [A, B] {
+        let lid = opened
+            .snapshot
+            .container_lids
+            .at(pos)
+            .expect("both halves are open");
+        assert_eq!(lid.state, at(&state, pos).id.0);
+    }
     let slot = state.entities.slot_of(id).unwrap();
     assert!(
         state
@@ -745,7 +752,7 @@ fn breaking_other_chest_half_finishes_native_golem_interaction_in_commit() {
             })
     );
     state.players.get_mut(&player).unwrap().game_mode = crate::commands::GameMode::Creative;
-    let (_, drains, _) = run_tick(
+    let (broken, _, _) = run_tick(
         &mut state,
         &[PlayerInput::Dig {
             connection: ConnectionId(1),
@@ -773,15 +780,22 @@ fn breaking_other_chest_half_finishes_native_golem_interaction_in_commit() {
             }),
         "committed native closure must publish the idle pose"
     );
-    assert!(drains.iter().flat_map(|(_, changes)| changes).any(|change| matches!(
-        change, PlayerChange::BlockEvent { position, action: 1, parameter: 0, .. } if *position == A
-    )), "the surviving half must close in the same committed output");
+    assert!(
+        broken.snapshot.container_lids.at(A).is_none(),
+        "the surviving half must close in the same committed output"
+    );
+    assert!(
+        broken.snapshot.container_lids.at(B).is_none(),
+        "the removed half must not leave an open target"
+    );
+    assert!(
+        opened.snapshot.container_lids.at(A).is_some(),
+        "a retained publication is immutable"
+    );
 }
 
 #[test]
 fn native_golem_lids_share_weathering_lifetime_and_survive_freeze() {
-    use crate::boundary::PlayerChange;
-
     let mut state = fixture(None);
     join(&mut state);
     run_tick(
@@ -807,20 +821,22 @@ fn native_golem_lids_share_weathering_lifetime_and_survive_freeze() {
     let mut opened_at = None;
     for _ in 0..21 {
         let now = state.tick_control.game_ticks(state.tick);
-        let (_, drains, _) = run_tick(&mut state, &[]);
+        let (out, _, _) = run_tick(&mut state, &[]);
         if state.block_entities[&(A.x, A.y, A.z)]
             .slots
             .iter()
             .all(ItemStack::is_empty)
         {
             let actual = at(&state, A);
-            for connection in [ConnectionId(1), ConnectionId(2)] {
-                assert!(drains.iter().filter(|(id, _)| *id == connection)
-                    .flat_map(|(_, changes)| changes).any(|change| matches!(change,
-                        PlayerChange::BlockEvent { position, block, state: id, action: 1, parameter: 1 }
-                            if *position == A && *block == actual.block.raw_id as u32 && *id == actual.id.0
-                    )), "native opener did not animate for {connection:?}");
-            }
+            let lid = out
+                .snapshot
+                .container_lids
+                .at(A)
+                .expect("native opener projects an open lid");
+            assert_eq!(
+                (lid.block_type, lid.state),
+                (actual.block.raw_id, actual.id.0)
+            );
             opened_at = Some(now);
             break;
         }
@@ -854,10 +870,11 @@ fn native_golem_lids_share_weathering_lifetime_and_survive_freeze() {
     assert!(random_tick(&state, A, at(&state, A).id.0, 0, 0).is_none());
     let first_slot = state.entities.slot_of(first).unwrap();
     state.remove_entity(first_slot);
-    let (_, drains, _) = run_tick(&mut state, &[]);
-    assert!(!drains.iter().flat_map(|(_, changes)| changes).any(|change| matches!(
-        change, PlayerChange::BlockEvent { position, action: 1, parameter: 0, .. } if *position == A
-    )), "one departing opener must not close another's lid");
+    let (one_left, _, _) = run_tick(&mut state, &[]);
+    assert!(
+        one_left.snapshot.container_lids.at(A).is_some(),
+        "one departing opener must not close another's lid"
+    );
     assert!(random_tick(&state, A, at(&state, A).id.0, 0, 0).is_none());
 
     let second_slot = state.entities.slot_of(second).unwrap();
@@ -865,24 +882,27 @@ fn native_golem_lids_share_weathering_lifetime_and_survive_freeze() {
     let game_time = state.tick_control.game_ticks(state.tick);
     state.tick_control.set_frozen(true);
     for _ in 0..100 {
-        run_tick(&mut state, &[]);
+        let (frozen, _, _) = run_tick(&mut state, &[]);
+        assert!(
+            frozen.snapshot.container_lids.at(A).is_some(),
+            "wall time cannot expire a native opener"
+        );
     }
     assert_eq!(state.tick_control.game_ticks(state.tick), game_time);
     assert!(random_tick(&state, A, at(&state, A).id.0, 0, 0).is_none());
     state.tick_control.set_frozen(false);
     while state.tick_control.game_ticks(state.tick) < until {
-        let (_, drains, _) = run_tick(&mut state, &[]);
-        assert!(!drains.iter().flat_map(|(_, changes)| changes).any(|change| matches!(
-            change, PlayerChange::BlockEvent { position, action: 1, parameter: 0, .. } if *position == A
-        )), "lid closed before the simulated interaction deadline");
+        let (before_deadline, _, _) = run_tick(&mut state, &[]);
+        assert!(
+            before_deadline.snapshot.container_lids.at(A).is_some(),
+            "lid closed before the simulated interaction deadline"
+        );
     }
-    let (_, drains, _) = run_tick(&mut state, &[]);
-    for connection in [ConnectionId(1), ConnectionId(2)] {
-        assert!(drains.iter().filter(|(id, _)| *id == connection)
-            .flat_map(|(_, changes)| changes).any(|change| matches!(
-                change, PlayerChange::BlockEvent { position, action: 1, parameter: 0, .. } if *position == A
-            )), "last opener did not close for {connection:?}");
-    }
+    let (expired, _, _) = run_tick(&mut state, &[]);
+    assert!(
+        expired.snapshot.container_lids.at(A).is_none(),
+        "the last native opener expired"
+    );
     assert!(random_tick(&state, A, at(&state, A).id.0, 0, 0).is_some());
     assert_eq!(
         state

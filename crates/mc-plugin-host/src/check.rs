@@ -1,4 +1,4 @@
-//! `--check`: validate a whole deployment without touching a world.
+//! `plugin check`: validate a whole deployment without touching a world.
 //!
 //! The check reads the same directory a run would, compiles every selected
 //! component, and runs each plugin's startup phases in the same two stores the
@@ -11,24 +11,21 @@
 use std::path::Path;
 
 use mc_data::item_components::CustomItemDefinition;
-use mc_script::{COMPONENT_PLUGIN_API_VERSION, ClientBundle, GameplayRules, script_boundary_pair};
+use mc_script::{
+    ClientBundle, GameplayRules, ScriptBatchSubmissionError, ScriptHostEndpoint,
+    script_boundary_pair,
+};
 use std::num::NonZeroUsize;
 
 use crate::adapter::{AdapterError, NoSessions, to_script_batch};
 use crate::bindings::krasnokamen::plugin::types::LogLevel;
-use crate::discovery::{DeploymentConfig, DiscoveryError, SkippedPackage, discover};
+use crate::discovery::{
+    DeploymentConfig, DiscoveredDeployment, DiscoveryError, SkippedPackage, discover,
+};
 use crate::package::{LoadedPackage, compile_package};
 use crate::startup::{DeploymentSurface, aggregate_deployment, convert_startup_contribution};
 use crate::timers;
-use crate::{EpochTicker, HostServices, PluginInstance, PluginLimits, PluginStartup};
-
-/// How many commands one deployment check will look at before giving up on a
-/// package: a check must not become an unbounded amount of host work.
-const CHECK_COMMAND_QUEUE: usize = 64;
-/// Events one queued batch may hold during a check.
-const CHECK_EVENT_QUEUE: usize = 64;
-/// Interval of the check's epoch watchdog.
-const CHECK_EPOCH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+use crate::{EpochTicker, HostQueues, HostServices, PluginInstance, PluginLimits, PluginStartup};
 
 /// What one checked package answered.
 #[derive(Debug)]
@@ -96,6 +93,9 @@ pub enum CheckError {
     /// The deployment itself could not be read or admitted.
     #[error(transparent)]
     Discovery(#[from] DiscoveryError),
+    /// A host-wide failure not attributable to one package.
+    #[error("{0}")]
+    Deployment(String),
     /// A package was refused by the contract, by its own startup phases, or by the
     /// deployment it belongs to (a worldgen profile or a startup rule set that two
     /// packages declared).
@@ -103,15 +103,35 @@ pub enum CheckError {
     Package { id: String, message: String },
 }
 
-/// Services the check's throwaway stores get: capture the lines, own the id.
+/// Phase is recorded where the refusal occurs, never inferred from guest text.
+#[derive(Debug, thiserror::Error)]
+#[error("{phase}: {error}")]
+pub struct CheckFailure {
+    pub phase: &'static str,
+    pub error: CheckError,
+}
+
+impl CheckFailure {
+    fn package(phase: &'static str, id: &str, message: String) -> Self {
+        Self {
+            phase,
+            error: CheckError::Package {
+                id: id.to_owned(),
+                message,
+            },
+        }
+    }
+}
+
+/// Guest log lines (possibly containing package configuration) are not part of
+/// the operator report.
 struct CheckServices {
     id: String,
-    lines: Vec<(LogLevel, String)>,
 }
 
 impl HostServices for CheckServices {
     fn log(&mut self, level: LogLevel, message: &str) {
-        self.lines.push((level, message.to_owned()));
+        tracing::trace!(plugin = %self.id, ?level, bytes = message.len(), "guest log withheld");
     }
 
     fn plugin_id(&self) -> &str {
@@ -124,71 +144,86 @@ pub fn check_deployment(
     config: &DeploymentConfig,
     limits: &PluginLimits,
 ) -> Result<CheckReport, CheckError> {
-    let mut deployment = discover(config, limits)?;
-    // The deployment's own declarations are settled with the run path's own
-    // aggregation, before anything is compiled: a second ore
-    // declaration is refused here exactly as `start_deployment` refuses it, so a
-    // check cannot pass a deployment that cannot start.
-    let surface =
-        aggregate_deployment(deployment.packages()).map_err(|conflict| CheckError::Package {
-            id: conflict.second.clone(),
-            message: conflict.to_string(),
+    discover(config, limits)?
+        .check_deployment(limits)
+        .map_err(|failure| failure.error)
+}
+
+impl DiscoveredDeployment {
+    /// Check exactly the packages discovery admitted. Native deployments have
+    /// automatic hook registrations, not an expected-id list or grants table.
+    pub fn check_deployment(mut self, limits: &PluginLimits) -> Result<CheckReport, CheckFailure> {
+        let surface = aggregate_deployment(self.packages()).map_err(|conflict| {
+            CheckFailure::package("aggregate", &conflict.second, conflict.to_string())
         })?;
-    let engine = crate::engine(limits).map_err(|error| CheckError::Package {
-        id: "engine".to_owned(),
-        message: error.to_string(),
-    })?;
-    let ticker = EpochTicker::start(engine.clone(), CHECK_EPOCH_INTERVAL).map_err(|error| {
-        CheckError::Package {
-            id: "engine".to_owned(),
-            message: format!("epoch watchdog: {error}"),
+        let engine_failure = |message| CheckFailure {
+            phase: "engine",
+            error: CheckError::Deployment(message),
+        };
+        let engine = wasmtime::Engine::new(&crate::engine_config(limits))
+            .map_err(|error| engine_failure(error.to_string()))?;
+        let _ticker = EpochTicker::start(engine.clone(), crate::host::EPOCH_INTERVAL)
+            .map_err(|error| engine_failure(format!("epoch watchdog: {error}")))?;
+        let linker = crate::linker::<CheckServices>(&engine)
+            .map_err(|error| engine_failure(error.to_string()))?;
+
+        // One undrained deployment boundary, as during host startup: packages
+        // compete for the same routes, permission authority and queue slots.
+        let queues = HostQueues::default();
+        let (boundary, endpoint) = script_boundary_pair(
+            NonZeroUsize::new(queues.events).expect("non-zero"),
+            NonZeroUsize::new(queues.commands).expect("non-zero"),
+        );
+        let hooks = self
+            .packages()
+            .iter()
+            .flat_map(|package| package.precommit_registrations().iter().cloned())
+            .collect();
+        boundary
+            .set_precommit_hooks(hooks)
+            .map_err(|error| CheckFailure {
+                phase: "hooks",
+                error: CheckError::Deployment(format!("pre-commit roster: {error}")),
+            })?;
+        let mut checked = Vec::with_capacity(self.packages().len());
+        for package in self.packages() {
+            checked.push(check_package(&linker, package, limits, &endpoint)?);
         }
-    })?;
-    let mut checked = Vec::new();
-    for package in deployment.packages() {
-        checked.push(check_package(&engine, package, limits)?);
+        // The world contract records exactly one startup plan.
+        let mut owners = checked
+            .iter()
+            .filter(|package| package.plan.is_some())
+            .map(|package| package.id.as_str());
+        if let (Some(first), Some(second)) = (owners.next(), owners.next()) {
+            return Err(CheckFailure::package(
+                "aggregate",
+                second,
+                format!(
+                    "plugins {first:?} and {second:?} each declare startup rules; the world \
+                     contract records one plan, so exactly one package may declare them"
+                ),
+            ));
+        }
+        Ok(CheckReport {
+            checked,
+            skipped: self.take_skipped(),
+            surface,
+        })
     }
-    drop(ticker);
-    // The world contract records one startup plan, so two packages that both
-    // declare rules cannot both win: the run path refuses the second owner, and a
-    // check that reported one of them as fine would be blessing a deployment that
-    // cannot open its world.
-    let mut owners = checked
-        .iter()
-        .filter(|package| package.plan.is_some())
-        .map(|package| package.id.as_str());
-    if let (Some(first), Some(second)) = (owners.next(), owners.next()) {
-        return Err(CheckError::Package {
-            id: second.to_owned(),
-            message: format!(
-                "plugins {first:?} and {second:?} each declare startup rules; the world contract \
-                 records one plan, so exactly one package may declare them"
-            ),
-        });
-    }
-    Ok(CheckReport {
-        checked,
-        skipped: deployment.take_skipped(),
-        surface,
-    })
 }
 
 fn check_package(
-    engine: &wasmtime::Engine,
+    linker: &wasmtime::component::Linker<crate::InstanceState<CheckServices>>,
     package: &LoadedPackage,
     limits: &PluginLimits,
-) -> Result<CheckedPackage, CheckError> {
-    let id = package.manifest().plugin_id().to_owned();
-    let refuse = |message: String| CheckError::Package {
-        id: id.clone(),
-        message,
-    };
-    let compiled =
-        compile_package(engine, package, limits).map_err(|error| refuse(error.to_string()))?;
-    let linker =
-        crate::linker::<CheckServices>(engine).map_err(|error| refuse(error.to_string()))?;
-
-    let config_text = read_config(package.root(), limits).map_err(refuse)?;
+    endpoint: &ScriptHostEndpoint,
+) -> Result<CheckedPackage, CheckFailure> {
+    let id = package.manifest().plugin_id();
+    let refuse = |phase, message| CheckFailure::package(phase, id, message);
+    let compiled = compile_package(linker.engine(), package, limits)
+        .map_err(|error| refuse("compile", error.to_string()))?;
+    let config_text =
+        read_config(package.root(), limits).map_err(|message| refuse("package_config", message))?;
     // The startup phase runs in a store of its own, exactly as the run path runs
     // it, and that store is dropped before the runtime store below exists: a guest
     // that left state behind while answering startup rules cannot see it from
@@ -196,18 +231,15 @@ fn check_package(
     // a check cannot disagree with the run path about either phase.
     let contribution = {
         let mut startup = PluginStartup::instantiate(
-            &linker,
+            linker,
             compiled.component(),
-            CheckServices {
-                id: id.clone(),
-                lines: Vec::new(),
-            },
+            CheckServices { id: id.to_owned() },
             *limits,
         )
-        .map_err(|error| refuse(error.to_string()))?;
+        .map_err(|error| refuse("instantiate", error.to_string()))?;
         startup
             .configure(&config_text)
-            .map_err(|error| refuse(error.to_string()))?
+            .map_err(|error| refuse("configure", error.to_string()))?
     };
     // A check reports the rules the run path would materialize, through the same
     // conversion: a contribution the startup contract refuses is a startup answer
@@ -215,38 +247,33 @@ fn check_package(
     // handed to the caller as though something would accept it.
     let plan = contribution
         .as_ref()
-        .map(|value| convert_startup_contribution(&id, value))
+        .map(|value| convert_startup_contribution(id, value))
         .transpose()
-        .map_err(|refusal| refuse(refusal.to_string()))?;
+        .map_err(|refusal| refuse("contribution", refusal.to_string()))?;
 
     let mut instance = PluginInstance::instantiate(
-        &linker,
+        linker,
         compiled.component(),
-        CheckServices {
-            id: id.clone(),
-            lines: Vec::new(),
-        },
+        CheckServices { id: id.to_owned() },
         *limits,
     )
-    .map_err(|error| refuse(error.to_string()))?;
-    // `init` runs against a real boundary, so its commands pass the same
-    // admission a live deployment would give them - but this check owns the only
-    // receiver and never drains it, so no command is ever applied.
-    let (boundary, endpoint) = script_boundary_pair(
-        NonZeroUsize::new(CHECK_EVENT_QUEUE).expect("non-zero"),
-        NonZeroUsize::new(CHECK_COMMAND_QUEUE).expect("non-zero"),
-    );
+    .map_err(|error| refuse("instantiate", error.to_string()))?;
+    if package.manifest().is_permission_provider() {
+        instance
+            .state()
+            .set_command_permissions(Some(endpoint.command_permissions()));
+    }
     let admission = mc_script::HostCommandAdmission::from_manifest(package.manifest());
     let batch = instance
         .init(
             &config_text,
             crate::bindings::exports::krasnokamen::plugin::lifecycle::InitContext {
-                plugin_id: id.clone(),
-                api_version: api_text(COMPONENT_PLUGIN_API_VERSION),
+                plugin_id: id.to_owned(),
+                api_version: compiled.api_version().to_owned(),
                 world_fingerprint: String::new(),
             },
         )
-        .map_err(|error| refuse(error.to_string()))?;
+        .map_err(|error| refuse("init", error.to_string()))?;
     // A timer request is checked here exactly as a live run checks it - the id, the
     // delay, and the deadline they add up to from the tick a check has observed,
     // which is none - and nothing is scheduled: a check has no runtime, so an
@@ -257,22 +284,25 @@ fn check_package(
     // thing.
     let (batch, mutations) = batch
         .split_timers(0)
-        .map_err(|error| refuse(format!("init timer request refused: {error}")))?;
+        .map_err(|error| refuse("timers", format!("init timer request refused: {error}")))?;
     timers::stage(&timers::TimerSchedule::default(), mutations)
-        .map_err(|error| refuse(format!("init timer request refused: {error}")))?;
+        .map_err(|error| refuse("timers", format!("init timer request refused: {error}")))?;
+    endpoint
+        .register_plugin_routes(package.manifest())
+        .map_err(|error| refuse("routes", format!("{error:?}")))?;
     // The batch is converted first: conversion is where a command that names a
     // player is resolved to a session, and a check has no session registry, so a
     // player-targeted command is counted as unverifiable here instead of being
     // invented or silently dropped.
     let converted = match to_script_batch(
         batch,
-        NonZeroUsize::new(CHECK_COMMAND_QUEUE).expect("non-zero"),
+        NonZeroUsize::new(limits.commands_per_call.max(1)).expect("non-zero"),
         &NoSessions,
         admission.capabilities(),
     ) {
         Ok(converted) => Some(converted),
         Err(AdapterError::UnknownPlayer) => None,
-        Err(error) => return Err(refuse(format!("{error:?}"))),
+        Err(error) => return Err(refuse("admission", error.to_string())),
     };
     let admitted_commands = converted
         .as_ref()
@@ -281,29 +311,24 @@ fn check_package(
     if let Some(converted) = converted
         && let Err(error) = endpoint.try_submit_plugin_batch(&admission, converted)
     {
-        return Err(refuse(format!("{error:?}")));
+        // The error owns the full rejected payload. Never print its contents.
+        let message = match error {
+            ScriptBatchSubmissionError::Full(_) => "init command queue full".to_owned(),
+            ScriptBatchSubmissionError::Closed(_) => "init command queue closed".to_owned(),
+            ScriptBatchSubmissionError::Rejected { error, .. } => format!("{error:?}"),
+            _ => "init batch refused by the host boundary".to_owned(),
+        };
+        return Err(refuse("admission", message));
     }
-    drop(boundary);
-    let _ = instance.shutdown();
 
     Ok(CheckedPackage {
-        id,
+        id: id.to_owned(),
         api: compiled.api_version().to_owned(),
         plan: plan.as_ref().and_then(|content| content.rules().cloned()),
         items: plan.map_or_else(Vec::new, |content| content.items().to_vec()),
         admitted_commands,
-        unverifiable_player_commands: admitted_commands == 0 && commands_needed_a_session,
+        unverifiable_player_commands: commands_needed_a_session,
     })
-}
-
-/// The `MAJOR.MINOR.PATCH` text of one contract version.
-fn api_text(version: mc_script::ScriptApiVersion) -> String {
-    format!(
-        "{}.{}.{}",
-        version.major(),
-        version.minor(),
-        version.patch()
-    )
 }
 
 /// Read only the package's own regular `config.toml`, bounded even if it grows.

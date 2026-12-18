@@ -38,20 +38,38 @@ pub(super) fn settlement_tree(t: &mut Tree, root: i32) {
     let upgrade = t.literal(build, "upgrade", false);
     t.argument(upgrade, "id", word.clone(), true);
     t.literal(root, "layout", true);
+    let charter = t.literal(root, "charter", true);
+    let buy = t.literal(charter, "buy", false);
+    t.argument(buy, "name", word.clone(), true);
+    t.literals(charter, &["house", "outside", "cancel"]);
+    let hire = t.literal(charter, "hire", true);
+    t.argument(hire, "villager", Parser::Uuid, true);
     let create = t.literal(root, "create", false);
     let name = t.argument(create, "name", word.clone(), true);
     t.argument(name, "radius", integer(Some(1), Some(256)), true);
     t.literal(root, "claim", true);
     t.literal(root, "list", true);
-    for action in ["info", "rename", "remove", "bind", "relocate"] {
+    for action in [
+        "info", "rename", "remove", "bind", "relocate", "invite", "accept", "decline", "leave",
+        "revoke", "demote",
+    ] {
         let operation = t.literal(root, action, action == "info");
         let name = t.argument(
             operation,
             "settlement",
             word.clone(),
-            matches!(action, "info" | "remove" | "bind"),
+            matches!(
+                action,
+                "info" | "remove" | "bind" | "accept" | "decline" | "leave"
+            ),
         );
         match action {
+            "invite" | "revoke" | "demote" => {
+                let player = t.argument(name, "player", word.clone(), true);
+                if action == "invite" {
+                    t.literals(player, SETTLEMENT_ROLES);
+                }
+            }
             "rename" => {
                 t.argument(name, "new_name", word.clone(), true);
             }

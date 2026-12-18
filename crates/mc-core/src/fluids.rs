@@ -1,12 +1,13 @@
 //! Native water/lava scheduled work and atomic source/bucket interactions.
 //!
-//! Absolute deadlines, fluid identity, priority and insertion order survive
-//! WAL/checkpoint recovery; unloaded work pauses without rebasing. Still
-//! fluid is scheduled only by neighbor writes or OLD lava ignition fuel.
+//! Fluid delays count simulation steps, not frozen input frames. Absolute
+//! deadlines, identity, priority and insertion order survive WAL/checkpoint
+//! recovery; unloaded work waits for admission without restarting its delay. Still
+//! fluid wakes on neighbor writes. Lava ignition belongs to random ticks.
 //! Waterlogged sources retain their enclosing block; buckets fill/drain them
 //! explicitly, while flowing water never washes a waterloggable block away.
-//! Flow uses bounded shortest-descent selection and collision-face occlusion.
-//! Water/lava delays and horizontal drop-off follow the owning dimension.
+//! Free volume moves by gravity and bounded exchange between open faces.
+//! One source is one bucket, not a permanent boundary condition.
 
 use crate::boundary::BlockPos;
 use crate::registry::{CoreRegistry, ResolvedStates};
@@ -15,13 +16,25 @@ use mc_data::{Identifier, block_facts::FluidKind};
 use mc_domain::EntityId;
 use std::sync::LazyLock;
 
+mod contact;
+pub(crate) mod hydro;
+#[path = "fluid_runoff.rs"]
+mod runoff;
 #[path = "fluid_ticks.rs"]
 mod ticks;
-pub use ticks::{FluidTickImage, FluidTicks, FluidTicksImage};
+pub(crate) use ticks::{FluidTickCapture, tick_identity};
+pub use ticks::{FluidTicks, FluidTicksImage};
 
 /// Waterlogged blocks contain a source without becoming liquid blocks.
 pub(crate) fn contained(state: &TickState, block: u32) -> Option<(Fluid, u8)> {
     contained_in(&state.registry, block)
+}
+
+static BUBBLE_COLUMN: LazyLock<Identifier> =
+    LazyLock::new(|| Identifier::parse("minecraft:bubble_column").expect("static block id"));
+
+pub(crate) fn is_bubble_column(entry: &mc_world::BlockState) -> bool {
+    entry.block.id == *BUBBLE_COLUMN
 }
 
 fn contained_in(registry: &CoreRegistry, block: u32) -> Option<(Fluid, u8)> {
@@ -30,7 +43,7 @@ fn contained_in(registry: &CoreRegistry, block: u32) -> Option<(Fluid, u8)> {
             .blocks
             .by_id(mc_world::BlockStateId(block))
             .filter(|entry| {
-                entry.block.id.path() == "bubble_column"
+                is_bubble_column(entry)
                     || entry
                         .properties
                         .iter()
@@ -46,28 +59,39 @@ fn water_plant(name: &str) -> bool {
 
 /// Point immersion includes flowing fluid height and pose-dependent eye samples.
 pub(crate) fn water_at_point(state: &TickState, point: [f64; 3]) -> bool {
+    water_at_point_in(&state.world, &state.registry, point)
+}
+
+pub(crate) fn water_at_point_in(
+    world: &crate::world::ChunkWorld,
+    registry: &CoreRegistry,
+    point: [f64; 3],
+) -> bool {
     let [x, y, z] = point.map(|v| v.floor() as i32);
-    let height = water_surface(state, x, y, z);
+    let height = water_surface(world, registry, x, y, z);
     height > 0.0 && point[1] < f64::from(y) + height
 }
 
-fn water_level(state: &TickState, x: i32, y: i32, z: i32) -> Option<u8> {
-    let id = state.world.block_at(x, y, z)?;
-    if let Some((fluid, level)) = contained(state, id) {
+fn water_level(registry: &CoreRegistry, id: u32) -> Option<u8> {
+    if let Some((fluid, level)) = contained_in(registry, id) {
         return (fluid == Fluid::Water).then_some(level);
     }
-    state
-        .registry
+    registry
         .blocks
         .by_id(mc_world::BlockStateId(id))
         .filter(|entry| water_plant(entry.block.id.path()))
         .map(|_| 0)
 }
 
-fn water_surface(state: &TickState, x: i32, y: i32, z: i32) -> f64 {
-    water_level(state, x, y, z).map_or(0.0, |level| {
-        surface_height(level, water_level(state, x, y + 1, z).is_some())
-    })
+fn water_surface(
+    world: &crate::world::ChunkWorld,
+    registry: &CoreRegistry,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> f64 {
+    let level = |y| water_level(registry, world.block_at(x, y, z)?);
+    level(y).map_or(0.0, |amount| surface_height(amount, level(y + 1).is_some()))
 }
 
 struct WaterSampler<'a>(&'a TickState);
@@ -82,7 +106,7 @@ impl mc_physics::BlockSampler for WaterSampler<'_> {
     }
 
     fn fluid_height_at(&self, x: i32, y: i32, z: i32) -> f64 {
-        water_surface(self.0, x, y, z)
+        water_surface(&self.0.world, &self.0.registry, x, y, z)
     }
 }
 
@@ -90,7 +114,7 @@ pub(crate) fn body_overlaps_water(state: &TickState, body: mc_physics::EntityBod
     mc_physics::body_overlaps_fluid(body, &WaterSampler(state))
 }
 
-fn surface_height(level: u8, same_fluid_above: bool) -> f64 {
+pub(crate) fn surface_height(level: u8, same_fluid_above: bool) -> f64 {
     if same_fluid_above {
         1.0
     } else {
@@ -120,7 +144,32 @@ pub(crate) fn motion_fluid_height(
     surface_height(level, above)
 }
 
-fn passage(state: &TickState, from: BlockPos, to: BlockPos) -> bool {
+/// Open quadrants of a shared face. Dry lower quadrants are a sill, not
+/// headroom: water below it cannot leave through an opening at the top.
+#[derive(Clone, Copy)]
+struct FaceOpening {
+    open: u8,
+    lower: u8,
+}
+
+impl FaceOpening {
+    fn capacity(self, stock: u16) -> u16 {
+        if self.open == 15 {
+            return stock;
+        }
+        if self.lower == 0 {
+            return stock.min(self.open.count_ones() as u16 * (hydro::BUCKET / 4));
+        }
+        let half = hydro::BUCKET / 2;
+        let low = (self.open & self.lower).count_ones() as u16;
+        let high = (self.open & !self.lower).count_ones() as u16;
+        ((u32::from(stock.min(half)) * u32::from(low)
+            + u32::from(stock.saturating_sub(half)) * u32::from(high))
+            / 2) as u16
+    }
+}
+
+fn opening(state: &TickState, from: BlockPos, to: BlockPos) -> FaceOpening {
     let (axis, positive) = if from.x != to.x {
         (0, to.x > from.x)
     } else if from.y != to.y {
@@ -130,15 +179,26 @@ fn passage(state: &TickState, from: BlockPos, to: BlockPos) -> bool {
     };
     let face = |pos: BlockPos, positive| {
         let id = state.world.block_at(pos.x, pos.y, pos.z)?;
+        if id == state.registry.states.air || state.registry.materials.classify(id).is_fluid() {
+            return Some(0);
+        }
         let block = state.registry.blocks.by_id(mc_world::BlockStateId(id))?;
         mc_data::collision_shapes::vanilla_collision_shapes()
             .get_for_state(id, &block.block.id, &block.properties)
             .map(|shape| shape.face_quadrants(axis, positive))
     };
-    match (face(from, positive), face(to, !positive)) {
-        (Some(a), Some(b)) => a | b != 15,
-        _ => false,
+    let open = match (face(from, positive), face(to, !positive)) {
+        (Some(a), Some(b)) => !(a | b) & 15,
+        _ => 0,
+    };
+    FaceOpening {
+        open,
+        lower: [0b0011, 0, 0b0101][axis],
     }
+}
+
+fn passage(state: &TickState, from: BlockPos, to: BlockPos) -> bool {
+    opening(state, from, to).open != 0
 }
 
 pub(crate) fn waterlogged(state: &TickState, block: u32, wet: bool) -> Option<u32> {
@@ -150,12 +210,15 @@ pub(crate) fn waterlogged(state: &TickState, block: u32, wet: bool) -> Option<u3
     {
         return None;
     }
-    let mut props = entry.properties.clone();
-    let (_, value) = props.iter_mut().find(|(key, _)| key == "waterlogged")?;
-    if (*value == "true") == wet {
+    let index = entry
+        .properties
+        .iter()
+        .position(|(key, _)| key == "waterlogged")?;
+    if (entry.properties[index].1 == "true") == wet {
         return None;
     }
-    *value = wet.to_string();
+    let mut props = entry.properties.clone();
+    props[index].1 = wet.to_string();
     state
         .registry
         .blocks
@@ -205,15 +268,6 @@ impl Fluid {
         }
     }
 
-    /// Vanilla horizontal fluid level falloff for the owning dimension.
-    fn drop_off(self, dimension: crate::dimensions::Dimension) -> u8 {
-        match self {
-            Self::Water => 1,
-            Self::Lava if dimension == crate::dimensions::Dimension::Nether => 1,
-            Self::Lava => 2,
-        }
-    }
-
     fn levels(self, states: &ResolvedStates) -> &[u32; 16] {
         match self {
             Self::Water => &states.water_levels,
@@ -223,10 +277,6 @@ impl Fluid {
 
     fn source(self, states: &ResolvedStates) -> u32 {
         self.levels(states)[0]
-    }
-
-    fn falling(self, states: &ResolvedStates) -> u32 {
-        self.levels(states)[8]
     }
 
     /// Flowing state holding `amount` (1-7).
@@ -255,12 +305,23 @@ fn amount(level: u8) -> u8 {
     }
 }
 
-pub(crate) fn hydrate(state: &mut TickState, chunks: &[crate::boundary::ChunkPos]) {
+pub(crate) fn hydrate(
+    state: &mut TickState,
+    chunks: &[crate::boundary::ChunkPos],
+    unloaded: &[crate::boundary::ChunkPos],
+) {
+    state.fluid_ticks.runoff.evict(unloaded);
     for pos in chunks {
         if let Some(chunk) = state.world.chunk(*pos) {
-            state.fluid_ticks.hydrate(chunk, state.tick);
+            state.fluid_ticks.hydrate(chunk, now(state));
         }
     }
+}
+
+/// Live deadlines stay in a single frame for the lifetime of the queue.
+/// The active world owns the shared TickControl, including deferred commands.
+fn now(state: &TickState) -> u64 {
+    state.tick_control.session_tick(state.tick)
 }
 
 const SIDES: [[i32; 3]; 4] = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
@@ -280,11 +341,24 @@ pub fn schedule(state: &mut TickState, writes: &[(BlockPos, u32)]) {
     }
 }
 
-/// Schedule the fluid cells at and around one written position. The commit-tail
-/// owners (native settlements work) write after `schedule` has run for the
-/// tick; they call this so the flow a replaced source used to feed can recede
-/// instead of waiting for an unrelated write.
+/// A film is still a physical cell: losing its support must wake it even
+/// though its wire ID is air. It cannot feed a visible side, crop wash or fire.
+fn scheduled_fluid(state: &TickState, pos: BlockPos) -> Option<(Fluid, u8)> {
+    let block = state.world.block_at(pos.x, pos.y, pos.z)?;
+    if block == state.registry.states.air {
+        return state
+            .world
+            .hydro
+            .cells
+            .get(pos)
+            .filter(|cell| cell.belongs_to(&state.registry, block))
+            .map(|cell| (cell.kind, 7));
+    }
+    contained(state, block)
+}
+
 pub(crate) fn schedule_around(state: &mut TickState, pos: BlockPos) {
+    let frame = now(state);
     for step in [
         [0, 0, 0],
         [0, 1, 0],
@@ -294,58 +368,51 @@ pub(crate) fn schedule_around(state: &mut TickState, pos: BlockPos) {
         [0, 0, 1],
         [0, 0, -1],
     ] {
-        let cell = offset(pos, step);
-        let Some(current) = state.world.block_at(cell.x, cell.y, cell.z) else {
-            continue;
-        };
-        let Some((fluid, level)) = contained(state, current) else {
-            continue;
-        };
-        state.fluid_ticks.schedule(
-            cell,
-            fluid.tick_id(level),
-            state.tick + fluid.delay(state.dimension),
-            0,
-        );
+        schedule_cell(state, offset(pos, step), frame);
     }
+}
+
+fn schedule_cell(state: &mut TickState, cell: BlockPos, frame: u64) {
+    let Some((fluid, level)) = scheduled_fluid(state, cell) else {
+        return;
+    };
+    // The first schedule claims the whole column. Preserve the old
+    // deadlines without starting the runoff scan or consuming admission.
+    if let Some(chunk) = state.world.pending_fluid_chunk(cell) {
+        state.fluid_ticks.hydrate_scheduled(chunk, frame);
+    }
+    state.fluid_ticks.schedule_resolved(
+        cell,
+        (fluid, level != 0),
+        frame + fluid.delay(state.dimension),
+        0,
+    );
 }
 
 /// Run the fluid ticks due now. New states go to the world and `writes`;
 /// blocks the flow washes away drop their loot into `spawned`.
 pub fn run(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>, spawned: &mut Vec<EntityId>) {
-    let due = state.fluid_ticks.drain(state.tick, &state.world);
-    for tick in due {
-        let pos = BlockPos {
-            x: tick.pos[0],
-            y: tick.pos[1],
-            z: tick.pos[2],
-        };
-        if state
-            .world
-            .block_at(pos.x, pos.y, pos.z)
-            .and_then(|block| contained(state, block))
-            .is_some_and(|(fluid, level)| fluid.tick_id(level) == &tick.fluid)
-        {
-            tick_cell(state, pos, writes, spawned);
-        }
-    }
+    let start = writes.len();
+    let mut wave = std::mem::take(&mut state.fluid_ticks.runoff);
+    wave.step(state, writes, spawned);
+    state.fluid_ticks.runoff = wave;
+    crate::tick::blocks::finish_writes(writes, start);
 }
 
 fn set(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>, pos: BlockPos, new: u32) {
     state.world.set_block(pos.x, pos.y, pos.z, new);
-    writes.retain(|(written, _)| *written != pos);
     writes.push((pos, new));
 }
 
-/// Reconcile a source-water cell with the bubble producer immediately below it.
+/// Reconcile admitted water with the bubble producer immediately below it.
 /// Writes schedule the next cell above through the ordinary fluid queue.
-fn update_bubble_column(state: &TickState, pos: BlockPos, current: u32) -> Option<u32> {
+fn update_bubble_column(state: &TickState, pos: BlockPos, current: u32, full: bool) -> Option<u32> {
     let entry = state
         .registry
         .blocks
         .by_id(mc_world::BlockStateId(current))?;
-    let is_column = entry.block.id.path() == "bubble_column";
-    if !is_column && current != state.registry.states.water_levels[0] {
+    let is_column = is_bubble_column(entry);
+    if !is_column && !full {
         return None;
     }
     let below = offset(pos, [0, -1, 0]);
@@ -367,8 +434,6 @@ fn update_bubble_column(state: &TickState, pos: BlockPos, current: u32) -> Optio
     let Some(drag) = drag else {
         return is_column.then_some(state.registry.states.water_levels[0]);
     };
-    static ID: LazyLock<Identifier> =
-        LazyLock::new(|| Identifier::parse("minecraft:bubble_column").expect("static block id"));
     static UP: LazyLock<[(String, String); 1]> =
         LazyLock::new(|| [("drag".into(), "false".into())]);
     static DOWN: LazyLock<[(String, String); 1]> =
@@ -376,147 +441,27 @@ fn update_bubble_column(state: &TickState, pos: BlockPos, current: u32) -> Optio
     state
         .registry
         .blocks
-        .by_name_and_props(&ID, if drag { &*DOWN } else { &*UP })
+        .by_name_and_props(&BUBBLE_COLUMN, if drag { &*DOWN } else { &*UP })
         .map(|id| id.0)
 }
 
-/// Vanilla `FlowingFluid.tick` for one cell.
-fn tick_cell(
-    state: &mut TickState,
-    pos: BlockPos,
-    writes: &mut Vec<(BlockPos, u32)>,
-    spawned: &mut Vec<EntityId>,
-) {
-    let states = state.registry.states;
-    let Some(current) = state.world.block_at(pos.x, pos.y, pos.z) else {
-        return;
-    };
-    let Some((fluid, level)) = contained(state, current) else {
-        return;
-    };
-    if fluid == Fluid::Water
-        && level == 0
-        && let Some(new) = update_bubble_column(state, pos, current)
-        && new != current
-    {
-        set(state, writes, pos, new);
-    }
-    // Vanilla `LiquidBlock.shouldSpreadLiquid`: lava touching water (not
-    // from below) hardens.
-    if fluid == Fluid::Lava {
-        let touches_water = [[0, 1, 0], SIDES[0], SIDES[1], SIDES[2], SIDES[3]]
-            .into_iter()
-            .any(|step| {
-                let cell = offset(pos, step);
-                state
-                    .world
-                    .block_at(cell.x, cell.y, cell.z)
-                    .and_then(|block| contained(state, block))
-                    .is_some_and(|(other, _)| other == Fluid::Water)
-            });
-        if touches_water {
-            let hard = if level == 0 {
-                states.obsidian
-            } else {
-                states.cobblestone
-            };
-            set(state, writes, pos, hard);
-            return;
-        }
-    }
-    if fluid == Fluid::Water {
-        for step in [[0, -1, 0], SIDES[0], SIDES[1], SIDES[2], SIDES[3]] {
-            let cell = offset(pos, step);
-            if let Some(block) = state.world.block_at(cell.x, cell.y, cell.z)
-                && let Some(hardened) = mc_placement::concrete(&state.registry.blocks, block)
-            {
-                set(state, writes, cell, hardened);
-            }
-        }
-    } else {
-        crate::fire::lava_tick(state, pos, writes);
-        if crate::fire::has_lava_fuel(state, pos) {
-            state.fluid_ticks.schedule(
-                pos,
-                fluid.tick_id(level),
-                state.tick + fluid.delay(state.dimension),
-                0,
-            );
-        }
-    }
-    let mut level = level;
-    if level != 0 {
-        let new = new_liquid(state, pos, fluid);
-        if new != current {
-            set(state, writes, pos, new);
-        }
-        match fluid_at(&states, new) {
-            Some((_, new_level)) => level = new_level,
-            None => return,
-        }
-    }
-    spread(state, pos, fluid, level, writes, spawned);
+pub(crate) fn contains_water(state: &TickState, block: u32) -> bool {
+    block != state.registry.states.air && matches!(contained(state, block), Some((Fluid::Water, _)))
 }
 
-/// Vanilla `getNewLiquid`: what a non-source cell becomes from its
-/// neighbours (air when nothing feeds it).
-fn new_liquid(state: &TickState, pos: BlockPos, fluid: Fluid) -> u32 {
-    let states = &state.registry.states;
-    let fluid_of = |cell: BlockPos| {
-        state
-            .world
-            .block_at(cell.x, cell.y, cell.z)
-            .and_then(|block| contained(state, block))
-            .filter(|(other, _)| *other == fluid)
-    };
-    let mut max = 0;
-    let mut sources = 0;
-    for step in SIDES {
-        if !passage(state, offset(pos, step), pos) {
-            continue;
-        }
-        if let Some((_, level)) = fluid_of(offset(pos, step)) {
-            if level == 0 {
-                sources += 1;
-            }
-            max = max.max(amount(level));
-        }
+/// Contact with the lower face is a delayed downward step, not a side reaction.
+pub(crate) fn harden_lava(
+    state: &mut TickState,
+    pos: BlockPos,
+    block: u32,
+    writes: &mut Vec<(BlockPos, u32)>,
+) -> bool {
+    if !state.registry.states.lava_levels.contains(&block) {
+        return false;
     }
-    let converts = crate::command_rules::boolean(
-        state,
-        if fluid == Fluid::Water {
-            crate::command_rules::BoolRule::WATER_SOURCE_CONVERSION
-        } else {
-            crate::command_rules::BoolRule::LAVA_SOURCE_CONVERSION
-        },
-    );
-    if converts && sources >= 2 {
-        let below = offset(pos, [0, -1, 0]);
-        let solid_below = state
-            .world
-            .block_at(below.x, below.y, below.z)
-            .and_then(|block| state.registry.blocks.by_id(mc_world::BlockStateId(block)))
-            .and_then(|entry| {
-                mc_data::collision_shapes::vanilla_collision_shapes().get_for_state(
-                    entry.id.0,
-                    &entry.block.id,
-                    &entry.properties,
-                )
-            })
-            .is_some_and(|shape| !shape.is_empty());
-        if solid_below || fluid_of(below).is_some_and(|(_, level)| level == 0) {
-            return fluid.source(states);
-        }
-    }
-    if fluid_of(offset(pos, [0, 1, 0])).is_some() && passage(state, offset(pos, [0, 1, 0]), pos) {
-        return fluid.falling(states);
-    }
-    let left = max.saturating_sub(fluid.drop_off(state.dimension));
-    if left == 0 {
-        states.air
-    } else {
-        fluid.flowing(states, left)
-    }
+    [[0, 1, 0], SIDES[0], SIDES[1], SIDES[2], SIDES[3]]
+        .into_iter()
+        .any(|step| contact::pay(state, pos, offset(pos, step), writes))
 }
 
 /// What flowing into `pos` does: `None` when the cell holds it back.
@@ -574,134 +519,84 @@ fn enter(state: &TickState, pos: BlockPos, fluid: Fluid, spreading: bool) -> Opt
         .then_some(Flow::Wash(block))
 }
 
-/// Write `new` into `pos`, washing away whatever stood there.
-fn flow_to(
-    state: &mut TickState,
-    pos: BlockPos,
-    into: Flow,
-    new: u32,
-    writes: &mut Vec<(BlockPos, u32)>,
-    spawned: &mut Vec<EntityId>,
-) {
-    let new = match into {
-        Flow::Wash(washed) => {
-            if !state.pop_block_loot(pos, washed, spawned) {
-                return;
-            }
-            new
-        }
-        Flow::Open => new,
-    };
-    set(state, writes, pos, new);
-}
-
-/// Search at most four horizontal steps (two for slow Overworld lava).
-/// The fixed recursion depth bounds work; reverse edges are excluded.
-fn slope_distance(
-    state: &TickState,
-    pos: BlockPos,
-    from: BlockPos,
-    fluid: Fluid,
-    depth: u8,
-    limit: u8,
-) -> u8 {
-    let below = offset(pos, [0, -1, 0]);
-    if passage(state, pos, below) && spread_into(state, below, fluid).is_some() {
-        return depth;
+/// Search all open sides together, out to the first step plus four more
+/// (two more for slow lava). Equal shortest paths can merge: each cell
+/// carries the union of their first steps until its whole layer is ready.
+/// A longer path to the same cell cannot win, even with backtracking.
+fn downhill_sides(state: &TickState, origin: BlockPos, fluid: Fluid, open: u8) -> u8 {
+    if open.is_power_of_two() {
+        return open;
     }
-    if depth == limit {
-        return u8::MAX;
-    }
-    let mut best = u8::MAX;
-    for step in SIDES {
-        let side = offset(pos, step);
-        if side != from && passage(state, pos, side) && spread_into(state, side, fluid).is_some() {
-            best = best.min(slope_distance(state, side, pos, fluid, depth + 1, limit));
-        }
-    }
-    best
-}
-
-/// Vanilla `FlowingFluid.spread`: down first; sideways only from a source
-/// or when nothing below takes the flow.
-fn spread(
-    state: &mut TickState,
-    pos: BlockPos,
-    fluid: Fluid,
-    level: u8,
-    writes: &mut Vec<(BlockPos, u32)>,
-    spawned: &mut Vec<EntityId>,
-) {
-    let states = state.registry.states;
-    let below = offset(pos, [0, -1, 0]);
-    let below_block = state.world.block_at(below.x, below.y, below.z);
-    let below_fluid = below_block.and_then(|block| contained(state, block));
-    // Lava flowing down onto water makes stone.
-    if fluid == Fluid::Lava
-        && below_block
-            .and_then(|block| fluid_at(&states, block))
-            .is_some_and(|(other, _)| other == Fluid::Water)
-        && passage(state, pos, below)
-    {
-        set(state, writes, below, states.stone);
-        return;
-    }
-    if passage(state, pos, below)
-        && let Some(into) = spread_into(state, below, fluid)
-    {
-        let falling = fluid.falling(&states);
-        if below_block != Some(falling) {
-            flow_to(state, below, into, falling, writes, spawned);
-        }
-        return;
-    }
-    // Resting on its own fluid: only a source spreads sideways.
-    if level != 0 && below_fluid.is_some_and(|(other, _)| other == fluid) {
-        return;
-    }
-    let left = amount(level).saturating_sub(fluid.drop_off(state.dimension));
-    if left == 0 {
-        return;
-    }
-    let new = fluid.flowing(&states, left);
+    const RADIUS: i32 = 5;
+    const WIDTH: i32 = 2 * RADIUS + 1;
+    const VISITED: u8 = u8::MAX;
     let limit = if fluid == Fluid::Lava && state.dimension != crate::dimensions::Dimension::Nether {
         2
     } else {
-        4
+        RADIUS - 1
     };
-    let costs = SIDES.map(|step| {
-        let side = offset(pos, step);
-        if passage(state, pos, side) && spread_into(state, side, fluid).is_some() {
-            slope_distance(state, side, pos, fluid, 0, limit)
-        } else {
-            u8::MAX
-        }
-    });
-    let best = costs.into_iter().min().unwrap_or(u8::MAX);
-    for (index, step) in SIDES.into_iter().enumerate() {
-        let side = offset(pos, step);
-        if costs[index] != best || !passage(state, pos, side) {
-            continue;
-        }
-        let Some(into) = spread_into(state, side, fluid) else {
-            continue;
-        };
-        let current = state.world.block_at(side.x, side.y, side.z);
-        let weaker = current
-            .and_then(|block| fluid_at(&states, block))
-            .is_none_or(|(_, side_level)| amount(side_level) < left);
-        if weaker {
-            flow_to(state, side, into, new, writes, spawned);
+    let index = |p: BlockPos| {
+        let x = p.x - origin.x + RADIUS;
+        let z = p.z - origin.z + RADIUS;
+        (z * WIDTH + x) as usize
+    };
+    let mut paths = [0u8; (WIDTH * WIDTH) as usize];
+    paths[index(origin)] = VISITED;
+    // A Manhattan disk contains 4 * (1 + ... + RADIUS) non-centre cells.
+    let mut queue = [origin; (2 * RADIUS * (RADIUS + 1)) as usize];
+    let mut tail = 0;
+    for (i, step) in SIDES.into_iter().enumerate() {
+        if open & (1 << i) != 0 {
+            let side = offset(origin, step);
+            paths[index(side)] = 1 << i;
+            queue[tail] = side;
+            tail += 1;
         }
     }
+    let mut head = 0;
+    for depth in 0..=limit {
+        let end = tail;
+        let mut best = 0;
+        while head < end {
+            let pos = queue[head];
+            head += 1;
+            let routes = std::mem::replace(&mut paths[index(pos)], VISITED);
+            let below = offset(pos, [0, -1, 0]);
+            if vessel_active(state, below)
+                && spread_into(state, below, fluid).is_some()
+                && passage(state, pos, below)
+            {
+                best |= routes;
+            }
+            if best != 0 || depth == limit {
+                continue;
+            }
+            for step in SIDES {
+                let side = offset(pos, step);
+                let mask = &mut paths[index(side)];
+                if *mask == VISITED
+                    || !vessel_active(state, side)
+                    || spread_into(state, side, fluid).is_none()
+                    || !passage(state, pos, side)
+                {
+                    continue;
+                }
+                if *mask == 0 {
+                    queue[tail] = side;
+                    tail += 1;
+                }
+                *mask |= routes;
+            }
+        }
+        if best != 0 {
+            return best;
+        }
+    }
+    open
 }
 
-/// The bucket action of a `UseItem`: the cell to rewrite and its new
-/// state, or `None` when the bucket does nothing.
-///
-/// Vanilla `BucketItem.use`: clip block OUTLINE shapes and SOURCE_ONLY
-/// fluids for pickup, or no fluids for pouring. A full bucket uses the hit
-/// face's adjacent cell unless its hit block accepts the fluid. Reach 4.5.
+/// First affected block for the item POV preview. The actual click carries
+/// the complete transfer, not just this projection.
 pub fn bucket_target(
     state: &TickState,
     eye: [f64; 3],
@@ -709,46 +604,278 @@ pub fn bucket_target(
     pitch: f32,
     carried: Option<Fluid>,
 ) -> Option<(BlockPos, u32)> {
-    let states = &state.registry.states;
-    let hit = crate::pov_ray::clip(state, eye, yaw, pitch, carried.is_none())?;
+    let hit = bucket_clip(state, eye, yaw, pitch, carried, 4.5)?;
+    let change = bucket_change(state, hit, carried, false)?;
+    Some((change.pos, change.new))
+}
+
+fn bucket_clip(
+    state: &TickState,
+    eye: [f64; 3],
+    yaw: f32,
+    pitch: f32,
+    carried: Option<Fluid>,
+    reach: f64,
+) -> Option<crate::pov_ray::Hit> {
+    let mode = if carried.is_none() {
+        crate::pov_ray::FluidClip::Pickup
+    } else {
+        crate::pov_ray::FluidClip::None
+    };
+    crate::pov_ray::clip(state, eye, yaw, pitch, mode, reach)
+}
+
+/// A bounded FIFO of admitted faces doubles as the immutable volume fence.
+/// A full cell between two free spaces is a read, never a second source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Portion {
+    pos: BlockPos,
+    before: u16,
+    after: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BucketChange {
+    pub(crate) pos: BlockPos,
+    pub(crate) new: u32,
+    trigger_pos: BlockPos,
+    pool: Option<(Fluid, Vec<Portion>)>,
+    pub(crate) washed: Option<u32>,
+}
+
+pub(crate) fn vessel_active(state: &TickState, pos: BlockPos) -> bool {
+    hydro::active(state, pos) && !state.world.write_refused(pos.x, pos.z)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PoolUse {
+    Pour,
+    Draw,
+    Contact,
+}
+
+impl BucketChange {
+    pub(crate) fn fixed(pos: BlockPos, new: u32) -> Self {
+        Self {
+            pos,
+            new,
+            trigger_pos: pos,
+            pool: None,
+            washed: None,
+        }
+    }
+
+    fn pool(
+        state: &TickState,
+        origin: BlockPos,
+        kind: Fluid,
+        amount: u16,
+        exchange: PoolUse,
+    ) -> Option<Self> {
+        let pour = exchange == PoolUse::Pour;
+        let mut cells = Vec::<Portion>::new();
+        let mut remaining = amount;
+        let mut head = 0;
+        // Dry space accepts a pour. A falling trace may itself be the
+        // contact face, but neither can bridge to a remote pool.
+        let admit = |cells: &mut Vec<Portion>, remaining: &mut u16, pos: BlockPos| {
+            if !vessel_active(state, pos) || cells.iter().any(|cell| cell.pos == pos) {
+                return;
+            }
+            let Some(before) = hydro::free(state, pos, kind) else {
+                return;
+            };
+            if before < hydro::LAYER {
+                if !pour
+                    && !(exchange == PoolUse::Contact
+                        && pos == origin
+                        && kind == Fluid::Lava
+                        && before > 0)
+                {
+                    return;
+                }
+            } else {
+                let id = state.world.block_at(pos.x, pos.y, pos.z).unwrap();
+                if fluid_at(&state.registry.states, id).is_none_or(|(_, level)| {
+                    level >= 8 && !(exchange == PoolUse::Contact && pos == origin)
+                }) {
+                    return;
+                }
+            }
+            let capacity = if pour { hydro::BUCKET - before } else { before };
+            let moved = capacity.min(*remaining);
+            *remaining -= moved;
+            cells.push(Portion {
+                pos,
+                before,
+                after: if pour { before + moved } else { before - moved },
+            });
+        };
+        admit(&mut cells, &mut remaining, origin);
+        while remaining != 0 && head < cells.len() && cells.len() < 8 {
+            let cell = &cells[head];
+            head += 1;
+            // A film can accept a deposit, but never bridges a dry break.
+            if cell.before < hydro::LAYER && cell.pos != origin {
+                continue;
+            }
+            let from = cell.pos;
+            for step in [
+                SIDES[0],
+                SIDES[1],
+                SIDES[2],
+                SIDES[3],
+                [0, -1, 0],
+                [0, 1, 0],
+            ] {
+                if exchange == PoolUse::Contact && step[1] != 0 {
+                    break;
+                }
+                let pos = offset(from, step);
+                if vessel_active(state, pos) && passage(state, from, pos) {
+                    admit(&mut cells, &mut remaining, pos);
+                }
+                if remaining == 0 || cells.len() == 8 {
+                    break;
+                }
+            }
+        }
+        if remaining != 0 {
+            return None;
+        }
+        let first = cells.iter().find(|cell| cell.before != cell.after)?;
+        let mut change = Self::fixed(first.pos, hydro::projection(state, kind, first.after));
+        change.pool = Some((kind, cells));
+        Some(change)
+    }
+
+    pub(crate) fn draw(state: &TickState, pos: BlockPos, q: u16) -> Option<(Self, Fluid)> {
+        if !vessel_active(state, pos) {
+            return None;
+        }
+        let id = state.world.block_at(pos.x, pos.y, pos.z)?;
+        if let Some((kind, _)) = fluid_at(&state.registry.states, id) {
+            if q == hydro::BOTTLE && kind != Fluid::Water {
+                return None;
+            }
+            return Some((Self::pool(state, pos, kind, q, PoolUse::Draw)?, kind));
+        }
+        // A wet carrier is indivisible. It pays a bucket by actually drying;
+        // it is never part of the neighbouring free stock.
+        if q != hydro::BUCKET || contained(state, id) != Some((Fluid::Water, 0)) {
+            return None;
+        }
+        let dry = waterlogged(state, id, false).or_else(|| {
+            let entry = state.registry.blocks.by_id(mc_world::BlockStateId(id))?;
+            is_bubble_column(entry).then_some(state.registry.states.air)
+        })?;
+        Some((Self::fixed(pos, dry), Fluid::Water))
+    }
+
+    pub(crate) fn apply(&self, state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>) {
+        if let Some((kind, cells)) = &self.pool {
+            for cell in cells {
+                if cell.before != cell.after {
+                    hydro::write(state, cell.pos, *kind, cell.after, writes);
+                }
+            }
+        } else if let Some((kind, 0)) = fluid_at(&state.registry.states, self.new) {
+            hydro::write(state, self.pos, kind, hydro::BUCKET, writes);
+        } else {
+            set(state, writes, self.pos, self.new);
+        }
+    }
+}
+
+// BucketItem.use chooses a LiquidBlockContainer before emptyContents checks
+// whether it accepts water. Even a double slab is a container for that choice.
+fn water_container(state: &TickState, block: u32) -> bool {
+    state
+        .registry
+        .blocks
+        .by_id(mc_world::BlockStateId(block))
+        .is_some_and(|entry| {
+            water_plant(entry.block.id.path())
+                || entry.properties.iter().any(|(key, _)| key == "waterlogged")
+        })
+}
+
+fn bucket_change(
+    state: &TickState,
+    hit: crate::pov_ray::Hit,
+    carried: Option<Fluid>,
+    sneaking: bool,
+) -> Option<BucketChange> {
     let pos = hit.pos;
     let block = state.world.block_at(pos.x, pos.y, pos.z)?;
-    if let Some(fluid) = carried {
-        if fluid == Fluid::Water
-            && let Some(wet) = waterlogged(state, block, true)
-        {
-            return Some((pos, wet));
-        }
-        if let Some(Flow::Wash(_)) = flow_into(state, pos, fluid) {
-            return Some((pos, fluid.source(states)));
-        }
-        return bucket_previous(state, offset(pos, hit.face), fluid);
+    if !vessel_active(state, pos) {
+        return None;
     }
-    contained(state, block)
-        .is_some_and(|(_, level)| level == 0)
-        .then(|| (pos, waterlogged(state, block, false).unwrap_or(states.air)))
+    let Some(fluid) = carried else {
+        return BucketChange::draw(state, pos, hydro::BUCKET).map(|(change, _)| change);
+    };
+    let adjacent = offset(pos, hit.face);
+    let container = fluid == Fluid::Water && water_container(state, block);
+    if container && !sneaking {
+        if water_level(&state.registry, block).is_some() {
+            return None;
+        }
+        if let Some(new) = waterlogged(state, block, true) {
+            return Some(BucketChange::fixed(pos, new));
+        }
+    }
+    let mut change = bucket_previous(state, adjacent, fluid)?;
+    if container {
+        change.trigger_pos = pos;
+    }
+    Some(change)
 }
 
 #[path = "fluid_buckets.rs"]
 mod buckets;
-pub(crate) use buckets::plan_use_on;
-pub(crate) use buckets::use_on;
+pub use buckets::Exchange;
+pub(crate) use buckets::{
+    BucketRay, Transfer, capture_mob, cauldron, cauldron_click, plan_cauldron, vessel_item,
+};
 
-/// The selected adjacent cell retains a waterlogged block or washes a replaceable block.
+/// A bucket must fit in full. A partial or full pool may accept the balance
+/// through connected faces; a different liquid or a wet carrier never does.
 pub(crate) fn bucket_previous(
     state: &TickState,
     previous: BlockPos,
     fluid: Fluid,
-) -> Option<(BlockPos, u32)> {
-    let states = &state.registry.states;
-    let open = state.world.block_at(previous.x, previous.y, previous.z)?;
-    if fluid == Fluid::Water
-        && let Some(wet) = waterlogged(state, open, true)
-    {
-        return Some((previous, wet));
+) -> Option<BucketChange> {
+    if !vessel_active(state, previous) {
+        return None;
     }
-    let replaceable = open == states.air
-        || fluid_at(states, open).is_some_and(|(_, level)| level != 0)
-        || matches!(flow_into(state, previous, fluid), Some(Flow::Wash(_)));
-    replaceable.then_some((previous, fluid.source(states)))
+    let open = state.world.block_at(previous.x, previous.y, previous.z)?;
+    if hydro::free(state, previous, fluid).is_some() {
+        return BucketChange::pool(state, previous, fluid, hydro::BUCKET, PoolUse::Pour);
+    }
+    if state.world.hydro.cells.get(previous).is_some()
+        || fluid_at(&state.registry.states, open).is_some()
+        || water_level(&state.registry, open).is_some()
+    {
+        return None;
+    }
+    if fluid == Fluid::Water && water_container(state, open) {
+        return Some(BucketChange::fixed(
+            previous,
+            waterlogged(state, open, true)?,
+        ));
+    }
+    if state
+        .registry
+        .blocks
+        .by_id(mc_world::BlockStateId(open))
+        .is_some_and(|entry| matches!(entry.block.id.path(), "powder_snow" | "ice" | "frosted_ice"))
+    {
+        return None;
+    }
+    let Flow::Wash(block) = flow_into(state, previous, fluid)? else {
+        return None;
+    };
+    let mut change = BucketChange::fixed(previous, fluid.source(&state.registry.states));
+    change.washed = Some(block);
+    Some(change)
 }

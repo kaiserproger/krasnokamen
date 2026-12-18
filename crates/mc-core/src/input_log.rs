@@ -3,7 +3,8 @@
 //! The tick owner appends, per executed tick, exactly what that tick consumed
 //! from outside the simulation: the drained [`PlayerInput`]s (including the
 //! synthetic `Leave`s and the carried-over pending input), debug spawn
-//! requests and remote chunk tickets. A session can later be replayed from the
+//! requests, remote chunk tickets and the granted extra fluid work.
+//! A session can later be replayed from the
 //! checkpoint it started at by feeding these records back through `run_tick`
 //! (`input_log_tests.rs` holds the test-only replayer).
 //!
@@ -87,6 +88,10 @@ pub(crate) struct TickRecord {
     pub tickets: Vec<LoggedTicket>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<LoggedInput>,
+    /// Additional visits per world in Dimension::ALL order. Older logs and
+    /// ticks without a grant use the base wave, independent of replay speed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_extra: Option<[usize; 3]>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -219,6 +224,7 @@ pub(crate) enum Msg {
         spawns: Vec<LoggedSpawn>,
         tickets: Vec<LoggedTicket>,
         locked: Vec<ConnectionId>,
+        flow_extra: Option<[usize; 3]>,
     },
     Gap {
         from: u64,
@@ -288,8 +294,10 @@ impl InputLog {
         spawns: Vec<LoggedSpawn>,
         tickets: Vec<LoggedTicket>,
         locked: Vec<ConnectionId>,
+        allowance: [usize; 3],
     ) {
-        if inputs.is_empty() && spawns.is_empty() && tickets.is_empty() {
+        let flow_extra = (allowance != [0; 3]).then_some(allowance);
+        if inputs.is_empty() && spawns.is_empty() && tickets.is_empty() && flow_extra.is_none() {
             return;
         }
         // The gap marker goes first so the file stays in tick order.
@@ -307,6 +315,7 @@ impl InputLog {
             spawns,
             tickets,
             locked,
+            flow_extra,
         };
         // A dead writer already reported itself; the tick never waits on it.
         if let Err(TrySendError::Full(_)) = self.tx.try_send(message) {
@@ -374,9 +383,11 @@ fn tick_line(
     spawns: Vec<LoggedSpawn>,
     tickets: Vec<LoggedTicket>,
     locked: &[ConnectionId],
+    flow_extra: Option<[usize; 3]>,
 ) -> String {
     let record = TickRecord {
         tick,
+        flow_extra,
         spawns,
         tickets,
         inputs: inputs
@@ -426,7 +437,8 @@ fn write_loop(rx: &Receiver<Msg>, mut out: BufWriter<std::fs::File>) {
                 spawns,
                 tickets,
                 locked,
-            } => tick_line(tick, inputs, spawns, tickets, &locked),
+                flow_extra,
+            } => tick_line(tick, inputs, spawns, tickets, &locked, flow_extra),
             Msg::Gap { from, to } => {
                 serde_json::to_string(&Line::Gap { from, to }).expect("gap line")
             }

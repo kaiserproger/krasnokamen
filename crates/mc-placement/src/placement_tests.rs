@@ -5,6 +5,9 @@ use mc_world::{BlockPos, BlockRegistry};
 
 use super::{Click, Face, Reads, place};
 
+#[path = "dripstone_tests.rs"]
+mod dripstone;
+
 /// Placed cells as `((x, y, z), state)`.
 type Cells = Vec<((i32, i32, i32), u32)>;
 
@@ -54,6 +57,7 @@ struct World {
     extra: HashMap<(i32, i32, i32), u32>,
     /// The placer sneaks.
     sneaking: bool,
+    pitch: f32,
 }
 
 impl World {
@@ -62,6 +66,7 @@ impl World {
             registry: TestRegistry::load(),
             extra: HashMap::new(),
             sneaking: false,
+            pitch: 0.0,
         }
     }
 
@@ -91,6 +96,18 @@ impl World {
             .0
     }
 
+    fn block_at(&self, pos: BlockPos) -> u32 {
+        let default = if pos.y <= 0 {
+            self.registry.states.stone
+        } else {
+            self.registry.states.air
+        };
+        self.extra
+            .get(&(pos.x, pos.y, pos.z))
+            .copied()
+            .unwrap_or(default)
+    }
+
     /// Places `item` clicking `face` of `clicked` with the cursor at
     /// height `cursor_y`, looking along `yaw` (0 = south).
     fn place(
@@ -101,17 +118,9 @@ impl World {
         cursor_y: f32,
         yaw: f32,
     ) -> Option<Cells> {
-        let air = self.registry.states.air;
-        let stone = self.registry.states.stone;
-        let block_at = |pos: BlockPos| {
-            Some(
-                self.extra
-                    .get(&(pos.x, pos.y, pos.z))
-                    .copied()
-                    .unwrap_or(if pos.y <= 0 { stone } else { air }),
-            )
-        };
-        let replaceable = |state: u32| state == air;
+        let block_at = |pos| Some(self.block_at(pos));
+        let replaceable =
+            |state| state == self.registry.states.air || state == self.registry.states.water;
         let reads = Reads {
             block_at: &block_at,
             replaceable: &replaceable,
@@ -131,7 +140,7 @@ impl World {
             face,
             cursor: [0.5, cursor_y, 0.5],
             yaw,
-            pitch: 0.0,
+            pitch: self.pitch,
             sneaking: self.sneaking,
         };
         place(&self.registry.blocks, item_block, &click, &reads).map(|cells| {

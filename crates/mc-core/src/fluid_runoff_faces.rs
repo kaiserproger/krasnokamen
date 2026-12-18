@@ -1,0 +1,183 @@
+//! Searches from different inlets can revisit the same beds and banks.
+//! Remember exact cell observations, never a traversal result.
+use super::{
+    BlockPos, Cell, DOWN, Fluid, Outlet, TickState, WINDOW, descent, descent_to, hydro, offset,
+    vessel_active,
+};
+use std::hash::BuildHasher;
+
+// Four windows of heads. Collisions just replace an observation; neither
+// the address nor the order of a subsequent search depends on this table.
+const HEADS: usize = 4 * WINDOW;
+
+#[derive(Debug, Default)]
+pub(super) struct Faces {
+    rows: Vec<Option<Row>>,
+    water: Vec<Option<Water>>,
+    epoch: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Water {
+    epoch: u32,
+    cell: Cell,
+    supported: bool,
+}
+
+#[derive(Debug)]
+struct Row {
+    epoch: u32,
+    from: Cell,
+    kind: Fluid,
+    sides: [Option<Probe>; 4],
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Probe {
+    Closed,
+    Open(Outlet, bool),
+}
+
+impl super::Runoff {
+    // A positive hit proves active, unspent water. The wave, any transfer,
+    // a new reservation or a rejected wash ends that proof before reuse.
+    pub(super) fn pipe_cell(
+        &mut self,
+        s: &TickState,
+        from: BlockPos,
+        at: BlockPos,
+    ) -> Option<Cell> {
+        if let Some(hit) = self.faces.water(at) {
+            return Some(hit.cell);
+        }
+        // Never cache a refusal: a cold face must register each owner.
+        if !self.available(s, from, at) {
+            return None;
+        }
+        let cell = Cell::at(s, at, Fluid::Water)?;
+        // Only an upward probe stands on the current pipe head: an
+        // admitted full cell with no room for descent. Other directions
+        // prove stock, not what is underneath it.
+        self.faces.remember(cell, at.y > from.y);
+        Some(cell)
+    }
+
+    pub(super) fn bank(
+        &mut self,
+        s: &TickState,
+        from: Cell,
+        kind: Fluid,
+        side: usize,
+        at: BlockPos,
+        waiting_drop: &mut bool,
+    ) -> Option<(Outlet, bool)> {
+        if kind == Fluid::Water
+            && let Some(hit) = self.faces.water(at)
+            && hit.supported
+        {
+            // Bare neighbours have the current approach's capacity.
+            return Some((
+                Outlet {
+                    cell: hit.cell,
+                    wash: None,
+                    capacity: from.q,
+                },
+                false,
+            ));
+        }
+        if !self.unspent(s, from.pos, at) {
+            // A just-drained lip will wake this pool on its next deadline.
+            if self.used.contains(&at)
+                && hydro::free(s, at, kind) == Some(0)
+                && descent(s, at, kind).is_some()
+            {
+                *waiting_drop = true;
+            }
+            return None;
+        }
+        self.faces.probe(s, from, kind, side, at)
+    }
+}
+
+impl Faces {
+    // A 16-wide plane keeps a compact lateral window in distinct slots.
+    // Skew successive pipe layers by 55: in 256 slots the closest alias
+    // is nine steps away. The slot is only a hint; check the entire key.
+    fn water_index(at: BlockPos) -> usize {
+        at.x.wrapping_add(at.z << 4)
+            .wrapping_add(at.y.wrapping_mul(55)) as usize
+            % HEADS
+    }
+
+    fn water(&self, at: BlockPos) -> Option<Water> {
+        let hit = (*self.water.get(Self::water_index(at))?)?;
+        (hit.epoch == self.epoch && hit.cell.pos == at).then_some(hit)
+    }
+
+    fn remember(&mut self, cell: Cell, supported: bool) {
+        if self.water.is_empty() {
+            self.water.resize(HEADS, None);
+        }
+        self.water[Self::water_index(cell.pos)] = Some(Water {
+            epoch: self.epoch,
+            cell,
+            supported,
+        });
+    }
+
+    pub(super) fn invalidate(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        if self.epoch == 0 {
+            self.rows.clear();
+            self.water.clear();
+        }
+    }
+
+    fn probe(
+        &mut self,
+        s: &TickState,
+        from: Cell,
+        kind: Fluid,
+        side: usize,
+        at: BlockPos,
+    ) -> Option<(Outlet, bool)> {
+        if self.rows.is_empty() {
+            self.rows.resize_with(HEADS, || None);
+        }
+        let index = rustc_hash::FxBuildHasher.hash_one(from.pos) as usize % HEADS;
+        let slot = &mut self.rows[index];
+        let row = match slot {
+            Some(row) if row.epoch == self.epoch && row.from == from && row.kind == kind => row,
+            _ => slot.insert(Row {
+                epoch: self.epoch,
+                from,
+                kind,
+                sides: [None; 4],
+            }),
+        };
+        let probe = row.sides[side].get_or_insert_with(|| {
+            if !vessel_active(s, at) {
+                return Probe::Closed;
+            }
+            let Some(out) = Outlet::at(s, from, at, kind) else {
+                return Probe::Closed;
+            };
+            let below = offset(at, DOWN);
+            if !hydro::active_in_column(s, below) {
+                return Probe::Closed;
+            }
+            // An untouched lip can receive stock after the fall pass but
+            // cannot send that inflow down until the next wave.
+            Probe::Open(out, descent_to(s, at, below, kind).is_some())
+        });
+        match *probe {
+            Probe::Closed => None,
+            Probe::Open(out, drops) => {
+                if kind == Fluid::Water && out.cell.q != 0 && !drops {
+                    self.remember(out.cell, true);
+                }
+                Some((out, drops))
+            }
+        }
+    }
+}

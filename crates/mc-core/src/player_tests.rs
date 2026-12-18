@@ -52,7 +52,14 @@ fn teleport_sequence_survives_respawn_wraps_like_vanilla_and_resets_on_reconnect
     let mut player = PlayerState::new(connection, GameMode::Survival);
     assert_eq!(player.begin_teleport(), 1);
     assert_eq!(player.begin_teleport(), 2);
-    let effects = player.respawn([0.5, 64.0, 0.5], 0.0, 0.0, Default::default());
+    let effects = player.respawn(
+        [0.5, 64.0, 0.5],
+        0.0,
+        0.0,
+        Default::default(),
+        &Data::new().rules(),
+        &[],
+    );
     assert!(matches!(
         effects.changes[0],
         PlayerChange::Respawned { teleport_id: 3, .. }
@@ -111,6 +118,68 @@ fn selecting_wooden_sword_and_empty_slot_diffs_attributes() {
         .unwrap();
     assert_eq!(speed.base, 4.0);
     assert!(speed.modifiers.is_empty());
+}
+
+#[test]
+fn creative_range_modifiers_follow_game_mode_without_inventory_changes() {
+    let items = mc_data::items::krasnokamen_required_items();
+    let facts = mc_data::item_components::krasnokamen_required_item_facts();
+    let tags = TagsData::default();
+    let rules = ItemRules {
+        items: &items,
+        facts: &facts,
+        tags: &tags,
+        recipes: &[],
+    };
+    let mut player = PlayerState::new(ConnectionId(1), GameMode::Creative);
+    player.equipment_attributes(&rules, &[]).unwrap();
+    assert_eq!(
+        player.effective_attribute("entity_interaction_range"),
+        Some(5.0)
+    );
+    assert_eq!(
+        player.effective_attribute("block_interaction_range"),
+        Some(5.0)
+    );
+    assert!(player.equipment_attributes(&rules, &[]).is_none());
+    player.game_mode = GameMode::Survival;
+    let Some(PlayerChange::Attributes { attributes, .. }) =
+        player.equipment_attributes(&rules, &[])
+    else {
+        panic!("survival must publish creative modifier removal");
+    };
+    let entity = attributes
+        .iter()
+        .find(|a| a.kind == "entity_interaction_range")
+        .unwrap();
+    assert!(entity.modifiers.is_empty());
+    assert_eq!(
+        player.effective_attribute("entity_interaction_range"),
+        Some(3.0)
+    );
+    assert_eq!(
+        player.effective_attribute("block_interaction_range"),
+        Some(4.5)
+    );
+    player.game_mode = GameMode::Creative;
+    player.equipment_attributes(&rules, &[]).unwrap();
+    let entity = player
+        .sent_attributes
+        .iter()
+        .find(|a| a.kind == "entity_interaction_range")
+        .unwrap();
+    assert_eq!(
+        entity
+            .modifiers
+            .iter()
+            .filter(|m| m.id == "minecraft:creative_mode_entity_range")
+            .count(),
+        1
+    );
+    assert_eq!(
+        player.effective_attribute("entity_interaction_range"),
+        Some(5.0)
+    );
 }
 
 struct Data {
@@ -189,6 +258,194 @@ fn total(player: &PlayerState, effects: &PlayerEffects, item: u32) -> i32 {
         .filter(|stack| stack.item_id == item && !stack.is_empty())
         .map(|stack| stack.count)
         .sum()
+}
+
+fn overlap_recipe(mut json: serde_json::Value) -> mc_data::recipes::Recipe {
+    json["result"] = serde_json::json!({"id": "minecraft:bowl"});
+    mc_data::recipes::parse_plugin_crafting_recipe(id("test:overlap"), &json.to_string()).unwrap()
+}
+
+fn overlapping_orders() -> [mc_data::recipes::Recipe; 2] {
+    let broad = serde_json::json!(["minecraft:stone", "minecraft:apple"]);
+    let narrow = serde_json::json!("minecraft:stone");
+    [[&broad, &narrow], [&narrow, &broad]].map(|ingredients| {
+        overlap_recipe(serde_json::json!({
+            "type": "minecraft:crafting_shapeless", "ingredients": ingredients
+        }))
+    })
+}
+
+fn crafting_click(
+    p: &mut PlayerState,
+    rules: &ItemRules<'_>,
+    slot: i16,
+    mode: ClickMode,
+) -> PlayerEffects {
+    let menu = p.open.as_ref().unwrap_or(&p.inventory_menu);
+    let effects = p.click(rules, menu.window, menu.state_id, slot, 0, mode, &mut []);
+    assert!(effects.dropped.is_empty());
+    effects
+}
+
+fn unlocked_crafter() -> PlayerState {
+    let mut p = player();
+    std::sync::Arc::make_mut(&mut p.unlocked_recipes).insert("test:overlap".to_owned());
+    p
+}
+
+#[test]
+fn overlap_grid_matches_both_orders_and_debits_each_cell_once() {
+    let data = Data::new();
+    for recipe in overlapping_orders() {
+        let rules = ItemRules {
+            recipes: std::slice::from_ref(&recipe),
+            ..data.rules()
+        };
+        for [first, second] in [[STONE, APPLE], [APPLE, STONE]] {
+            let mut p = player();
+            p.inventory.slots[0] = ItemStack::new(first, 2);
+            p.inventory.slots[1] = ItemStack::new(second, 1);
+            for slot in [36, 1, 37, 4] {
+                crafting_click(&mut p, &rules, slot, ClickMode::Pickup);
+            }
+            assert_eq!(p.inventory_menu.result, ItemStack::new(BOWL, 1));
+            let effects = crafting_click(&mut p, &rules, 0, ClickMode::Pickup);
+            assert_eq!(p.inventory_menu.carried, ItemStack::new(BOWL, 1));
+            assert_eq!(effects.crafted_recipes[0].0, "test:overlap");
+            assert_eq!(total(&p, &effects, first), 1);
+            assert_eq!(total(&p, &effects, second), 0);
+            assert!(p.inventory_menu.result.is_empty());
+        }
+    }
+}
+
+#[test]
+fn overlap_book_increments_both_orders_without_spending_the_narrow_source_twice() {
+    let data = Data::new();
+    for recipe in overlapping_orders() {
+        let rules = ItemRules {
+            recipes: std::slice::from_ref(&recipe),
+            ..data.rules()
+        };
+        for [first, second] in [[STONE, APPLE], [APPLE, STONE]] {
+            let mut p = unlocked_crafter();
+            p.inventory.slots[0] = ItemStack::new(first, 2);
+            p.inventory.slots[1] = ItemStack::new(second, 2);
+            for amount in 1..=2 {
+                let effects = p.place_recipe(&rules, 0, 0, false, &mut []);
+                assert!(effects.dropped.is_empty());
+                assert_eq!(p.inventory_menu.result, ItemStack::new(BOWL, 1));
+                assert_eq!(p.inventory_menu.grid[0].count, amount);
+                assert_eq!(p.inventory_menu.grid[1].count, amount);
+                assert_eq!(total(&p, &effects, STONE), 2);
+                assert_eq!(total(&p, &effects, APPLE), 2);
+            }
+            let effects = crafting_click(&mut p, &rules, 0, ClickMode::QuickMove);
+            assert_eq!(total(&p, &effects, BOWL), 2);
+            assert_eq!(total(&p, &effects, STONE), 0);
+            assert_eq!(total(&p, &effects, APPLE), 0);
+        }
+    }
+}
+
+#[test]
+fn overlap_book_fills_repeated_shaped_cells_from_split_stacks() {
+    let data = Data::new();
+    let recipe = overlap_recipe(serde_json::json!({
+        "type": "minecraft:crafting_shaped", "pattern": ["XYY"],
+        "key": {"X": ["minecraft:stone", "minecraft:apple"], "Y": "minecraft:stone"}
+    }));
+    let rules = ItemRules {
+        recipes: &[recipe],
+        ..data.rules()
+    };
+    let mut p = unlocked_crafter();
+    p.open_menu(&rules, MenuKind::CraftingTable, "Crafting".into(), &[]);
+    let window = p.open.as_ref().unwrap().window;
+    p.inventory.slots[0] = ItemStack::new(STONE, 3);
+    p.inventory.slots[9] = ItemStack::new(STONE, 2);
+    p.inventory.slots[1] = ItemStack::new(APPLE, 2);
+    let placed = p.place_recipe(&rules, window, 0, true, &mut []);
+    assert!(placed.dropped.is_empty());
+    let menu = p.open.as_ref().unwrap();
+    assert_eq!(menu.grid[0], ItemStack::new(APPLE, 2));
+    assert_eq!(menu.grid[1], ItemStack::new(STONE, 2));
+    assert_eq!(menu.grid[2], ItemStack::new(STONE, 2));
+    assert_eq!(menu.result, ItemStack::new(BOWL, 1));
+    let effects = crafting_click(&mut p, &rules, 0, ClickMode::QuickMove);
+    assert_eq!(total(&p, &effects, BOWL), 2);
+    assert_eq!(total(&p, &effects, STONE), 1);
+    assert_eq!(total(&p, &effects, APPLE), 0);
+    assert!(
+        p.open
+            .as_ref()
+            .unwrap()
+            .grid
+            .iter()
+            .all(ItemStack::is_empty)
+    );
+}
+
+#[test]
+fn overlap_grid_and_book_require_distinct_sources_not_custom_carriers() {
+    let mut data = Data::new();
+    let gem = id("test:gem");
+    data.facts = data
+        .facts
+        .with_custom_items(
+            [mc_data::item_components::CustomItemDefinition {
+                id: gem.clone(),
+                carrier: id("minecraft:stone"),
+                name: "Gem".into(),
+                crafting_ingredient: None,
+                facts: ItemFacts {
+                    max_stack_size: Some(16),
+                    ..Default::default()
+                },
+            }],
+            &data.items,
+        )
+        .unwrap();
+    let recipe = overlap_recipe(serde_json::json!({
+        "type": "minecraft:crafting_shapeless",
+        "ingredients": [["minecraft:stone", "minecraft:apple"],
+                        ["minecraft:apple", "test:gem"],
+                        ["minecraft:stone", "minecraft:apple"]]
+    }));
+    let rules = ItemRules {
+        recipes: &[recipe],
+        ..data.rules()
+    };
+    let custom = ItemStack::new(STONE, 1).with_item_model(gem);
+    let mut p = unlocked_crafter();
+    p.inventory.slots[0] = ItemStack::new(STONE, 1);
+    p.inventory.slots[1] = custom.clone();
+    p.inventory.slots[2] = custom.clone();
+    for slot in [36, 1, 37, 2, 38, 3, 0] {
+        crafting_click(&mut p, &rules, slot, ClickMode::Pickup);
+    }
+    assert!(p.inventory_menu.result.is_empty());
+    assert!(p.inventory_menu.carried.is_empty());
+    let rejected = p.place_recipe(&rules, 0, 0, true, &mut []);
+    assert!(rejected.dropped.is_empty());
+    assert!(p.inventory_menu.grid.iter().all(ItemStack::is_empty));
+    assert_eq!(p.inventory.slots[0], ItemStack::new(STONE, 1));
+    let mut pair = custom.clone();
+    pair.count = 2;
+    assert_eq!(p.inventory.slots[1], pair);
+    // All three ingredients have two alternatives. Apple must be reassigned
+    // from the middle cell even though it appears before the gem.
+    p.inventory.slots[2] = ItemStack::new(APPLE, 1);
+    p.inventory.slots.swap(1, 2);
+    let placed = p.place_recipe(&rules, 0, 0, true, &mut []);
+    assert!(placed.dropped.is_empty());
+    assert_eq!(p.inventory_menu.result, ItemStack::new(BOWL, 1));
+    assert_eq!(p.inventory_menu.grid[1], custom);
+    let effects = crafting_click(&mut p, &rules, 0, ClickMode::QuickMove);
+    assert_eq!(total(&p, &effects, BOWL), 1);
+    assert_eq!(total(&p, &effects, APPLE), 0);
+    assert_eq!(total(&p, &effects, STONE), 1);
+    assert_eq!(p.inventory.slots[2], custom);
 }
 
 #[test]
@@ -337,7 +594,7 @@ fn death_drops_every_stack_exactly_once() {
     assert_eq!(total(&p, &died, STONE), 12);
     assert_eq!(total(&p, &died, APPLE), 4);
     assert_eq!(p.vitals.experience, mc_survival::Experience::default());
-    let respawn = p.respawn([0.5, 64.0, 0.5], 0.0, 0.0, Default::default());
+    let respawn = p.respawn([0.5, 64.0, 0.5], 0.0, 0.0, Default::default(), &rules, &[]);
     assert!(respawn.changes.iter().any(|change| matches!(
         change,
         PlayerChange::MenuContents { window: 0, slots, cursor: None, .. }
@@ -360,7 +617,7 @@ fn keep_inventory_preserves_carried_stacks_and_experience_through_respawn() {
     assert!(died.dropped.is_empty());
     assert_eq!(p.inventory.slots[5], ItemStack::new(STONE, 10));
     assert_eq!(p.vitals.experience, experience);
-    let respawn = p.respawn([0.5, 64.0, 0.5], 0.0, 0.0, Default::default());
+    let respawn = p.respawn([0.5, 64.0, 0.5], 0.0, 0.0, Default::default(), &rules, &[]);
     assert!(matches!(
         respawn.changes.first(),
         Some(PlayerChange::Respawned { .. })

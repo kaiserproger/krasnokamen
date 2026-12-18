@@ -229,6 +229,14 @@ impl ReplayGameClock {
         self.game_ticks(to).saturating_sub(self.game_ticks(from))
     }
 
+    pub(super) fn start(&self) -> u64 {
+        self.initial.tick
+    }
+
+    pub(super) fn held_after(&self, start: u64, through: u64) -> u64 {
+        through - start - self.between(start, through)
+    }
+
     /// Native output boundary of the most recent running tick.
     pub(crate) fn last_running_at(&self, tick: u64) -> u64 {
         match self.point_at(tick).image {

@@ -168,7 +168,7 @@ const RULES: &[Rule] = &[
     boolean_rule!("tnt_explodes", "true", "tntExplodes"),
     boolean_rule!("tnt_explosion_drop_decay", "false", "tntExplosionDropDecay"),
     boolean_rule!("universal_anger", "false", "universalAnger"),
-    boolean_rule!("water_source_conversion", "true", "waterSourceConversion"),
+    boolean_rule!("water_source_conversion", "false", "waterSourceConversion"),
 ];
 
 /// All rules enabled by vanilla's default feature set, in registration order.
@@ -230,6 +230,11 @@ pub fn parse(args: &[&str]) -> Result<(String, Option<String>), CommandError> {
             }
         })
         .transpose()?;
+    if source_conversion(rule.name) && value.as_deref() == Some("true") {
+        return Err(CommandError::Usage(
+            "Finite liquids cannot generate new sources from neighbours",
+        ));
+    }
     Ok((rule.name.to_owned(), value))
 }
 
@@ -239,7 +244,21 @@ pub fn default_value(name: &str) -> Option<&'static str> {
     find(name).map(|(rule, _)| rule.default)
 }
 
+fn source_conversion(name: &str) -> bool {
+    matches!(name, "water_source_conversion" | "lava_source_conversion")
+}
+
+pub(crate) fn effective<'a>(
+    values: &'a rustc_hash::FxHashMap<String, String>,
+    name: &str,
+) -> Option<&'a str> {
+    find(name).map(|(rule, _)| value(values, rule))
+}
+
 fn value<'a>(values: &'a rustc_hash::FxHashMap<String, String>, rule: &Rule) -> &'a str {
+    if source_conversion(rule.name) {
+        return rule.default;
+    }
     values.get(rule.name).map_or(rule.default, String::as_str)
 }
 
@@ -300,9 +319,9 @@ handles!(BoolRule, false:
     ENTITY_DROPS = "entity_drops",
     FALL_DAMAGE = "fall_damage",
     FIRE_DAMAGE = "fire_damage",
+    FORGIVE_DEAD_PLAYERS = "forgive_dead_players",
     IMMEDIATE_RESPAWN = "immediate_respawn",
     KEEP_INVENTORY = "keep_inventory",
-    LAVA_SOURCE_CONVERSION = "lava_source_conversion",
     MOB_DROPS = "mob_drops",
     MOB_EXPLOSION_DROP_DECAY = "mob_explosion_drop_decay",
     MOB_GRIEFING = "mob_griefing",
@@ -321,7 +340,7 @@ handles!(BoolRule, false:
     SPAWN_WARDENS = "spawn_wardens",
     TNT_EXPLODES = "tnt_explodes",
     TNT_EXPLOSION_DROP_DECAY = "tnt_explosion_drop_decay",
-    WATER_SOURCE_CONVERSION = "water_source_conversion",
+    UNIVERSAL_ANGER = "universal_anger",
 );
 handles!(IntRule, true:
     FIRE_SPREAD_RADIUS_AROUND_PLAYER = "fire_spread_radius_around_player",
@@ -449,6 +468,24 @@ mod tests {
                 assert!(names.insert(alias));
                 assert_eq!(parse(&[alias]), Ok((rule.name.to_owned(), None)));
             }
+        }
+    }
+
+    #[test]
+    fn no_rule_or_alias_can_create_new_liquid_from_neighbours() {
+        for name in [
+            "minecraft:water_source_conversion",
+            "waterSourceConversion",
+            "lava_source_conversion",
+            "minecraft:lavaSourceConversion",
+        ] {
+            assert!(parse(&[name, "true"]).is_err(), "{name}");
+            assert!(parse(&[name, "false"]).is_ok(), "{name}");
+            let mut stored = rustc_hash::FxHashMap::default();
+            let (canonical, _) = parse(&[name]).unwrap();
+            stored.insert(canonical, "true".to_owned());
+            assert_eq!(effective(&stored, name), Some("false"));
+            assert!(!boolean_value(&stored, name));
         }
     }
 

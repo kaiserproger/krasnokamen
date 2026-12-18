@@ -20,6 +20,149 @@ fn apply(state: &mut crate::tick::TickState, plan: mc_plants::rules::Plan) {
 }
 
 #[test]
+fn nether_ground_cover_needs_soil_at_placement_and_after_digging() {
+    let (mut state, player) = setup();
+    let air = state.registry.states.air;
+    for (name, bad, good) in [
+        ("warped_roots", "warped_wart_block", "warped_nylium"),
+        ("crimson_roots", "obsidian", "soul_soil"),
+        ("nether_sprouts", "netherrack", "crimson_nylium"),
+        ("warped_fungus", "soul_sand", "crimson_nylium"),
+        ("crimson_fungus", "glowstone", "warped_nylium"),
+    ] {
+        plant(&mut state, 2, Y, 1, bad, &[]);
+        give(&mut state, player, name, 1);
+        use_on(&mut state, 2, Y, 1, 1);
+        assert_eq!(at(&state, 2, Y + 1, 1), air, "{name} on {bad}");
+        assert_eq!(held(&state, player).count, 1, "rejected {name}");
+        plant(&mut state, 2, Y, 1, good, &[]);
+        use_on(&mut state, 2, Y, 1, 1);
+        assert_eq!(at(&state, 2, Y + 1, 1), block(&state, name, &[]), "{name}");
+        assert!(held(&state, player).is_empty());
+        super::dig(&mut state, 2, Y, 1);
+        assert_eq!(at(&state, 2, Y, 1), air, "broke {good}");
+        assert_eq!(at(&state, 2, Y + 1, 1), air, "floating {name}");
+        if name == "warped_roots" {
+            assert!(super::dropped(&state).contains(&(name.to_owned(), 1)));
+        }
+    }
+}
+
+#[test]
+fn nether_twisting_vines_reject_roots() {
+    let (mut state, player) = setup();
+    plant(&mut state, 2, Y + 1, 1, "warped_roots", &[]);
+    // Click a wall: clicking replaceable roots targets their own cell.
+    plant(&mut state, 3, Y + 2, 1, "stone", &[]);
+    give(&mut state, player, "twisting_vines", 1);
+    use_on(&mut state, 3, Y + 2, 1, 4);
+    assert_eq!(
+        at(&state, 2, Y + 2, 1),
+        state.registry.states.air,
+        "roots are not a sturdy face"
+    );
+    assert_eq!(held(&state, player).count, 1);
+}
+
+#[test]
+fn nether_twisting_vines_grow_on_wart_and_lose_the_column() {
+    let (mut state, player) = setup();
+    state
+        .gamerules
+        .insert("random_tick_speed".into(), "0".into());
+    let air = state.registry.states.air;
+    plant(&mut state, 2, Y + 1, 1, "warped_wart_block", &[]);
+    give(&mut state, player, "twisting_vines", 1);
+    use_on(&mut state, 2, Y + 1, 1, 1);
+    assert!(held(&state, player).is_empty());
+    give(&mut state, player, "bone_meal", 2);
+    for _ in 0..2 {
+        use_on(&mut state, 2, Y + 2, 1, 1);
+    }
+    let body = block(&state, "twisting_vines_plant", &[]);
+    for dy in 2..=3 {
+        assert_eq!(at(&state, 2, Y + dy, 1), body);
+    }
+    let tip = at(&state, 2, Y + 4, 1);
+    assert_eq!(
+        state
+            .registry
+            .blocks
+            .by_id(mc_world::BlockStateId(tip))
+            .unwrap()
+            .block
+            .id
+            .path(),
+        "twisting_vines"
+    );
+    super::dig(&mut state, 2, Y + 1, 1);
+    assert_eq!(at(&state, 2, Y + 1, 1), air);
+    for dy in 2..=4 {
+        assert_ne!(at(&state, 2, Y + dy, 1), air, "early pop at +{dy}");
+        super::run(&mut state, 1);
+        assert_eq!(at(&state, 2, Y + dy, 1), air, "floating cell at +{dy}");
+    }
+}
+
+#[test]
+fn nether_twisting_vine_rechecks_restored_support_before_breaking() {
+    let (mut state, _) = setup();
+    state
+        .gamerules
+        .insert("random_tick_speed".into(), "0".into());
+    plant(&mut state, 2, Y, 1, "warped_nylium", &[]);
+    let vine = block(&state, "twisting_vines", &[("age", "12")]);
+    put(&mut state, 2, Y + 1, 1, vine);
+    super::dig(&mut state, 2, Y, 1);
+    assert_eq!(at(&state, 2, Y, 1), state.registry.states.air);
+    plant(&mut state, 2, Y, 1, "obsidian", &[]);
+    super::run(&mut state, 1);
+    assert_eq!(at(&state, 2, Y + 1, 1), vine);
+}
+
+#[test]
+fn nether_old_unsupported_roots_wait_for_a_neighbor_update() {
+    let (mut state, _) = setup();
+    plant(&mut state, 2, Y, 1, "warped_wart_block", &[]);
+    let roots = block(&state, "warped_roots", &[]);
+    put(&mut state, 2, Y + 1, 1, roots);
+    put(&mut state, 3, Y + 1, 2, roots);
+    plant(&mut state, 2, Y + 1, 2, "stone", &[]);
+    super::run(&mut state, 2);
+    assert_eq!(at(&state, 2, Y + 1, 1), roots);
+    super::dig(&mut state, 2, Y + 1, 2);
+    assert_eq!(at(&state, 2, Y + 1, 1), state.registry.states.air);
+    assert_eq!(at(&state, 3, Y + 1, 2), roots, "still supported by dirt");
+    assert_eq!(super::dropped(&state), [("warped_roots".to_owned(), 1)]);
+}
+
+#[test]
+fn nether_twisting_vine_respects_a_claim_created_before_the_due_tick() {
+    let (mut state, _) = setup();
+    let vine = block(&state, "twisting_vines", &[("age", "25")]);
+    put(&mut state, 2, Y + 1, 1, vine);
+    super::dig(&mut state, 2, Y, 1);
+    assert_eq!(at(&state, 2, Y, 1), state.registry.states.air);
+    assert_eq!(at(&state, 2, Y + 1, 1), vine);
+    state.plugins.set_domain(
+        "towns",
+        "player-zones",
+        serde_json::json!({
+            "claim": {
+                "dimension": "minecraft:overworld",
+                "minimum": [2, Y + 1, 1],
+                "maximum": [2, Y + 1, 1],
+                "allowed_actors": [uuid::Uuid::nil().to_string()],
+                "public_use": true
+            }
+        }),
+    );
+    crate::plugin_player::restore(&mut state).unwrap();
+    super::run(&mut state, 1);
+    assert_eq!(at(&state, 2, Y + 1, 1), vine);
+}
+
+#[test]
 fn s9_sniffer_crops_pop_when_farmland_is_removed() {
     for (name, props) in [
         ("torchflower_crop", vec![("age", "0")]),
@@ -265,6 +408,7 @@ fn stems_fruit_and_return_to_mature_after_fruit_breaks() {
 fn blocked_tree_refuses_without_spending_bonemeal() {
     let (mut state, player) = setup();
     plant(&mut state, 1, Y + 1, 0, "spruce_sapling", &[("stage", "1")]);
+    super::saturated(&mut state, 1, 0);
     let stone = state.registry.states.stone;
     put(&mut state, 1, Y + 2, 0, stone);
     give(&mut state, player, "bone_meal", 2);
@@ -280,6 +424,7 @@ fn bonemeal_tree_and_stem_use_whole_plan_and_one_item() {
         .gamerules
         .insert("random_tick_speed".into(), "0".into());
     plant(&mut state, 1, Y + 1, 0, "birch_sapling", &[("stage", "1")]);
+    super::saturated(&mut state, 1, 0);
     give(&mut state, player, "bone_meal", 3);
     use_on(&mut state, 1, Y + 1, 0, 1);
     assert_eq!(
@@ -293,6 +438,7 @@ fn bonemeal_tree_and_stem_use_whole_plan_and_one_item() {
         .insert("random_tick_speed".into(), "0".into());
     plant(&mut state, 1, Y, 0, "farmland", &[("moisture", "7")]);
     plant(&mut state, 1, Y + 1, 0, "pumpkin_stem", &[("age", "6")]);
+    super::saturated(&mut state, 1, 0);
     give(&mut state, player, "bone_meal", 3);
     use_on(&mut state, 1, Y + 1, 0, 1);
     assert_eq!(held(&state, player).count, 2);

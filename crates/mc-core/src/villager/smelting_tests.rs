@@ -54,23 +54,28 @@ pub(crate) fn setup() -> (TickState, EntityId, EntityId) {
         ItemStack::new(coal, 3),
         ItemStack::new(cobble, 8),
     ]);
+    let sheep = white_sheep(&mut state, 4.5);
+    let worker_id = state.entities.body(slot).id;
+    state.entities.row_mut(slot).villager = Some(worker);
+    state.world.fold_overlay();
+    crate::settlements::construction::request_build(&mut state, town, "house").unwrap();
+    (state, worker_id, sheep)
+}
+
+fn white_sheep(state: &mut TickState, z: f64) -> EntityId {
     let sheep_type = state
         .registry
         .entity_types
         .id_of(&mc_data::Identifier::parse("minecraft:sheep").unwrap())
         .unwrap();
-    let sheep = state.spawn_mob(sheep_type, [3.5, 201.0, 4.5], 8.0);
+    let sheep = state.spawn_mob(sheep_type, [3.5, 201.0, z], 8.0);
     let sheep_slot = state.entities.slot_of(sheep).unwrap();
     state.entities.row_mut(sheep_slot).controls.no_ai = true;
     crate::tick::set_wool(
         std::sync::Arc::make_mut(&mut state.entities.row_mut(sheep_slot).appearance),
         0,
     );
-    let worker_id = state.entities.body(slot).id;
-    state.entities.row_mut(slot).villager = Some(worker);
-    state.world.fold_overlay();
-    crate::settlements::construction::request_build(&mut state, town, "house").unwrap();
-    (state, worker_id, sheep)
+    sheep
 }
 
 /// Every physical location, including all residents and loose world drops.
@@ -312,27 +317,31 @@ fn native_ticks_smelt_only_needed_iron_then_craft_shears_and_deliver_wool() {
 fn employed_miner_smelts_construction_iron_through_native_ticks() {
     let (mut state, worker, _) = setup();
     let slot = state.entities.slot_of(worker).unwrap();
-    state
-        .entities
-        .row_mut(slot)
-        .villager
-        .as_mut()
-        .unwrap()
-        .data
-        .profession = VillagerProfession::Miner;
+    let miner = state.entities.row_mut(slot).villager.as_mut().unwrap();
+    miner.data.profession = VillagerProfession::Miner;
+    let town = miner.settlement.unwrap();
+    // Even minimum yields cover a bed. No wool, ingots or tool are supplied.
+    white_sheep(&mut state, 5.5);
+    white_sheep(&mut state, 6.5);
+    let plank = mining::item_id(&state, "birch_planks").unwrap();
+    state.block_entities.get_mut(&CHEST).unwrap().slots[3] = ItemStack::new(plank, 3);
+    let bed = mining::item_id(&state, "white_bed").unwrap();
+    let bed_funded = |state: &TickState| {
+        let images = crate::plugin_structures::settlement_builds::source_images(state, town);
+        crate::settlements::construction_crafting::can_fund(state, &[(bed, 1)], &images)
+    };
+    assert!(!bed_funded(&state));
     let raw = mining::item_id(&state, "raw_iron").unwrap();
     let iron = mining::item_id(&state, "iron_ingot").unwrap();
     let before = counts(&state);
     let mut saw_cooking = false;
+    let mut saw_output = false;
     for _ in 0..4_000 {
         crate::tick::run_tick(&mut state, &[]);
-        saw_cooking |= state.block_entities[&FURNACE]
-            .furnace
-            .as_ref()
-            .unwrap()
-            .cook_progress
-            > 0;
-        if counts(&state).get(&raw).copied().unwrap_or(0) == before[&raw] - 2 {
+        let furnace = &state.block_entities[&FURNACE];
+        saw_cooking |= furnace.furnace.as_ref().unwrap().cook_progress > 0;
+        saw_output |= furnace.slots[2].item_id == iron && furnace.slots[2].count > 0;
+        if stored_wool(&state) >= 3 {
             break;
         }
     }
@@ -353,6 +362,102 @@ fn employed_miner_smelts_construction_iron_through_native_ticks() {
         now.get(&iron).copied().unwrap_or(0) + 2 * now.get(&shears).copied().unwrap_or(0),
         2,
         "both raw iron became real ingots (or the shears made from them)"
+    );
+    assert!(saw_output, "iron must appear in the furnace output slot");
+    assert_eq!(now.get(&shears), Some(&1));
+    assert!(stored_wool(&state) >= 3, "the miner must deliver the wool");
+    assert!(bed_funded(&state), "the stored wool must fund a white bed");
+}
+
+#[test]
+fn furnace_menu_observes_held_output_but_not_already_collected_iron() {
+    use crate::boundary::{BlockPos, ChangeSet, PlayerChange, PlayerInput};
+    use crate::tick::run_tick;
+    use mc_domain::{ConnectionId, Hand};
+
+    let (mut state, _, _) = setup();
+    let iron = mining::item_id(&state, "iron_ingot").unwrap();
+    let connection = ConnectionId(1);
+    let actor = crate::plugin_tests::join_native_player(&mut state);
+    let slot = state.entities.slot_of(actor).unwrap();
+    state.entities.set_pos(slot, [11.5, 201.0, 5.5]);
+    run_tick(
+        &mut state,
+        &[PlayerInput::ConfirmTeleport {
+            connection,
+            teleport_id: 1,
+        }],
+    );
+    let console = |state: &mut TickState, command| {
+        crate::command_console::execute(
+            state,
+            crate::command_console::CONNECTION,
+            command,
+            4,
+            &mut ChangeSet::default(),
+        );
+    };
+    let open = |state: &mut TickState, sequence| {
+        let (x, y, z) = FURNACE;
+        let (_, drains, _) = run_tick(
+            state,
+            &[PlayerInput::UseItemOn {
+                connection,
+                position: BlockPos { x, y, z },
+                hand: Hand::Main,
+                face: 1,
+                cursor: [0.5; 3],
+                sequence,
+            }],
+        );
+        assert_eq!(state.open_containers.menu_at(&actor), Some(&FURNACE));
+        let window = state.players[&actor].open.as_ref().unwrap().window;
+        let output = drains
+            .into_iter()
+            .filter(|(conn, _)| *conn == connection)
+            .flat_map(|(_, changes)| changes)
+            .find_map(|change| match change {
+                PlayerChange::MenuContents {
+                    window: id, slots, ..
+                } if id == window => Some(slots[2].clone()),
+                _ => None,
+            })
+            .expect("the player must receive the opened furnace contents");
+        run_tick(state, &[PlayerInput::ContainerClose { connection, window }]);
+        output
+    };
+
+    for _ in 0..4_000 {
+        run_tick(&mut state, &[]);
+        if !state.block_entities[&FURNACE].slots[2].is_empty() {
+            break;
+        }
+    }
+    let seen = state.block_entities[&FURNACE].slots[2].clone();
+    assert!(seen.item_id == iron && seen.count > 0);
+    console(&mut state, "tick freeze");
+    assert!(state.tick_control.frozen());
+    // Give a resident time to empty the furnace if the hold is ineffective.
+    for _ in 0..300 {
+        run_tick(&mut state, &[]);
+    }
+    assert_eq!(open(&mut state, 1), Some(seen));
+    console(&mut state, "tick unfreeze");
+    for _ in 0..4_000 {
+        run_tick(&mut state, &[]);
+        if stored_wool(&state) > 0 {
+            break;
+        }
+    }
+    assert!(stored_wool(&state) > 0, "the resident must use both ingots");
+    assert_eq!(open(&mut state, 2), None);
+    let progress = state.block_entities[&FURNACE].furnace.as_ref().unwrap();
+    assert_eq!(
+        progress
+            .recipes_used
+            .get("minecraft:iron_ingot_from_smelting_raw_iron"),
+        Some(&2),
+        "a recipe count after collection does not imply a visible ingot"
     );
 }
 

@@ -67,7 +67,8 @@ pub fn payload(name: &str) -> Option<Payload> {
         | "base_color" => VarInt,
         "enchantment_glint_override" => Bool,
         "dyed_color" | "map_color" => I32,
-        "custom_data" | "custom_name" | "item_name" | "lock" | "container_loot" => Nbt,
+        "bucket_entity_data" | "custom_data" | "custom_name" | "item_name" | "lock"
+        | "container_loot" => Nbt,
         "lore" => NbtList,
         "item_model" | "tooltip_style" | "note_block_sound" => Identifier,
         "enchantments" | "stored_enchantments" => Enchantments,

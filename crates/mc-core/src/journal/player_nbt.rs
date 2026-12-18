@@ -148,10 +148,12 @@ pub(super) fn player_image_to_tag(
         "FallFlying".into(),
         mc_nbt::Tag::Byte(i8::from(record.fall_flying)),
     ));
-    fields.push((
-        "Fire".into(),
-        mc_nbt::Tag::Short(i16::try_from(record.burn_ticks).unwrap_or(i16::MAX)),
-    ));
+    let fire = if record.burn_ticks == 0 {
+        i16::from(record.fire_contact_ticks) - i16::from(crate::player::FIRE_IGNITION_TICKS)
+    } else {
+        i16::try_from(record.burn_ticks).unwrap_or(i16::MAX)
+    };
+    fields.push(("Fire".into(), mc_nbt::Tag::Short(fire)));
     // Vanilla `DataVersion` (26.1.2 world version, shared with chunk/entity
     // writers) so vanilla runs the right DataFixer chain on our files.
     fields.push((
@@ -592,6 +594,23 @@ pub fn player_from_tag(
         .map_err(|err| failure("opaque fields", err.to_string()))?;
     }
     crate::ender_chest::contents(&opaque_player_fields, items)?;
+    let fire = match find("Fire") {
+        Some(mc_nbt::Tag::Short(ticks)) => *ticks,
+        _ => 0,
+    };
+    let burn_ticks = match find("krasnokamen:BurnTicks") {
+        Some(mc_nbt::Tag::Long(ticks)) => u32::try_from(*ticks)
+            .map_err(|_| failure("krasnokamen:BurnTicks", "expected u32".into()))?,
+        Some(_) => return Err(failure("krasnokamen:BurnTicks", "expected long".into())),
+        None => u32::from(fire.max(0) as u16),
+    };
+    // Legacy cold images have Fire=0. A positive native timer retains its
+    // full u32 range and takes precedence over the short vanilla projection.
+    let fire_contact_ticks = if burn_ticks == 0 && fire < 0 {
+        (i16::from(crate::player::FIRE_IGNITION_TICKS) + fire).max(0) as u8
+    } else {
+        0
+    };
     let mut record = ReplayPlayer {
         opaque_player_fields,
         statistics: match find("KrasnokamenStatistics") {
@@ -679,18 +698,8 @@ pub fn player_from_tag(
             None => crate::shrieker::Warning::read(entries)
                 .map_err(|error| failure("warden_spawn_tracker", error))?,
         },
-        burn_ticks: match find("krasnokamen:BurnTicks") {
-            Some(mc_nbt::Tag::Long(ticks)) => u32::try_from(*ticks)
-                .map_err(|_| failure("krasnokamen:BurnTicks", "expected u32".into()))?,
-            Some(_) => return Err(failure("krasnokamen:BurnTicks", "expected long".into())),
-            None => entries
-                .iter()
-                .find_map(|(key, value)| match (key.as_str(), value) {
-                    ("Fire", mc_nbt::Tag::Short(ticks)) => Some(u32::from((*ticks).max(0) as u16)),
-                    _ => None,
-                })
-                .unwrap_or(0),
-        },
+        burn_ticks,
+        fire_contact_ticks,
         portal: crate::portals::from_fields(entries)?,
         tick: match find("krasnokamen:Tick") {
             Some(mc_nbt::Tag::Long(tick)) => *tick as u64,

@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "dimensions_inventory_tests.rs"]
+mod inventory;
 #[path = "dimensions_spectator_tests.rs"]
 mod spectator;
 
@@ -32,6 +34,32 @@ fn creative_flight_resets_when_dimension_change_reissues_abilities() {
             })
     );
     assert!(!state.other_dimensions[&Dimension::Nether].players[&alice].creative_flying);
+}
+
+#[test]
+fn command_to_end_platform_does_not_inherit_portal_rotation() {
+    let (mut state, alice, _) = worlds();
+    let (_, drains) = command(
+        &mut state,
+        1,
+        "execute in the_end run tp Alice 100.5 49 0.5 90 30",
+    );
+    let end = &state.other_dimensions[&Dimension::End];
+    let slot = end.entities.slot_of(alice).unwrap();
+    assert_eq!(end.entities.pos(slot), [100.5, 49.0, 0.5]);
+    assert!(
+        drains
+            .iter()
+            .flat_map(|(_, changes)| changes)
+            .any(|change| matches!(
+                change,
+                PlayerChange::DimensionChanged {
+                    dimension: Dimension::End,
+                    rotation: crate::boundary::TravelRotation::Absolute([90.0, 30.0]),
+                    ..
+                }
+            ))
+    );
 }
 
 #[test]
@@ -76,6 +104,23 @@ fn explosion_epoch_survives_same_tick_dimension_transfer() {
         output.snapshot.player_knockback_ticks.get(&ConnectionId(1)),
         Some(&(1, output.tick))
     );
+}
+
+#[test]
+fn dimension_travel_reimages_full_inventory_after_the_respawn_packet() {
+    let (mut state, alice, _) = worlds();
+    let kit = inventory::Kit::equip(&mut state, alice);
+    let (_, local) = command(&mut state, 1, "tp Alice 7 150 7");
+    kit.assert_unchanged(&state, Dimension::Overworld, &local);
+
+    for dimension in [Dimension::Nether, Dimension::End, Dimension::Overworld] {
+        let (_, drains) = command(
+            &mut state,
+            1,
+            &format!("execute in {} run tp Alice 8 150 8", dimension.name()),
+        );
+        kit.check_arrival(&mut state, dimension, &drains);
+    }
 }
 
 #[test]
@@ -365,13 +410,13 @@ fn dimension_state(
             dimension.geometry(),
         )
     } else {
-        crate::world::ChunkWorld::new(
+        crate::world::ChunkWorld::in_dimension(
             42,
+            dimension,
             generator,
             &registry,
             mc_world::BlockStateId(registry.states.air),
             [8, 150, 8],
-            dimension.geometry(),
         )
     };
     let mut state = TickState::new(registry, world, 0, 4096);
@@ -461,6 +506,111 @@ fn translation(change: &PlayerChange, key: &str) -> bool {
         if fields.iter().any(|(name, value)| name == "translate" && value == &mc_nbt::Tag::String(key.into())))
 }
 
+#[test]
+fn frozen_cross_world_query_reports_the_published_age_after_a_step() {
+    let (mut state, _, _) = worlds();
+    state.tick_control.set_frozen(true);
+    for advance in [false, true, false] {
+        if advance {
+            assert!(state.tick_control.step(1));
+            crate::tick::run_tick(&mut state, &[]);
+        }
+        let (out, drains) = command(
+            &mut state,
+            1,
+            "execute in the_nether run time query gametime",
+        );
+        let age = out.snapshot.dimensions[&Dimension::Nether]
+            .snapshot
+            .game_time;
+        let expected = mc_command_feedback::translated(
+            "commands.time.query",
+            vec![mc_command_feedback::text(age)],
+        );
+        assert!(
+            drains.iter().any(|(connection, changes)| {
+                *connection == ConnectionId(1) && changes.iter().any(|change| {
+                matches!(change, PlayerChange::StyledChat { content } if *content == expected)
+            })
+            }),
+            "cross-world query must match Nether age {age}: {drains:?}"
+        );
+    }
+}
+
+#[test]
+fn paused_daylight_survives_nether_effect_and_block_refreshes() {
+    let (mut state, _, _) = worlds();
+    let (paused, _) = command(&mut state, 1, "gamerule minecraft:advance_time false");
+    let day = paused.snapshot.day_time;
+    let mut age = paused.snapshot.game_time;
+    for (text, effect) in [
+        ("effect give Bob minecraft:hunger 20 255 true", Some(true)),
+        ("", None),
+        ("effect clear Bob minecraft:hunger", Some(false)),
+        ("execute in the_nether run time query gametime", None),
+        (
+            "execute in the_nether run setblock 10 150 10 minecraft:stone",
+            None,
+        ),
+        ("", None),
+    ] {
+        let input = (!text.is_empty()).then(|| {
+            PlayerInput::ConsoleCommand(crate::command_console::ConsoleCommand::new(text.into()).0)
+        });
+        let (out, drains, _) = crate::tick::run_tick(&mut state, input.as_slice());
+        let nether = &out.snapshot.dimensions[&Dimension::Nether];
+        if let Some(give) = effect {
+            assert!(
+                drains.iter().any(|(id, changes)| {
+                    *id == ConnectionId(2)
+                        && changes.iter().any(|change| match change {
+                            PlayerChange::MobEffect { effect, .. } => {
+                                give && effect.id == crate::effects::EffectId::Hunger
+                            }
+                            PlayerChange::RemoveMobEffect { id } => {
+                                !give && *id == crate::effects::EffectId::Hunger
+                            }
+                            _ => false,
+                        })
+                }),
+                "{text}"
+            );
+        }
+        if text.contains("setblock") {
+            assert!(nether.changes.blocks.iter().any(|c| c.position
+                == crate::boundary::BlockPos {
+                    x: 10,
+                    y: 150,
+                    z: 10
+                }));
+        }
+        age += 1;
+        assert_eq!(nether.snapshot.game_time, age);
+        assert_eq!(nether.snapshot.day_time, day);
+        assert_eq!(nether.snapshot.day_time_rate, 0.0, "{text}");
+    }
+}
+
+#[test]
+fn daylight_changes_from_the_nether_reach_every_view_in_the_same_tick() {
+    let (mut state, _, _) = worlds();
+    for (value, rate) in [("false", 0.0), ("true", 1.0)] {
+        let (out, _) = command(
+            &mut state,
+            2,
+            &format!("gamerule minecraft:advance_time {value}"),
+        );
+        let root = &out.snapshot;
+        assert_eq!(root.day_time_rate, rate);
+        for child in root.dimensions.values() {
+            assert_eq!(child.snapshot.day_time_rate, rate);
+        }
+        let (next, _, _) = crate::tick::run_tick(&mut state, &[]);
+        assert_eq!(next.snapshot.day_time, root.day_time + rate as i64);
+    }
+}
+
 /// Gamerules are server-wide: a rule set by a player in the Nether reaches the edge's cell too.
 #[test]
 fn send_command_feedback_set_from_the_nether_is_published_for_the_edge() {
@@ -546,6 +696,40 @@ fn shared_command_execution_reports_missing_player_and_entity_targets() {
             );
         }
     }
+}
+
+#[test]
+fn cross_world_damage_publishes_to_target_after_local_food_without_carrying_a_debt() {
+    let (mut state, alice, bob) = worlds();
+    let world = state.other_dimensions.get_mut(&Dimension::Nether).unwrap();
+    let slot = world.entities.slot_of(bob).unwrap();
+    world.entities.row_mut(slot).protected_until = 0;
+    let owner = ConnectionId(2);
+    let pulses = |batch: &[(ConnectionId, Vec<PlayerChange>)]| {
+        batch
+            .iter()
+            .flat_map(|(conn, list)| {
+                list.iter().filter_map(move |change| match change {
+                    PlayerChange::Health { health, .. } => Some((*conn, Some(*health))),
+                    PlayerChange::Damage { .. } => Some((*conn, None)),
+                    _ => None,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let (_, first) = command(&mut state, 1, "damage Bob 0.5 minecraft:generic");
+    assert_eq!(pulses(&first), [(owner, None), (owner, Some(19.5))]);
+    let (_, second) = command(&mut state, 1, "damage Bob 1 minecraft:generic");
+    assert_eq!(pulses(&second), [(owner, Some(19.0))]);
+    let (_, quiet, _) = crate::tick::run_tick(&mut state, &[]);
+    assert!(pulses(&quiet).is_empty());
+    assert_eq!(state.players[&alice].vitals.health, 20.0);
+    assert_eq!(
+        state.other_dimensions[&Dimension::Nether].players[&bob]
+            .vitals
+            .health,
+        19.0
+    );
 }
 
 #[test]
@@ -969,34 +1153,55 @@ fn void_collision_and_damage_use_each_world_minimum() {
 
 #[test]
 fn nether_lava_retains_short_delay_and_longer_horizontal_flow() {
+    use crate::boundary::BlockPos;
+    use crate::fluids::{self, Fluid, hydro};
+
     let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
-    for (dimension, delay, expected_level) in [
-        (Dimension::Overworld, 30, 2),
-        (Dimension::Nether, 10, 1),
-        (Dimension::End, 30, 2),
+    for (dimension, delay) in [
+        (Dimension::Overworld, 30),
+        (Dimension::Nether, 10),
+        (Dimension::End, 30),
     ] {
-        let mut state = dimension_state(dimension, Arc::clone(&registry), None);
-        let position = crate::boundary::BlockPos { x: 8, y: 150, z: 8 };
-        let source = state.registry.states.lava_levels[0];
-        state.world.set_block(8, 150, 8, source);
-        crate::fluids::schedule(&mut state, &[(position, source)]);
-        assert_eq!(state.fluid_ticks.image().due[0].deadline, delay);
-        state.tick = delay;
-        // Strict empty default: residency is not activity, and fluid ticks
-        // only drain in explicitly activated chunks.
-        state.world.set_active_chunks(
-            [(mc_world::ChunkPos { x: 0, z: 0 })].into_iter().collect(),
-            state.tick,
-        );
-        let mut writes = Vec::new();
-        crate::fluids::run(&mut state, &mut writes, &mut Vec::new());
-        assert_eq!(
-            crate::fluids::fluid_at(
-                &state.registry.states,
-                state.world.block_at(9, 150, 8).unwrap()
-            ),
-            Some((crate::fluids::Fluid::Lava, expected_level))
-        );
+        for drop_at_four in [false, true] {
+            let mut state = dimension_state(dimension, Arc::clone(&registry), None);
+            let b = state.registry.states;
+            let cells =
+                [(8, 8), (9, 8), (7, 8), (8, 9), (8, 7)].map(|(x, z)| BlockPos { x, y: 150, z });
+            if drop_at_four {
+                state.world.set_block(12, 149, 8, b.air);
+            }
+            state.world.set_block(8, 150, 8, b.lava_levels[0]);
+            fluids::schedule(&mut state, &[(cells[0], b.lava_levels[0])]);
+            assert_eq!(state.fluid_ticks.image().due[0].deadline, delay);
+            state.world.set_active_chunks(
+                [mc_world::ChunkPos { x: 0, z: 0 }].into_iter().collect(),
+                state.tick,
+            );
+            let stock = |s: &TickState| cells.map(|p| hydro::free(s, p, Fluid::Lava).unwrap());
+            let mut writes = Vec::new();
+            state.tick = delay - 1;
+            fluids::run(&mut state, &mut writes, &mut Vec::new());
+            assert!(writes.is_empty());
+            assert_eq!(stock(&state), [48_000, 0, 0, 0, 0]);
+            state.tick = delay;
+            fluids::run(&mut state, &mut writes, &mut Vec::new());
+
+            // A finite source pays for the whole front. Only Nether lava
+            // can see a drop four blocks away and prefer its first step.
+            let toward_drop = drop_at_four && dimension == Dimension::Nether;
+            let (expected, blocks) = if toward_drop {
+                let half = b.lava_levels[4];
+                ([24_000, 24_000, 0, 0, 0], [half, half, b.air, b.air, b.air])
+            } else {
+                ([9_600; 5], [b.lava_levels[7]; 5])
+            };
+            assert_eq!(stock(&state), expected, "{dimension:?} drop={drop_at_four}");
+            assert_eq!(writes.len(), if toward_drop { 2 } else { 5 });
+            for (p, block) in cells.into_iter().zip(blocks) {
+                assert_eq!(state.world.block_at(p.x, p.y, p.z), Some(block));
+                assert_eq!(writes.contains(&(p, block)), block != b.air);
+            }
+        }
     }
 }
 
@@ -1006,9 +1211,85 @@ fn cross_dimension_wal_then_checkpoint_restart_preserves_player_and_world_custod
     let (mut state, _, bob) = worlds();
     command(&mut state, 2, "gamemode creative");
     command(&mut state, 2, "give @s minecraft:diamond 5");
+    command(&mut state, 2, "item replace entity Bob hotbar.4 with bow");
+    command(&mut state, 2, "experience add @s 71 points");
+    crate::tick::run_tick(
+        &mut state,
+        &[PlayerInput::SelectSlot {
+            connection: ConnectionId(2),
+            slot: 4,
+        }],
+    );
+    let player = &state.other_dimensions[&Dimension::Nether].players[&bob];
+    let xp = player.vitals.experience;
+    let selected = player.inventory.slots[4].clone();
+    assert!(xp.level > 0 && xp.progress > 0.0 && xp.total == 71);
+    assert!(!selected.is_empty());
     command(&mut state, 2, "spawnpoint @s 8 150 8");
-    let (output, _) = command(&mut state, 2, "setblock 8 150 8 minecraft:glowstone");
+    command(&mut state, 1, "execute in overworld run tp Bob 8 150 8");
     let items = Arc::clone(&state.registry.items);
+    let stack = |name: &str, count| {
+        let key = mc_data::Identifier::parse(format!("minecraft:{name}")).unwrap();
+        mc_data::ItemStack::new(items.id_of(&key).unwrap(), count)
+    };
+    let player = state.players.get_mut(&bob).unwrap();
+    let filler = stack("stone", 64);
+    for slot in &mut player.inventory.slots[..36] {
+        if slot.is_empty() {
+            *slot = filler.clone();
+        }
+    }
+    let returned = stack("apple", 7);
+    let overflow = stack("dirt", 12);
+    player.inventory.slots[10] = mc_data::ItemStack::EMPTY;
+    player.open_menu(
+        &state.registry.item_rules(),
+        mc_inventory::MenuKind::CraftingTable,
+        "Crafting".into(),
+        &[],
+    );
+    let menu = player.open.as_mut().unwrap();
+    let window = menu.window;
+    menu.carried = returned.clone();
+    menu.grid[0] = overflow.clone();
+    let uuid = uuid::Uuid::from_u128(2);
+    let base = crate::core::player_record_for(&state, bob, state.tick).unwrap();
+    assert_eq!(base.dimension, Dimension::Overworld);
+    assert_eq!(base.carried, returned);
+    assert_eq!(base.grid[0], overflow);
+    let commands = [
+        "execute in the_nether run setblock 8 150 8 minecraft:glowstone",
+        "execute in the_nether run tp Bob 8 150 8",
+    ]
+    .map(|text| {
+        PlayerInput::ConsoleCommand(crate::command_console::ConsoleCommand::new(text.into()).0)
+    });
+    let (output, drains, _) = crate::tick::run_tick(&mut state, &commands);
+    assert_eq!(output.tick, base.tick + 1);
+    let mut changes = drains
+        .iter()
+        .filter(|(id, _)| *id == ConnectionId(2))
+        .flat_map(|(_, queue)| queue);
+    let first = changes.find(|c| {
+        matches!(
+            c,
+            PlayerChange::MenuClosed { .. } | PlayerChange::DimensionChanged { .. }
+        )
+    });
+    assert_eq!(first, Some(&PlayerChange::MenuClosed { window }));
+    assert!(changes.any(|c| matches!(
+        c,
+        PlayerChange::DimensionChanged {
+            dimension: Dimension::Nether,
+            ..
+        }
+    )));
+    assert_eq!(changes.next(), Some(&PlayerChange::HeldSlot { slot: 4 }));
+    assert!(
+        matches!(changes.next(), Some(PlayerChange::MenuContents { window: 0, cursor: None, slots, .. })
+        if slots[10].as_ref() == Some(&returned) && slots[40].as_ref() == Some(&selected))
+    );
+    assert!(!changes.any(|c| matches!(c, PlayerChange::MenuClosed { .. })));
     let diamond = items
         .id_of(&mc_data::Identifier::parse("minecraft:diamond").unwrap())
         .unwrap();
@@ -1039,10 +1320,12 @@ fn cross_dimension_wal_then_checkpoint_restart_preserves_player_and_world_custod
     };
     crate::native_checkpoint::tests::write_manifest(&config, &initial).unwrap();
     let mut writer = crate::journal::JournalWriter::open_test(&directory.0, 1).unwrap();
-    // Manifest and player fixture publication captures tick 2. Split the
-    // empty earlier interval from the tail that runtime recovery must replay.
-    writer.append(1, 2, &[]).unwrap();
-    writer.append(3, output.tick, &entries).unwrap();
+    // The pre-transfer checkpoint still owns the real open grid and cursor.
+    // Only the transfer tick can account for both the new owner and the drop.
+    crate::native_checkpoint::tests::write_player(&config, &uuid.to_string(), &base, &items)
+        .unwrap();
+    writer.append(1, base.tick, &[]).unwrap();
+    writer.append(output.tick, output.tick, &entries).unwrap();
     writer.flush().unwrap();
     let batches =
         crate::journal::read_complete_batches_after_test(&directory.0.join("journal"), 0).unwrap();
@@ -1050,24 +1333,56 @@ fn cross_dimension_wal_then_checkpoint_restart_preserves_player_and_world_custod
         Default::default(),
         &journal_for_dimension(&batches, Dimension::Nether),
     );
-    let uuid = uuid::Uuid::from_u128(2);
+    let source = crate::journal::replay_batches(
+        Default::default(),
+        &journal_for_dimension(&batches, Dimension::Overworld),
+    );
+    let mut dropped = source.entities.values().filter(|e| e.item.is_some());
+    let drop_image = dropped.next().unwrap();
+    assert_eq!(drop_image.item.as_ref(), Some(&overflow));
+    assert_eq!(drop_image.pos, base.pos);
+    assert!(dropped.next().is_none());
+    let drop_uuid = uuid::Uuid::parse_str(&drop_image.uuid).unwrap();
+    assert!(replay.entities.values().all(|e| e.item.is_none()));
     let record = &replay.players[&uuid.to_string()];
     assert_eq!(record.dimension, Dimension::Nether);
+    let mut expected = base.inventory.clone();
+    expected[10] = returned.clone();
+    let assert_restored = |record: &crate::journal::ReplayPlayer| {
+        assert_eq!(record.inventory, expected);
+        assert!(record.carried.is_empty());
+        assert!(record.grid.iter().all(mc_data::ItemStack::is_empty));
+        assert_eq!(record.selected, 4);
+        assert_eq!(record.inventory[4], selected);
+        assert_eq!(record.experience_level, xp.level);
+        assert_eq!(record.experience_progress, xp.progress);
+        assert_eq!(record.experience_total, xp.total);
+    };
+    assert_restored(record);
     assert_eq!(record.respawn_dimension, Dimension::Nether);
     assert_eq!(record.respawn, Some([8, 150, 8]));
     assert_eq!(replay.blocks[&(8, 150, 8)], glowstone);
     assert_eq!(travel::locate(&state, bob).unwrap().0, Dimension::Nether);
-    // The WAL changes custody away from an older, required Overworld
-    // checkpoint record. Recovery must not hydrate that UUID in both worlds.
-    let mut base = record.clone();
-    base.dimension = Dimension::Overworld;
-    base.respawn_dimension = Dimension::Overworld;
-    base.tick = 0;
-    crate::native_checkpoint::tests::write_player(&config, &uuid.to_string(), &base, &items)
-        .unwrap();
     drop(writer);
     drop(state);
     for restart in 0..2 {
+        let reopened = crate::input_log_tests::open_world_state(&config);
+        assert!(!reopened.offline_players.contains_key(&uuid));
+        let nether = &reopened.other_dimensions[&Dimension::Nether];
+        assert_restored(&nether.offline_players[&uuid]);
+        let drops: Vec<_> = std::iter::once(&reopened)
+            .chain(reopened.other_dimensions.values().map(Box::as_ref))
+            .flat_map(|world| {
+                world.entities.slots().filter_map(move |slot| {
+                    let row = world.entities.row(slot);
+                    row.item
+                        .as_ref()
+                        .map(|item| (world.dimension, row.uuid, item.full_stack()))
+                })
+            })
+            .collect();
+        assert_eq!(drops, [(Dimension::Overworld, drop_uuid, overflow.clone())]);
+        drop(reopened);
         let core = crate::Core::open(config.clone()).unwrap();
         let mut receiver = core.subscribe();
         assert!(core.submit(PlayerInput::Join {
@@ -1078,6 +1393,7 @@ fn cross_dimension_wal_then_checkpoint_restart_preserves_player_and_world_custod
         }));
         let mut joined = false;
         let mut inventory = false;
+        let mut experience = false;
         let mut resident = false;
         for _ in 0..100 {
             let output = receiver.blocking_recv().unwrap();
@@ -1093,13 +1409,28 @@ fn cross_dimension_wal_then_checkpoint_restart_preserves_player_and_world_custod
                 }
                 for change in queue {
                     match change {
-                        PlayerChange::Joined { dimension, .. } => {
+                        PlayerChange::Joined {
+                            dimension,
+                            selected_slot,
+                            ..
+                        } => {
                             assert_eq!(dimension, Dimension::Nether);
+                            assert_eq!(selected_slot, 4);
                             joined = true;
+                        }
+                        PlayerChange::Experience {
+                            level,
+                            progress,
+                            total,
+                        } => {
+                            assert_eq!((level, progress, total), (xp.level, xp.progress, xp.total));
+                            experience = true;
                         }
                         PlayerChange::MenuContents {
                             window: 0, slots, ..
                         } => {
+                            assert_eq!(slots[40].as_ref(), Some(&selected));
+                            assert_eq!(slots[10].as_ref(), Some(&returned));
                             inventory |= slots
                                 .iter()
                                 .flatten()
@@ -1112,13 +1443,13 @@ fn cross_dimension_wal_then_checkpoint_restart_preserves_player_and_world_custod
                     }
                 }
             }
-            if joined && inventory && resident {
+            if joined && inventory && experience && resident {
                 break;
             }
         }
         assert!(
-            joined && inventory && resident,
-            "restart {restart}: join={joined}, inventory={inventory}, resident={resident}"
+            joined && inventory && experience && resident,
+            "restart {restart}: join={joined}, inventory={inventory}, xp={experience}, resident={resident}"
         );
         assert!(core.checkpoint(), "all-world checkpoint");
         core.shutdown();
@@ -1128,6 +1459,7 @@ fn cross_dimension_wal_then_checkpoint_restart_preserves_player_and_world_custod
             crate::native_checkpoint::tests::read_player(&config, &uuid.to_string(), &items)
                 .unwrap();
         assert_eq!(record.dimension, Dimension::Nether);
+        assert_restored(&record);
         assert_eq!(record.respawn_dimension, Dimension::Nether);
         assert_eq!(record.respawn, Some([8, 150, 8]));
         assert_eq!(
@@ -1986,27 +2318,36 @@ fn nether_bucket_water_evaporates_but_cauldron_retains_it() {
     let actor = join_one(&mut state);
     let actor_slot = state.entities.slot_of(actor).unwrap();
     state.entities.set_pos(actor_slot, [8.5, 150.0, 8.5]);
-    for ray in [false, true] {
+    state
+        .world
+        .set_block(8, 149, 8, state.registry.states.stone);
+    for paired in [true, false] {
         let inventory_slot = held(&mut state, actor, "water_bucket", 1);
-        let input = if ray {
-            PlayerInput::UseItem {
+        if paired {
+            let full = state.players[&actor].inventory.slots[inventory_slot].clone();
+            crate::tick::run_tick(
+                &mut state,
+                &[PlayerInput::UseItemOn {
+                    connection: ConnectionId(1),
+                    hand: mc_domain::Hand::Main,
+                    position: crate::boundary::BlockPos { x: 8, y: 149, z: 8 },
+                    face: 1,
+                    cursor: [0.5; 3],
+                    sequence: 1,
+                }],
+            );
+            assert_eq!(state.players[&actor].inventory.slots[inventory_slot], full);
+        }
+        crate::tick::run_tick(
+            &mut state,
+            &[PlayerInput::UseItem {
                 connection: ConnectionId(1),
                 hand: mc_domain::Hand::Main,
                 yaw: 0.0,
                 pitch: 90.0,
-                sequence: 2,
-            }
-        } else {
-            PlayerInput::UseItemOn {
-                connection: ConnectionId(1),
-                hand: mc_domain::Hand::Main,
-                position: crate::boundary::BlockPos { x: 8, y: 149, z: 8 },
-                face: 1,
-                cursor: [0.5; 3],
-                sequence: 1,
-            }
-        };
-        crate::tick::run_tick(&mut state, &[input]);
+                sequence: if paired { 2 } else { 3 },
+            }],
+        );
         assert_eq!(
             state.world.block_at(8, 150, 8),
             Some(state.registry.states.air)
@@ -2029,7 +2370,7 @@ fn nether_bucket_water_evaporates_but_cauldron_retains_it() {
             position: crate::boundary::BlockPos { x: 9, y: 150, z: 8 },
             face: 1,
             cursor: [0.5; 3],
-            sequence: 3,
+            sequence: 4,
         }],
     );
     let current = state
@@ -2137,13 +2478,13 @@ fn spawn_biome_state(
         air: mc_world::BlockStateId(registry.states.air),
         floor: mc_world::BlockStateId(registry.states.stone),
     });
-    let world = crate::world::ChunkWorld::new(
+    let world = crate::world::ChunkWorld::in_dimension(
         42,
+        dimension,
         generator,
         &registry,
         mc_world::BlockStateId(registry.states.air),
         [0, 101, 0],
-        dimension.geometry(),
     );
     let mut state = TickState::new(registry, world, 0, 4096);
     state.dimension = dimension;

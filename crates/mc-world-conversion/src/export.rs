@@ -114,7 +114,8 @@ pub(super) fn convert(
             .map(|image| ((image.chunk[0], image.chunk[1]), image))
             .collect();
         columns.extend(block_ticks.keys().copied());
-        let mut fluid_ticks = BTreeMap::<Column, Vec<&mc_core::fluids::FluidTickImage>>::new();
+        let mut fluid_ticks =
+            BTreeMap::<Column, Vec<&mc_world::native::fluid_queue::FluidTickImage>>::new();
         for image in &replay.fluid_ticks.due {
             fluid_ticks
                 .entry(column((image.pos[0], image.pos[1], image.pos[2])))
@@ -181,20 +182,28 @@ pub(super) fn convert(
                                 dimension.name()
                             )));
                         }
-                        remove_block_entity(&mut chunk, pos);
-                        if let Some(bytes) = image {
-                            let tag = mc_nbt::read_network(&mut bytes.as_slice()).map_err(fail)?;
-                            let Tag::Compound(fields) = tag else {
-                                return Err(fail(format!(
-                                    "block entity ({x},{y},{z}): expected compound"
-                                )));
-                            };
-                            mc_data::storage_blocks::validate(&fields, &world.registry.items)
-                                .map_err(fail)?;
-                            chunk.block_entities.insert(pos, bytes.clone());
-                        }
+                        chunk.furnaces.remove(&pos);
+                        chunk.hoppers.remove(&pos);
+                        replay.apply_opaque_block_entity(
+                            &mut chunk,
+                            pos,
+                            image.clone(),
+                            &world.registry,
+                        )?;
                     }
                 }
+
+                // The two schedulers own columns independently. Before first
+                // admission a native seed carries a delay, while the Anvil
+                // writer expects a deadline and subtracts the export clock.
+                let deadline = |kind: &str, pos: BlockPos, delay: u64| {
+                    checkpoint.tick.checked_add(delay).ok_or_else(|| {
+                        fail(format!(
+                            "{} chunk ({x},{z}): {kind} delay {delay} at {pos:?} overflows export tick {}",
+                            dimension.name(), checkpoint.tick
+                        ))
+                    })
+                };
                 if let Some(image) = block_ticks.get(&(x, z)) {
                     chunk.load_scheduled_block_ticks(
                         image
@@ -215,6 +224,10 @@ pub(super) fn convert(
                             })
                             .collect(),
                     );
+                } else {
+                    for tick in &mut chunk.scheduled_block_ticks {
+                        tick.trigger_tick = deadline("block", tick.pos, tick.trigger_tick)?;
+                    }
                 }
                 if fluid_coverage.contains(&(x, z)) {
                     chunk.load_scheduled_fluid_ticks(
@@ -237,6 +250,10 @@ pub(super) fn convert(
                             })
                             .collect(),
                     );
+                } else {
+                    for tick in &mut chunk.scheduled_fluid_ticks {
+                        tick.trigger_tick = deadline("fluid", tick.pos, tick.trigger_tick)?;
+                    }
                 }
                 filter_claimed_generated_markers(&mut chunk, &replay.generated_entity_claims);
                 let mut tag = mc_world::anvil::chunk_nbt::chunk_to_nbt_with_items_at_tick(

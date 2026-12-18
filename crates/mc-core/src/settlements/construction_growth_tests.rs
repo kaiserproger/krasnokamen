@@ -6,6 +6,221 @@ use super::*;
 use crate::settlements::allocator::tests::block;
 use std::sync::{Arc, Mutex};
 
+use site_refusals::capacity::{self, Phase};
+
+#[path = "construction_growth_tests/dense_house_tests.rs"]
+mod dense_house_tests;
+
+fn await_capacity(state: &mut TickState, id: SettlementId, expected: Phase) -> capacity::Notice {
+    for _ in 0..24 {
+        plan(state, id);
+        let town = state.settlements.get(id).unwrap();
+        if let Some((_, notice)) = capacity::status(state, town)
+            && notice.phase == expected
+        {
+            return notice;
+        }
+    }
+    let town = state.settlements.get(id).unwrap();
+    panic!(
+        "expected {expected:?}, got {:?}, r={}, projects={:?}",
+        capacity::status(state, town),
+        town.radius,
+        town.projects
+    );
+}
+
+#[test]
+fn capacity_existing_room_beats_a_wider_claim_and_every_rotated_cell_fits() {
+    let (mut state, id, _) = fixture();
+    open_plan(&mut state);
+    state.settlements.get_mut(id).unwrap().radius = 22;
+    fund(&mut state, "watch_tower", 1);
+    request_build(&mut state, id, "watch_tower").unwrap();
+    plan(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert!(town.projects.is_empty() && town.construction_cursor > 0);
+    assert!(
+        capacity::status(&state, town).is_none(),
+        "a partial walk is not exhaustion"
+    );
+    plan_until_project(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(town.radius, 22);
+    let project = &town.projects[0];
+    let lot = crate::settlements::forestry::lot_bounds(&state, project).unwrap();
+    for x in lot.min[0]..=lot.max[0] {
+        for y in lot.min[1]..=lot.max[1] {
+            for z in lot.min[2]..=lot.max[2] {
+                assert!(town.contains([x, y, z]), "out-of-bounds cell {x},{y},{z}");
+            }
+        }
+    }
+}
+
+#[test]
+fn capacity_unloaded_or_claimed_space_never_counts_as_an_offer() {
+    let (mut state, id, _) = fixture();
+    state.settlements.get_mut(id).unwrap().radius = 10;
+    fund(&mut state, "watch_tower", 1);
+    request_build(&mut state, id, "watch_tower").unwrap();
+    await_capacity(&mut state, id, Phase::Unloaded);
+    open_plan(&mut state);
+    let offer = await_capacity(&mut state, id, Phase::Offer);
+    let other = state
+        .settlements
+        .create(
+            &mut state.settlement_sequence,
+            "neighbor".into(),
+            "neighbor".into(),
+            [160, 201, 8],
+            16,
+        )
+        .unwrap();
+    state.settlements.get_mut(other).unwrap().founding = Some(FoundingExpedition {
+        destination: [35, 200, 8],
+        household: "family".into(),
+    });
+    assert!(!capacity::confirm(
+        &mut state,
+        id,
+        &offer.key("watch_tower", 10)
+    ));
+    await_capacity(&mut state, id, Phase::Claimed);
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(town.radius, 10);
+    assert!(town.projects.is_empty() && town.orders.len() == 1);
+}
+
+// A low liquid ceiling over all inner tower sites, but not over the roads.
+fn inner_ceiling(state: &mut TickState, id: SettlementId, block: u32) {
+    let anchor = state.settlements.get(id).unwrap().anchor;
+    for x in -9..=25 {
+        for z in -9..=25 {
+            if layout::cell(anchor, x, z) == layout::Cell::Lot
+                && (x - 8).pow(2) + (z - 8).pow(2) <= 12 * 12
+            {
+                state.world.set_block(x, 206, z, block);
+            }
+        }
+    }
+    state.world.fold_overlay();
+}
+
+fn crowded_town() -> (TickState, SettlementId) {
+    let (mut state, id, _) = fixture();
+    open_plan(&mut state);
+    state.settlements.get_mut(id).unwrap().radius = 17;
+    let water = block(&state, "minecraft:water", &[("level", "0")]);
+    inner_ceiling(&mut state, id, water);
+    fund(&mut state, "watch_tower", 1);
+    request_build(&mut state, id, "watch_tower").unwrap();
+    (state, id)
+}
+
+#[test]
+fn capacity_world_change_during_confirmed_forecast_invalidates_the_proof() {
+    let (mut state, id) = crowded_town();
+    let offer = await_capacity(&mut state, id, Phase::Offer).key("watch_tower", 17);
+    assert!(capacity::confirm(&mut state, id, &offer));
+    await_capacity(&mut state, id, Phase::Confirming);
+    let air = state.registry.states.air;
+    inner_ceiling(&mut state, id, air);
+    plan_until_project(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(town.radius, 17);
+    assert_eq!(town.projects[0].blueprint, "watch_tower");
+}
+
+#[test]
+fn capacity_fresh_walk_prefers_a_reopened_lot_and_discards_a_cancelled_order() {
+    let (mut state, id) = crowded_town();
+    let old = await_capacity(&mut state, id, Phase::Offer).key("watch_tower", 17);
+    cancel_pending(&mut state, id).unwrap();
+    request_build(&mut state, id, "watch_tower").unwrap();
+    let fresh = await_capacity(&mut state, id, Phase::Offer).key("watch_tower", 17);
+    assert!(!capacity::confirm(&mut state, id, &old));
+    assert!(capacity::confirm(&mut state, id, &fresh));
+    let air = state.registry.states.air;
+    inner_ceiling(&mut state, id, air);
+    plan_until_project(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(town.radius, 17);
+    assert_eq!(town.projects[0].blueprint, "watch_tower");
+}
+
+#[test]
+fn capacity_static_rejection_does_not_resurvey_the_outer_ring_or_grow() {
+    let (mut state, id, _) = fixture();
+    open_plan(&mut state);
+    state.settlements.get_mut(id).unwrap().radius = 10;
+    let water = block(&state, "minecraft:water", &[("level", "0")]);
+    for x in -16..32 {
+        for z in -16..32 {
+            state.world.set_block(x, 206, z, water);
+        }
+    }
+    state.world.fold_overlay();
+    fund(&mut state, "watch_tower", 1);
+    request_build(&mut state, id, "watch_tower").unwrap();
+    await_capacity(&mut state, id, Phase::NoLot);
+    let record = state.settlements.get(id).unwrap();
+    let local = layout::Network::for_construction(&state, record)
+        .frontage()
+        .len();
+    site_refusals::EXAMINED.with(|count| count.set(0));
+    for _ in 0..4 {
+        plan(&mut state, id);
+    }
+    let checked = site_refusals::EXAMINED.with(std::cell::Cell::get);
+    assert!(
+        checked as usize <= local * 4,
+        "a refused ring was scanned again"
+    );
+    let town = state.settlements.get(id).unwrap();
+    assert!(town.projects.is_empty() && town.radius == 10);
+    assert_eq!(
+        capacity::status(&state, town).unwrap().1.phase,
+        Phase::NoLot
+    );
+}
+
+#[test]
+fn capacity_autonomous_town_grows_once_and_admits_real_work() {
+    let (mut state, id, builder) = fixture();
+    open_plan(&mut state);
+    let town = state.settlements.get_mut(id).unwrap();
+    town.radius = 10;
+    town.owner = None;
+    fund(&mut state, "storage", 1);
+    plan_until_project(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(town.radius, 10 + layout::PERIOD as u32);
+    let project = &town.projects[0];
+    assert!(!project.ordered);
+    let bounds = crate::settlements::forestry::lot_bounds(&state, project).unwrap();
+    assert!(!town.encloses(bounds, 10) && town.encloses(bounds, town.radius));
+    assert!(executor::status(&state, id, &project.structure).is_ok());
+    let radius = town.radius;
+    let kind = blueprints::get(&state.registry, &project.blueprint)
+        .unwrap()
+        .kind;
+    let images = state.settlements.take_images();
+    assert!(images.iter().any(|image| {
+        image.id == id
+            && image
+                .value
+                .as_ref()
+                .is_some_and(|record| record.radius == radius)
+    }));
+    complete(&mut state, id, builder);
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(town.radius, radius);
+    assert!(town.buildings.values().any(|built| {
+        built.kind == kind && !built.natural_zone && town.encloses(built.bounds, radius)
+    }));
+}
+
 fn housing_fixture(spare_bed: bool) -> (TickState, SettlementId) {
     let (mut state, id, builder) = fixture();
     open_plan(&mut state);
@@ -473,7 +688,13 @@ fn the_stepping_flag_is_armed_and_cleared_by_its_own_passes() {
     // would have armed it (review round 3 T2).
     set_flag(&mut state, false);
     site_refusals::EXAMINED.with(|count| count.set(0));
-    let scan = super::start_build(&mut state, id, "farm", 64);
+    let order = OwnerOrder {
+        seq: 1,
+        blueprint: "farm".into(),
+        level: 1,
+        building: None,
+    };
+    let scan = super::start_build(&mut state, id, &order, 64);
     assert!(
         scan.is_err(),
         "a 64-lot order scan cannot finish this village's walk: {scan:?}"
@@ -711,10 +932,9 @@ fn a_house_without_a_site_does_not_hold_a_pending_farm_order() {
         building: None,
     }];
     for _ in 0..256 {
-        assert!(plan_order(
-            &mut state,
-            id,
-            &mut site_turn::SiteBudget::default()
+        assert!(matches!(
+            plan_order(&mut state, id, &mut site_turn::SiteBudget::default()),
+            OrderTurn::Claimed
         ));
         if !state.settlements.get(id).unwrap().projects.is_empty() {
             break;
@@ -2469,7 +2689,7 @@ fn upgrade_fixture(build: &str) -> (TickState, SettlementId) {
 /// plus the House reserve's count for items the two bills share. Items that
 /// exist only in the House bill (its bed) are never stocked - the property the
 /// per-item rule exists for.
-fn stock_bill_and_reserve(
+pub(super) fn stock_bill_and_reserve(
     state: &mut TickState,
     id: SettlementId,
     name: &str,
@@ -2524,6 +2744,108 @@ fn stock_bill_and_reserve(
         }
     }
     bill.into_iter().collect()
+}
+
+#[test]
+fn a_mason_upgrade_starts_while_the_reserved_house_still_needs_its_bed() {
+    let (mut state, id) = upgrade_fixture("mason");
+    // The shop and chest fit, but no competing new lot can hold the slot.
+    let town = state.settlements.get_mut(id).unwrap();
+    town.radius = 10;
+    let mason = *town.buildings.keys().next().unwrap();
+    // The upgrade alone is payable, including removal of the old walls, but
+    // spending it now would leave the next house short of shared materials.
+    let bill = fund(&mut state, "mason", 2);
+    assert_eq!(funding_error(&state, id, &bill), None);
+    plan(&mut state, id);
+    assert!(state.settlements.get(id).unwrap().projects.is_empty());
+
+    let upgrade = stock_bill_and_reserve(&mut state, id, "mason", 2, None, true);
+    let images = executor::source_images(&state, id);
+    let town = state.settlements.get(id).unwrap();
+    let reserve = house_reserve_bill(&state, town, &images);
+    let missing =
+        crate::settlements::construction_crafting::missing_base(&state, &reserve, &images);
+    assert!(missing.iter().any(|(item, _)| {
+        state
+            .registry
+            .items
+            .name_of(*item)
+            .unwrap()
+            .path()
+            .ends_with("_bed")
+    }));
+
+    let mut log = decision_log::Plan::default();
+    plan_pass_observed(&mut state, id, &mut Default::default(), Some(&mut log));
+    let town = state.settlements.get(id).unwrap();
+    assert!(
+        town.projects.iter().any(|p| {
+            p.building == Some(mason)
+                && p.level == 2
+                && !p.ordered
+                && executor::site_bounds(&state, id, &p.structure).is_some()
+        }),
+        "the missing bed must not block the paid mason upgrade: {} {:?}",
+        log.verdict,
+        town.projects
+    );
+    let builder = residents(&state, id).next().unwrap();
+    assign_builder(&mut state, id);
+    let project = &state.settlements.get(id).unwrap().projects[0];
+    assert_eq!(
+        project.builder.map(|b| b.0),
+        Some(state.entities.row(builder).uuid)
+    );
+    let handle = project.structure.clone();
+    complete(&mut state, id, builder);
+    let receipt = executor::status(&state, id, &handle).unwrap();
+    assert_eq!(receipt.state, ScriptStructureState::Committed);
+    assert_eq!(
+        state.settlements.get(id).unwrap().buildings[&mason].level,
+        2
+    );
+
+    // Breaking old blocks can return real loot. Check the gross payment
+    // separately from the physical stock still available for the House.
+    let after = executor::source_images(&state, id);
+    for name in ["minecraft:oak_planks", "minecraft:cobblestone"] {
+        let item = state
+            .registry
+            .items
+            .id_of(&mc_data::Identifier::parse(name).unwrap())
+            .unwrap();
+        let quantity = |bill: &[(u32, u32)]| {
+            bill.iter()
+                .filter(|(it, _)| *it == item)
+                .map(|(_, n)| u64::from(*n))
+                .sum::<u64>()
+        };
+        let stock = |sources: &[crate::settlements::inventory::Image]| {
+            sources
+                .iter()
+                .flat_map(|s| &s.slots)
+                .filter(|s| s.item_id == item)
+                .map(|s| s.count as u64)
+                .sum::<u64>()
+        };
+        let (price, saved) = (quantity(&upgrade), quantity(&reserve));
+        let paid: u64 = receipt
+            .consumed
+            .iter()
+            .filter(|m| m.resource == name)
+            .map(|m| m.quantity)
+            .sum();
+        println!(
+            "Mason L2 {name}: before={} paid={paid} after={} House reserve={saved}",
+            stock(&images),
+            stock(&after)
+        );
+        assert!(price > 0 && saved > 0, "{name} must be shared");
+        assert_eq!(stock(&images), price + saved, "{name} initial stock");
+        assert_eq!(paid, price, "{name} upgrade payment");
+        assert!(stock(&after) >= saved, "spent the House's {name}");
+    }
 }
 
 /// The House reserve is netted per item of the upgrade's own bill: a shortage

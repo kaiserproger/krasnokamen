@@ -6,8 +6,9 @@
 //!
 //! A malformed body of a known packet is `Err` (the caller drops the
 //! connection). Known packets without gameplay intent are validated and
-//! ignored; unknown ids are ignored. `Swing` maps to nothing: the server
-//! derives the animation from Dig/Attack/Use. `ChatCommand` becomes
+//! ignored; unknown ids are ignored. Legacy swings enter Play as typed
+//! operations in the translation chain, not as canonical packet bodies.
+//! `ChatCommand` becomes
 //! [`PlayerInput::Command`] with the leading `/` stripped; a `/…` line sent
 //! as plain chat stays `Chat`.
 

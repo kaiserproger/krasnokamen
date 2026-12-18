@@ -499,6 +499,7 @@ fn entry_heap(entry: &JournalEntry) -> usize {
     use JournalEntry as E;
     match entry {
         E::Block { .. }
+        | E::CropYield { .. }
         | E::InhabitedTime { .. }
         | E::SimDebt { .. }
         | E::Climate { .. }
@@ -532,7 +533,9 @@ fn entry_heap(entry: &JournalEntry) -> usize {
         E::Settlement { image, .. } => crate::settlements::persistence::image_heap(image),
         E::Battle { value } => std::mem::size_of::<String>() + value.capacity(),
         E::BattlePatch { value } => value_heap(value),
-        E::Transit { record, .. } => crate::settlements::persistence::transit_image_heap(record),
+        E::Transit { record, .. } | E::SettlementCharter { record, .. } => {
+            crate::settlements::persistence::transit_image_heap(record)
+        }
         E::Scoreboard { value } => scoreboard_heap(value),
         E::CommandStorage { value } => value.capacity(),
         E::SavedMap { value, .. } => {
@@ -571,14 +574,18 @@ fn entry_heap(entry: &JournalEntry) -> usize {
                     .map(|tick| ident_heap(&tick.block))
                     .sum::<usize>()
         }
-        E::FluidTicks { image } => {
-            image.due.capacity() * std::mem::size_of::<crate::fluids::FluidTickImage>()
-                + image
-                    .due
+        E::Hydro { delta } => delta.heap(),
+        E::FluidTicks { delta } => {
+            delta.added.capacity()
+                * std::mem::size_of::<mc_world::native::fluid_queue::FluidTickImage>()
+                + delta
+                    .added
                     .iter()
                     .map(|tick| ident_heap(&tick.fluid))
                     .sum::<usize>()
-                + image.covered.capacity() * std::mem::size_of::<[i32; 2]>()
+                + delta.removed.capacity() * std::mem::size_of::<u64>()
+                + (delta.covered.capacity() + delta.retired.capacity())
+                    * std::mem::size_of::<[i32; 2]>()
         }
         E::GameRules { values } => {
             tree_root(values.len(), 2 * std::mem::size_of::<String>())

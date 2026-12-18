@@ -131,11 +131,29 @@ fn crowded_pen_bodies_never_enter_the_wall() {
     }
     // Chase target behind the `-z` wall, inside a loaded chunk (z 500.5 is in
     // chunk 31, the wall's own chunk) so the crowd presses the wall every tick.
-    let _target = join_target(&mut state, [32.5, 64.0, f64::from(PEN_Z0) - 11.5]);
+    let target = join_target(&mut state, [32.5, 64.0, f64::from(PEN_Z0) - 11.5]);
     let mut failures = Vec::new();
-    for _ in 0..240 {
+    let mut contact_ticks = 0;
+    for tick in 0..240 {
+        // A fresh zombie cannot see through the pen wall. Repeated provocation
+        // keeps pressure on the same solid wall past the unseen-memory window.
+        if tick % 50 == 0 {
+            for &slot in &mobs {
+                crate::hostile::retaliate(&mut state, slot, target);
+            }
+        }
         state.tick += 1;
         let _ = run_entity_phase(&mut state, true);
+        if mobs.iter().any(|&slot| {
+            let at = state.entities.pos(slot);
+            (at[2] - f64::from(PEN_Z0) - state.entities.body(slot).half_width).abs() < 1e-5
+                && state
+                    .hostile
+                    .targets
+                    .contains_key(&state.entities.body(slot).id)
+        }) {
+            contact_ticks += 1;
+        }
         for &slot in &mobs {
             let cells = buried_cells(&state, slot);
             if !cells.is_empty() && failures.len() < 8 {
@@ -156,5 +174,9 @@ fn crowded_pen_bodies_never_enter_the_wall() {
         failures.is_empty(),
         "bodies resolved inside pen blocks:\n{}",
         failures.join("\n")
+    );
+    assert!(
+        contact_ticks > 180,
+        "only {contact_ticks} ticks pressing against the wall"
     );
 }

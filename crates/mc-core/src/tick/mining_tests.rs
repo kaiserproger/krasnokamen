@@ -145,6 +145,107 @@ fn mining_server_ticks_admit_finish_and_commit_consumes_progress() {
     assert!(state.players[&actor].dig_progress.is_none());
 }
 
+fn enchanted(state: &TickState, item: &str, enchant: &str, level: i32) -> mc_data::ItemStack {
+    let mut stack = crate::crafter::tests::stack(state, item, 1);
+    stack.enchantments.push(mc_data::ItemEnchantment {
+        id: mc_data::Identifier::parse(format!("minecraft:{enchant}")).unwrap(),
+        level,
+    });
+    stack
+}
+
+/// Dig the setup stone through real Start/Finish packets; returns empty
+/// ticks between Start and the tick Finish became admissible, and proves the
+/// block really changed to air.
+fn dig_until_break(state: &mut TickState, actor: EntityId, max_ticks: u64) -> Option<u64> {
+    run_tick(state, &[input(DigAction::Start)]);
+    for tick in 1..=max_ticks {
+        run_tick(state, &[]);
+        if plan_client_build(state, actor, &input(DigAction::Finish)).is_some() {
+            run_tick(state, &[input(DigAction::Finish)]);
+            assert_eq!(
+                state.world.block_at(POS.x, POS.y, POS.z),
+                Some(state.registry.states.air),
+                "Finish at tick {tick} must really break the block"
+            );
+            return Some(tick);
+        }
+    }
+    None
+}
+
+fn set_pose(state: &mut TickState, actor: EntityId, pose: u8) {
+    let slot = state.entities.slot_of(actor).unwrap();
+    std::sync::Arc::make_mut(&mut state.entities.row_mut(slot).appearance).pose = pose;
+}
+
+#[test]
+fn mining_efficiency_pickaxe_and_pose_eye_water_aqua_affinity_break_real_block() {
+    // Identical diamond pickaxes, dry and standing: Efficiency V must break
+    // the same stone in well under half the ticks of the plain pickaxe.
+    let (mut state, actor, _) = setup("stone");
+    let pick = crate::crafter::tests::stack(&state, "diamond_pickaxe", 1);
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = pick;
+    let plain = dig_until_break(&mut state, actor, 200).expect("plain pickaxe breaks stone");
+
+    let (mut state, actor, _) = setup("stone");
+    let pick = enchanted(&state, "diamond_pickaxe", "efficiency", 5);
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = pick;
+    let efficient =
+        dig_until_break(&mut state, actor, 200).expect("Efficiency V pickaxe breaks stone");
+    assert!(
+        efficient * 2 < plain,
+        "Efficiency V ({efficient}) must be far faster than plain ({plain})"
+    );
+
+    // Pose eye in water: fall-flying pose (eye 0.4) with feet at y=201 puts
+    // the vanilla eye in the water block at y=201, while the standing eye
+    // (+1.62) would look at air at y=202. Deep enough only at the feet.
+    let leg = |helmet_slot: Option<usize>| -> u64 {
+        let (mut state, actor, _) = setup("stone");
+        let pick = crate::crafter::tests::stack(&state, "diamond_pickaxe", 1);
+        let aqua_item = helmet_slot.map(|slot| {
+            // `slot` 39 is the head slot; 38 (chest) is the wrong-slot control.
+            let item = if slot == 39 {
+                "diamond_helmet"
+            } else {
+                "diamond_chestplate"
+            };
+            enchanted(&state, item, "aqua_affinity", 1)
+        });
+        {
+            let player = state.players.get_mut(&actor).unwrap();
+            player.inventory.slots[0] = pick;
+            if let (Some(slot), Some(item)) = (helmet_slot, aqua_item) {
+                player.inventory.slots[slot] = item;
+            }
+        }
+        set_pose(&mut state, actor, 1);
+        let slot = state.entities.slot_of(actor).unwrap();
+        state.entities.set_ground(slot, true);
+        state
+            .world
+            .set_block(8, 201, 10, state.registry.states.water);
+        state.world.fold_overlay();
+        dig_until_break(&mut state, actor, 600).expect("pose-eye water dig finishes")
+    };
+    let submerged = leg(None);
+    let aqua = leg(Some(39));
+    let wrong_slot = leg(Some(38));
+    assert!(
+        submerged > plain * 3,
+        "eyes in water by pose must slow mining ~5x (submerged {submerged} vs plain {plain})"
+    );
+    assert!(
+        aqua * 2 < submerged && aqua <= plain * 2,
+        "Aqua Affinity on the head must cancel the water penalty (aqua {aqua}, submerged {submerged}, plain {plain})"
+    );
+    assert!(
+        wrong_slot > aqua * 3,
+        "Aqua Affinity in the wrong (chest) slot must not count (wrong {wrong_slot} vs aqua {aqua})"
+    );
+}
+
 #[test]
 fn observer_sees_cracks_stop_on_abort_and_finish_with_their_own_effects() {
     let (mut state, actor, stone) = setup("stone");
@@ -329,6 +430,66 @@ fn observer_cracks_only_show_the_published_target() {
 }
 
 #[test]
+fn legacy_swing_keeps_attack_charge_while_punch_still_resets_it() {
+    use crate::boundary::EntityEvent;
+    use mc_domain::{Hand, SwingKind};
+
+    let (mut state, actor, _) = setup("stone");
+    let spear = crate::crafter::tests::stack(&state, "wooden_spear", 1);
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = spear;
+    state.tick = 20;
+    state.last_swing.insert(actor, 7);
+
+    let (output, _, _) = run_tick(
+        &mut state,
+        &[Hand::Main, Hand::Off].map(|hand| PlayerInput::LegacySwing {
+            connection: CONNECTION,
+            hand,
+        }),
+    );
+    let swings: Vec<_> = output
+        .changes
+        .entity_events
+        .iter()
+        .filter_map(|event| match *event {
+            EntityEvent::PredictedSwing {
+                entity,
+                hand,
+                animation,
+                duration_ticks,
+            } if entity == actor => Some((hand, animation, duration_ticks)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        swings,
+        [
+            (Hand::Main, SwingKind::Stab, 13),
+            (Hand::Off, SwingKind::Whack, 6)
+        ]
+    );
+    assert_eq!(
+        state.last_swing[&actor], 7,
+        "a legacy swing reset attack charge"
+    );
+
+    // Punch resets charge even while the preceding visual is still playing.
+    let (output, _, _) = run_tick(
+        &mut state,
+        &[PlayerInput::Punch {
+            connection: CONNECTION,
+        }],
+    );
+    assert!(
+        state.last_swing[&actor] >= 20,
+        "canonical Punch did not reset attack charge"
+    );
+    assert!(!output.changes.entity_events.iter().any(|event| {
+        matches!(event, EntityEvent::PredictedSwing { entity, .. } if *entity == actor)
+    }));
+}
+
+#[test]
 fn canonical_punch_uses_the_equipped_animation_and_stack_patch() {
     use mc_domain::SwingKind::{None as NoAnimation, Stab, Whack};
     use mc_nbt::Tag;
@@ -374,16 +535,14 @@ fn canonical_punch_uses_the_equipped_animation_and_stack_patch() {
                 connection: CONNECTION,
             }],
         );
-        assert!(
-            output
-                .changes
-                .entity_events
-                .contains(&crate::boundary::EntityEvent::Punch {
-                    entity: actor,
-                    animation: expected.0,
-                    duration_ticks: expected.1,
-                })
-        );
+        assert!(output.changes.entity_events.contains(
+            &crate::boundary::EntityEvent::PredictedSwing {
+                entity: actor,
+                hand: mc_domain::Hand::Main,
+                animation: expected.0,
+                duration_ticks: expected.1,
+            }
+        ));
         for _ in 0..7 {
             run_tick(&mut state, &[]);
         }
@@ -785,6 +944,36 @@ fn breaking_supported_ice_leaves_water() {
         state.world.block_at(POS.x, POS.y, POS.z),
         Some(state.registry.states.water)
     );
+}
+
+#[test]
+fn ice_break_conserves_one_bucket_in_silk_drop_or_nether_vapour() {
+    for silk in [false, true] {
+        let (mut state, actor, _) = setup("ice");
+        state.dimension = crate::dimensions::Dimension::Nether;
+        if silk {
+            let tool = enchanted(&state, "diamond_pickaxe", "silk_touch", 1);
+            state.players.get_mut(&actor).unwrap().inventory.slots[0] = tool;
+        }
+        ready_to_finish(&mut state, CONNECTION, POS);
+        run_tick(&mut state, &[input(DigAction::Finish)]);
+        assert_eq!(
+            state.world.block_at(POS.x, POS.y, POS.z),
+            Some(state.registry.states.air)
+        );
+        let dropped: i32 = state
+            .entities
+            .slots()
+            .filter_map(|slot| state.entities.row(slot).item.as_ref())
+            .filter(|stack| state.registry.items.name_of(stack.item_id).unwrap().path() == "ice")
+            .map(|stack| stack.count)
+            .sum();
+        assert_eq!(dropped, i32::from(silk));
+        assert_eq!(
+            state.world.hydro.vapour.rows.values().sum::<u64>(),
+            if silk { 0 } else { 48_000 }
+        );
+    }
 }
 
 #[test]

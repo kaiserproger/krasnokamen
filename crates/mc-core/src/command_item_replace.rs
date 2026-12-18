@@ -1,11 +1,15 @@
 //! Inventory slot replacement for operator commands.
 use crate::boundary::{BlockPos, PlayerChange};
 use crate::commands::Target;
+use crate::dimensions::travel;
 use crate::tick::TickState;
 use mc_command_args::{CommandError, Coord};
 use mc_data::ItemStack;
 use mc_domain::{ConnectionId, EntityId};
 use mc_nbt::Tag;
+
+#[path = "command_item_entities.rs"]
+mod entities;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemCommand {
@@ -130,7 +134,7 @@ fn slot_index(name: &str, selected: usize, player: bool) -> Option<usize> {
         _ => None,
     }
 }
-pub(crate) fn read_slot(
+fn read_slot(
     state: &TickState,
     executor: EntityId,
     destination: &Destination,
@@ -150,34 +154,34 @@ pub(crate) fn read_slot(
                 .ok_or_else(|| "Container or slot not found".into())
         }
         Destination::Entity(target, slot) => {
-            let entities = crate::command_execution::resolve_target(state, executor, target)?;
             if slot.starts_with("container.") {
                 return Err("Invalid entity slot".into());
             }
-            let entity = entities.first().ok_or("Source entity not found")?;
-            if let Some(player) = state.players.get(entity) {
-                let index = slot_index(slot, usize::from(player.inventory.selected.min(8)), true)
-                    .ok_or("Invalid slot")?;
-                return player
-                    .inventory
-                    .slots
-                    .get(index)
-                    .cloned()
-                    .ok_or_else(|| "Invalid slot".into());
+            // Java 26.3 EntityItemAccessor concatenates the applicable source
+            // slots. A single-slot replacement consumes the first such stack,
+            // even if the first selected entity has no slot of that kind.
+            let mut error = "Source entity not found";
+            for entity in entities::select(state, executor, target)? {
+                let (dimension, entity_slot) =
+                    travel::locate(state, entity).expect("selected source");
+                let world = travel::world(state, dimension).expect("source world");
+                error = "Invalid slot";
+                if let Some(player) = world.players.get(&entity) {
+                    let selected = usize::from(player.inventory.selected.min(8));
+                    if let Some(index) = slot_index(slot, selected, true) {
+                        return Ok(player.inventory.slots[index].clone());
+                    }
+                } else if matches!(
+                    world.entities.body(entity_slot).kind,
+                    crate::entities::EntityKind::Mob { .. }
+                ) && let Some(index) = slot_index(slot, 0, false)
+                {
+                    return Ok(world.entities.row(entity_slot).appearance.equipment[index]
+                        .clone()
+                        .unwrap_or(ItemStack::EMPTY));
+                }
             }
-            let entity_slot = state.entities.slot_of(*entity).ok_or("Entity not found")?;
-            if !matches!(
-                state.entities.body(entity_slot).kind,
-                crate::entities::EntityKind::Mob { .. }
-            ) {
-                return Err("Entity has no equipment".into());
-            }
-            let index = slot_index(slot, 0, false)
-                .filter(|n| *n < 6)
-                .ok_or("Invalid slot")?;
-            Ok(state.entities.row(entity_slot).appearance.equipment[index]
-                .clone()
-                .unwrap_or(ItemStack::EMPTY))
+            Err(error.into())
         }
     }
 }
@@ -276,109 +280,7 @@ pub(crate) fn write_slots(
             {
                 return Err("Item cannot be placed in the specified armor slot".into());
             }
-            enum Write {
-                Player(EntityId, std::ops::Range<usize>),
-                Equipment,
-            }
-            struct EquipmentWrite {
-                entity: EntityId,
-                slot: crate::entities::EntitySlot,
-                equipment: [Option<ItemStack>; 6],
-                custody: crate::plugin_inventories::PreparedEntityCustody,
-            }
-            let entities = crate::command_execution::resolve_target(state, executor, target)?;
-            let mut prepared = Vec::with_capacity(entities.len());
-            let mut equipment_writes = Vec::new();
-            let mut count = 0;
-            for entity in entities {
-                if let Some(player) = state.players.get(&entity) {
-                    let Some(range) = slot_span(
-                        slot,
-                        usize::from(player.inventory.selected.min(8)),
-                        true,
-                        length,
-                    )
-                    .filter(|range| range.end <= player.inventory.slots.len()) else {
-                        continue;
-                    };
-                    let replacements: Vec<_> = range
-                        .clone()
-                        .enumerate()
-                        .map(|(offset, index)| (index, stack_at(offset)))
-                        .collect();
-                    if crate::plugin_inventories::below_player_replacement_floors(
-                        state,
-                        entity,
-                        &replacements,
-                    ) {
-                        return Err("Item is reserved by a plugin".into());
-                    }
-                    count += range.len() as i32;
-                    prepared.push(Write::Player(entity, range));
-                } else if let Some(entity_slot) = state.entities.slot_of(entity) {
-                    if !matches!(
-                        state.entities.body(entity_slot).kind,
-                        crate::entities::EntityKind::Mob { .. }
-                    ) {
-                        continue;
-                    }
-                    let Some(range) =
-                        slot_span(slot, 0, false, length).filter(|range| range.end <= 6)
-                    else {
-                        continue;
-                    };
-                    let mut equipment =
-                        state.entities.row(entity_slot).appearance.equipment.clone();
-                    for (offset, index) in range.clone().enumerate() {
-                        let stack = stack_at(offset);
-                        equipment[index] = (!stack.is_empty()).then(|| stack.clone());
-                    }
-                    let custody = crate::plugin_inventories::prepare_entity_custody(
-                        state,
-                        entity_slot,
-                        &equipment,
-                    )
-                    .map_err(|_| "Entity inventory custody is unavailable")?;
-                    count += range.len() as i32;
-                    prepared.push(Write::Equipment);
-                    equipment_writes.push(EquipmentWrite {
-                        entity,
-                        slot: entity_slot,
-                        equipment,
-                        custody,
-                    });
-                }
-            }
-            if prepared.is_empty() {
-                return Err("No entity has the specified slot".into());
-            }
-            // Every target and its final reservation footprint is admitted.
-            let mut equipment_writes = equipment_writes.into_iter();
-            for write in prepared {
-                match write {
-                    Write::Player(entity, range) => {
-                        let player = state.players.get_mut(&entity).expect("admitted player");
-                        for (offset, index) in range.enumerate() {
-                            player.inventory.slots[index] = stack_at(offset).clone();
-                        }
-                        crate::projectiles::weapons::sync(state, entity);
-                    }
-                    Write::Equipment => {
-                        let EquipmentWrite {
-                            entity,
-                            slot,
-                            equipment,
-                            custody,
-                        } = equipment_writes.next().expect("admitted equipment");
-                        std::sync::Arc::make_mut(&mut state.entities.row_mut(slot).appearance)
-                            .equipment = equipment;
-                        crate::entity_loot::restore(state, slot);
-                        crate::plugin_inventories::apply_entity_custody(state, custody);
-                        state.appearance_changed.push(entity);
-                    }
-                }
-            }
-            Ok(count)
+            entities::replace(state, executor, target, slot, stacks, length)
         }
     }
 }
@@ -424,3 +326,7 @@ pub(crate) fn execute(
     }
     Ok(count)
 }
+
+#[cfg(test)]
+#[path = "command_item_replace_tests.rs"]
+mod tests;

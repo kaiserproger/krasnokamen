@@ -50,6 +50,31 @@ fn hold_exit(world_dir: &std::path::Path) {
     }
 }
 
+pub(super) fn retain_projected_blocks(
+    skipped: &BTreeSet<[i32; 2]>,
+    blocks: &mut crate::block_ticks::BlockTicksImage,
+) {
+    if !skipped.is_empty() {
+        blocks
+            .chunks
+            .retain(|entry| !skipped.contains(&entry.chunk));
+    }
+}
+
+/// The ACK proves native projection, not just checkpoint durability.
+/// Never filter the authoritative manifest or WAL replay.
+fn retain_projected_ticks(
+    skipped: &BTreeSet<[i32; 2]>,
+    blocks: &mut crate::block_ticks::BlockTicksImage,
+    fluids: &mut crate::fluids::FluidTickCapture,
+) {
+    if skipped.is_empty() {
+        return;
+    }
+    retain_projected_blocks(skipped, blocks);
+    fluids.retain_projected(skipped);
+}
+
 /// One checkpoint frozen on the tick thread for the journal thread.
 pub(super) struct CheckpointJob {
     pub(super) tick: u64,
@@ -78,7 +103,10 @@ pub(super) struct CheckpointJob {
     pub(super) generated_entity_claims: std::collections::BTreeSet<String>,
     pub(super) tickets: std::collections::BTreeMap<String, ([i32; 2], (u64, i32))>,
     pub(super) block_ticks: crate::block_ticks::BlockTicksImage,
-    pub(super) fluid_ticks: crate::fluids::FluidTicksImage,
+    pub(super) fluid_ticks: crate::fluids::FluidTickCapture,
+    hydro: crate::fluids::hydro::Hydrology,
+    /// One projection for the root and every parked child at the captured cut.
+    fluid_held: u64,
     pub(super) inhabited_time: Vec<crate::journal::InhabitedTimeImage>,
     pub(super) debt: Vec<crate::journal::SimDebtImage>,
     pub(super) climate: crate::weather::ClimateImage,
@@ -114,13 +142,17 @@ pub(super) fn start_checkpoint(
 /// The WAL can own only one inventory in an otherwise unloaded chunk. Hydrate
 /// its neighbours before freezing slots or projecting the opaque container owners.
 pub(crate) fn prepare_container_checkpoint(state: &mut TickState) -> bool {
-    let materialized = state
-        .world
-        .materialize_container_chunks(state.block_entities.keys().copied());
-    if materialized {
-        // Vacant-only hydration preserves newer WAL slots, including empty images.
-        crate::tick::sync_chunk_block_entities(state);
+    let pending_blocks = !state.world.overlay_is_empty();
+    state.world.fold_checkpoint_blocks();
+    if pending_blocks {
+        // A signal computed from a cold overlay can lose its source before
+        // redstone ever sees the column: capture admits it, ACK allows eviction.
+        for chunk in state.world.pending_hydration_chunks() {
+            state.block_entities.mark_chunk_dirty(chunk.pos);
+        }
     }
+    // Vacant-only hydration preserves newer WAL slots, including empty images.
+    crate::tick::sync_chunk_block_entities(state);
     let mut refused = std::collections::BTreeMap::new();
     for (x, _, z) in state.block_entities.keys() {
         let chunk = crate::boundary::ChunkPos {
@@ -143,7 +175,7 @@ pub(crate) fn prepare_container_checkpoint(state: &mut TickState) -> bool {
             "checkpoint declined: container chunk cannot be hydrated; the journal is retained"
         );
     }
-    materialized && refused.is_empty()
+    refused.is_empty()
 }
 
 pub(super) fn start_checkpoint_with_reply(
@@ -190,7 +222,7 @@ pub(super) fn start_checkpoint_with_reply(
     crate::end_portals::checkpoint(state);
     let owners_time = capture_start.elapsed();
     let absent_block_ticks = state.block_ticks.checkpoint(&mut state.world, tick);
-    let absent_fluid_ticks = state.fluid_ticks.checkpoint(&mut state.world, tick);
+    let fluid_held = state.tick_control.held_since_open();
     let scheduler_time = capture_start.elapsed();
     let mut regions = state.world.capture_dirty(&block_entities);
     let chunks_time = capture_start.elapsed();
@@ -199,7 +231,7 @@ pub(super) fn start_checkpoint_with_reply(
         .capture_scheduled_block_ticks(&mut regions, absent_block_ticks);
     state
         .world
-        .capture_scheduled_fluid_ticks(&mut regions, absent_fluid_ticks);
+        .capture_scheduled_fluid_ticks(&mut regions, &state.fluid_ticks);
     let absent_time = capture_start.elapsed();
     let dimensions = crate::dimensions::checkpoint::capture(state, tick);
     let tombstones = checkpoint_tombstones(state);
@@ -249,7 +281,11 @@ pub(super) fn start_checkpoint_with_reply(
         globals: state
             .native_globals
             .iter()
-            .filter(|(name, _)| name.as_str() != "plugins")
+            .filter(|(name, _)| {
+                name.as_str() != "plugins"
+                    && !name.starts_with("hydro/")
+                    && !name.starts_with("fluid_ticks/")
+            })
             .map(|(name, record)| (name.clone(), record.clone()))
             .collect(),
         dimensions,
@@ -271,7 +307,9 @@ pub(super) fn start_checkpoint_with_reply(
         generated_entity_claims: state.generated_entity_claims.clone(),
         tickets: checkpoint_tickets(state, tick),
         block_ticks: state.block_ticks.image(),
-        fluid_ticks: state.fluid_ticks.image(),
+        fluid_ticks: state.fluid_ticks.capture(),
+        hydro: state.world.hydro.capture(),
+        fluid_held,
         inhabited_time: state.world.inhabited_checkpoint(tick),
         debt: state.world.debt_checkpoint(tick),
         climate: crate::weather::ClimateImage::capture(state),
@@ -383,6 +421,7 @@ pub(super) fn player_journal_entry(
         enchantment_offer_seed: record.enchantment_offer_seed,
         warden_warning: record.warden_warning,
         burn_ticks: record.burn_ticks,
+        fire_contact_ticks: record.fire_contact_ticks,
         portal: record.portal,
         tick,
     }
@@ -392,6 +431,21 @@ pub(super) fn player_journal_entry(
 pub(crate) fn journal_entries_for_tick(
     state: &mut TickState,
     output: &TickOutput,
+) -> Result<Vec<JournalEntry>, CoreError> {
+    let fluid_held = state.tick_control.held_since_open();
+    journal_dimension(
+        state,
+        output,
+        fluid_held,
+        state.tick_control.runs_normally(),
+    )
+}
+
+fn journal_dimension(
+    state: &mut TickState,
+    output: &TickOutput,
+    fluid_held: u64,
+    running: bool,
 ) -> Result<Vec<JournalEntry>, CoreError> {
     let start = std::time::Instant::now();
     // A block write whose chunk's storage admission already failed is never
@@ -431,8 +485,21 @@ pub(crate) fn journal_entries_for_tick(
         entries.extend(settlement_entries);
     }
     state.block_ticks.journal_entries(&mut entries);
-    state.fluid_ticks.journal(&mut entries);
+    state
+        .fluid_ticks
+        .journal(&mut entries, output.tick, fluid_held)?;
+    state.journal_scan.atmosphere.project_clocks(
+        u64::from(running),
+        state.dimension,
+        state.journaled_climate,
+    );
+    state.world.hydro.journal(
+        output.tick,
+        &mut state.journal_scan.atmosphere,
+        &mut entries,
+    )?;
     state.world.journal_inhabited_time(&mut entries);
+    state.world.journal_crop_yields(&mut entries);
     crate::end_fight::journal(state, &mut entries);
     crate::raids::journal(state, &mut entries);
     crate::mob_lanes::journal(state, &mut entries);
@@ -665,7 +732,7 @@ pub(crate) fn journal_entries_for_tick(
             .expect("every resident dimension publishes in the same tick");
         entries.push(JournalEntry::Dimension {
             dimension: *dimension,
-            entries: journal_entries_for_tick(world, child_output)?,
+            entries: journal_dimension(world, child_output, fluid_held, running)?,
         });
     }
     state.world.journal_debt(&mut entries);
@@ -1331,8 +1398,8 @@ pub(super) fn run_native_work(
             }
             let CheckpointJob {
                 tick,
-                block_ticks,
-                fluid_ticks,
+                mut block_ticks,
+                mut fluid_ticks,
                 dimensions,
                 done,
                 reply,
@@ -1340,9 +1407,19 @@ pub(super) fn run_native_work(
             } = *job;
             let ack = (if durable { written.ok() } else { None }).map(
                 |(written, mut child_written, _)| {
+                    retain_projected_ticks(
+                        &prev_manifest.unprojected_tick_chunks,
+                        &mut block_ticks,
+                        &mut fluid_ticks,
+                    );
                     let dimensions = dimensions
                         .into_iter()
-                        .map(|(dimension, capture)| {
+                        .map(|(dimension, mut capture)| {
+                            retain_projected_ticks(
+                                &prev_manifest.dimensions[&dimension].unprojected_tick_chunks,
+                                &mut capture.block_ticks,
+                                &mut capture.fluid_ticks,
+                            );
                             (
                                 dimension,
                                 crate::dimensions::checkpoint::Ack {
@@ -1515,7 +1592,13 @@ pub(super) fn commit_checkpoint(
     }) {
         return Err(CoreError::Storage("injected checkpoint failure".to_owned()));
     }
-    let dimensions = crate::dimensions::checkpoint::images(&job.dimensions, job.tick);
+    let mut globals = job.globals.clone();
+    let dimensions = crate::dimensions::checkpoint::images(
+        &job.dimensions,
+        job.tick,
+        job.fluid_held,
+        &mut globals,
+    )?;
     let dimension_written = job
         .dimensions
         .iter()
@@ -1539,7 +1622,18 @@ pub(super) fn commit_checkpoint(
         generated_entity_claims: job.generated_entity_claims.clone(),
         tickets: job.tickets.clone(),
         block_ticks: job.block_ticks.clone(),
-        fluid_ticks: job.fluid_ticks.clone(),
+        fluid_ticks: job.fluid_ticks.image().store(
+            crate::dimensions::Dimension::Overworld,
+            job.tick,
+            job.fluid_held,
+            &mut globals,
+        )?,
+        hydro: job.hydro.store(
+            crate::dimensions::Dimension::Overworld,
+            job.tick,
+            &mut globals,
+        )?,
+        unprojected_tick_chunks: job.regions.unprojected_tick_chunks(),
         inhabited_time: job.inhabited_time.clone(),
         debt: job.debt.clone(),
         climate: Some(job.climate),
@@ -1554,7 +1648,6 @@ pub(super) fn commit_checkpoint(
         datapack_selection: Some(job.datapack_selection.clone()),
     };
     crate::native_checkpoint::validate_manifest(&manifest)?;
-    let mut globals = job.globals.clone();
     // Per-record settlement rows ride the same atomic native transaction.
     // Tombstones are row deletions: drop checkpoint rows the WAL removed.
     for (key, row) in &job.gameplay {

@@ -525,6 +525,10 @@ fn goat_rams_a_nearby_living_target() {
     let mut state = fixture("minecraft:plains");
     let player = join(&mut state);
     state.players.get_mut(&player).unwrap().game_mode = crate::commands::GameMode::Creative;
+    // Keep the creative player out of the goat-to-target charge lane.
+    state
+        .entities
+        .set_pos(state.entities.slot_of(player).unwrap(), [8.5, 80.0, 12.5]);
     let goat = spawn(&mut state, "minecraft:goat", [5.5, 80.0, 8.5]);
     let target = spawn(&mut state, "minecraft:armor_stand", [10.5, 80.0, 8.5]);
     let target_slot = state.entities.slot_of(target).unwrap();
@@ -616,6 +620,44 @@ fn goat_ram_into_stone_drops_one_horn_with_instrument_and_updates_metadata() {
                     && *value == mc_data::entity_data_value::EntityDataValue::Boolean(false)
             })
     );
+}
+
+#[test]
+fn llama_rechecks_an_attacker_when_spit_becomes_ready() {
+    for locked in [true, false] {
+        let mut state = fixture("minecraft:plains");
+        let player = join(&mut state);
+        let llama = spawn(&mut state, "minecraft:llama", [12.5, 80.0, 8.5]);
+        let slot = state.entities.slot_of(llama).unwrap();
+        crate::hostile::retaliate(&mut state, slot, player);
+        state.entities.body_mut(slot).attack_cooldown = 0;
+        if locked {
+            state.require_plugin_login = true;
+            state.locked_sessions.insert(ConnectionId(1));
+        } else {
+            // Only the eye ray crosses this block; a mouth-to-feet ray misses it.
+            state.world.set_block(9, 81, 8, state.registry.states.stone);
+        }
+        let spit = |state: &TickState| {
+            state.entities.slots().any(|s| {
+                state
+                    .entities
+                    .row(s)
+                    .projectile
+                    .as_ref()
+                    .is_some_and(|p| p.kind == crate::projectiles::ProjectileKind::LlamaSpit)
+            })
+        };
+        crate::llama::run(&mut state);
+        assert!(!spit(&state));
+        if locked {
+            assert!(!state.hostile.targets.contains_key(&llama));
+        } else {
+            state.world.set_block(9, 81, 8, state.registry.states.air);
+            crate::llama::run(&mut state);
+            assert!(spit(&state));
+        }
+    }
 }
 
 #[test]
@@ -760,10 +802,10 @@ fn playing_dead_axolotl_releases_attackers_and_wakes_after_200_active_ticks() {
     let slot = state.entities.slot_of(axolotl).unwrap();
     state.entities.row_mut(slot).special_mob =
         Some(Box::new(crate::special_mobs::Retained::Axolotl(200)));
-    state
-        .hostile
-        .targets
-        .insert(attacker, ((axolotl, [10.5, 80.0, 8.5]), 4.0));
+    state.hostile.targets.insert(
+        attacker,
+        crate::hostile::ChaseTarget::seen((axolotl, [10.5, 80.0, 8.5]), 4.0),
+    );
     crate::hostile::refresh_targets(&mut state);
     assert!(!state.hostile.targets.contains_key(&attacker));
     for _ in 0..199 {

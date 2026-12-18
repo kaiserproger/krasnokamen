@@ -178,6 +178,24 @@ fn admin_commands_advertise_vanilla_roots_parsers_and_permissions() {
         let decoded = ClientboundCommands::decode(&mut input).unwrap();
         assert!(input.is_empty());
         assert_eq!(decoded, packet);
+        let tps = advertised(&decoded, &["tps"]);
+        assert!(tps.executable);
+        assert_eq!(
+            tps.children
+                .iter()
+                .any(|i| matches!(&decoded.nodes[*i as usize].kind,
+            CommandNodeKind::Literal(name) if name == "profiler")),
+            level == 4
+        );
+        if level == 4 {
+            assert!(
+                advertised(
+                    &decoded,
+                    &["tps", "profiler", "start", "seconds", "min_tick_ms"]
+                )
+                .executable
+            );
+        }
         assert!(advertised(&decoded, &["locate", "structure", "structure"]).executable);
         assert!(advertised(&decoded, &["locate", "biome", "biome"]).executable);
         assert!(advertised(&decoded, &["locate", "poi", "poi"]).executable);

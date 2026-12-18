@@ -113,11 +113,12 @@ fn distance_cost_and_outside_score_do_not_hide_the_threshold() {
 
 #[test]
 fn native_router_cap_and_uncapped_home_search_share_terrain_and_budget() {
-    use super::super::allocator::{self, PoiCache, RouteCtx};
+    use super::super::allocator;
     use crate::boundary::BlockPos;
+    use crate::tick::navigation::{RouteCtx, RouteScratch};
     use crate::tick_budget::{Consumer, Kind};
     let mut state = allocator::tests::test_state();
-    let mut cache = PoiCache::default();
+    let mut cache = RouteScratch::default();
     let mut path = Vec::new();
     let target = BlockPos {
         x: 13,
@@ -130,7 +131,7 @@ fn native_router_cap_and_uncapped_home_search_share_terrain_and_budget() {
     let before = ctx
         .budget
         .allowance(ctx.dimension, ctx.consumer, Kind::PathNode);
-    assert!(!allocator::find_path_limited_ctx(
+    assert!(!allocator::find_path_ctx(
         &mut ctx,
         &mut cache,
         [2.5, 201.0, 2.5],
@@ -141,7 +142,6 @@ fn native_router_cap_and_uncapped_home_search_share_terrain_and_budget() {
         true,
         48,
         16,
-        true,
         3,
     ));
     assert_eq!(
@@ -162,7 +162,7 @@ fn native_router_cap_and_uncapped_home_search_share_terrain_and_budget() {
         true,
         48,
         16,
-        true,
+        usize::MAX,
     ));
     assert_eq!(path.first(), Some(&target));
 }

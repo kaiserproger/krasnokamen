@@ -213,6 +213,7 @@ fn abrupt_stop_loses_only_unflushed_tail() {
                             current_impulse_impact_pos: None,
                             fall_flying: false,
                             burn_ticks: 0,
+                            fire_contact_ticks: 0,
                             portal: Default::default(),
                             tick,
                         },
@@ -407,6 +408,7 @@ fn checkpoint_dat_is_vanilla_readable() {
         current_impulse_impact_pos: None,
         fall_flying: false,
         burn_ticks: 0,
+        fire_contact_ticks: 0,
         portal: Default::default(),
         tick: 9,
     };
@@ -625,6 +627,7 @@ fn checkpoint_dat_uses_vanilla_slots_and_equipment() {
         current_impulse_impact_pos: None,
         fall_flying: false,
         burn_ticks: 0,
+        fire_contact_ticks: 0,
         portal: Default::default(),
         tick: 9,
     };
@@ -715,6 +718,7 @@ fn effects_survive_checkpoint_and_journal_recovery() {
         current_impulse_impact_pos: None,
         fall_flying: false,
         burn_ticks: 0,
+        fire_contact_ticks: 0,
         portal: Default::default(),
         tick: 1,
     };
@@ -839,6 +843,7 @@ fn fall_flying_survives_nbt_and_journal_replay() {
         current_impulse_impact_pos: record.current_impulse_impact_pos,
         fall_flying: record.fall_flying,
         burn_ticks: record.burn_ticks,
+        fire_contact_ticks: record.fire_contact_ticks,
         portal: record.portal,
         tick,
     };
@@ -1272,10 +1277,11 @@ fn generated_villager_claim_survives_entity_tombstone_and_manifest_recovery() {
     );
     assert!(replay.entities.is_empty());
     assert!(replay.generated_entity_claims.contains(&claim));
-    let manifest: crate::journal::CheckpointManifest = serde_json::from_value(serde_json::json!({
-        "tick": 2, "domain_versions": {}, "generated_entity_claims": replay.generated_entity_claims,
-    }))
-    .unwrap();
+    let manifest = crate::journal::CheckpointManifest {
+        tick: 2,
+        generated_entity_claims: replay.generated_entity_claims,
+        ..Default::default()
+    };
     let restored: crate::journal::CheckpointManifest =
         serde_json::from_slice(&serde_json::to_vec(&manifest).unwrap()).unwrap();
     assert!(restored.generated_entity_claims.contains(&claim));
@@ -2091,6 +2097,28 @@ fn open_reports_temporaries_it_cannot_remove() {
     // Startup stays non-fatal: the leftover is a warning, not a refusal.
     drop(JournalWriter::open_test(root.path(), 1).unwrap());
     assert!(blocked.exists());
+}
+
+#[test]
+fn hydro_format_three_refuses_a_bound_pre_hydrology_tail() {
+    let root = tempfile::tempdir().unwrap();
+    let mut writer = JournalWriter::open_test(root.path(), 1).unwrap();
+    writer.append(1, 1, &[]).unwrap();
+    drop(writer);
+    let path = batch_path(root.path(), 1);
+    let mut bytes = std::fs::read(&path).unwrap();
+    let journal = root.path().join("journal");
+    for version in [3u32, 4] {
+        bytes[4..8].copy_from_slice(&version.to_le_bytes());
+        std::fs::write(&path, &bytes).unwrap();
+        let error = crate::journal::read_complete_batches_after_test(&journal, 0)
+            .expect_err("old bound frames lack the scheduled-fluid delta contract");
+        assert!(
+            error.to_string().contains(&format!("format {version}")),
+            "{error}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
 }
 
 /// The pre-binding frame is refused by name, with the clean-stop path in the

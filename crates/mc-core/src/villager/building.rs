@@ -7,6 +7,7 @@ use crate::plugin_structures::settlement_builds as executor;
 use crate::settlements::construction::preparation::terrain;
 use crate::settlements::{SettlementId, blueprints, construction, layout};
 use crate::tick::TickState;
+use crate::tick::navigation;
 use mc_villager::{Activity, VillagerProfession};
 
 /// Perimeter goals sit this many cells outside the future footprint. The
@@ -217,7 +218,7 @@ pub(super) fn preparation_stand(
             // walking toward the top of a fence post: `footing` counts the
             // 1.5-high fence as ground, but no body can stand on it. The stand
             // must be a cell the navigator itself can end a route on.
-            let stands = crate::settlements::allocator::standing(
+            let stands = navigation::standing(
                 &state.world,
                 &state.registry,
                 at,
@@ -280,10 +281,10 @@ fn walks(
     height: f64,
     nodes: usize,
 ) -> bool {
-    let mut cache = crate::settlements::allocator::PoiCache::default();
+    let mut cache = navigation::RouteScratch::default();
     let mut path = Vec::new();
     let mut budget = crate::tick_budget::Budget::default();
-    let mut ctx = crate::settlements::allocator::RouteCtx {
+    let mut ctx = navigation::RouteCtx {
         world: &state.world,
         registry: &state.registry,
         dimension: state.dimension,
@@ -291,8 +292,8 @@ fn walks(
         budget: &mut budget,
     };
     ctx.admit()
-        && crate::settlements::allocator::find_path_limited_ctx(
-            &mut ctx, &mut cache, from, to, width, height, &mut path, true, 64, 64, true, nodes,
+        && crate::settlements::allocator::find_path_ctx(
+            &mut ctx, &mut cache, from, to, width, height, &mut path, true, 64, 64, nodes,
         )
 }
 
@@ -303,6 +304,29 @@ fn site_target(
     slot: EntitySlot,
     committed: Option<BlockPos>,
 ) -> Option<BlockPos> {
+    if project.blueprint == layout::ROAD {
+        match layout::roads::action(state, project, next) {
+            layout::roads::Action::Blocked => return None,
+            layout::roads::Action::Grade => {
+                let here = state.entities.pos(slot);
+                let body = state.entities.body(slot);
+                if let Some(at) = committed
+                    && layout::roads::keeps_stand(state, project, next, [at.x, at.y, at.z])
+                {
+                    return Some(at);
+                }
+                let mut stands = layout::roads::stands(state, project, next);
+                let distance = |s: &terrain::Stand| navigation::distance(here, s.point);
+                stands.sort_unstable_by(|a, b| distance(a).total_cmp(&distance(b)));
+                return stands
+                    .iter()
+                    .take(STAND_ROUTES)
+                    .map(|s| block_pos(s.cell))
+                    .find(|&at| walks(state, here, at, body.half_width, body.height, ROUTE_NODES));
+            }
+            layout::roads::Action::Surface => {}
+        }
+    }
     // With no stand in felling reach, the cell is placed from the perimeter
     // like any blueprint cell instead of holding the only project slot.
     if preparation_footing(state, project, next).is_some()
@@ -359,7 +383,7 @@ fn site_target(
         ) else {
             continue;
         };
-        let Some(stand) = crate::settlements::allocator::standing(
+        let Some(stand) = navigation::standing(
             &state.world,
             &state.registry,
             at,
@@ -448,7 +472,7 @@ fn selected_target(
     // Already outside the footprint and in reach of the next cell: keep
     // standing here rather than walking around the site for every cell.
     if in_reach(state, slot, project, next) {
-        let here = crate::settlements::allocator::at(state.entities.pos(slot));
+        let here = navigation::at(state.entities.pos(slot));
         return Some((
             WorkTarget {
                 pos: here,
@@ -552,7 +576,7 @@ pub(crate) fn work(
 fn settle_on_stand(state: &mut TickState, slot: EntitySlot, stand: BlockPos) {
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);
-    let Some(point) = crate::settlements::allocator::standing(
+    let Some(point) = navigation::standing(
         &state.world,
         &state.registry,
         stand,
@@ -660,6 +684,21 @@ fn in_reach(
     project: &construction::Project,
     next: [i32; 3],
 ) -> bool {
+    if project.blueprint == layout::ROAD {
+        match layout::roads::action(state, project, next) {
+            layout::roads::Action::Blocked => return false,
+            layout::roads::Action::Grade => {
+                let pos = state.entities.pos(slot);
+                let body = state.entities.body(slot);
+                return [0, 2].into_iter().any(|axis| {
+                    let min = f64::from(next[axis]);
+                    pos[axis] + body.half_width <= min || pos[axis] - body.half_width >= min + 1.0
+                }) && !in_other_body(state, project, pos, body.half_width, body.height)
+                    && layout::roads::works_here(state, project, next, pos);
+            }
+            layout::roads::Action::Surface => {}
+        }
+    }
     if let Some(base) = preparation_footing(state, project, next) {
         // As with lumberjacks, felling is rooted at the trunk's footing; its
         // crown need not be reachable as an independently placed roof block.
@@ -859,6 +898,12 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
     else {
         return;
     };
+    // No placement is pending: retry acceptance (including the paid repair
+    // pass) without borrowing a worker or running recovery twice.
+    if project.builder.is_none() && executor::committed(state, id, &project.structure) {
+        construction::finish_project(state, id, &project.structure);
+        return;
+    }
     // A founding handover admits a project before the planner binds anyone; the
     // first admission binds the resident it is about to advance, so arrival
     // order never leaves a paid project with no authority to advance it.
@@ -868,12 +913,13 @@ pub(crate) fn tick(state: &mut TickState, id: SettlementId) {
         // binding per resident, or the record stops opening (P1-2). A free
         // builder goes to the project the planner would give it, so an owner's
         // order is never passed over by autonomous work whose turn came first.
-        None if construction::unbound_project(&state.settlements, id).as_deref()
-            == Some(project.structure.as_str()) =>
+        None if construction::unbound_project(state, id)
+            .is_some_and(|next| next.structure == project.structure) =>
         {
             construction::residents(state, id)
                 .find(|slot| {
                     builder_ready(state, id, *slot)
+                        && !construction::carry_debtor(state, id, state.entities.row(*slot).uuid)
                         && !construction::bound_builder(
                             &state.settlements,
                             state.entities.row(*slot).uuid,

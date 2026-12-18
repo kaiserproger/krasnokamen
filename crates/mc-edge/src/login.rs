@@ -211,21 +211,22 @@ pub(crate) async fn handle_login_admitted(
         };
         conn.enable_encryption(&shared_secret);
 
-        let verified = authentication
-            .verifier
-            .verify(VerifySession {
-                username: requested_name.clone(),
-                server_id_hash: minecraft_server_hash(
-                    b"",
-                    &shared_secret,
-                    authentication.identity.public_key_der(),
-                ),
-                client_ip: authentication
-                    .prevent_proxy_connections
-                    .then_some(peer_ip)
-                    .flatten(),
-            })
-            .await;
+        let verified = conn
+            .while_running(
+                authentication.verifier.verify(VerifySession {
+                    username: requested_name.clone(),
+                    server_id_hash: minecraft_server_hash(
+                        b"",
+                        &shared_secret,
+                        authentication.identity.public_key_der(),
+                    ),
+                    client_ip: authentication
+                        .prevent_proxy_connections
+                        .then_some(peer_ip)
+                        .flatten(),
+                }),
+            )
+            .await?;
         let crate::crypto::VerifiedSession {
             uuid,
             name,
@@ -278,9 +279,11 @@ pub(crate) async fn handle_login_admitted(
     })
     .await?;
 
+    conn.awaiting_ack(true);
     let _ = conn
         .read_packet::<LoginAcknowledged>(mc_protocol::State::Login)
         .await?;
+    conn.awaiting_ack(false);
 
     Ok(Some(LoginOutcome {
         uuid,

@@ -117,6 +117,7 @@ fn world(inventory: Vec<mc_data::ItemStack>, dropped: Option<mc_data::ItemStack>
         current_impulse_impact_pos: None,
         fall_flying: false,
         burn_ticks: 0,
+        fire_contact_ticks: 0,
         portal: Default::default(),
         tick,
     };

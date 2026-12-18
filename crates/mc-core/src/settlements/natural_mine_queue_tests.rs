@@ -92,10 +92,17 @@ fn seed24_v2_world() -> (
             136,
         )
         .unwrap();
-    {
-        let record = state.settlements.get_mut(id).unwrap();
-        record.bootstrap_storage = Some([131, 76, -217]);
-    }
+    // The cell below the well is dirt path under cobblestone, not storage.
+    // Use the same chest selection and placement as real village adoption.
+    ensure_storage_chest(&mut state, &mut ChangeSet::default(), id, ANCHOR, None);
+    let storage = state
+        .settlements
+        .get(id)
+        .unwrap()
+        .bootstrap_storage
+        .unwrap();
+    assert!(is_chest_block(&state, storage));
+    state.world.fold_overlay();
     for (index, profession) in [
         VillagerProfession::Lumberjack,
         VillagerProfession::Nitwit,
@@ -271,6 +278,7 @@ fn a_plains_village_queues_proves_and_certifies_its_mine() {
         .collect();
     for _ in 0..120 {
         state.tick += 20;
+        state.tick_budget.reset(state.tick);
         prove_natural(&mut state, id, Some(&site), &known, &mut candidates);
         if has_kind(&state, id, BuildingKind::Mine) {
             break;

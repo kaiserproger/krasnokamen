@@ -1,6 +1,6 @@
 //! Cross-world custody moves occur at the shared commit boundary and WAL batch.
 use super::Dimension;
-use crate::boundary::{ChangeSet, PlayerChange, TickOutput};
+use crate::boundary::{ChangeSet, PlayerChange, TickOutput, TravelRotation};
 use crate::commands::{Command, Destination, Target};
 use crate::entities::EntitySlot;
 use crate::tick::TickState;
@@ -231,19 +231,16 @@ fn append_changes(target: &mut ChangeSet, mut source: ChangeSet) {
     target.explosions.append(&mut source.explosions);
 }
 
+/// Only live travel replaces the client here. The respawn owner commits
+/// the new life in the same publication as the admitted transfer.
 fn move_between(
     source: &mut TickState,
     destination: &mut TickState,
     id: EntityId,
     position: [f64; 3],
-    rotation: [f32; 2],
+    rotation: TravelRotation,
     changes: &mut ChangeSet,
 ) {
-    // Authentication presentations have no world-travel custody. Keep the
-    // pending claimant beside its saved record until native unlock restores it.
-    if source.entity_session_locked(id) {
-        return;
-    }
     let slot = source
         .entities
         .slot_of_any(id)
@@ -264,21 +261,15 @@ fn move_between(
     crate::leash::detach(source, slot);
     if let Some(connection) = connection {
         crate::tick::mining::cancel(source, id, true);
-        let rules = source.registry.item_rules();
-        let effects = source
-            .players
-            .get_mut(&id)
-            .map(|player| player.close(&rules))
-            .unwrap_or_default();
-        crate::tick::apply_player_effects(source, connection, id, effects, changes);
         source.sign_editors.remove(&connection);
     }
     if source.open_containers.remove(&id).is_some() {
         crate::copper_golem::finish_container_interaction(source, id);
     }
-    source
-        .entities
-        .transfer_to(slot, &mut destination.entities, position, rotation);
+    let target_slot =
+        source
+            .entities
+            .transfer_to(slot, &mut destination.entities, position, rotation.angles());
     if let Some(mut player) = source.players.remove(&id) {
         player.fall_distance = 0.0;
         // DimensionChanged reissues the mode-default abilities, without creative flight.
@@ -295,6 +286,16 @@ fn move_between(
         source
             .connections
             .transfer_to(connection, &mut destination.connections);
+        // A seal also survives a local drain, when no queue remains to move.
+        if let Some(index) = source
+            .disconnects
+            .iter()
+            .position(|&(id, _)| id == connection)
+        {
+            destination
+                .disconnects
+                .push(source.disconnects.swap_remove(index));
+        }
         if let Some(mut queue) = source.outbox.remove(&connection) {
             destination
                 .outbox
@@ -302,38 +303,50 @@ fn move_between(
                 .or_default()
                 .append(&mut queue);
         }
-        let game_mode = destination.players[&id].game_mode as u8;
-        let portal_cooldown = destination
-            .entities
-            .row(
-                destination
-                    .entities
-                    .slot_of_any(id)
-                    .expect("transferred entity"),
-            )
-            .entity_life
-            .portal
-            .cooldown;
         if alive {
-            let teleport_id = destination
+            let portal_cooldown = destination
+                .entities
+                .row(target_slot)
+                .entity_life
+                .portal
+                .cooldown;
+            let player = destination
                 .players
                 .get_mut(&id)
-                .expect("transferred player")
-                .begin_teleport();
+                .expect("transferred player");
+            let game_mode = player.game_mode as u8;
+            let teleport_id = player.begin_teleport();
+            let (attributes, clamped) = player.reset_attributes(
+                &destination.registry.item_rules(),
+                &destination.entities.row(target_slot).loot.attributes,
+            );
+            if let Some(health) = clamped {
+                destination.sync_living_health(target_slot, health);
+            }
             destination.push_player(
                 connection,
                 PlayerChange::DimensionChanged {
                     teleport_id,
                     dimension: destination.dimension,
                     position,
-                    yaw: rotation[0],
-                    pitch: rotation[1],
+                    rotation,
                     game_mode,
                     portal_cooldown,
                 },
             );
-            let air = destination.players[&id].air_change();
-            destination.push_player(connection, air);
+            // Respawn creates a fresh local player and window zero. Seed the
+            // selected hand before the menu, after source cursor/grid returns.
+            let player = &destination.players[&id];
+            for change in [
+                player.held_slot_change(),
+                player.inventory_contents(),
+                player.experience_change(),
+                attributes,
+                player.health_change(),
+                player.air_change(),
+            ] {
+                destination.push_player(connection, change);
+            }
             crate::bossbar::sync_dimension(destination, connection);
         }
     }
@@ -357,30 +370,58 @@ fn move_between(
         .append(&mut source.appearance_changed);
 }
 
-/// Portal admission can use this same commit-only primitive once its intents win.
+/// Commit the selected world and orientation after admission.
 pub(crate) fn change_dimension(
     state: &mut TickState,
     id: EntityId,
     dimension: Dimension,
     position: [f64; 3],
-    rotation: [f32; 2],
+    rotation: TravelRotation,
     changes: &mut BTreeMap<Dimension, ChangeSet>,
 ) -> Result<(), String> {
     let (source, slot) = locate(state, id).ok_or_else(|| "Entity not found".to_owned())?;
+    // Authentication presentations have no world-travel custody. Refuse
+    // before touching mounts, cameras, windows or either world's changes.
+    if world(state, source)
+        .expect("source world")
+        .entity_session_locked(id)
+    {
+        return Err("argument.entity.notfound.entity".to_owned());
+    }
     if world(state, dimension).is_none() {
         return Err(format!("Dimension {} unavailable", dimension.name()));
     }
+    let angles = rotation.angles();
     if !position.iter().all(|value| value.is_finite())
-        || !rotation.iter().all(|value| value.is_finite())
+        || !angles.iter().all(|value| value.is_finite())
         || position[0].abs() >= 30_000_000.0
         || position[2].abs() >= 30_000_000.0
         || position[1].abs() > 20_000_000.0
     {
         return Err("Invalid teleport position".to_owned());
     }
+    let displaced_frame =
+        world(state, source).and_then(|world| crate::maps::frame_map_marker(&world.entities, slot));
+    let evict_displaced_marker = |state: &mut TickState| {
+        if let Some((map_id, marker)) = displaced_frame {
+            let entities = if source == state.dimension {
+                &state.entities
+            } else {
+                &state.other_dimensions[&source].entities
+            };
+            crate::maps::evict_frame_marker(
+                source,
+                entities,
+                &mut state.maps,
+                map_id,
+                marker,
+                None,
+            );
+        }
+    };
     if source == dimension {
         let world = if source == state.dimension {
-            state
+            &mut *state
         } else {
             state
                 .other_dimensions
@@ -390,14 +431,15 @@ pub(crate) fn change_dimension(
         crate::mounts::dismount(world, id);
         crate::sleep::wake(world, id);
         world.entities.set_pos(slot, position);
-        world.entities.set_rot(slot, rotation[0], rotation[1]);
+        world.entities.set_rot(slot, angles[0], angles[1]);
         world.entities.set_ground(slot, false);
         if let Some(player) = world.players.get_mut(&id) {
             player.fall_distance = 0.0;
         }
         if let Some(connection) = world.connections.entity_connection(id) {
-            world.correct_position(connection, position, rotation[0], rotation[1]);
+            world.correct_position(connection, position, angles[0], angles[1]);
         }
+        evict_displaced_marker(state);
         changes
             .entry(source)
             .or_default()
@@ -405,16 +447,24 @@ pub(crate) fn change_dimension(
             .push(id);
         return Ok(());
     }
-    let followers = {
-        let world = if source == state.dimension {
-            &mut *state
-        } else {
-            state
-                .other_dimensions
-                .get_mut(&source)
-                .expect("source world")
-        };
-        crate::tick::spectator::transfer::detach_for_transfer(world, id)
+    let followers = if source == state.dimension {
+        if let Some(connection) = state.connections.entity_connection(id) {
+            crate::tick::close_player_menu(state, connection);
+        }
+        crate::tick::spectator::transfer::detach_for_transfer(state, id)
+    } else {
+        let origin = state
+            .other_dimensions
+            .get_mut(&source)
+            .expect("source world");
+        if let Some(connection) = origin.connections.entity_connection(id) {
+            // The plugin menu registry follows the active command world,
+            // while the native menu and any overflow belong to the source.
+            std::mem::swap(&mut state.plugin_players, &mut origin.plugin_players);
+            crate::tick::close_player_menu(origin, connection);
+            std::mem::swap(&mut state.plugin_players, &mut origin.plugin_players);
+        }
+        crate::tick::spectator::transfer::detach_for_transfer(origin, id)
     };
     if source == state.dimension {
         let mut target = state
@@ -460,6 +510,7 @@ pub(crate) fn change_dimension(
         }
         state.other_dimensions.insert(source, origin);
     }
+    evict_displaced_marker(state);
     changes
         .entry(dimension)
         .or_default()
@@ -467,7 +518,14 @@ pub(crate) fn change_dimension(
         .push(id);
     sync_wire_ids(state);
     for viewer in followers {
-        change_dimension(state, viewer, dimension, position, rotation, changes)?;
+        change_dimension(
+            state,
+            viewer,
+            dimension,
+            position,
+            TravelRotation::Absolute(angles),
+            changes,
+        )?;
     }
     Ok(())
 }
@@ -517,7 +575,16 @@ pub(crate) fn execute(
     else {
         return Err("Unsupported dimension command".to_owned());
     };
-    let selected = targets(state, &request, target, origin)?;
+    let teleport_targets = |target| -> Result<Vec<EntityId>, String> {
+        let mut ids = targets(state, &request, target, origin)?;
+        ids.retain(|&id| {
+            locate(state, id)
+                .and_then(|(dimension, _)| world(state, dimension))
+                .is_some_and(|source| !source.entity_session_locked(id))
+        });
+        Ok(ids)
+    };
+    let selected = teleport_targets(target)?;
     if selected.is_empty() {
         return Err("argument.entity.notfound.entity".to_owned());
     }
@@ -540,7 +607,7 @@ pub(crate) fn execute(
             None,
         ),
         Destination::Entity(target) => {
-            let ids = targets(state, &request, target, origin)?;
+            let ids = teleport_targets(target)?;
             if ids.len() != 1 {
                 return Err(if ids.is_empty() {
                     "argument.entity.notfound.entity"
@@ -575,8 +642,15 @@ pub(crate) fn execute(
         }
         let wrap = |angle: f32| (angle + 180.0).rem_euclid(360.0) - 180.0;
         rot = [wrap(rot[0]), wrap(rot[1]).clamp(-90.0, 90.0)];
-        change_dimension(state, entity, dimension, position, rot, changes)
-            .map_err(|_| "commands.teleport.invalidPosition".to_owned())?;
+        change_dimension(
+            state,
+            entity,
+            dimension,
+            position,
+            TravelRotation::Absolute(rot),
+            changes,
+        )
+        .map_err(|_| "commands.teleport.invalidPosition".to_owned())?;
         // Explicit /teleport releases the moved player's camera even when
         // custody stays in this dimension. Invalid destinations leave it intact.
         let destination = if dimension == state.dimension {
@@ -647,12 +721,6 @@ fn refresh(
         let snapshot =
             Arc::get_mut(&mut output.snapshot).expect("unpublished dimensional snapshot");
         snapshot.day_time = world.day_time;
-        snapshot.day_time_rate =
-            if crate::command_rules::boolean(world, crate::command_rules::BoolRule::ADVANCE_TIME) {
-                1.0
-            } else {
-                0.0
-            };
         snapshot.border = world.border;
         snapshot.raining = world.weather.0 != crate::commands::Weather::Clear;
         snapshot.rain_level = world.rain_level;
@@ -665,17 +733,14 @@ fn refresh(
     world.refresh_active_chunks_with_clock(output.tick, held);
     let want = world.desired_chunks();
     let desired_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
-    changes.chunks_loaded.extend(world.world.ensure(&want));
+    changes
+        .chunks_loaded
+        .extend(world.world.ensure_for_snapshot(&want));
     world.refresh_active_chunks_with_clock(output.tick, held);
+    crate::weather::rain::admit(world, &mut changes);
     let ensure_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
     let snapshot = Arc::get_mut(&mut output.snapshot).expect("unpublished dimensional snapshot");
     snapshot.day_time = world.day_time;
-    snapshot.day_time_rate =
-        if crate::command_rules::boolean(world, crate::command_rules::BoolRule::ADVANCE_TIME) {
-            1.0
-        } else {
-            0.0
-        };
     snapshot.border = world.border;
     snapshot.raining = world.weather.0 != crate::commands::Weather::Clear;
     snapshot.rain_level = world.rain_level;
@@ -688,7 +753,35 @@ fn refresh(
     world.world.fold_overlay();
     snapshot.chunks = world.world.snapshot();
     let chunks_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
-    crate::taming::reconcile_cat_sitting(world, &mut changes.entities_appearance_changed);
+    // Local projection precedes travel. A death can clear armor while the
+    // row is dead; later command jobs can also edit a live arrival's gear.
+    // Reconcile only final resident arrivals, never reset their view twice.
+    for &id in &changes.entities_spawned {
+        let Some(player) = world.players.get_mut(&id) else {
+            continue;
+        };
+        let Some(slot) = world.entities.slot_of(id) else {
+            continue;
+        };
+        if player.project_equipment(&mut world.entities, slot) {
+            changes.entities_appearance_changed.push(id);
+        }
+        let connection = player.connection;
+        if let Some((delta, clamped)) = player.refresh_attributes(
+            &world.registry.item_rules(),
+            &world.entities.row(slot).loot.attributes,
+        ) {
+            world.push_player(connection, delta);
+            if let Some(health) = clamped {
+                world.sync_living_health(slot, health);
+                world.push_player(connection, world.players[&id].health_change());
+            }
+        }
+    }
+    changes
+        .entities_appearance_changed
+        .append(&mut world.appearance_changed);
+    crate::taming::reconcile_companion_sitting(world, &mut changes.entities_appearance_changed);
     if entity_changes || !changes.entities_appearance_changed.is_empty() {
         snapshot.entities = crate::battle::drain_entity_views(world);
     }
@@ -746,7 +839,9 @@ pub(crate) fn finish(
         .then(std::time::Instant::now);
     let mut requests = std::mem::take(&mut state.dimension_requests);
     let mut respawns = std::mem::take(&mut state.dimension_respawns);
+    state.dimension_globals.respawn_centers.clear();
     for world in state.other_dimensions.values_mut() {
+        world.dimension_globals.respawn_centers.clear();
         requests.append(&mut world.dimension_requests);
         respawns.append(&mut world.dimension_respawns);
     }
@@ -865,18 +960,30 @@ pub(crate) fn finish(
     }
 }
 
+fn respawn_world_mut(state: &mut TickState, dimension: Dimension) -> &mut TickState {
+    if dimension == state.dimension {
+        state
+    } else {
+        state
+            .other_dimensions
+            .get_mut(&dimension)
+            .expect("respawn world")
+    }
+}
+
 fn finish_respawns(
     state: &mut TickState,
     changes: &mut BTreeMap<Dimension, ChangeSet>,
     respawns: &mut Vec<EntityId>,
 ) {
     respawns.sort_unstable_by(|a, b| b.cmp(a));
+    respawns.dedup();
     while let Some(id) = respawns.pop() {
         let Some((source, slot)) = locate(state, id) else {
             continue;
         };
         let origin = world(state, source).expect("respawn source");
-        if origin.entities.body(slot).alive {
+        if origin.entities.body(slot).alive || origin.entity_session_locked(id) {
             continue;
         }
         let Some(player) = origin.players.get(&id) else {
@@ -888,31 +995,49 @@ fn finish_respawns(
         } else {
             Dimension::Overworld
         };
-        let target = world(state, destination).expect("all vanilla dimensions loaded");
-        let cell = player.respawn_point.unwrap_or(target.world.world_spawn());
-        let position = [
-            f64::from(cell[0]) + 0.5,
-            f64::from(cell[1]),
-            f64::from(cell[2]) + 0.5,
-        ];
-        let rotation = [player.respawn_yaw, player.respawn_pitch];
         if source != destination {
+            let target = world(state, destination).expect("all vanilla dimensions loaded");
+            let spawn = target.world.world_spawn();
+            let personal = player.respawn_point;
+            if !crate::sleep::respawn_area_loaded(target, personal) {
+                // Keep the death and its sole retry in the source. Transferring
+                // even a dead row makes it visible to destination trackers.
+                respawn_world_mut(state, destination)
+                    .dimension_globals
+                    .respawn_centers
+                    .extend(crate::sleep::respawn_centers(spawn, personal));
+                respawn_world_mut(state, source)
+                    .deferred_uses
+                    .push(crate::boundary::PlayerInput::Respawn { connection });
+                continue;
+            }
+            // Resolve in commit order: an earlier player may just have used
+            // the last charge. Never visit the invalid world on the way home.
+            if destination != Dimension::Overworld
+                && crate::sleep::respawn_position_for(target, player).is_none()
+            {
+                crate::sleep::clear_invalid_spawn(respawn_world_mut(state, source), id);
+                respawns.push(id);
+                continue;
+            }
+            let [x, y, z] = personal.unwrap_or(spawn);
+            let position = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+            let rotation = TravelRotation::Absolute([player.respawn_yaw, player.respawn_pitch]);
             change_dimension(state, id, destination, position, rotation, changes)
                 .expect("validated durable respawn dimension and position");
         }
-        let target = if destination == state.dimension {
-            &mut *state
-        } else {
-            state
-                .other_dimensions
-                .get_mut(&destination)
-                .expect("respawn target")
-        };
+        let target = respawn_world_mut(state, destination);
         if !crate::tick::respawn_player(target, connection, changes.entry(destination).or_default())
         {
             target
                 .deferred_uses
                 .push(crate::boundary::PlayerInput::Respawn { connection });
+        } else if source == destination
+            && let Some(slot) = target.entities.slot_of(id)
+        {
+            // A fallback in the death world has no arrival spawn to project.
+            // Respawn already marked this appearance changed.
+            target.players[&id].project_equipment(&mut target.entities, slot);
         }
         changes
             .entry(destination)

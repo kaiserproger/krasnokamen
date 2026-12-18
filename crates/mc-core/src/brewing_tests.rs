@@ -145,20 +145,20 @@ fn batch_uses_one_fuel_charge_and_one_ingredient_for_three_bottles_at_four_hundr
     let items = registry();
     let mut slots = slots();
     let mut brewing = BrewingState::default();
-    assert!(brewing.tick(&mut slots, &items.items).0.is_none());
+    assert!(brewing.tick(&mut slots, &items.item_rules()).0.is_none());
     assert_eq!(brewing.properties(), [400, 19]);
     assert_eq!(slots[4].count, 1);
     for _ in 0..399 {
-        brewing.tick(&mut slots, &items.items);
+        brewing.tick(&mut slots, &items.item_rules());
     }
     assert_eq!(brewing.brew_time, 1);
     assert_eq!(slots[3].count, 3);
-    brewing.tick(&mut slots, &items.items);
+    brewing.tick(&mut slots, &items.item_rules());
     assert_eq!(brewing.properties(), [0, 19]);
     assert_eq!(slots[3].count, 2);
     assert_awkward(&slots);
     // Awkward + nether wart has no recipe: idle ticks don't consume another charge.
-    brewing.tick(&mut slots, &items.items);
+    brewing.tick(&mut slots, &items.item_rules());
     assert_eq!(brewing.fuel, 19);
 }
 
@@ -179,9 +179,9 @@ fn trial_effect_potions_brew_from_awkward_with_canonical_ingredients() {
             stack("blaze_powder", 1),
         ];
         let mut brewing = BrewingState::default();
-        brewing.tick(&mut slots, &registry.items);
+        brewing.tick(&mut slots, &registry.item_rules());
         for _ in 0..400 {
-            brewing.tick(&mut slots, &registry.items);
+            brewing.tick(&mut slots, &registry.item_rules());
         }
         assert!(slots[3].is_empty());
         for bottle in &slots[..3] {
@@ -196,17 +196,17 @@ fn final_tick_ingredient_change_and_all_bottle_removal_cancel_without_consumptio
     let items = registry();
     let mut slots = slots();
     let mut brewing = BrewingState::default();
-    brewing.tick(&mut slots, &items.items);
+    brewing.tick(&mut slots, &items.item_rules());
     brewing.brew_time = 1;
     slots[3] = stack("gunpowder", 2);
-    brewing.tick(&mut slots, &items.items);
+    brewing.tick(&mut slots, &items.item_rules());
     assert_eq!(brewing.properties(), [0, 19]);
     assert_eq!(slots[3].count, 2);
     assert_eq!(slots[0], potion("potion", "water"));
-    brewing.tick(&mut slots, &items.items);
+    brewing.tick(&mut slots, &items.item_rules());
     assert_eq!(brewing.properties(), [400, 18]);
     slots[..3].fill(ItemStack::EMPTY);
-    brewing.tick(&mut slots, &items.items);
+    brewing.tick(&mut slots, &items.item_rules());
     assert_eq!(brewing.properties(), [0, 18]);
     assert_eq!(slots[3].count, 2);
     assert!(brewing.ingredient.is_none());
@@ -218,12 +218,12 @@ fn empty_fuel_blocks_batches_but_powder_charges_even_without_a_recipe() {
     let mut slots = slots();
     slots[4] = ItemStack::EMPTY;
     let mut brewing = BrewingState::default();
-    brewing.tick(&mut slots, &items.items);
+    brewing.tick(&mut slots, &items.item_rules());
     assert_eq!(brewing.properties(), [0, 0]);
     slots[4] = stack("blaze_powder", 2);
     // Stone brews water into mundane (minecraft.wiki/w/Brewing); dirt does not.
     slots[3] = stack("dirt", 1);
-    brewing.tick(&mut slots, &items.items);
+    brewing.tick(&mut slots, &items.item_rules());
     assert_eq!(brewing.properties(), [0, 20]);
     assert_eq!(slots[4].count, 1);
 }
@@ -246,7 +246,7 @@ fn dragon_breath_changes_container_preserves_potion_and_returns_exactly_one_bott
             ingredient: Some(slots[3].item_id),
             ..Default::default()
         };
-        let (dropped, _) = brewing.tick(&mut slots, &items.items);
+        let (dropped, _) = brewing.tick(&mut slots, &items.item_rules());
         assert_eq!(slots[0].item_id, stack("lingering_potion", 1).item_id);
         assert_eq!(
             slots[0].extended().potion.as_ref().unwrap().as_str(),
@@ -270,9 +270,9 @@ fn exact_vanilla_timer_nbt_and_rich_bottles_roundtrip() {
     let mut slots = slots();
     slots[0].custom_name = Some("persistent potion".into());
     let mut brewing = BrewingState::default();
-    brewing.tick(&mut slots, &registry.items);
+    brewing.tick(&mut slots, &registry.item_rules());
     for _ in 0..137 {
-        brewing.tick(&mut slots, &registry.items);
+        brewing.tick(&mut slots, &registry.item_rules());
     }
     let bytes = brewing.encode(POS, &slots, &registry.items);
     let (decoded, decoded_slots) = BrewingState::decode(&bytes, &registry.items).unwrap();

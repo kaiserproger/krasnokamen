@@ -5,6 +5,7 @@ use mc_nbt::Tag;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SpawnData {
     pub type_id: u32,
+    pub pos: Option<[f64; 3]>,
     /// Block and effective sky light, inclusive. Custom rules replace placement rules.
     pub light: Option<[[u8; 2]; 2]>,
 }
@@ -26,9 +27,9 @@ fn light_range(fields: &Fields, name: &str) -> Result<[u8; 2], String> {
 }
 
 impl SpawnData {
-    /// Admits `{entity:{id}}` plus `custom_spawn_rules` light ranges (vanilla
+    /// Admits `{entity:{id,Pos}}` plus `custom_spawn_rules` light ranges (vanilla
     /// `SpawnData` is entity + custom rules + equipment). Per-entity custom NBT
-    /// (beyond the id) and spawner-level `equipment` tables stay rejected:
+    /// (beyond id and Pos) and spawner-level `equipment` tables stay rejected:
     /// vanilla applies them at spawn time and there is no spawn-time NBT path
     /// yet, so admitting them would silently drop them.
     pub fn decode(
@@ -42,9 +43,24 @@ impl SpawnData {
             return Err("unsupported spawner spawn data field".into());
         }
         let entity = nbt::compound(fields, "entity")?.ok_or("SpawnData.entity missing")?;
-        if entity.iter().any(|(key, _)| key != "id") {
+        if entity.iter().any(|(key, _)| key != "id" && key != "Pos") {
             return Err("custom spawner entity NBT is unsupported".into());
         }
+        let pos = match field(entity, "Pos") {
+            None => None,
+            Some(Tag::List(list)) if list.element_type == 6 && list.elements.len() == 3 => {
+                let [Tag::Double(x), Tag::Double(y), Tag::Double(z)] = list.elements.as_slice()
+                else {
+                    return Err("SpawnData.entity.Pos: expected three doubles".into());
+                };
+                let pos = [*x, *y, *z];
+                if pos.iter().any(|v| !v.is_finite() || v.abs() > 30_000_000.0) {
+                    return Err("SpawnData.entity.Pos: outside supported coordinates".into());
+                }
+                Some(pos)
+            }
+            _ => return Err("SpawnData.entity.Pos: expected three doubles".into()),
+        };
         let Some(Tag::String(name)) = field(entity, "id") else {
             return Err("SpawnData.entity.id missing".into());
         };
@@ -64,7 +80,11 @@ impl SpawnData {
                 ])
             })
             .transpose()?;
-        Ok(Self { type_id, light })
+        Ok(Self {
+            type_id,
+            pos,
+            light,
+        })
     }
 }
 

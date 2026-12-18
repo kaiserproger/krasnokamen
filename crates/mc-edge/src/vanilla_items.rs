@@ -1,49 +1,74 @@
-//! Item presentation for clients that cannot resolve non-vanilla item models.
-//!
-//! A connection that finished Configuration without a Loader session is marked
-//! here. Packets planned for it encode item stacks without any
-//! `minecraft:item_model` outside the `minecraft` namespace
-//! (`mc_protocol::packets::play::with_vanilla_item_models`), so a plugin item such
-//! as the chisel shows as its carrier item with its custom name instead of the
-//! vanilla client's missing-model cube. Server-side identity is untouched.
+//! Per-viewer item presentation. The server stack always keeps its identity.
+//! Only negotiated exceptions to vanilla need a registry entry; close removes it.
 
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
 
 use bytes::BufMut;
 use mc_domain::ConnectionId;
 use mc_protocol::CodecError;
 use mc_protocol::packets::Packet;
-use mc_protocol::packets::play::with_vanilla_item_models;
+use mc_protocol::packets::play::ItemModelPolicy;
+use parking_lot::RwLock;
+use rustc_hash::FxHashMap;
 
-static MARKED: LazyLock<Mutex<HashSet<u64>>> = LazyLock::new(Mutex::default);
-/// Lets the common all-Loader case skip the lock on every planned packet.
-static MARKED_COUNT: AtomicUsize = AtomicUsize::new(0);
+static POLICIES: LazyLock<RwLock<FxHashMap<ConnectionId, ItemModelPolicy>>> =
+    LazyLock::new(RwLock::default);
+static POLICY_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-pub(crate) fn mark(connection: ConnectionId) {
-    let mut marked = MARKED.lock().expect("vanilla item connection set");
-    if marked.insert(connection.0) {
-        MARKED_COUNT.store(marked.len(), Ordering::Release);
+pub(crate) fn presentation(
+    pack: &crate::config::ResourcePackSection,
+    loaded: bool,
+    loader: bool,
+) -> ItemModelPolicy {
+    match (pack.item_models.is_empty(), loaded, loader) {
+        (false, true, _) => ItemModelPolicy::LoadedPack {
+            models: Arc::clone(&pack.item_models),
+            allow_unlisted: loader,
+        },
+        // A Loader session still resolves its own items, not an unloaded ZIP.
+        (false, false, true) => ItemModelPolicy::ExceptPack(Arc::clone(&pack.item_models)),
+        (true, _, true) => ItemModelPolicy::All,
+        _ => ItemModelPolicy::Vanilla,
     }
+}
+
+pub(crate) fn mark(connection: ConnectionId, policy: ItemModelPolicy) {
+    if matches!(policy, ItemModelPolicy::Vanilla) {
+        unmark(connection);
+        return;
+    }
+    let mut policies = POLICIES.write();
+    policies.insert(connection, policy);
+    POLICY_COUNT.store(policies.len(), Ordering::Release);
 }
 
 pub(crate) fn unmark(connection: ConnectionId) {
-    if MARKED_COUNT.load(Ordering::Acquire) == 0 {
+    if POLICY_COUNT.load(Ordering::Acquire) == 0 {
         return;
     }
-    let mut marked = MARKED.lock().expect("vanilla item connection set");
-    if marked.remove(&connection.0) {
-        MARKED_COUNT.store(marked.len(), Ordering::Release);
+    let mut policies = POLICIES.write();
+    if policies.remove(&connection).is_some() {
+        POLICY_COUNT.store(policies.len(), Ordering::Release);
     }
 }
 
-fn marked(connection: ConnectionId) -> bool {
-    MARKED_COUNT.load(Ordering::Acquire) != 0
-        && MARKED
-            .lock()
-            .expect("vanilla item connection set")
-            .contains(&connection.0)
+fn with_policy<R>(connection: ConnectionId, f: impl FnOnce(&ItemModelPolicy) -> R) -> R {
+    if POLICY_COUNT.load(Ordering::Acquire) == 0 {
+        return f(&ItemModelPolicy::Vanilla);
+    }
+    let policies = POLICIES.read();
+    f(policies
+        .get(&connection)
+        .unwrap_or(&ItemModelPolicy::Vanilla))
+}
+
+/// A projection needing a specific resource-pack asset cannot rely on Loader alone.
+pub(crate) fn can_present_model(connection: ConnectionId, model: &str) -> bool {
+    with_policy(
+        connection,
+        |policy| matches!(policy, ItemModelPolicy::LoadedPack { models, .. } if models.contains(model)),
+    )
 }
 
 /// Encode `packet` for `connection` under its item-model presentation.
@@ -52,56 +77,25 @@ pub(crate) fn encode<P: Packet, B: BufMut>(
     packet: &P,
     body: &mut B,
 ) -> Result<(), CodecError> {
-    with_vanilla_item_models(marked(connection), || packet.encode(body))
+    // Release the registry lock before encoding, including recursive templates.
+    with_policy(connection, Clone::clone).encode(packet, body)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use mc_data::ItemStack;
-    use mc_protocol::packets::play::ClientboundSetCursorItem;
-
-    fn cursor(model: &str) -> ClientboundSetCursorItem {
-        ClientboundSetCursorItem {
-            item_stack: ItemStack::new(1, 1)
-                .with_item_model(mc_data::Identifier::parse(model).unwrap())
-                .with_custom_name("Chisel"),
-        }
-    }
-
-    fn bytes(connection: ConnectionId, packet: &ClientboundSetCursorItem) -> Vec<u8> {
-        let mut out = Vec::new();
-        encode(connection, packet, &mut out).unwrap();
-        out
-    }
-
-    #[test]
-    fn non_vanilla_models_are_omitted_only_for_marked_connections() {
-        let (plain, marked_id) = (ConnectionId(9_000_001), ConnectionId(9_000_002));
-        let chisel = cursor("chisel:chisel");
-        let full = bytes(plain, &chisel);
-        mark(marked_id);
-        let stripped = bytes(marked_id, &chisel);
-        assert!(
-            stripped.len() < full.len(),
-            "the model component is omitted"
-        );
-        assert_eq!(
-            full,
-            bytes(plain, &chisel),
-            "other connections are unaffected"
-        );
-        let vanilla = cursor("minecraft:diamond");
-        assert_eq!(
-            bytes(plain, &vanilla),
-            bytes(marked_id, &vanilla),
-            "a vanilla model id still resolves on a vanilla client"
-        );
-        unmark(marked_id);
-        assert_eq!(
-            bytes(marked_id, &chisel),
-            full,
-            "unmarking restores the model"
-        );
-    }
+pub(crate) fn mark_loaded(connection: ConnectionId, names: &[&str]) {
+    let models = names
+        .iter()
+        .map(|name| mc_data::Identifier::parse(*name).unwrap())
+        .collect();
+    mark(
+        connection,
+        ItemModelPolicy::LoadedPack {
+            models: Arc::new(models),
+            allow_unlisted: false,
+        },
+    );
 }
+
+#[cfg(test)]
+#[path = "vanilla_items_tests.rs"]
+mod tests;

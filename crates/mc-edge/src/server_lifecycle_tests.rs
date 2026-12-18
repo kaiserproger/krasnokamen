@@ -32,9 +32,11 @@ fn assert_bulk_frames(bytes: bytes::Bytes) {
     assert!(bytes.is_empty());
 }
 
-#[test]
-fn scoreboard_bulk_join_replay_fits_reliable_queue() {
-    let registry = ConnectionRegistry::new();
+#[tokio::test]
+async fn scoreboard_bulk_join_replay_fits_reliable_queue() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = pump::roster_seed_tests::test_server(dir.path());
+    let registry = &server.connections;
     let id = registry.joining_id();
     let entity = mc_domain::EntityId(1);
     let mut changes = vec![mc_core::boundary::PlayerChange::Joined {
@@ -44,22 +46,24 @@ fn scoreboard_bulk_join_replay_fits_reliable_queue() {
         yaw: 0.0,
         pitch: 0.0,
         game_mode: 0,
+        selected_slot: 0,
     }];
     changes.extend(bulk_score_changes());
     assert!(registry.handles_or_stash(id, &mut changes).is_none());
     let (reliable_tx, mut reliable_rx) = mpsc::channel(crate::fanout::RELIABLE_QUEUE_BOUND);
     let (world_tx, _world_rx) = world_queue(WORLD_QUEUE_FRAMES, WORLD_QUEUE_BYTES);
-    let stashed = registry
+    registry
         .register(
             id,
             ConnectionHandles::new(reliable_tx, world_tx, crate::plan::CHUNKS_PER_TICK),
             || 0,
         )
         .unwrap();
-    let mut viewer = crate::plan::ViewerState::new(id, entity, [0.0; 3]);
-    replay_join_tail(&registry, id, stashed, &mut viewer).expect("bulk join replay");
+    let mut connections = registry.snapshot().into_iter().collect();
+    route_outbox_batches(&server, &mut HashMap::new(), &mut connections, vec![]);
     assert_bulk_frames(reliable_rx.try_recv().expect("queued join batch"));
     assert!(reliable_rx.try_recv().is_err());
+    server.hub.shutdown();
 }
 
 #[test]
@@ -118,6 +122,7 @@ fn removed_registration_fails_join_replay_without_panicking() {
             yaw: 0.0,
             pitch: 0.0,
             game_mode: 0,
+            selected_slot: 0,
         },
         mc_core::boundary::PlayerChange::Chat {
             message: "join tail".into(),
@@ -126,18 +131,17 @@ fn removed_registration_fails_join_replay_without_panicking() {
     assert!(registry.handles_or_stash(id, &mut changes).is_none());
     let (reliable_tx, mut reliable_rx) = mpsc::channel(4);
     let (world_tx, _world_rx) = world_queue(4, WORLD_QUEUE_BYTES);
-    let stashed = registry
+    registry
         .register(
             id,
             ConnectionHandles::new(reliable_tx, world_tx, crate::plan::CHUNKS_PER_TICK),
             || 0,
         )
         .unwrap();
-    assert_eq!(stashed.len(), 2);
+    assert_eq!(registry.inner.lock().pending_reliable[&id].len(), 2);
     // The pump can close delivery after register succeeds, before replay.
     registry.remove(id);
-    let mut viewer = crate::plan::ViewerState::new(id, entity, [0.0; 3]);
-    let error = replay_join_tail(&registry, id, stashed, &mut viewer).unwrap_err();
+    let error = registry.take_join_tail(id).unwrap_err();
     assert!(error.to_string().contains("closed"));
     assert!(matches!(
         reliable_rx.try_recv(),
@@ -282,6 +286,7 @@ async fn removed_join_rejects_late_join_reason_waiter_and_registration() {
             position: [0.0; 3],
             rotation: [0.0, 0.0],
             game_mode: 0,
+            selected_slot: 0,
             dimension: Default::default(),
         },
     );

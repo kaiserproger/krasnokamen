@@ -40,8 +40,9 @@ impl mc_world::ChunkGenerator for Terrain {
 
 fn local(dimension: Dimension, fill: Option<([i32; 3], u32)>) -> TickState {
     let registry = Arc::clone(&REGISTRY);
-    let world = crate::world::ChunkWorld::new(
+    let world = crate::world::ChunkWorld::in_dimension(
         42,
+        dimension,
         Arc::new(Terrain {
             geometry: dimension.geometry(),
             fill,
@@ -49,7 +50,6 @@ fn local(dimension: Dimension, fill: Option<([i32; 3], u32)>) -> TickState {
         &registry,
         mc_world::BlockStateId(registry.states.air),
         [-1, 200, -1],
-        dimension.geometry(),
     );
     let mut state = TickState::new(registry, world, 20, 4096);
     state.dimension = dimension;
@@ -203,26 +203,22 @@ fn h07_quiet_cost_fence_counts_cauldron_tail_separately() {
     let cows: Vec<_> = (0..128)
         .map(|_| cow(&mut state, [-0.5, 200.0, -0.5]))
         .collect();
-    contact(&mut state, false);
-    portals(&mut state, false);
     contact_hazards::take_work_counts();
+    assert!(contact(&mut state, false).is_empty());
+    assert_eq!(contact_hazards::take_work_counts(), [128, 0, 128, 0, 128]);
+    portals(&mut state, false);
     take_work_counts();
     assert!(contact(&mut state, false).is_empty());
     assert!(portals(&mut state, false).is_empty());
     let contact_counts = contact_hazards::take_work_counts();
     let portal = take_work_counts();
-    // c4d9f3da4 moved these reads to the classifier. Counters 2 and 4
-    // count classifier quiet verdicts and feet-cell probes, not serial work.
-    // Exact scans/samples remain zero; every row is quiet and probes air once.
-    assert_eq!(
-        (contact_counts, portal),
-        ([128, 0, 128, 0, 128], [128, 0, 0])
-    );
+    // All 128 quiet verdicts remain; no second feet-cell read of unchanged air.
+    assert_eq!((contact_counts, portal), ([128, 0, 128, 0, 0], [128, 0, 0]));
     println!("H07 quiet contact={contact_counts:?} portals={portal:?}");
     // A live burn still executes retained_burn on just the ignited row.
     contact_hazards::ignite(&mut state, cows[7], 40);
     contact(&mut state, false);
-    assert_eq!(contact_hazards::take_work_counts(), [128, 0, 128, 0, 128]);
+    assert_eq!(contact_hazards::take_work_counts(), [128, 0, 128, 0, 0]);
     for (index, id) in cows.into_iter().enumerate() {
         let slot = state.entities.slot_of(id).unwrap();
         assert_eq!(
@@ -230,6 +226,24 @@ fn h07_quiet_cost_fence_counts_cauldron_tail_separately() {
             if index == 7 { 39 } else { 0 }
         );
     }
+    // A pending cauldron write invalidates all 128 proofs before fold. The
+    // tail must actually burn every occupant, not merely count candidates.
+    state.world.set_block(-1, 200, -1, block("lava_cauldron"));
+    let intents = contact(&mut state, false);
+    assert_eq!(contact_hazards::take_work_counts()[4], 128);
+    assert_eq!(
+        intents
+            .iter()
+            .filter(|intent| matches!(
+                intent.kind,
+                IntentKind::DamageEntity {
+                    kind: DamageKind::Lava,
+                    ..
+                }
+            ))
+            .count(),
+        128
+    );
 }
 
 #[test]
@@ -467,8 +481,11 @@ fn h07_focused_work_counts() {
             changes.len()
         );
         if scene == "quiet" {
-            assert_eq!(contact_counts, [4096, 0, 0, 0, 0]);
+            assert_eq!(contact_counts, [4096, 0, 4096, 0, 0]);
             assert_eq!(portal_counts, [4096, 0, 0]);
+        }
+        if scene == "moving" {
+            assert_eq!(contact_counts, [4096, 0, 4096, 0, 4096]);
         }
         if scene == "hazard" {
             assert_eq!(intents.len(), 4096);

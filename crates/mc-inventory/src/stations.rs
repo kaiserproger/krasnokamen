@@ -136,17 +136,24 @@ impl Menu {
     }
 }
 
-impl ItemRules<'_> {
+impl<'a> ItemRules<'a> {
+    /// Only vanilla identities participate in vanilla-only slot and fuel rules.
+    /// Registered models belong to their own namespace, even on a vanilla carrier.
+    #[must_use]
+    pub fn vanilla_item(&self, stack: &ItemStack) -> Option<&'a mc_data::Identifier> {
+        if stack.is_empty() {
+            return None;
+        }
+        super::anvil::logical_item(self, stack).filter(|id| id.namespace() == "minecraft")
+    }
+
     pub fn brewing_input_allowed(&self, slot: usize, stack: &ItemStack) -> bool {
         if stack.is_empty() {
             return true;
         }
-        let Some(item) = super::anvil::logical_item(self, stack) else {
+        let Some(item) = self.vanilla_item(stack) else {
             return false;
         };
-        if self.items.name_of(stack.item_id) != Some(item) {
-            return false;
-        }
         match slot {
             0..=2 => matches!(
                 item.path(),

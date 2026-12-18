@@ -13,9 +13,14 @@ fn submerged_zombie_converts_once_with_equipment_through_native_ticks() {
         BlockPos { x: 4, y: 200, z: 4 },
         "minecraft:stone",
     );
+    let stone = state.registry.states.stone;
     for y in 201..=204 {
         state.world.set_block(4, y, 4, state.registry.states.water);
+        for (x, z) in [(3, 4), (5, 4), (4, 3), (4, 5)] {
+            state.world.set_block(x, y, z, stone);
+        }
     }
+    state.world.set_block(4, 205, 4, stone);
     let zombie = mob(&mut state, "minecraft:zombie", [4.5, 201.0, 4.5]);
     let slot = state.entities.slot_of(zombie).unwrap();
     let original_uuid = state.entities.row(slot).uuid;

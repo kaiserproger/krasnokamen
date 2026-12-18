@@ -195,7 +195,9 @@ pub(crate) fn run(state: &mut TickState) {
         let mut eye = state.entities.pos(slot);
         eye[1] += crate::tick::player_eye_height(state.entities.row(slot).appearance.pose);
         let [yaw, pitch, _] = state.entities.rot(slot);
-        let Some(hit) = crate::pov_ray::clip(state, eye, yaw, pitch, false) else {
+        let Some(hit) =
+            crate::pov_ray::clip(state, eye, yaw, pitch, crate::pov_ray::FluidClip::None, 4.5)
+        else {
             state
                 .players
                 .get_mut(&actor)

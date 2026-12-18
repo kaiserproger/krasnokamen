@@ -1,5 +1,12 @@
-use mc_data::Identifier;
+mod crown;
+#[cfg(test)]
+mod tests;
+
+use crown::Crown;
+use mc_data::{Identifier, village_data::Projection};
 use mc_world::{BlockPos, Chunk};
+
+use crate::village::plan_source::PlanElement;
 
 use super::{
     ColumnPlan, TerrainGenerator, TreeBlocks, TreeKind, TreeLeafOffset, VillagePlanSet,
@@ -18,10 +25,26 @@ impl TerrainGenerator {
     ) -> bool {
         let lx = plan.lx;
         let lz = plan.lz;
-        let Some(base_y) = checked_y_offset(plan.height, 1) else {
+        let Some(mut blocks) = blocks else {
             return false;
         };
-        let Some(mut blocks) = blocks else {
+        if !(2..=13).contains(&lx)
+            || !(2..=13).contains(&lz)
+            || plan.height <= self.geometry.min_y()
+            || chunk.get_block(lx, plan.height, lz) != Some(plan.surface)
+        {
+            return false;
+        }
+        let soil = plan.surface;
+        if !(soil == self.grass_block
+            || soil == self.dirt
+            || (soil == self.podzol && soil != self.stone)
+            || (blocks.kind == TreeKind::Spruce && soil == self.snow_block && soil != self.stone)
+            || (blocks.kind == TreeKind::Mangrove && Some(soil) == self.decorations.mud))
+        {
+            return false;
+        }
+        let Some(base_y) = checked_y_offset(plan.height, 1) else {
             return false;
         };
         let root_blocks = if blocks.kind == TreeKind::Mangrove {
@@ -51,19 +74,23 @@ impl TerrainGenerator {
             blocks.kind = TreeKind::JungleBush;
             blocks.leaves = leaves;
         }
+        let height_roll = plan.hash >> 8;
         let trunk_height = match blocks.kind {
-            TreeKind::Oak => 4 + (plan.hash % 2) as i32,
-            TreeKind::Birch => 5 + (plan.hash % 2) as i32,
-            TreeKind::Spruce => 5 + (plan.hash % 3) as i32,
-            TreeKind::Jungle => 4 + ((plan.hash >> 8) % 9) as i32,
+            TreeKind::Oak if plan.hash >> 62 == 0 => 6 + (height_roll % 2) as i32,
+            TreeKind::Oak => 4 + (height_roll % 2) as i32,
+            TreeKind::Birch => 5 + (height_roll % 3) as i32,
+            TreeKind::Spruce if plan.hash >> 62 == 0 => 7 + (height_roll % 2) as i32,
+            TreeKind::Spruce => 5 + (height_roll % 3) as i32,
+            TreeKind::Jungle if plan.hash >> 62 < 2 => 7 + (height_roll % 6) as i32,
+            TreeKind::Jungle => 4 + (height_roll % 9) as i32,
             TreeKind::JungleBush => 1,
-            TreeKind::Acacia => 4 + (plan.hash % 3) as i32,
-            TreeKind::Mangrove => 5 + ((plan.hash >> 8) % 4) as i32,
+            TreeKind::Acacia => 4 + (height_roll % 3) as i32,
+            TreeKind::Mangrove => 5 + (height_roll % 4) as i32,
         };
         let Some(trunk_top_y) = checked_y_offset(trunk_base_y, trunk_height - 1) else {
             return false;
         };
-        let crown_height = if blocks.kind == TreeKind::JungleBush {
+        let crown_height = if matches!(blocks.kind, TreeKind::JungleBush | TreeKind::Acacia) {
             2
         } else {
             1
@@ -71,27 +98,84 @@ impl TerrainGenerator {
         let Some(top_y) = checked_y_offset(trunk_top_y, crown_height) else {
             return false;
         };
-        if !(2..=13).contains(&lx) || !(2..=13).contains(&lz) || top_y >= self.geometry.max_y() {
+        if top_y >= self.geometry.max_y() {
             return false;
         }
-        let Some(support_y) = checked_y_offset(base_y, -1) else {
-            return false;
+        let world = |x: u8, y, z: u8| BlockPos {
+            x: plan.wx + (i32::from(x) - i32::from(lx)),
+            y,
+            z: plan.wz + (i32::from(z) - i32::from(lz)),
         };
-        if chunk.get_block(lx, support_y, lz) != Some(plan.surface) {
+        let reserved =
+            |x, y, z| village.is_some_and(|plans| plans.entrance_headroom(world(x, y, z)));
+        if root_blocks.is_some() && reserved(lx, plan.height, lz) {
             return false;
         }
         let wet_site = self.biomes.swamp.contains(&plan.biome);
-        for y in base_y..=top_y {
+        for y in base_y..=trunk_top_y {
             let state = chunk.get_block(lx, y, lz);
             let shallow_water = wet_site && y - base_y <= 1 && state == Some(self.water);
-            if (state != Some(self.air) && !shallow_water)
-                || village.is_some_and(|plans| {
-                    plans.entrance_headroom(BlockPos {
-                        x: plan.wx,
-                        y,
-                        z: plan.wz,
-                    })
-                })
+            if (state != Some(self.air) && !shallow_water) || reserved(lx, y, lz) {
+                return false;
+            }
+        }
+        // Even when crowns grow at different heights, leave room between stems.
+        for z in lz - 1..=lz + 1 {
+            for x in lx - 1..=lx + 1 {
+                if (x, z) != (lx, lz)
+                    && chunk
+                        .get_block(x, base_y + 1, z)
+                        .is_some_and(|state| self.decorations.leaf_supports[state.0 as usize])
+                {
+                    return false;
+                }
+            }
+        }
+        // Normally a blocked crown rejects the whole tree. At a village
+        // entrance, prune only leaves that meet reserved air or the rigid
+        // structure, before writing any roots, logs or leaves.
+        let mut crown = Crown::new(self, plan, blocks, trunk_top_y);
+        let cell = |dx, dy, dz| {
+            (
+                lx.wrapping_add_signed(dx),
+                trunk_top_y + dy,
+                lz.wrapping_add_signed(dz),
+            )
+        };
+        let blocked = |dx, dy, dz| {
+            let (x, y, z) = cell(dx, dy, dz);
+            chunk.get_block(x, y, z) != Some(self.air) || reserved(x, y, z)
+        };
+        if crown.sites().any(|(dx, dy, dz, _)| blocked(dx, dy, dz)) {
+            let Some(plans) = village else {
+                return false;
+            };
+            let meets_entrance = crown.sites().any(|(dx, dy, dz, _)| {
+                let (x, y, z) = cell(dx, dy, dz);
+                reserved(x, y, z)
+            });
+            let may_prune = |dx, dy, dz| {
+                let (x, y, z) = cell(dx, dy, dz);
+                let pos = world(x, y, z);
+                reserved(x, y, z)
+                    || plans
+                        .plans()
+                        .iter()
+                        .flat_map(|plan| plan.pieces())
+                        .any(|piece| {
+                            matches!(
+                                piece.element,
+                                PlanElement::Single {
+                                    projection: Projection::Rigid,
+                                    ..
+                                }
+                            ) && (piece.bounds_min.x..=piece.bounds_max.x).contains(&pos.x)
+                                && (piece.bounds_min.y..=piece.bounds_max.y).contains(&pos.y)
+                                && (piece.bounds_min.z..=piece.bounds_max.z).contains(&pos.z)
+                        })
+            };
+            if !meets_entrance
+                || !crown.prune_blocked_leaves(trunk_top_y - trunk_base_y, blocked, may_prune)
             {
                 return false;
             }
@@ -133,7 +217,7 @@ impl TerrainGenerator {
                         Some(state) == self.decorations.mud
                             || state == self.grass_block
                             || state == self.dirt
-                            || state == self.sand
+                            || (state == self.sand && state != self.stone)
                             || state == muddy
                     })
                 }) else {
@@ -161,10 +245,12 @@ impl TerrainGenerator {
                         || state == Some(dry)
                         || state == Some(wet)
                 };
-                if !(soil_y + 1..branch_y).all(|y| open(chunk.get_block(x, y, z)))
-                    || !path[..path_len]
-                        .iter()
-                        .all(|&(x, z)| open(chunk.get_block(x, branch_y, z)))
+                if reserved(x, soil_y, z)
+                    || !(soil_y + 1..branch_y)
+                        .all(|y| open(chunk.get_block(x, y, z)) && !reserved(x, y, z))
+                    || !path[..path_len].iter().all(|&(x, z)| {
+                        open(chunk.get_block(x, branch_y, z)) && !reserved(x, branch_y, z)
+                    })
                 {
                     continue;
                 }
@@ -192,39 +278,11 @@ impl TerrainGenerator {
         for y in trunk_base_y..=trunk_top_y {
             self.place_single(chunk, lx, y, lz, blocks.log, touched);
         }
-        for relative_y in -4..=2 {
-            let Some(radius) = tree_canopy_radius(blocks.kind, relative_y) else {
-                continue;
-            };
-            let Some(y) = checked_y_offset(trunk_top_y, relative_y) else {
-                continue;
-            };
-            for dz in -radius..=radius {
-                for dx in -radius..=radius {
-                    let offset = TreeLeafOffset {
-                        relative_y,
-                        dx,
-                        dz,
-                        radius,
-                    };
-                    if !self.tree_leaf_is_present(plan, blocks.kind, trunk_top_y, offset) {
-                        continue;
-                    }
-                    let x = lx.wrapping_add_signed(dx);
-                    let z = lz.wrapping_add_signed(dz);
-                    if chunk.get_block(x, y, z) == Some(self.air)
-                        && !village.is_some_and(|plans| {
-                            plans.entrance_headroom(BlockPos {
-                                x: plan.wx + i32::from(dx),
-                                y,
-                                z: plan.wz + i32::from(dz),
-                            })
-                        })
-                    {
-                        self.place_single(chunk, x, y, z, blocks.leaves, touched);
-                        leaves.push((x, y, z));
-                    }
-                }
+        for (dx, dy, dz, state) in crown.sites() {
+            let (x, y, z) = cell(dx, dy, dz);
+            self.place_single(chunk, x, y, z, state, touched);
+            if state == blocks.leaves {
+                leaves.push((x, y, z));
             }
         }
         true

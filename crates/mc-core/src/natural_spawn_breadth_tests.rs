@@ -2,6 +2,9 @@ use super::*;
 use crate::boundary::ChangeSet;
 use crate::natural_spawn::{CATEGORIES, Rng, spawn_group};
 
+#[path = "natural_spawn_cap_tests.rs"]
+mod cap;
+
 struct Habitat {
     air: u32,
     grass: u32,

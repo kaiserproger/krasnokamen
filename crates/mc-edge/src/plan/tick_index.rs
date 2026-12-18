@@ -277,8 +277,10 @@ fn entity_delta(
         chunk,
         membership_same: old.zip(new).is_some_and(|(old, new)| {
             old.type_id == new.type_id
+                && old.uuid == new.uuid
                 && old_chunk == chunk
                 && old.appearance.respawn_count == new.appearance.respawn_count
+                && old.appearance.wagon == new.appearance.wagon
         }),
         appearance_changed: old
             .zip(new)
@@ -600,7 +602,7 @@ pub(super) fn entity_chunk(position: [f64; 3]) -> (i32, i32) {
 pub(super) fn event_subject(event: EntityEvent) -> EntityId {
     match event {
         EntityEvent::Swing { entity, .. }
-        | EntityEvent::Punch { entity, .. }
+        | EntityEvent::PredictedSwing { entity, .. }
         | EntityEvent::Hurt { entity }
         | EntityEvent::EquipmentBroken { entity, .. }
         | EntityEvent::Sound { entity, .. }

@@ -276,6 +276,10 @@ impl BiomeRules {
         self.ocean.contains(biome) || self.deep_ocean.contains(biome)
     }
 
+    pub(super) fn is_bamboo_jungle(&self, biome: &Identifier) -> bool {
+        biome.path() == "bamboo_jungle"
+    }
+
     pub(super) fn is_beach_or_shore(&self, biome: &Identifier) -> bool {
         self.beach.contains(biome)
     }

@@ -161,7 +161,9 @@ pub(crate) fn from_record(
         validate(value).map_err(fail)?;
         let name = match value {
             Retained::Crossbow(_) => "minecraft:pillager",
-            Retained::Piglin(_) => "minecraft:piglin",
+            Retained::Piglin(_) | Retained::PiglinAnger(_) => "minecraft:piglin",
+            Retained::BruteAnger(_) => "minecraft:piglin_brute",
+            Retained::ZombifiedPiglin(_) => "minecraft:zombified_piglin",
             Retained::Goat(_) => "minecraft:goat",
             Retained::Axolotl(_) => "minecraft:axolotl",
             Retained::Enderman { .. } => "minecraft:enderman",

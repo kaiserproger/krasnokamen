@@ -124,7 +124,7 @@ pub(crate) fn after_move(
 
 /// Clear the fall distance; returns the distance it held. Only a non-zero
 /// distance is written, through journaled custody (see the module docs).
-fn reset(state: &mut TickState, slot: EntitySlot) -> f64 {
+pub(crate) fn reset(state: &mut TickState, slot: EntitySlot) -> f64 {
     let distance = state.entities.row(slot).controls.fall_distance;
     if distance != 0.0 {
         state.entities.row_mut(slot).controls.fall_distance = 0.0;

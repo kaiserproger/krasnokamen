@@ -94,6 +94,7 @@ async fn client_view_distance_join_grow_and_shrink() {
             position: spawn,
             rotation: [0.0, 0.0],
             game_mode: 0,
+            selected_slot: 0,
             dimension: Default::default(),
         },
     );
@@ -119,14 +120,7 @@ async fn client_view_distance_join_grow_and_shrink() {
         .unwrap();
     let mut connections = server.connections.snapshot().into_iter().collect();
     let mut viewers = HashMap::new();
-    let mut latest_roster: Arc<[mc_core::dimensions::RosterPlayer]> = Arc::from(Vec::new());
-    route_outbox(
-        &server,
-        &mut viewers,
-        &mut connections,
-        None,
-        &mut latest_roster,
-    );
+    route_outbox(&server, &mut viewers, &mut connections, None);
     let chunks = (-8..=8)
         .flat_map(|x| (-8..=8).map(move |z| (x, z)))
         .map(|(x, z)| {
@@ -283,6 +277,7 @@ async fn play_client_information_admits_the_client_locale() {
             position: [8.0, 64.0, 8.0],
             rotation: [0.0, 0.0],
             game_mode: 0,
+            selected_slot: 0,
             dimension: Default::default(),
         },
     );
@@ -345,6 +340,7 @@ async fn recorder_takes_the_server_radius_and_players_keep_their_own() {
                 position: [8.0, 64.0, 8.0],
                 rotation: [0.0, 0.0],
                 game_mode: 0,
+                selected_slot: 0,
                 dimension: Default::default(),
             },
         );
@@ -430,6 +426,7 @@ async fn client_chat_setting_is_admitted_at_join_and_on_play_changes() {
             position: [8.0, 64.0, 8.0],
             rotation: [0.0, 0.0],
             game_mode: 0,
+            selected_slot: 0,
             dimension: Default::default(),
         },
     );
@@ -476,6 +473,7 @@ async fn edge_sent_feedback_follows_the_clients_chat_setting() {
             position: [8.0, 64.0, 8.0],
             rotation: [0.0, 0.0],
             game_mode: 0,
+            selected_slot: 0,
             dimension: Default::default(),
         },
     );
@@ -538,6 +536,7 @@ async fn list_obeys_the_send_command_feedback_rule() {
             position: [8.0, 64.0, 8.0],
             rotation: [0.0, 0.0],
             game_mode: 0,
+            selected_slot: 0,
             dimension: Default::default(),
         },
     );

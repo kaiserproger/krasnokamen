@@ -414,6 +414,271 @@ fn torch_placement_and_removal_publish_blocks_and_neighbour_light_without_full_c
 }
 
 #[test]
+fn continuing_wall_clears_the_temporary_light_around_both_missing_ends() {
+    use mc_core::world::ChunkWorld;
+    use mc_world::BlockStateId;
+
+    struct Wall {
+        air: BlockStateId,
+        stone: BlockStateId,
+        lamp: BlockStateId,
+    }
+    impl mc_world::ChunkGenerator for Wall {
+        fn generate(&self, pos: ChunkPos) -> Chunk {
+            let mut chunk = Chunk::empty(
+                pos,
+                self.air,
+                mc_data::Identifier::parse("minecraft:plains").unwrap(),
+            );
+            if pos.x == 0 {
+                for y in 50..=78 {
+                    for z in 0..16 {
+                        chunk.set_block(15, y, z, self.stone);
+                    }
+                }
+                if pos.z == 0 {
+                    chunk.set_block(14, 64, 8, self.lamp);
+                }
+            }
+            chunk
+        }
+    }
+    let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    let registry = mc_core::registry::CoreRegistry::load(Some(&content)).unwrap();
+    let air = BlockStateId(registry.states.air);
+    let mut world = ChunkWorld::new(
+        42,
+        Arc::new(Wall {
+            air,
+            stone: BlockStateId(registry.states.stone),
+            lamp: registry
+                .blocks
+                .block(&mc_data::Identifier::parse("minecraft:sea_lantern").unwrap())
+                .unwrap()
+                .default,
+        }),
+        &registry,
+        air,
+        [8, 64, 8],
+        mc_world::OVERWORLD_GEOMETRY,
+    );
+    // Warm the two continuations so each subsequent ensure goes through
+    // streaming admission without relying on worker scheduling.
+    let ends = [ChunkPos { x: 0, z: -1 }, ChunkPos { x: 0, z: 1 }];
+    let mut wanted = ends.into_iter().map(|pos| (pos, 0)).collect();
+    assert_eq!(world.ensure_blocking(&wanted).len(), 2);
+    world.evict_outside(&wanted);
+    let written = world.capture_dirty(&Default::default()).written();
+    world.mark_flushed(&written);
+    wanted = [0, 1]
+        .map(|x| (ChunkPos { x, z: 0 }, 0))
+        .into_iter()
+        .collect();
+    assert_eq!(world.evict_outside(&wanted).len(), 2);
+    assert_eq!(world.ensure_blocking(&wanted).len(), 2);
+
+    let frame = |world: &mut ChunkWorld, tick| TickOutput {
+        tick,
+        snapshot: Arc::new(WorldSnapshot {
+            tick,
+            chunks: world.snapshot(),
+            ..Default::default()
+        }),
+        changes: Arc::new(ChangeSet::default()),
+        times: Default::default(),
+    };
+    let mut client = viewer();
+    let mut cache = ChunkPacketCache::new();
+    load(&frame(&mut world, 1), &mut client, &mut cache);
+    // The direct path is blocked. The paths via z=-1 and z=16 cost
+    // 9+2+1 and 8+2+1 steps respectively until those chunks arrive.
+    let levels = |world: &ChunkWorld| [0, 8, 15].map(|z| world.light_at(16, 64, z).unwrap().1);
+    assert_eq!(levels(&world), [3, 0, 4]);
+    for (i, pos) in ends.into_iter().enumerate() {
+        wanted.insert(pos, 0);
+        assert_eq!(world.ensure(&wanted), [pos]);
+        let expected = if i == 0 { [0, 0, 4] } else { [0; 3] };
+        assert_eq!(levels(&world), expected, "after admitting {pos:?}");
+        client.world_credit = 16;
+        let output = frame(&mut world, i as u64 + 2);
+        let packets = plan_viewer(&output, &mut client, 1, &cache);
+        let change = updates(&packets)
+            .into_iter()
+            .find(|u| (u.chunk_x, u.chunk_z) == (1, 0))
+            .expect("the already visible east chunk needs a light correction");
+        assert_eq!(
+            change.light,
+            wire_light(world.chunk(ChunkPos { x: 1, z: 0 }).unwrap())
+        );
+    }
+}
+
+#[test]
+fn door_light_crosses_sections_and_chunks_once_even_with_deferred_credit() {
+    use mc_core::world::ChunkWorld;
+    use mc_world::BlockStateId;
+
+    struct Wall {
+        air: BlockStateId,
+        stone: BlockStateId,
+        lamp: BlockStateId,
+    }
+    impl mc_world::ChunkGenerator for Wall {
+        fn generate(&self, pos: ChunkPos) -> Chunk {
+            let mut chunk = Chunk::empty(
+                pos,
+                self.air,
+                mc_data::Identifier::parse("minecraft:plains").unwrap(),
+            );
+            if pos.x == 0 {
+                // Enclose the lamp: absent neighbouring chunks count as air,
+                // so light could skirt the ends of a chunk-wide wall.
+                for x in 13..=15 {
+                    for y in 62..=65 {
+                        for z in 7..=9 {
+                            if x != 14 || z != 8 || y == 62 || y == 65 {
+                                chunk.set_block(x, y, z, self.stone);
+                            }
+                        }
+                    }
+                }
+                chunk.set_block(14, 64, 8, self.lamp);
+            }
+            chunk
+        }
+    }
+    let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    let registry = mc_core::registry::CoreRegistry::load(Some(&content)).unwrap();
+    let air = BlockStateId(registry.states.air);
+    let wall = Wall {
+        air,
+        stone: BlockStateId(registry.states.stone),
+        lamp: registry
+            .blocks
+            .block(&mc_data::Identifier::parse("minecraft:sea_lantern").unwrap())
+            .unwrap()
+            .default,
+    };
+    let mut world = ChunkWorld::new(
+        42,
+        Arc::new(wall),
+        &registry,
+        air,
+        [8, 64, 8],
+        mc_world::OVERWORLD_GEOMETRY,
+    );
+    let wanted = [0, 1]
+        .into_iter()
+        .map(|x| (ChunkPos { x, z: 0 }, 0))
+        .collect();
+    world.ensure_blocking(&wanted);
+    let mut edit = |tick, blocks: Vec<BlockChange>| {
+        for change in &blocks {
+            let BlockPos { x, y, z } = change.position;
+            world.set_block(x, y, z, change.state);
+        }
+        world.fold_overlay();
+        TickOutput {
+            tick,
+            snapshot: Arc::new(WorldSnapshot {
+                tick,
+                chunks: world.snapshot(),
+                ..Default::default()
+            }),
+            changes: Arc::new(ChangeSet {
+                blocks,
+                ..Default::default()
+            }),
+            times: Default::default(),
+        }
+    };
+    let door = |open: bool| {
+        [(63, "lower"), (64, "upper")]
+            .into_iter()
+            .map(|(y, half)| BlockChange {
+                position: BlockPos { x: 15, y, z: 8 },
+                state: registry
+                    .blocks
+                    .by_name_and_props_or_default(
+                        &mc_data::Identifier::parse("minecraft:spruce_door").unwrap(),
+                        &[
+                            ("facing".into(), "east".into()),
+                            ("half".into(), half.into()),
+                            ("open".into(), open.to_string()),
+                        ],
+                    )
+                    .unwrap()
+                    .0,
+            })
+            .collect()
+    };
+    let mut client = viewer();
+    let mut cache = ChunkPacketCache::new();
+    let stone = edit(1, Vec::new());
+    load(&stone, &mut client, &mut cache);
+    assert!(
+        wire_light(&stone.snapshot.chunks[1].chunk)
+            .block_y_mask
+            .is_empty()
+    );
+    // Each half consumes its own section credit; light must follow both.
+    client.world_credit = 2;
+    let closed = edit(2, door(false));
+    let packets = plan_viewer(&closed, &mut client, 1, &cache);
+    assert_eq!(
+        packets.iter().filter(|p| p.id == BlockUpdate::ID).count(),
+        2
+    );
+    assert!(updates(&packets).is_empty());
+    client.world_credit = 1;
+    let settled = quiet(&closed);
+    for (chunk_x, x, upper) in [(0, 15, 14), (1, 0, 13)] {
+        let packets = plan_viewer(&settled, &mut client, 1, &cache);
+        let sent = updates(&packets);
+        assert_eq!(sent.len(), 1);
+        assert_eq!((sent[0].chunk_x, sent[0].chunk_z), (chunk_x, 0));
+        assert_eq!(block_nibble(&sent[0].light, x, 64, 8), upper);
+        assert_eq!(block_nibble(&sent[0].light, x, 63, 8), upper - 1);
+    }
+    client.world_credit = 8;
+    assert!(updates(&plan_viewer(&settled, &mut client, 1, &cache)).is_empty());
+    for (tick, open) in [(3, true), (4, false)] {
+        let toggled = edit(tick, door(open));
+        let packets = plan_viewer(&toggled, &mut client, 1, &cache);
+        assert_eq!(
+            packets.iter().filter(|p| p.id == BlockUpdate::ID).count(),
+            2
+        );
+        assert!(updates(&packets).is_empty());
+        assert!(packets.iter().all(|p| p.id != LevelChunkWithLight::ID));
+        for (before, after) in closed
+            .snapshot
+            .chunks
+            .iter()
+            .zip(toggled.snapshot.chunks.iter())
+        {
+            assert_eq!(after.chunk.section_lights, before.chunk.section_lights);
+        }
+        if !open {
+            load(&toggled, &mut viewer(), &mut cache);
+        }
+    }
+    let off = edit(
+        5,
+        vec![BlockChange {
+            position: BlockPos { x: 14, y: 64, z: 8 },
+            state: air.0,
+        }],
+    );
+    let clears = updates(&plan_viewer(&off, &mut client, 1, &cache));
+    assert_eq!(clears.len(), 2);
+    for clear in clears {
+        assert!(clear.light.block_y_mask.is_empty());
+        assert_eq!(clear.light.empty_block_y_mask, vec![(1_i64 << 26) - 1]);
+    }
+}
+
+#[test]
 fn credit_debt_survives_quiet_ticks_and_uses_latest_baked_arrays() {
     let mut viewer = viewer();
     let mut cache = ChunkPacketCache::new();

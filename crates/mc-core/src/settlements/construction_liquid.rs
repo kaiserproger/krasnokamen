@@ -122,6 +122,34 @@ pub(crate) fn ground_y_for_lot(
     })
 }
 
+/// A surface above the lot can be an overhang. When its floor row is open,
+/// the top is still a cut, but it is not the support for the new floor. Find
+/// that support strictly below the floor, within the same discovery window
+/// and territory used by `ground_y_for_lot`. Both survey and manifest use it.
+pub(in crate::settlements::construction) fn foundation_y(
+    state: &TickState,
+    lot: ScriptWorldBounds,
+    [x, z]: [i32; 2],
+    top: i32,
+    clearance: &mut crate::settlements::forestry::Clearance,
+) -> Option<i32> {
+    let floor = lot.min[1];
+    if top <= floor {
+        return Some(top);
+    }
+    let block = state.world.physics_block_at(x, floor, z)?;
+    if !clearable(state, block) && !fluid_block(state, block) {
+        return Some(top);
+    }
+    let low = floor - SITE_BAND;
+    if let Some(y) = surface_y_between(state, low..=floor - 1, x, z, Some(lot), clearance) {
+        return Some(y);
+    }
+    let record = clearance.territory(state)?;
+    let bottom = (low - super::terrain::SPAN..low).find(|&y| record.contains([x, y, z]))?;
+    surface_y_between(state, bottom..=low - 1, x, z, Some(lot), clearance)
+}
+
 /// Highest standing surface of one column inside `window`.
 pub(crate) fn surface_y_between(
     state: &TickState,
@@ -131,32 +159,40 @@ pub(crate) fn surface_y_between(
     lot: Option<ScriptWorldBounds>,
     clearance: &mut crate::settlements::forestry::Clearance,
 ) -> Option<i32> {
-    window.rev().find(|&y| {
-        state.world.physics_block_at(x, y, z).is_some_and(|ground| {
-            !crate::settlements::forestry::tree(state, ground)
-                && state
-                    .registry
-                    .collision_boxes
-                    .get(ground as usize)
-                    .is_some_and(|boxes| !boxes.is_empty())
-        }) && state
-            .world
-            .physics_block_at(x, y + 1, z)
-            .is_some_and(|above| {
-                // A lot column may be covered by water or lava: the support
-                // under it is the pond's own bottom and the fluid cells are
-                // fill targets. Roads, frontage reach and layout pass
-                // `lot: None` and keep refusing a fluid ground.
-                crate::settlements::construction::clearable(state, above)
-                    || clearance.clearable(state, [x, y + 1, z], lot)
-                    || (lot.is_some()
-                        && (has_fluid(state, above)
-                            || contained(state, above).is_some()))
-                    // A field crop does not hide its farmland: a needed lot
-                    // surveys the soil under the plants it reaps (D10).
-                    || crate::settlements::construction::relayout::crop(state, above)
-            })
-    })
+    // The previous floor is this step's headroom. Only the top edge can
+    // need a read outside the window. Keep overlay and missing chunks exact.
+    let reader = state.world.physics_reader();
+    let top = *window.end();
+    let mut previous = None;
+    for y in window.rev() {
+        let current = reader.block_at(x, y, z);
+        let head = std::mem::replace(&mut previous, current);
+        let Some(ground) = current else { continue };
+        if state
+            .registry
+            .collision_boxes
+            .get(ground as usize)
+            .is_none_or(|boxes| boxes.is_empty())
+            || crate::settlements::forestry::tree(state, ground)
+        {
+            continue;
+        }
+        let above = if y == top {
+            reader.block_at(x, y + 1, z)
+        } else {
+            head
+        };
+        let Some(above) = above else { continue };
+        // Only lots can fill a pond. A crop still exposes its farmland.
+        if crate::settlements::construction::clearable(state, above)
+            || clearance.clearable_block(state, [x, y + 1, z], above, lot)
+            || (lot.is_some() && (has_fluid(state, above) || contained(state, above).is_some()))
+            || crate::settlements::construction::relayout::crop(state, above)
+        {
+            return Some(y);
+        }
+    }
+    None
 }
 
 /// Collect the fluid cells of one fill column and apply every per-cell veto.
@@ -548,15 +584,21 @@ pub(crate) fn dry_cut(
         [0, 0, 1],
         [0, 0, -1],
     ] {
+        let pos = crate::boundary::BlockPos {
+            x: at[0] + step[0],
+            y: at[1] + step[1],
+            z: at[2] + step[2],
+        };
         let block = state
             .world
-            .block_at(at[0] + step[0], at[1] + step[1], at[2] + step[2])
+            .block_at(pos.x, pos.y, pos.z)
             .ok_or(Failure::Unloaded)?;
-        if state
-            .registry
-            .blocks
-            .by_id(mc_world::BlockStateId(block))
-            .is_none_or(|definition| definition.has_fluid())
+        if state.world.hydro.cells.get(pos).is_some()
+            || state
+                .registry
+                .blocks
+                .by_id(mc_world::BlockStateId(block))
+                .is_none_or(|definition| definition.has_fluid())
         {
             return Err(Failure::Blocked);
         }

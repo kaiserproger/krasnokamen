@@ -426,6 +426,195 @@ fn integrity_opening_chest_preserves_window_zero_custody_in_wal_and_checkpoint()
 }
 
 #[test]
+fn chest_sounds_follow_real_viewers_and_double_chest_geometry() {
+    for name in ["minecraft:chest", "minecraft:trapped_chest"] {
+        for double in [false, true] {
+            for first_right in [false, true] {
+                if !double && first_right {
+                    continue;
+                }
+                let mut rig = Rig::new();
+                let left = rig.left;
+                let right = rig.right;
+                for (pos, kind) in if double {
+                    vec![(left, "left"), (right, "right")]
+                } else {
+                    vec![(left, "single")]
+                } {
+                    let id = block(&rig.state, name, &[("facing", "north"), ("type", kind)]);
+                    rig.state.world.set_block(pos.x, pos.y, pos.z, id);
+                    rig.state.block_entities.insert(
+                        (pos.x, pos.y, pos.z),
+                        BlockEntityState {
+                            slots: vec![mc_data::ItemStack::EMPTY; 27],
+                            furnace: None,
+                        },
+                    );
+                }
+                rig.state.world.fold_overlay();
+                for id in [2, 3] {
+                    rig.input(PlayerInput::Join {
+                        connection: ConnectionId(id),
+                        uuid: uuid::Uuid::from_u128(u128::from(id) + 100),
+                        name: format!("listener{id}"),
+                        permission_level: 0,
+                    });
+                    let entity = rig.state.connections.entity_of(ConnectionId(id)).unwrap();
+                    let slot = rig.state.entities.slot_of(entity).unwrap();
+                    let x = if id == 2 {
+                        f64::from(left.x)
+                    } else {
+                        f64::from(left.x) + 40.0
+                    };
+                    rig.state
+                        .entities
+                        .set_pos(slot, [x, f64::from(left.y), f64::from(left.z) + 2.0]);
+                }
+                let first = if first_right { right } else { left };
+                let second = if double && !first_right { right } else { left };
+                let use_on = |connection, position| PlayerInput::UseItemOn {
+                    connection: ConnectionId(connection),
+                    hand: Hand::Main,
+                    position,
+                    face: 1,
+                    cursor: [0.5; 3],
+                    sequence: 1,
+                };
+                let expected = [
+                    left.x * 8 + if double { 8 } else { 4 },
+                    left.y * 8 + 4,
+                    left.z * 8 + 4,
+                ];
+                let check = |drains: &Drains, wanted: Option<&str>, recipients: &[ConnectionId]| {
+                    let mut heard = Vec::new();
+                    for (connection, changes) in drains {
+                        for change in changes {
+                            if let PlayerChange::CommandSound {
+                                sound,
+                                fixed_range,
+                                source,
+                                position,
+                                volume,
+                                pitch,
+                            } = change
+                                && sound.as_str().starts_with("minecraft:block.chest.")
+                            {
+                                assert_eq!(Some(sound.as_str()), wanted);
+                                assert_eq!(*fixed_range, None);
+                                assert_eq!(*source, 4);
+                                assert_eq!(*position, expected);
+                                assert_eq!(*volume, 0.5);
+                                assert!((0.9..1.0).contains(pitch));
+                                heard.push(*connection);
+                            }
+                        }
+                    }
+                    heard.sort_by_key(|id| id.0);
+                    assert_eq!(heard, recipients);
+                };
+                let first_open = rig.input(use_on(1, first));
+                assert!(rig.state.players[&rig.player].open.is_some());
+                check(
+                    &first_open,
+                    Some("minecraft:block.chest.open"),
+                    &[ConnectionId(1), ConnectionId(2)],
+                );
+                let second_open = rig.input(use_on(2, second));
+                let second_entity = rig.state.connections.entity_of(ConnectionId(2)).unwrap();
+                assert!(rig.state.players[&second_entity].open.is_some());
+                check(&second_open, None, &[]);
+
+                // A listener reconnecting while the chest is open must not
+                // cause the physical open sound to be played a second time.
+                check(
+                    &rig.input(PlayerInput::Leave {
+                        connection: ConnectionId(3),
+                    }),
+                    None,
+                    &[],
+                );
+                let rejoin = rig.input(PlayerInput::Join {
+                    connection: ConnectionId(3),
+                    uuid: uuid::Uuid::from_u128(103),
+                    name: "listener3".to_owned(),
+                    permission_level: 0,
+                });
+                check(&rejoin, None, &[]);
+                let listener = rig.state.connections.entity_of(ConnectionId(3)).unwrap();
+                let slot = rig.state.entities.slot_of(listener).unwrap();
+                rig.state.entities.set_pos(
+                    slot,
+                    [
+                        f64::from(left.x),
+                        f64::from(left.y),
+                        f64::from(left.z) + 2.0,
+                    ],
+                );
+                let window = rig.state.players[&rig.player].open.as_ref().unwrap().window;
+                let close = rig.input(PlayerInput::ContainerClose {
+                    connection: ConnectionId(1),
+                    window,
+                });
+                check(&close, None, &[]);
+                let leave = rig.input(PlayerInput::Leave {
+                    connection: ConnectionId(2),
+                });
+                check(
+                    &leave,
+                    Some("minecraft:block.chest.close"),
+                    &[ConnectionId(1), ConnectionId(3)],
+                );
+                assert!(!rig.state.open_containers.contains(&second_entity));
+                let reopen = rig.input(use_on(1, second));
+                check(
+                    &reopen,
+                    Some("minecraft:block.chest.open"),
+                    &[ConnectionId(1), ConnectionId(3)],
+                );
+                let window = rig.state.players[&rig.player].open.as_ref().unwrap().window;
+                let same_tick = run_tick(
+                    &mut rig.state,
+                    &[
+                        PlayerInput::ContainerClose {
+                            connection: ConnectionId(1),
+                            window,
+                        },
+                        use_on(1, first),
+                    ],
+                )
+                .1;
+                let sounds: Vec<_> = same_tick
+                    .iter()
+                    .filter(|(connection, _)| *connection == ConnectionId(1))
+                    .flat_map(|(_, changes)| changes.iter())
+                    .filter_map(|change| match change {
+                        PlayerChange::CommandSound { sound, .. }
+                            if sound.as_str().starts_with("minecraft:block.chest.") =>
+                        {
+                            Some(sound.as_str())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(
+                    sounds,
+                    ["minecraft:block.chest.close", "minecraft:block.chest.open"]
+                );
+                let window = rig.state.players[&rig.player].open.as_ref().unwrap().window;
+                let last_close = rig.input(PlayerInput::ContainerClose {
+                    connection: ConnectionId(1),
+                    window,
+                });
+                check(
+                    &last_close,
+                    Some("minecraft:block.chest.close"),
+                    &[ConnectionId(1), ConnectionId(3)],
+                );
+            }
+        }
+    }
+}
+#[test]
 fn placing_a_chest_beside_a_chest_forms_a_double_chest() {
     let mut rig = Rig::new();
     let chests = item(&rig.state, "minecraft:chest", 2);

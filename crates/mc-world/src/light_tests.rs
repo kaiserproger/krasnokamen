@@ -12,41 +12,28 @@ fn packed_light_population_matches_cell_reads_at_every_palette_width() {
             indices.set(cell, ((cell * 31 + cell / 7) % count) as u32);
         }
         let section = ChunkSection::from_indirect(palette, indices, BlockStateId(0));
-        let mut actual_opacity = vec![0; N_VOL];
-        let mut actual_sky = vec![true; N_VOL];
-        let mut actual_block = vec![0; N_VOL];
-        let mut actual_emitters = Vec::new();
-        populate_indirect_section(
-            2,
-            1,
-            368,
-            &section,
-            &table,
-            &mut actual_opacity,
-            &mut actual_sky,
-            &mut actual_block,
-            &mut actual_emitters,
-        );
+        let mut ws = LightWorkspace::new();
+        populate_section(2, 1, 368, &section, &table, &mut ws);
         let mut expected_emitters = Vec::new();
         for y in 0..16 {
             for z in 0..16 {
                 for x in 0..16 {
                     let state = section.get(x, y, z);
                     let idx = grid_idx(32 + x as usize, 368 + y as usize, 16 + z as usize);
-                    assert_eq!(actual_opacity[idx], table.opacity(state.0).unwrap_or(0));
+                    assert_eq!(ws.opacity[idx] & 15, table.opacity(state.0).unwrap_or(0));
                     assert_eq!(
-                        actual_sky[idx],
+                        ws.opacity[idx] & BLOCKS_SKY == 0,
                         table.propagates_sky(state.0).unwrap_or(true)
                     );
                     let emission = table.emission(state.0).unwrap_or(0);
-                    assert_eq!(actual_block[idx], emission);
+                    assert_eq!(ws.block[idx], emission);
                     if emission > 0 {
                         expected_emitters.push(idx as u32);
                     }
                 }
             }
         }
-        assert_eq!(actual_emitters, expected_emitters, "palette length={count}");
+        assert_eq!(ws.emitters, expected_emitters, "palette length={count}");
     }
 }
 
@@ -122,11 +109,15 @@ fn scalar_and_portable_extraction_are_bit_identical() {
         *value = (state & 0x0f) as u8;
     }
 
-    let scalar =
-        extract_centre_with_backend(&sky, &block, LightKernelBackend::Scalar, OVERWORLD_GEOMETRY);
+    let scalar = extract_centre_with_backend(
+        Some(&sky),
+        Some(&block),
+        LightKernelBackend::Scalar,
+        OVERWORLD_GEOMETRY,
+    );
     let portable = extract_centre_with_backend(
-        &sky,
-        &block,
+        Some(&sky),
+        Some(&block),
         LightKernelBackend::PortableSimd,
         OVERWORLD_GEOMETRY,
     );
@@ -165,6 +156,24 @@ fn custom_geometry_computes_open_sky_and_block_light() {
     assert_eq!(out.sky_at(8, 255, 8), 15);
     assert_eq!(out.block_at(8, 64, 8), 15);
     assert_eq!(out.block_at(9, 64, 8), 14);
+}
+
+#[test]
+fn reusing_a_workspace_across_dimensions_keeps_only_the_current_sky() {
+    let table = tiny_table();
+    let mut chunk = custom_air_chunk();
+    chunk.set_block(8, 64, 8, BlockStateId(3));
+    let mut input = solo(chunk);
+    let mut workspace = LightWorkspace::new();
+    for has_sky in [true, false, true] {
+        input[1][1].as_mut().unwrap().has_skylight = has_sky;
+        let out = compute_chunk_light_in(&mut workspace, borrow(&input), &table);
+        for y in [0, 64, 255] {
+            assert_eq!(out.sky_at(7, y, 8), if has_sky { 15 } else { 0 });
+        }
+        assert_eq!(out.block_at(8, 64, 8), 15);
+        assert_eq!(out.block_at(9, 64, 8), 14);
+    }
 }
 
 #[test]
@@ -272,6 +281,37 @@ fn columnar_fast_path_matches_slow_bfs() {
 }
 
 #[test]
+fn transparent_emitter_above_height_hint_survives_bake() {
+    let geometry = ChunkGeometry::new(-16, 32).unwrap();
+    let table = tiny_table();
+    let mut chunk = Chunk::empty_with_geometry(
+        ChunkPos { x: 0, z: 0 },
+        BlockStateId(0),
+        Identifier::parse("minecraft:plains").unwrap(),
+        geometry,
+    );
+    for y in -16..0 {
+        for z in 0..16 {
+            for x in 0..16 {
+                chunk.set_block(x, y, z, BlockStateId(1));
+            }
+        }
+    }
+    chunk.set_block(8, 0, 8, BlockStateId(3));
+    chunk.rebuild_highest_opaque(&table);
+    assert_eq!(chunk.highest_opaque_y(8, 8), Some(-1));
+    let chunks = solo(chunk);
+    let slow = compute_chunk_light_slow_in(
+        &mut LightWorkspace::new(),
+        borrow(&chunks),
+        &table,
+        geometry,
+    );
+    assert_eq!(slow.block_at(8, 0, 8), 15);
+    assert_eq!(compute_chunk_light(borrow(&chunks), &table), slow);
+}
+
+#[test]
 fn columnar_fast_path_rejects_emitters_and_caves() {
     let table = tiny_table();
 
@@ -331,6 +371,102 @@ fn three_by_three_seam_propagates_block_light() {
     // chunk.
     assert_eq!(out.block_at(14, 64, 15), 14);
     assert_eq!(out.block_at(15, 64, 14), 14);
+}
+
+#[test]
+fn mixed_states_with_one_light_material_emit_and_block_direct_sky() {
+    // Both states pass diffuse light without passing direct sky, even
+    // though their opacity is zero. The whole bottom section emits.
+    let table = BlockLightTable::from_arrays(
+        "mist",
+        vec![0, 5, 5],
+        vec![0, 0, 0],
+        vec![true, false, false],
+    );
+    let mut chunk = air_chunk();
+    chunk.sections[0] = crate::section::ChunkSection::filled(BlockStateId(1), BlockStateId(0));
+    chunk.set_block(1, MIN_Y + 1, 2, BlockStateId(2));
+    let actual = compute_chunk_light(borrow(&solo(chunk)), &table);
+
+    let mut expected = ChunkLight::filled(15, 0);
+    for x in 0..16 {
+        for z in 0..16 {
+            let edge = (x + 1).min(16 - x).min(z + 1).min(16 - z);
+            for y in 0..16 {
+                expected.set_sky_local(x, y, z, 15 - edge.min(16 - y) as u8);
+                expected.set_block_local(x, y, z, 5);
+            }
+            for dy in 1..5 {
+                expected.set_block_local(x, 15 + dy, z, 5 - dy as u8);
+            }
+        }
+    }
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn roofed_tunnel_matches_exact_light_with_seams_in_either_order() {
+    use crate::section::ChunkSection;
+
+    let table = BlockLightTable::from_arrays(
+        "tunnel",
+        vec![0, 0, 6, 10, 15],
+        vec![0, 15, 0, 0, 0],
+        vec![true, false, true, true, true],
+    );
+    let mut wall = custom_air_chunk();
+    wall.sections
+        .fill(ChunkSection::filled(BlockStateId(1), BlockStateId(0)));
+    let mut ws = LightWorkspace::new();
+    // Mirror both the tunnel and its neighbours: the strongest emitter
+    // enters the queue first on one side and last on the other.
+    for mirror in [false, true] {
+        let at = |x: u8| if mirror { 15 - x } else { x };
+        let mut source = wall.clone();
+        source.set_block(at(15), 15, 7, BlockStateId(4));
+        let mut dark = wall.clone();
+        for x in 0..16 {
+            dark.set_block(x, 15, 7, BlockStateId(0));
+        }
+        let mut lit = dark.clone();
+        lit.set_block(at(2), 15, 7, BlockStateId(2));
+        lit.set_block(at(13), 15, 7, BlockStateId(3));
+
+        // Sealed (no sky), isolated without emitters, isolated with two
+        // emitters, then light entering only across the seam. Reuse scratch.
+        for (incoming, lamps, sealed) in [
+            (true, true, true),
+            (false, false, false),
+            (false, true, false),
+            (true, false, false),
+        ] {
+            let mut row = [
+                incoming.then_some(&source),
+                Some(if lamps { &lit } else { &dark }),
+                sealed.then_some(&wall),
+            ];
+            if mirror {
+                row.reverse();
+            }
+            let actual = compute_chunk_light_in(&mut ws, [[None; 3], row, [None; 3]], &table);
+            let mut expected = ChunkLight::zeroed_for_geometry(wall.geometry());
+            // Only a single straight path through the stone is possible.
+            for x in 0_u8..16 {
+                let left = 14_u8.saturating_sub(x);
+                let right = x.saturating_sub(1);
+                let sky = (if incoming { 0 } else { left }).max(if sealed { 0 } else { right });
+                let mut block = if incoming { left } else { 0 };
+                if lamps {
+                    block = block
+                        .max(6_u8.saturating_sub(x.abs_diff(2)))
+                        .max(10_u8.saturating_sub(x.abs_diff(13)));
+                }
+                expected.set_sky_local(at(x).into(), 15, 7, sky);
+                expected.set_block_local(at(x).into(), 15, 7, block);
+            }
+            assert_eq!(actual, expected, "{mirror} {incoming} {lamps} {sealed}");
+        }
+    }
 }
 
 #[test]

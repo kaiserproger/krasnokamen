@@ -171,21 +171,7 @@ pub(crate) fn commit(world: &mut TickState, changes: &mut ChangeSet) {
     if !world.merge_block_writes.is_empty() {
         let mut writes = std::mem::take(&mut world.merge_block_writes);
         let mut spawned = Vec::new();
-        crate::tick::pop_unsupported(world, &mut writes, &mut spawned);
-        if mc_placement::shape_updates(&world.registry.blocks, &mut writes, &|pos| {
-            world.world.block_at(pos.x, pos.y, pos.z)
-        })
-        .is_some()
-        {
-            for (pos, block) in &writes {
-                world.world.set_block(pos.x, pos.y, pos.z, *block);
-            }
-        }
-        let count = writes.len();
-        for index in 0..count {
-            let pos = writes[index].0;
-            crate::tick::blocks::neighbor_updates(world, pos, &mut writes, &mut spawned);
-        }
+        crate::tick::blocks::settle_neighbors(world, &mut writes, &mut spawned);
         crate::falling::start(world, &mut writes, &mut spawned);
         crate::signs::invalidate(world, &writes);
         crate::redstone::neighbours(world, &writes);

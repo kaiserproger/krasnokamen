@@ -130,12 +130,13 @@ fn session_in_play(state: &TickState, uuid: &uuid::Uuid) -> Option<ConnectionId>
 pub(in crate::tick) fn profile_login(
     state: &mut TickState,
     (connection, uuid): (&ConnectionId, &uuid::Uuid),
+    intents: &mut Vec<crate::intent::Intent>,
     changes: &mut ChangeSet,
 ) {
     if let Some(incumbent) = session_in_play(state, uuid)
         && incumbent != *connection
     {
-        leave(state, &incumbent, changes);
+        leave(state, &incumbent, intents, changes);
         state.push_player(
             incumbent,
             PlayerChange::Disconnect {
@@ -328,15 +329,10 @@ pub(in crate::tick) fn join(
     state
         .plugin_players
         .observe_permission(*connection, *permission_level);
-    let game_mode = state
-        .players
-        .get(&id)
-        .map_or(0, |player| player.game_mode as u8);
-    state
-        .players
-        .get_mut(&id)
-        .expect("joined player")
-        .begin_teleport();
+    let player = state.players.get_mut(&id).expect("joined player");
+    player.begin_teleport();
+    let game_mode = player.game_mode as u8;
+    let selected_slot = player.inventory.selected;
     state.push_player(
         *connection,
         PlayerChange::Joined {
@@ -346,6 +342,7 @@ pub(in crate::tick) fn join(
             yaw: spawn_rot.0,
             pitch: spawn_rot.1,
             game_mode,
+            selected_slot,
         },
     );
     tracing::debug!(connection = connection.0, tick = state.tick, "join applied");
@@ -428,11 +425,18 @@ pub(in crate::tick) fn join(
 pub(in crate::tick) fn leave(
     state: &mut TickState,
     connection: &ConnectionId,
+    intents: &mut Vec<crate::intent::Intent>,
     changes: &mut ChangeSet,
 ) {
+    state.locate.waiting_opens.remove(connection);
     // Disconnect closes transient menus before freezing custody.
     // Return only real inputs/cursor; result slots are projections.
     if let Some(entity) = state.connections.entity_of(*connection) {
+        let motion = &state.contact_hazards_scratch.end_motion;
+        if motion.entered(entity) || motion.accepted_heat(entity).flags != 0 {
+            state.commit_departing_movement(entity, intents, changes);
+            state.contact_hazards_scratch.end_motion.cancel(entity);
+        }
         crate::tick::mining::cancel(state, entity, true);
         crate::tick::spectator::stop(state, entity);
         if let Some(player) = state.players.get_mut(&entity) {

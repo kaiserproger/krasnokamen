@@ -593,6 +593,193 @@ fn loader_ack(manifest: &mc_loader::LoaderManifest) -> ServerboundCustomPayload 
     }
 }
 
+/// Finish real Configuration on an independent pair; retain both ends so the
+/// direct Play stream and per-viewer fanout can be compared while all are live.
+async fn model_viewer(
+    number: u64,
+    loader: bool,
+    offer: Option<(bool, mc_protocol::packets::ResourcePackAction)>,
+) -> (mc_domain::ConnectionId, Connection, Connection) {
+    use mc_protocol::packets::configuration::{ClientboundCustomPayload, ServerboundResourcePack};
+    use mc_protocol::packets::resource_pack::ResourcePackPush;
+    use mc_protocol::packets::{CustomPayload, ResourcePackAction, ResourcePackStatus};
+
+    let id = mc_domain::ConnectionId(number);
+    let (mut client, mut server) = loopback_pair().await;
+    let manifest = loader.then(|| items_bundle(false));
+    let ack = manifest.as_ref().map(loader_ack);
+    let task = tokio::spawn(async move {
+        let pack = if let Some((required, _)) = offer {
+            let mut pack = crate::config::EdgeConfig::from_toml(
+                r#"[resource_pack]
+                   url = "https://example.org/wagon.zip"
+                   sha1 = "0123456789abcdef0123456789abcdef01234567"
+                   item_models = ["carriages:wagon_body"]"#,
+                None,
+            )
+            .unwrap()
+            .resource_pack;
+            pack.required = required;
+            pack
+        } else {
+            Default::default()
+        };
+        let outcome = super::handle_configuration(
+            &mut server,
+            &test_data(),
+            &test_tags(),
+            manifest.as_ref(),
+            false,
+            &pack,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.loader_session.is_some(), loader);
+        server
+    });
+    let mut offered = None;
+    loop {
+        let mut frame = client
+            .read_frame_in(mc_protocol::State::Configuration)
+            .await
+            .unwrap();
+        match frame.id {
+            ClientboundKnownPacks::ID => {
+                if loader {
+                    client
+                        .send_packet(&ServerboundCustomPayload {
+                            payload: CustomPayload::Unknown {
+                                channel: mc_loader::loader_hello_channel().clone(),
+                                payload: vec![],
+                            },
+                        })
+                        .await
+                        .unwrap();
+                }
+                let packs = ClientboundKnownPacks::decode(&mut frame.body)
+                    .unwrap()
+                    .packs;
+                client
+                    .send_packet(&ServerboundKnownPacks { packs })
+                    .await
+                    .unwrap();
+            }
+            ClientboundCustomPayload::ID if loader => {
+                if let CustomPayload::Unknown { channel, .. } =
+                    CustomPayload::decode(&mut frame.body).unwrap()
+                    && channel == *mc_loader::loader_manifest_channel()
+                {
+                    client.send_packet(ack.as_ref().unwrap()).await.unwrap();
+                }
+            }
+            ResourcePackPush::ID => {
+                let push = ResourcePackPush::decode(&mut frame.body).unwrap();
+                assert_eq!(push.sha1, "0123456789abcdef0123456789abcdef01234567");
+                let (required, terminal) = offer.unwrap();
+                assert_eq!(push.required, required);
+                offered = Some(push.id);
+                let actions = [
+                    ResourcePackAction::Accepted,
+                    ResourcePackAction::Downloaded,
+                    terminal,
+                ];
+                let start = if terminal == ResourcePackAction::Declined {
+                    2
+                } else {
+                    0
+                };
+                for &action in &actions[start..] {
+                    client
+                        .send_packet(&ServerboundResourcePack {
+                            status: ResourcePackStatus {
+                                id: push.id,
+                                action,
+                            },
+                        })
+                        .await
+                        .unwrap();
+                }
+            }
+            FinishConfiguration::ID => break,
+            _ => {}
+        }
+    }
+    assert_eq!(offered.is_some(), offer.is_some());
+    // An unsolicited or stale success while awaiting Finish ACK cannot grant models.
+    client
+        .send_packet(&ServerboundResourcePack {
+            status: ResourcePackStatus {
+                id: offered.unwrap_or_default(),
+                action: ResourcePackAction::SuccessfullyLoaded,
+            },
+        })
+        .await
+        .unwrap();
+    client
+        .send_packet(&AcknowledgeFinishConfiguration)
+        .await
+        .unwrap();
+    let server = task.await.unwrap();
+    server.publish_item_models(id);
+    (id, client, server)
+}
+
+#[tokio::test]
+async fn item_models_match_on_direct_and_planned_wire_only_after_this_pack_loaded() {
+    use mc_protocol::packets::ResourcePackAction::{Declined, FailedReload, SuccessfullyLoaded};
+    use mc_protocol::packets::play::ClientboundSetCursorItem;
+
+    let (loaded, declined, absent, loader_declined, loader_loaded) = tokio::join!(
+        model_viewer(9_001_001, false, Some((true, SuccessfullyLoaded))),
+        model_viewer(9_001_002, false, Some((false, Declined))),
+        model_viewer(9_001_003, false, None),
+        model_viewer(9_001_004, true, Some((false, FailedReload))),
+        model_viewer(9_001_005, true, Some((false, SuccessfullyLoaded))),
+    );
+    for ((id, mut client, mut server), pack, loader) in [
+        (loaded, true, false),
+        (declined, false, false),
+        (absent, false, false),
+        (loader_declined, false, true),
+        (loader_loaded, true, true),
+    ] {
+        assert_eq!(
+            crate::vanilla_items::can_present_model(id, "carriages:wagon_body"),
+            pack
+        );
+        assert!(!crate::vanilla_items::can_present_model(
+            id,
+            "chisel:chisel"
+        ));
+        for (name, visible) in [
+            ("carriages:wagon_body", pack),
+            ("chisel:chisel", loader),
+            ("minecraft:diamond", true),
+        ] {
+            let packet = ClientboundSetCursorItem {
+                item_stack: mc_data::ItemStack::new(1, 1)
+                    .with_item_model(mc_data::Identifier::parse(name).unwrap()),
+            };
+            server.send_packet(&packet).await.unwrap();
+            let mut frame = client.read_frame_play().await.unwrap();
+            assert_eq!(frame.id, ClientboundSetCursorItem::ID);
+            let mut planned = Vec::new();
+            crate::vanilla_items::encode(id, &packet, &mut planned).unwrap();
+            assert_eq!(planned.as_slice(), frame.body.as_ref(), "{id:?}: {name}");
+            let stack = ClientboundSetCursorItem::decode(&mut frame.body)
+                .unwrap()
+                .item_stack;
+            assert!(frame.body.is_empty());
+            assert_eq!(
+                stack.item_model.as_deref().map(mc_data::Identifier::as_str),
+                visible.then_some(name),
+                "{id:?}: {name}"
+            );
+        }
+        crate::vanilla_items::unmark(id);
+    }
+}
+
 fn brand_payload() -> ServerboundCustomPayload {
     ServerboundCustomPayload {
         payload: mc_protocol::packets::CustomPayload::Unknown {

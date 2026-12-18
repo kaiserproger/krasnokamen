@@ -60,6 +60,7 @@ im = "15.1"
 thiserror.workspace = true
 tracing.workspace = true
 sha2.workspace = true
+tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["fs", "time"] }
@@ -76,7 +77,6 @@ mc-target-grid = { path = "../mc-target-grid", features = ["test-helpers"] }
 mc-item-perf = { path = "../mc-item-perf", features = ["test-helpers"] }
 workspace-features.workspace = true
 tracing-subscriber.workspace = true
-tempfile = "3"
 redb = "=3.1.0"
 wit-component = "0.259"
 proptest = { workspace = true }

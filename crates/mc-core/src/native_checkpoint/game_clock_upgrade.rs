@@ -283,9 +283,21 @@ pub fn write_converted_checkpoint(
         &world.registry,
     )?;
     let registry = Arc::new(opened.registry);
+    // Ownership is frozen by encode_checkpoint above. Startup hydration can
+    // admit additional native seeds which are not in those pages.
+    let mut fluid_owners = BTreeMap::new();
     let mut states = BTreeMap::new();
     let mut backlog = crate::block_log::Backlog::default();
     for (dimension, replay) in std::mem::take(&mut world.dimensions) {
+        fluid_owners.insert(
+            dimension_id(dimension),
+            replay
+                .fluid_ticks
+                .covered
+                .iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<_>>(),
+        );
         let coverage = replay
             .block_log
             .iter()
@@ -331,6 +343,10 @@ pub fn write_converted_checkpoint(
     captures.push(capture_chunks(&mut state, report.tick)?);
     for state in state.other_dimensions.values_mut() {
         captures.push(capture_chunks(state, report.tick)?);
+    }
+    for capture in &mut captures {
+        let covered = &fluid_owners[&capture.dimension()];
+        capture.clear_covered_fluids(|key| covered.contains(key));
     }
     // Entity checkpoint updates are incremental: missing rows need tombstones.
     let live: std::collections::BTreeSet<_> = image
@@ -414,6 +430,9 @@ pub fn write_converted_checkpoint(
                             || Ok(None),
                         )?
                         .ok_or_else(|| native("stored chunk has no immutable baseline"))?;
+                    if fluid_owners[&id].contains(&[pos.x, pos.z]) {
+                        chunk.load_scheduled_fluid_ticks(Vec::new());
+                    }
                     if let Some(debt) = debts.get(&(id, [pos.x, pos.z])) {
                         crate::debt::project(
                             &mut chunk,

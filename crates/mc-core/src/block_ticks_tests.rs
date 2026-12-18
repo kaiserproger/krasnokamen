@@ -1,8 +1,12 @@
 use std::sync::{Arc, LazyLock};
 
 use super::*;
+use crate::fluids::FluidTicksImage;
+use crate::journal::fluid_ticks::Delta;
 use crate::journal::{CheckpointManifest, JournalEntry, JournalWriter, Replay, replay_batches};
-use crate::native_checkpoint::tests::{read_manifest, write_manifest};
+use crate::native_checkpoint::tests::{
+    read_fluids, read_manifest, write_manifest, write_manifest_with_fluids,
+};
 use crate::registry::CoreRegistry;
 use crate::world::ChunkWorld;
 use mc_world::{BlockStateId, ChunkPos};
@@ -66,7 +70,14 @@ fn directory() -> std::path::PathBuf {
     dir
 }
 
-fn scheduler_fail_closed_cases() -> Vec<(&'static str, CheckpointManifest, bool)> {
+struct InvalidScheduler {
+    expected: &'static str,
+    manifest: CheckpointManifest,
+    fluids: FluidTicksImage,
+    survives_wal_fold: bool,
+}
+
+fn scheduler_fail_closed_cases() -> Vec<InvalidScheduler> {
     let mut blocks = BlockTicks::default();
     blocks.schedule(tick(1, 10, 0));
     blocks.schedule(tick(17, 10, 0));
@@ -129,14 +140,15 @@ fn scheduler_fail_closed_cases() -> Vec<(&'static str, CheckpointManifest, bool)
             }
             _ => unreachable!(),
         };
-        cases.push((
-            error,
-            CheckpointManifest {
+        cases.push(InvalidScheduler {
+            expected: error,
+            manifest: CheckpointManifest {
                 block_ticks: image,
                 ..Default::default()
             },
+            fluids: FluidTicksImage::default(),
             survives_wal_fold,
-        ));
+        });
     }
     for case in 0..9 {
         let mut image = fluid_image.clone();
@@ -184,14 +196,12 @@ fn scheduler_fail_closed_cases() -> Vec<(&'static str, CheckpointManifest, bool)
             }
             _ => unreachable!(),
         };
-        cases.push((
-            error,
-            CheckpointManifest {
-                fluid_ticks: image,
-                ..Default::default()
-            },
-            true,
-        ));
+        cases.push(InvalidScheduler {
+            expected: error,
+            manifest: CheckpointManifest::default(),
+            fluids: image,
+            survives_wal_fold: true,
+        });
     }
     cases
 }
@@ -274,14 +284,22 @@ fn scheduler_wal_folded_order_fail_closed_against_checkpoint_base() {
 #[test]
 fn scheduler_manifest_fail_closed_before_adoption_or_writes() {
     use crate::dimensions::Dimension;
-    for (expected, malformed, _) in scheduler_fail_closed_cases() {
+    for InvalidScheduler {
+        expected,
+        manifest: malformed,
+        fluids,
+        ..
+    } in scheduler_fail_closed_cases()
+    {
         for dimension in [Dimension::Overworld, Dimension::Nether, Dimension::End] {
             let dir = tempfile::tempdir().unwrap();
             let manifest = scheduler_manifest_in_dimension(malformed.clone(), dimension);
-            write_manifest(&config(dir.path()), &manifest).unwrap();
+            write_manifest_with_fluids(&config(dir.path()), &manifest, &[(dimension, &fluids)])
+                .unwrap();
             let manifest = read_manifest(&config(dir.path())).unwrap();
-            let expected_startup = crate::native_checkpoint::validate_manifest(&manifest)
-                .unwrap_err()
+            let expected_startup = crate::native_checkpoint::recover_offline(&config(dir.path()))
+                .err()
+                .expect("corrupt scheduler must fail before adoption")
                 .to_string();
             assert!(
                 expected_startup.contains(expected),
@@ -302,7 +320,13 @@ fn scheduler_manifest_fail_closed_before_adoption_or_writes() {
 #[test]
 fn scheduler_wal_final_image_fail_closed_before_adoption_or_writes() {
     use crate::dimensions::Dimension;
-    for (expected, malformed, survives_wal_fold) in scheduler_fail_closed_cases() {
+    for InvalidScheduler {
+        expected,
+        manifest: malformed,
+        fluids,
+        survives_wal_fold,
+    } in scheduler_fail_closed_cases()
+    {
         if !survives_wal_fold {
             // Absolute WAL chunk post-images replace coverage by key; duplicate
             // or unordered manifest chunk lists cannot be produced by that fold.
@@ -330,9 +354,17 @@ fn scheduler_wal_final_image_fail_closed_before_adoption_or_writes() {
                     next_sequence: malformed.block_ticks.next_sequence,
                 });
             }
-            entries.push(JournalEntry::FluidTicks {
-                image: malformed.fluid_ticks.clone(),
-            });
+            if entries.is_empty() {
+                entries.push(JournalEntry::FluidTicks {
+                    delta: Delta {
+                        tick: 2,
+                        next_sequence: fluids.next_sequence,
+                        added: fluids.due.clone(),
+                        covered: fluids.covered.clone(),
+                        ..Default::default()
+                    },
+                });
+            }
             if dimension != Dimension::Overworld {
                 entries = vec![JournalEntry::Dimension { dimension, entries }];
             }
@@ -376,9 +408,10 @@ fn scheduler_fail_closed_boundary_preserves_valid_images_and_final_tombstones() 
     fluids.schedule(pos(1), &water, 10, 0);
     fluids.schedule(pos(17), &water, 10, 0);
     fluids.schedule(pos(1), &water, 11, 0);
+    let fluid_image = fluids.image();
     let image = CheckpointManifest {
+        world_spawn: Some([0, 80, 0]),
         block_ticks: blocks.image(),
-        fluid_ticks: fluids.image(),
         ..Default::default()
     };
     let manifest = CheckpointManifest {
@@ -388,18 +421,21 @@ fn scheduler_fail_closed_boundary_preserves_valid_images_and_final_tombstones() 
             .collect(),
         ..image.clone()
     };
-    write_manifest(&config(dir.path()), &manifest).unwrap();
+    write_manifest_with_fluids(
+        &config(dir.path()),
+        &manifest,
+        &Dimension::ALL.map(|dimension| (dimension, &fluid_image)),
+    )
+    .unwrap();
     let persisted = read_manifest(&config(dir.path())).unwrap();
     assert_eq!(persisted.block_ticks, manifest.block_ticks);
-    assert_eq!(persisted.fluid_ticks, manifest.fluid_ticks);
+    for dimension in Dimension::ALL {
+        assert_eq!(read_fluids(&config(dir.path()), dimension), fluid_image);
+    }
     for dimension in [Dimension::Nether, Dimension::End] {
         assert_eq!(
             persisted.dimensions[&dimension].block_ticks,
             manifest.dimensions[&dimension].block_ticks
-        );
-        assert_eq!(
-            persisted.dimensions[&dimension].fluid_ticks,
-            manifest.dimensions[&dimension].fluid_ticks
         );
     }
     crate::native_checkpoint::recover_offline(&config(dir.path())).unwrap();
@@ -410,18 +446,23 @@ fn scheduler_fail_closed_boundary_preserves_valid_images_and_final_tombstones() 
     assert!(restored.schedule(tick(33, 10, 0)));
     assert_eq!(restored.drain_ready(10, 10, |_| true).len(), 3);
     restored.image().validate().unwrap();
-    let mut restored_fluid = crate::fluids::FluidTicks::from_image(image.fluid_ticks, None);
+    let mut restored_fluid = crate::fluids::FluidTicks::from_image(fluid_image.clone(), None);
     assert!(!restored_fluid.schedule(pos(1), &water, 10, 0));
     assert!(restored_fluid.schedule(pos(33), &water, 10, 0));
     restored_fluid.image().validate().unwrap();
 
-    let cleared_fluid = crate::fluids::FluidTicksImage {
+    let cleared_fluid = FluidTicksImage {
         due: Vec::new(),
-        covered: fluids.image().covered,
-        next_sequence: fluids.image().next_sequence,
+        covered: fluid_image.covered.clone(),
+        next_sequence: fluid_image.next_sequence,
     };
     let mut entries = vec![JournalEntry::FluidTicks {
-        image: cleared_fluid.clone(),
+        delta: Delta {
+            tick: 2,
+            next_sequence: fluid_image.next_sequence,
+            removed: fluid_image.due.iter().map(|row| row.sequence).collect(),
+            ..Default::default()
+        },
     }];
     for chunk in &blocks.image().chunks {
         entries.push(JournalEntry::BlockTicks {
@@ -440,16 +481,33 @@ fn scheduler_fail_closed_boundary_preserves_valid_images_and_final_tombstones() 
         })
         .collect();
     let mut writer = JournalWriter::open_test(dir.path(), 1).unwrap();
-    writer.append(1, 1, &all_dimensions).unwrap();
+    writer.append(2, 2, &all_dimensions).unwrap();
     writer.flush().unwrap();
     drop(writer);
     let before = read_manifest(&config(dir.path())).unwrap().tick;
-    crate::native_checkpoint::recover_offline(&config(dir.path())).unwrap();
+    let projected = {
+        let world = crate::native_checkpoint::recover_offline(&config(dir.path())).unwrap();
+        for dimension in Dimension::ALL {
+            let image = &world.dimensions[&dimension];
+            assert_eq!(image.tick, 2);
+            assert_eq!(image.fluid_ticks, cleared_fluid);
+            assert!(
+                image
+                    .block_ticks
+                    .chunks
+                    .iter()
+                    .all(|chunk| chunk.ticks.is_empty())
+            );
+        }
+        crate::native_checkpoint::encode_checkpoint(&world).unwrap()
+    };
     assert_eq!(read_manifest(&config(dir.path())).unwrap().tick, before);
     let replay = replay_batches(
         Replay {
+            tick: before,
+            checkpoint_tick: before,
             block_ticks: manifest.block_ticks,
-            fluid_ticks: manifest.fluid_ticks,
+            fluid_ticks: fluid_image.clone(),
             dimensions: manifest
                 .dimensions
                 .into_iter()
@@ -457,8 +515,10 @@ fn scheduler_fail_closed_boundary_preserves_valid_images_and_final_tombstones() 
                     (
                         dimension,
                         Box::new(Replay {
+                            tick: before,
+                            checkpoint_tick: before,
                             block_ticks: child.block_ticks,
-                            fluid_ticks: child.fluid_ticks,
+                            fluid_ticks: fluid_image.clone(),
                             ..Default::default()
                         }),
                     )
@@ -466,7 +526,8 @@ fn scheduler_fail_closed_boundary_preserves_valid_images_and_final_tombstones() 
                 .collect(),
             ..Default::default()
         },
-        &crate::journal::read_complete_batches_after_test(&dir.path().join("journal"), 0).unwrap(),
+        &crate::journal::read_complete_batches_after_test(&dir.path().join("journal"), before)
+            .unwrap(),
     );
     for recovered in std::iter::once(&replay).chain(replay.dimensions.values().map(Box::as_ref)) {
         assert_eq!(recovered.fluid_ticks, cleared_fluid);
@@ -480,6 +541,90 @@ fn scheduler_fail_closed_boundary_preserves_valid_images_and_final_tombstones() 
         recovered.block_ticks.validate().unwrap();
         recovered.fluid_ticks.validate().unwrap();
     }
+    // Fold the last visible empty columns out of just the Nether. The other
+    // two dimensions must keep their tombstones at the new capture tick.
+    let mut writer = JournalWriter::open_test(dir.path(), 1).unwrap();
+    writer
+        .append(
+            3,
+            3,
+            &[JournalEntry::Dimension {
+                dimension: Dimension::Nether,
+                entries: vec![JournalEntry::FluidTicks {
+                    delta: Delta {
+                        tick: 3,
+                        next_sequence: cleared_fluid.next_sequence,
+                        retired: cleared_fluid.covered.clone(),
+                        ..Default::default()
+                    },
+                }],
+            }],
+        )
+        .unwrap();
+    writer.flush().unwrap();
+    drop(writer);
+    // An empty WAL image alone cannot prove that native seeds were cleared.
+    // Without the tick-2 projection the exact same retirement must fail.
+    let cfg = config(dir.path());
+    let error = crate::native_checkpoint::recover_offline(&cfg)
+        .err()
+        .expect("unprojected retirement must fail")
+        .to_string();
+    assert!(
+        error.contains("Nether, batch 3..3: fluid_ticks: chunk [0, 0]: invalid retirement"),
+        "{error}"
+    );
+    assert_eq!(read_manifest(&cfg).unwrap().tick, before);
+    // Publish the previously recovered empty cut, leaving the tail untouched.
+    // These two columns have no native chunks or unprojected edits.
+    assert_eq!(projected.tick, 2);
+    let cut: CheckpointManifest =
+        serde_json::from_slice(&projected.globals["checkpoint"].payload).unwrap();
+    write_manifest_with_fluids(
+        &cfg,
+        &cut,
+        &Dimension::ALL.map(|dimension| (dimension, &cleared_fluid)),
+    )
+    .unwrap();
+    for dimension in Dimension::ALL {
+        assert_eq!(read_fluids(&cfg, dimension), cleared_fluid);
+    }
+    let before = read_manifest(&cfg).unwrap().tick;
+    assert_eq!(before, 2);
+    let world = crate::native_checkpoint::recover_offline(&config(dir.path())).unwrap();
+    let folded = crate::native_checkpoint::encode_checkpoint(&world).unwrap();
+    assert_eq!(folded.tick, 3);
+    let root: CheckpointManifest =
+        serde_json::from_slice(&folded.globals["checkpoint"].payload).unwrap();
+    for dimension in Dimension::ALL {
+        let image = if dimension == Dimension::Overworld {
+            &root
+        } else {
+            &*root.dimensions[&dimension]
+        };
+        let queue =
+            FluidTicksImage::load(image.fluid_ticks, dimension, folded.tick, &folded.globals)
+                .unwrap();
+        if dimension == Dimension::Nether {
+            assert!(
+                !folded
+                    .globals
+                    .keys()
+                    .any(|k| k.starts_with("fluid_ticks/minecraft:the_nether/"))
+            );
+            assert_eq!(
+                queue,
+                FluidTicksImage {
+                    next_sequence: cleared_fluid.next_sequence,
+                    ..Default::default()
+                }
+            );
+        } else {
+            assert_eq!(queue, cleared_fluid);
+        }
+    }
+    drop(world);
+    assert_eq!(read_manifest(&config(dir.path())).unwrap().tick, before);
 }
 
 #[test]
@@ -702,6 +847,98 @@ fn journal_roundtrip_is_idempotent_and_replays_empty_queue_tombstones() {
 }
 
 #[test]
+fn sparse_wal_and_overdue_projection_agree_after_partial_drain_and_reload() {
+    let mut seed = BlockTicks::default();
+    for (x, deadline, priority) in [
+        (-1, 5, 0),
+        (-1, 40, -3),
+        (-2, 30, 2),
+        (-1, 30, 2),
+        (1, 6, 0),
+        (17, 4, 0),
+    ] {
+        assert!(seed.schedule(tick(x, deadline, priority)));
+    }
+    for column in 2..42 {
+        assert!(seed.schedule(tick(column * 16, 100, 0)));
+    }
+    let base = seed.image();
+    let inserted = base.next_sequence;
+    let mut queue = BlockTicks::from_image(base.clone(), Some(&base));
+    // Keep the oldest entry in an inactive column. Consume one of several
+    // at the same cell and the last tick in the neighbouring column.
+    let drained = queue.drain_ready(60, 2, |pos| pos.x != 17);
+    assert_eq!([drained[0].sequence(), drained[1].sequence()], [0, 4]);
+    assert!(queue.schedule(tick(-3, 30, 2)));
+    assert!(!queue.schedule(tick(-1, 40, -3)));
+    let mut entries = Vec::new();
+    queue.journal_entries(&mut entries);
+    let mut changed = entries.iter().map(|entry| {
+        let JournalEntry::BlockTicks {
+            image,
+            next_sequence,
+        } = entry
+        else {
+            panic!("expected a block tick post-image");
+        };
+        assert_eq!(*next_sequence, inserted + 1);
+        image
+    });
+    let image = changed.next().unwrap();
+    let clear = changed.next().unwrap();
+    assert!(changed.next().is_none());
+    assert_eq!(image.chunk, [-1, 0]);
+    assert_eq!(
+        image
+            .ticks
+            .iter()
+            .map(|row| row.sequence)
+            .collect::<Vec<_>>(),
+        [2, 3, inserted, 1]
+    );
+    assert_eq!(clear.chunk, [0, 0]);
+    assert!(clear.ticks.is_empty());
+
+    let mut world = world(None);
+    queue.acknowledge_flushed(&base);
+    let native = queue.checkpoint(&mut world, 60);
+    assert_eq!(native.len(), 2);
+    assert_eq!(native[0].0, ChunkPos { x: -1, z: 0 });
+    // Rebasing collapses both deadlines to zero. Priority must not move
+    // the later deadline ahead of the earlier FIFO group.
+    assert_eq!(
+        native[0]
+            .1
+            .iter()
+            .map(|tick| (tick.sequence(), tick.trigger_tick))
+            .collect::<Vec<_>>(),
+        [(2, 0), (3, 0), (inserted, 0), (1, 0)]
+    );
+    assert_eq!(native[1], (ChunkPos { x: 0, z: 0 }, Vec::new()));
+    let replay = replay_batches(
+        Replay {
+            block_ticks: base,
+            ..Default::default()
+        },
+        &[(1, 60, entries)],
+    );
+    assert_eq!(replay.block_ticks, queue.image());
+    let mut ack = replay.block_ticks.clone();
+    ack.chunks[0].ticks.reverse();
+    queue.acknowledge_flushed(&ack);
+    assert!(queue.checkpoint(&mut world, 60).is_empty());
+    let mut restored = BlockTicks::from_image(replay.block_ticks, Some(&ack));
+    assert_eq!(
+        restored
+            .drain_ready(60, 10, |_| true)
+            .iter()
+            .map(ScheduledBlockTick::sequence)
+            .collect::<Vec<_>>(),
+        [5, 2, 3, inserted, 1]
+    );
+}
+
+#[test]
 fn block_container_and_queue_post_images_share_actual_commit_batch() {
     let registry = registry();
     let mut state = crate::tick::TickState::new(Arc::clone(&registry), world(None), 0, 512);
@@ -863,42 +1100,42 @@ fn coverage_eviction_requires_captured_empty_flush_ack_unloaded_and_clean() {
     let empty_checkpoint = queue.image();
     queue.evict_flushed(|_, _| true);
     assert!(
-        queue.covered.contains(&(0, 0)),
+        queue.covered.contains_key(&(0, 0)),
         "unflushed tombstone stays authoritative"
     );
     let mut entries = Vec::new();
     queue.journal_entries(&mut entries);
     queue.evict_flushed(|_, _| true);
     assert!(
-        queue.covered.contains(&(0, 0)),
+        queue.covered.contains_key(&(0, 0)),
         "WAL emission is not a native checkpoint"
     );
     queue.acknowledge_flushed(&nonempty_checkpoint);
     queue.evict_flushed(|_, _| true);
     assert!(
-        queue.covered.contains(&(0, 0)),
+        queue.covered.contains_key(&(0, 0)),
         "older nonempty checkpoint cannot authorize eviction"
     );
     queue.acknowledge_flushed(&empty_checkpoint);
     queue.evict_flushed(|_, _| false);
     assert!(
-        queue.covered.contains(&(0, 0)),
+        queue.covered.contains_key(&(0, 0)),
         "loaded or dirty world column stays covered"
     );
     queue.evict_flushed(|_, _| true);
-    assert!(!queue.covered.contains(&(0, 0)));
+    assert!(!queue.covered.contains_key(&(0, 0)));
     queue.schedule(tick(1, 20, 0));
     queue.acknowledge_flushed(&empty_checkpoint);
     queue.journal_entries(&mut entries);
     queue.evict_flushed(|_, _| true);
     assert!(
-        queue.covered.contains(&(0, 0)),
+        queue.covered.contains_key(&(0, 0)),
         "new pending ticks preserve coverage"
     );
     queue.drain_ready(20, 1, |_| true);
     queue.evict_flushed(|_, _| true);
     assert!(
-        queue.covered.contains(&(0, 0)),
+        queue.covered.contains_key(&(0, 0)),
         "dirty consumed queue needs a new acknowledgement"
     );
 }
@@ -1074,12 +1311,12 @@ fn stale_ack_after_newer_state_keeps_projection_pending() {
     // Native ACK alone cannot discard queue changes still waiting for WAL.
     queue.acknowledge_flushed(&drained);
     queue.evict_flushed(|_, _| true);
-    assert!(queue.covered.contains(&(0, 0)));
+    assert!(queue.covered.contains_key(&(0, 0)));
     let mut entries = Vec::new();
     queue.journal_entries(&mut entries);
     assert!(!entries.is_empty());
     queue.evict_flushed(|_, _| true);
-    assert!(!queue.covered.contains(&(0, 0)));
+    assert!(!queue.covered.contains_key(&(0, 0)));
 }
 
 #[test]

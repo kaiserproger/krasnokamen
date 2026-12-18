@@ -492,6 +492,49 @@ fn copied_container_loot_uses_generic_nbt_and_omits_default_seed() {
     fixture("minecraft:container_loot", value, expected);
 }
 #[test]
+fn copied_bucket_entity_data_uses_strict_compound_nbt_stream_codec() {
+    // DataComponents.BUCKET_ENTITY_DATA uses CustomData.STREAM_CODEC, whose
+    // ByteBufCodecs.COMPOUND_TAG reads and writes vanilla network NBT with a
+    // compound root. These bytes match fluid_bucket_mobs::capture_mob.
+    let value = fields(vec![
+        ("Health", Tag::Float(20.0)),
+        ("Age", Tag::Int(5)),
+        ("AgeLocked", Tag::Byte(1)),
+    ]);
+    let payload = vec![
+        10, 5, 0, 6, b'H', b'e', b'a', b'l', b't', b'h', 0x41, 0xa0, 0, 0, 3, 0, 3, b'A', b'g',
+        b'e', 0, 0, 0, 5, 1, 0, 9, b'A', b'g', b'e', b'L', b'o', b'c', b'k', b'e', b'd', 1, 0,
+    ];
+    fixture("minecraft:bucket_entity_data", value, payload);
+    let fish = fields(vec![("Health", Tag::Float(12.5))]);
+    let fish_payload = vec![
+        10, 5, 0, 6, b'H', b'e', b'a', b'l', b't', b'h', 0x41, 0x48, 0, 0, 0,
+    ];
+    fixture("minecraft:bucket_entity_data", fish, fish_payload);
+}
+#[test]
+fn copied_bucket_entity_data_rejects_non_compound_nbt_roots() {
+    let value = stack(
+        "minecraft:bucket_entity_data",
+        Tag::String("not a compound".into()),
+    );
+    assert_eq!(
+        value.encode(&mut Vec::new()).unwrap_err(),
+        CodecError::NotSupported("invalid preserved item component")
+    );
+    let mut bytes = Vec::new();
+    bytes.write_varint(1);
+    bytes.write_varint(registry_id("item", "minecraft:stone").unwrap());
+    bytes.write_varint(1);
+    bytes.write_varint(0);
+    bytes.write_varint(mc_data::data_component_types_26_1_2::BUCKET_ENTITY_DATA);
+    bytes.extend(nbt(&Tag::String("not a compound".into())));
+    assert_eq!(
+        ItemStack::decode(&mut bytes.as_slice()).unwrap_err(),
+        CodecError::Nbt(mc_nbt::NbtError::NotCompound(8))
+    );
+}
+#[test]
 fn edited_typed_name_never_resurrects_old_preserved_style() {
     let mut value = stack(
         "minecraft:custom_name",
@@ -528,7 +571,6 @@ const UNSUPPORTED: &[&str] = &[
     "minecraft:block_entity_data",
     "minecraft:blocks_attacks",
     "minecraft:break_sound",
-    "minecraft:bucket_entity_data",
     "minecraft:can_break",
     "minecraft:can_place_on",
     "minecraft:cat/collar",

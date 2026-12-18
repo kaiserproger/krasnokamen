@@ -2,6 +2,58 @@ use super::*;
 use mc_data::data_component_types_26_1_2 as ids;
 
 #[test]
+fn item_models_filter_nested_typed_and_preserved_additions_without_changing_the_source() {
+    let mut preserved = ItemStack::new(2, 1);
+    let mut value = Vec::new();
+    mc_nbt::write_network_value(&mut value, &Tag::String("other:hidden".into())).unwrap();
+    preserved.extended_mut().preserved_components.push(
+        mc_data::item_stack::PreservedItemComponent {
+            name: "minecraft:item_model".into(),
+            value,
+            baseline: None,
+        },
+    );
+    let shown = Identifier::parse("example:shown").unwrap();
+    let mut item = ItemStack::new(1, 1);
+    item.extended_mut().charged_projectiles = vec![
+        preserved,
+        ItemStack::new(3, 1).with_item_model(shown.clone()),
+        ItemStack::new(4, 1).with_item_model(Identifier::parse("example:hidden").unwrap()),
+    ];
+    let packet = ClientboundSetCursorItem { item_stack: item };
+    let read = |bytes: &[u8]| {
+        let mut body = bytes;
+        let decoded = ClientboundSetCursorItem::decode(&mut body).unwrap();
+        assert!(body.is_empty());
+        decoded
+            .item_stack
+            .extended()
+            .charged_projectiles
+            .iter()
+            .map(|stack| stack.item_model.as_deref().map(ToString::to_string))
+            .collect::<Vec<_>>()
+    };
+    let mut bytes = Vec::new();
+    ItemModelPolicy::LoadedPack {
+        models: Arc::new(BTreeSet::from([shown])),
+        allow_unlisted: false,
+    }
+    .encode(&packet, &mut bytes)
+    .unwrap();
+    assert_eq!(read(&bytes), [None, Some("example:shown".to_owned()), None]);
+    bytes.clear();
+    packet.encode(&mut bytes).unwrap();
+    assert_eq!(
+        read(&bytes),
+        [
+            Some("other:hidden".to_owned()),
+            Some("example:shown".to_owned()),
+            Some("example:hidden".to_owned()),
+        ]
+    );
+}
+
+#[test]
 fn charged_projectile_decode_rejects_depth_before_its_payload() {
     let mut buf = Vec::new();
     for depth in 0..=copied_components::MAX_ITEM_COMPONENT_DEPTH {

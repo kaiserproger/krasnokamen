@@ -176,7 +176,8 @@ pub(crate) fn extend_blueprints(
                     .1
                     .to_vec(),
                 sensors: Sensors {
-                    sight_range: range,
+                    // Ghast.createAttributes: follow farther than the firing radius.
+                    sight_range: if kind == SiegeShot { 100.0 } else { range },
                     attack_reach: if matches!(kind, SonicBoom | VexLife) {
                         2.0
                     } else {

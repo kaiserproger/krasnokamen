@@ -1,4 +1,4 @@
-use crate::boundary::{BlockPos, ChangeSet};
+use crate::boundary::{BlockPos, ChangeSet, ChunkPos};
 use crate::entities::{EntityKind, EntitySlot, StackRow};
 use crate::tick::TickState;
 use mc_data::{
@@ -75,6 +75,9 @@ fn available(state: &TickState, player: EntityId, vehicle: EntityId) -> bool {
     let pos = state.entities.pos(p);
     let other = state.entities.pos(v);
     state.entities.body(v).alive
+        && (super::kind(state, v) != Some(super::VehicleKind::Wagon)
+            || super::carriage::owned(state, player, v)
+                && crate::plugin_player::allows_entity(state, player, vehicle))
         && pos
             .into_iter()
             .zip(other)
@@ -96,6 +99,11 @@ pub(super) fn open(
     let Some(v) = state.entities.row(slot).entity_life.vehicle.as_ref() else {
         return;
     };
+    let title = if v.kind == super::VehicleKind::Wagon {
+        "Wagon"
+    } else {
+        "Vehicle"
+    };
     let slots = v.slots.clone();
     let kind = if slots.len() == 5 {
         mc_inventory::MenuKind::Hopper
@@ -107,7 +115,7 @@ pub(super) fn open(
         return;
     };
     let connection = p.connection;
-    let effects = p.open_menu(&registry.item_rules(), kind, "Vehicle".into(), &slots);
+    let effects = p.open_menu(&registry.item_rules(), kind, title.into(), &slots);
     let window = p.open.as_ref().unwrap().window;
     state.open_containers.remove(&player);
     state
@@ -115,6 +123,11 @@ pub(super) fn open(
         .viewers
         .insert(player, (vehicle, window));
     crate::tick::apply_player_effects(state, connection, player, effects, changes);
+    if kind == (mc_inventory::MenuKind::Chest { rows: 3 })
+        && super::kind(state, slot) != Some(super::VehicleKind::Wagon)
+    {
+        crate::piglin::anger::opened(state, player);
+    }
 }
 fn close(state: &mut TickState, player: EntityId, changes: &mut ChangeSet) {
     state.vehicle_menus.viewers.remove(&player);
@@ -198,6 +211,9 @@ pub(crate) fn click(
             .as_mut()
             .unwrap()
             .slots = slots;
+        if super::kind(state, vehicle_slot) == Some(super::VehicleKind::Wagon) {
+            state.appearance_changed.push(vehicle);
+        }
     } else if let Some(vehicle) = state
         .entities
         .row_mut(vehicle_slot)
@@ -288,23 +304,51 @@ fn insert(
     }
     before - incoming.count
 }
+
+fn hopper_vehicle(state: &TickState, above: BlockPos) -> Option<EntitySlot> {
+    use crate::redstone::containers::hopper_axis;
+    #[cfg(test)]
+    if crate::redstone::containers::hopper_radius_tests::DENSE.get() {
+        return crate::redstone::containers::hopper_radius_tests::dense_vehicle(state, above);
+    }
+    // The centre test extends 0.25 past either edge. Only the lowest
+    // matching slot may roll loot, even if its inventory then yields nothing.
+    let mut first = None;
+    for z in hopper_axis(above.z, 0.25) {
+        for x in hopper_axis(above.x, 0.25) {
+            state
+                .entities
+                .for_each_slot_in_chunk(ChunkPos { x, z }, |slot| {
+                    if first.is_some_and(|found| found <= slot) {
+                        return;
+                    }
+                    let p = state.entities.pos(slot);
+                    if (p[0] - f64::from(above.x) - 0.5).abs() <= 0.75
+                        && (p[2] - f64::from(above.z) - 0.5).abs() <= 0.75
+                        && p[1] >= f64::from(above.y) - 0.5
+                        && p[1] <= f64::from(above.y) + 1.0
+                        && state.entities.body(slot).alive
+                        && state
+                            .entities
+                            .row(slot)
+                            .entity_life
+                            .vehicle
+                            .as_ref()
+                            .is_some_and(|v| {
+                                v.kind != super::VehicleKind::Wagon && !v.slots.is_empty()
+                            })
+                    {
+                        first = Some(slot);
+                    }
+                });
+        }
+    }
+    first
+}
+
 /// Block hoppers can pull chest boats/cart inventories through their native transfer owner.
 pub(crate) fn pull_into_hopper(state: &mut TickState, above: BlockPos, hopper: BlockPos) -> bool {
-    let Some(slot) = state.entities.slots().find(|slot| {
-        let body = state.entities.body(*slot);
-        let row = state.entities.row(*slot);
-        let p = state.entities.pos(*slot);
-        body.alive
-            && row
-                .entity_life
-                .vehicle
-                .as_ref()
-                .is_some_and(|v| !v.slots.is_empty())
-            && (p[0] - f64::from(above.x) - 0.5).abs() <= 0.75
-            && (p[2] - f64::from(above.z) - 0.5).abs() <= 0.75
-            && p[1] >= f64::from(above.y) - 0.5
-            && p[1] <= f64::from(above.y) + 1.0
-    }) else {
+    let Some(slot) = hopper_vehicle(state, above) else {
         return false;
     };
     super::loot::materialize(state, slot);

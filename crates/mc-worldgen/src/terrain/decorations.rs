@@ -1,4 +1,8 @@
-//! Tree, plant, cactus, sugar-cane and kelp placement.
+//! Tree, plant, cactus, sugar-cane, bamboo, melon-patch, bee-nest and kelp
+//! placement.
+
+use mc_nbt::{ListTag, Tag};
+use mc_world::BlockPos;
 
 use super::height::HeightContext;
 
@@ -7,6 +11,18 @@ use super::*;
 /// Columns per plains tree outside groves: vanilla `trees_plains` places one
 /// tree with 5% chance per chunk (256 columns / 0.05).
 const GRASSLAND_SPARSE_TREE_SPACING: u64 = 5120;
+
+/// Melon patch centres (vanilla `patch_melon` rarity 6 / `patch_melon_sparse`
+/// rarity 64 per chunk, jungle biomes only): one centre per this many
+/// eligible columns in jungle/bamboo_jungle, and per a ~8x rarer spacing in
+/// sparse_jungle. A patch fills a deterministic subset of the 5x5 around its
+/// centre, mirroring the vanilla ±7 scatter with 64 tries.
+const MELON_PATCH_SPACING: u64 = 2047;
+const MELON_PATCH_SPARSE_SPACING: u64 = 16381;
+
+/// Eligible oak/birch trees carrying a natural bee nest: one in this many
+/// (rolled on hash bits the tree spacing does not use).
+const BEE_NEST_SPACING: u64 = 29;
 
 impl TerrainGenerator {
     pub(super) fn apply_decorations(
@@ -18,10 +34,15 @@ impl TerrainGenerator {
     ) {
         let mut touched = [None; 256];
         let mut leaves = Vec::new();
+        let mut has_fields = false;
         for lz in 0..16u8 {
             for lx in 0..16u8 {
                 let idx = lz as usize * 16 + lx as usize;
                 let plan = &columns[idx];
+                if plan.biome.as_str() == mushrooms::FIELDS {
+                    has_fields = true;
+                    continue;
+                }
                 let height = plan.height;
                 let Some(decoration_limit) = checked_y_offset(height, 8) else {
                     continue;
@@ -44,18 +65,21 @@ impl TerrainGenerator {
                 let base_tree = self
                     .base_tree_spacing(biome)
                     .is_some_and(|spacing| h.is_multiple_of(spacing));
+                let tree_blocks = self.tree_blocks_for_biome(biome);
                 if (base_tree
                     || (tree_spacing.is_some_and(|spacing| h.is_multiple_of(spacing))
                         && self.tree_density_allows(plan)))
                     && self.tree_site_is_stable(plan, heights)
-                    && self.place_tree(
-                        chunk,
-                        plan,
-                        self.tree_blocks_for_biome(biome),
-                        &mut touched,
-                        &mut leaves,
-                        village,
-                    )
+                    && self.place_tree(chunk, plan, tree_blocks, &mut touched, &mut leaves, village)
+                {
+                    self.maybe_place_bee_nest(chunk, plan, tree_blocks, &mut touched, village);
+                    continue;
+                }
+                if self
+                    .bamboo_spacing_for_biome(biome)
+                    .is_some_and(|spacing| h.is_multiple_of(spacing))
+                    && (surface == self.grass_block || surface == self.podzol)
+                    && self.place_bamboo(chunk, plan, h, base_y, &mut touched)
                 {
                     continue;
                 }
@@ -81,6 +105,12 @@ impl TerrainGenerator {
                     || Self::is_savanna(biome))
                     && (surface == self.grass_block || surface == self.podzol)
                 {
+                    if self
+                        .melon_patch_spacing(biome)
+                        .is_some_and(|spacing| h.is_multiple_of(spacing))
+                    {
+                        self.place_melon_patch(chunk, columns, plan, &mut touched);
+                    }
                     let (grass_spacing, dandelion_spacing, poppy_spacing) =
                         self.plant_spacing_for_biome(biome);
                     let plant = if Self::is_savanna(biome) {
@@ -130,6 +160,9 @@ impl TerrainGenerator {
                     }
                 }
             }
+        }
+        if has_fields {
+            self.place_mushrooms(chunk, columns, heights, &mut touched, village);
         }
         self.initialize_leaf_distances(chunk, &mut leaves);
         self.apply_sediments(chunk, columns);
@@ -332,6 +365,217 @@ impl TerrainGenerator {
         }
     }
 
+    fn bamboo_spacing_for_biome(&self, biome: &Identifier) -> Option<u64> {
+        // Vanilla placement: dense `bamboo`/`bamboo_vegetation` only in
+        // bamboo_jungle, light `bamboo_light` (rarity 4 per chunk) only in
+        // jungle proper, and no bamboo at all in sparse_jungle.
+        if self.biomes.is_bamboo_jungle(biome) {
+            Some(7)
+        } else if biome.path() == "jungle" {
+            Some(64)
+        } else {
+            None
+        }
+    }
+
+    fn place_bamboo(
+        &self,
+        chunk: &mut Chunk,
+        plan: &ColumnPlan,
+        hash: u64,
+        base_y: i32,
+        touched: &mut [Option<i32>; 256],
+    ) -> bool {
+        let Some(bottom) = self.decorations.bamboo else {
+            return false;
+        };
+        let mid = self.decorations.bamboo_mid.unwrap_or(bottom);
+        let top = self.decorations.bamboo_top.unwrap_or(bottom);
+        let stalk_height = 6 + ((hash >> 8) % 10) as i32;
+        let Some(top_y) = checked_y_offset(base_y, stalk_height - 1) else {
+            return false;
+        };
+        if top_y >= self.geometry.max_y() {
+            return false;
+        }
+        // A stalk is one column: either the whole run is air and lands, or
+        // nothing is placed (never a truncated stalk against a canopy).
+        for y in base_y..=top_y {
+            if chunk.get_block(plan.lx, y, plan.lz) != Some(self.air) {
+                return false;
+            }
+        }
+        self.place_single(chunk, plan.lx, base_y, plan.lz, bottom, touched);
+        for y in base_y + 1..top_y {
+            self.place_single(chunk, plan.lx, y, plan.lz, mid, touched);
+        }
+        self.place_single(chunk, plan.lx, top_y, plan.lz, top, touched);
+        true
+    }
+
+    fn melon_patch_eligible(&self, biome: &Identifier) -> bool {
+        // Vanilla `patch_melon`/`patch_melon_sparse` grow only in the three
+        // jungle biomes (the widespread patch is the pumpkin, not the melon).
+        self.biomes.jungle.contains(biome)
+    }
+
+    fn melon_patch_spacing(&self, biome: &Identifier) -> Option<u64> {
+        if !self.melon_patch_eligible(biome) {
+            return None;
+        }
+        if biome.path() == "sparse_jungle" {
+            Some(MELON_PATCH_SPARSE_SPACING)
+        } else {
+            Some(MELON_PATCH_SPACING)
+        }
+    }
+
+    fn place_melon_patch(
+        &self,
+        chunk: &mut Chunk,
+        columns: &[ColumnPlan; 256],
+        center: &ColumnPlan,
+        touched: &mut [Option<i32>; 256],
+    ) -> bool {
+        let Some(melon) = self.decorations.melon else {
+            return false;
+        };
+        // Keep the whole 5x5 patch inside the chunk that owns it: the same
+        // 2..=13 margin trees use, so no patch is ever cut at a seam.
+        if !(2..=13).contains(&center.lx) || !(2..=13).contains(&center.lz) {
+            return false;
+        }
+        let mut placed = false;
+        for dz in -2_i32..=2 {
+            for dx in -2_i32..=2 {
+                let is_center = dx == 0 && dz == 0;
+                let patch_hash = feature_hash(
+                    self.seed,
+                    center.wx + dx,
+                    center.height,
+                    center.wz + dz,
+                    0x4E45_4C4F,
+                );
+                if !is_center && patch_hash.is_multiple_of(3) {
+                    continue;
+                }
+                let nx = (i32::from(center.lx) + dx) as u8;
+                let nz = (i32::from(center.lz) + dz) as u8;
+                let neighbour = &columns[nz as usize * 16 + nx as usize];
+                // Vanilla predicate: replaceable cell directly above a
+                // grass_block (podzol does not carry melon patches).
+                if neighbour.surface != self.grass_block
+                    || !self.melon_patch_eligible(&neighbour.biome)
+                {
+                    continue;
+                }
+                let Some(base_y) = checked_y_offset(neighbour.height, 1) else {
+                    continue;
+                };
+                if chunk.get_block(nx, neighbour.height, nz) != Some(neighbour.surface)
+                    || chunk.get_block(nx, base_y, nz) != Some(self.air)
+                {
+                    continue;
+                }
+                self.place_single(chunk, nx, base_y, nz, melon, touched);
+                placed = true;
+            }
+        }
+        placed
+    }
+
+    /// Hang a natural bee nest on the side of a just-placed oak/birch tree,
+    /// like vanilla's beehive decorator: the nest occupies the air cell
+    /// beside a trunk log (the trunk itself stays whole and the canopy
+    /// reachable), facing outward through a second clear-air cell where
+    /// bees exit. Trunk and clearance are read back from the chunk, so
+    /// canopy shape stays the tree module's business.
+    fn maybe_place_bee_nest(
+        &self,
+        chunk: &mut Chunk,
+        plan: &ColumnPlan,
+        tree_blocks: Option<TreeBlocks>,
+        touched: &mut [Option<i32>; 256],
+        village: Option<&VillagePlanSet>,
+    ) {
+        let Some(blocks) = tree_blocks else {
+            return;
+        };
+        if !matches!(blocks.kind, TreeKind::Oak | TreeKind::Birch) {
+            return;
+        }
+        if !(plan.hash >> 24).is_multiple_of(BEE_NEST_SPACING) {
+            return;
+        }
+        let Some(base_y) = checked_y_offset(plan.height, 1) else {
+            return;
+        };
+        let mut trunk_len = 0_i32;
+        let mut y = base_y;
+        while trunk_len < 32 && chunk.get_block(plan.lx, y, plan.lz) == Some(blocks.log) {
+            trunk_len += 1;
+            let Some(next) = checked_y_offset(y, 1) else {
+                return;
+            };
+            y = next;
+        }
+        if trunk_len < 4 {
+            return;
+        }
+        // Low on the trunk, below where oak/birch canopies start (relative
+        // -2 from the trunk top), so neither nest nor entrance is buried in
+        // leaves. Heights are tried in this fixed order.
+        const DIRECTIONS: [(i8, i8); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+        for nest_offset in [2_i32, 1, 0] {
+            if nest_offset >= trunk_len {
+                continue;
+            }
+            let nest_y = base_y + nest_offset;
+            // Index order matches DecorationBlocks::bee_nest: north, south,
+            // west, east. Rotation is rolled per (tree, height), then each
+            // direction is tried until nest cell and entrance beyond it are
+            // both clear air. Tree columns sit in the 2..=13 margin, so the
+            // entrance cell is always inside this chunk.
+            let rotation =
+                (feature_hash(self.seed, plan.wx, nest_y, plan.wz, 0xBE35_5E57) % 4) as usize;
+            for step in 0..4 {
+                let direction = (rotation + step) % 4;
+                let (dx, dz) = DIRECTIONS[direction];
+                let (Some(nx), Some(nz)) = (
+                    plan.lx.checked_add_signed(dx),
+                    plan.lz.checked_add_signed(dz),
+                ) else {
+                    continue;
+                };
+                let (Some(ex), Some(ez)) = (nx.checked_add_signed(dx), nz.checked_add_signed(dz))
+                else {
+                    continue;
+                };
+                if chunk.get_block(nx, nest_y, nz) != Some(self.air)
+                    || chunk.get_block(ex, nest_y, ez) != Some(self.air)
+                {
+                    continue;
+                }
+                let Some(nest) = self.decorations.bee_nest[direction] else {
+                    continue;
+                };
+                let pos = BlockPos {
+                    x: plan.wx + i32::from(dx),
+                    y: nest_y,
+                    z: plan.wz + i32::from(dz),
+                };
+                if village.is_some_and(|plans| plans.entrance_headroom(pos)) {
+                    continue;
+                }
+                self.place_single(chunk, nx, nest_y, nz, nest, touched);
+                chunk
+                    .block_entities
+                    .insert(pos, bee_nest_block_entity(pos.x, pos.y, pos.z, plan.hash));
+                return;
+            }
+        }
+    }
+
     fn place_cactus(
         &self,
         chunk: &mut Chunk,
@@ -455,4 +699,57 @@ impl TerrainGenerator {
             *touched = Some(touched.map_or(y, |top| top.max(y)));
         }
     }
+}
+
+/// Block-entity bytes for a natural bee nest, in the exact shape the core
+/// hive decoder (`Hive::decode`) reads: a `minecraft:beehive` compound with
+/// 2-3 bee occupants (default bee fields, natural health 10 — the core
+/// release path spawns exiters at 10.0 — not yet due to exit). mc-core's
+/// Hive codec is pub(crate) and mc-core depends on mc-worldgen, so no
+/// shared codec is reachable from here; this mirrors its wire shape.
+fn bee_nest_block_entity(x: i32, y: i32, z: i32, hash: u64) -> Vec<u8> {
+    let occupant_count = 2 + (hash >> 40) % 2;
+    let occupants = (0..occupant_count)
+        .map(|index| {
+            let ticks_in_hive = ((hash >> (8 + index * 8)) % 599) as i32;
+            Tag::Compound(vec![
+                (
+                    "entity_data".into(),
+                    Tag::Compound(vec![
+                        ("HasNectar".into(), Tag::Byte(0)),
+                        ("HasStung".into(), Tag::Byte(0)),
+                        ("TicksSincePollination".into(), Tag::Int(0)),
+                        ("CannotEnterHiveTicks".into(), Tag::Int(0)),
+                        ("CropsGrownSincePollination".into(), Tag::Int(0)),
+                        ("anger_end_time".into(), Tag::Long(-1)),
+                        ("krasnokamen:BeeStingTicks".into(), Tag::Int(0)),
+                        ("krasnokamen:BeePollinationTicks".into(), Tag::Int(0)),
+                        ("id".into(), Tag::String("minecraft:bee".into())),
+                        ("Health".into(), Tag::Float(10.0)),
+                    ]),
+                ),
+                ("ticks_in_hive".into(), Tag::Int(ticks_in_hive)),
+                ("min_ticks_in_hive".into(), Tag::Int(600)),
+            ])
+        })
+        .collect();
+    let mut bytes = Vec::new();
+    mc_nbt::write_network(
+        &mut bytes,
+        &Tag::Compound(vec![
+            ("id".into(), Tag::String("minecraft:beehive".into())),
+            ("x".into(), Tag::Int(x)),
+            ("y".into(), Tag::Int(y)),
+            ("z".into(), Tag::Int(z)),
+            (
+                "bees".into(),
+                Tag::List(ListTag {
+                    element_type: 10,
+                    elements: occupants,
+                }),
+            ),
+        ]),
+    )
+    .expect("generated bee nest block entity NBT is valid");
+    bytes
 }

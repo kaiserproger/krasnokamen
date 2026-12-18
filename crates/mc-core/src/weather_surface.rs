@@ -47,50 +47,74 @@ pub(super) fn at(state: &TickState, pos: BlockPos) -> Precipitation {
         .map_or(Precipitation::None, |biome| climate(biome.as_str(), pos.y))
 }
 
-/// Chunk columns with pending overlay edits: their cells need the overlay-aware read.
-pub(super) fn overlay_columns(state: &TickState) -> rustc_hash::FxHashSet<(i32, i32)> {
-    state
-        .world
-        .overlay_entries()
-        .map(|((x, _, z), _)| (x.div_euclid(16), z.div_euclid(16)))
-        .collect()
+/// Exact block columns with pending writes, including removals. A write in
+/// another column cannot affect the sampled top. Settle writes only within its
+/// one sampled column per chunk, so those writes cannot dirty a later sample.
+pub(super) fn overlay_columns(state: &TickState, columns: &mut rustc_hash::FxHashSet<(i32, i32)>) {
+    columns.clear();
+    columns.extend(state.world.overlay_entries().map(|((x, _, z), _)| (x, z)));
 }
 
-/// Top collision/fluid cell, including this tick's overlay. The scan is bounded
-/// by dimension height and runs only for sampled active columns.
-///
-/// Bottleneck: the downward per-cell scan paid one chunk-map lookup per cell,
-/// about 300 for a surface column under open sky. Boundary: the column's chunk
-/// is read once, sections holding only air are skipped by their non-air count
-/// and the rest are read cell by cell from the section; a chunk with pending
-/// overlay edits (`overlay`), a missing chunk or a chunk whose height differs
-/// from the dimension's take the exact per-cell `block_at` scan, so the result
-/// is identical to scanning every cell. Effect: one chunk lookup and one
-/// counter read per empty section instead of a lookup per cell. Removal:
-/// restore the plain `block_at` loop from `max_y` down to `min_y`.
+/// Top non-air cell. A clean column can skip air-only resident sections;
+/// edited columns and mismatched geometry use the authoritative block reader.
 pub(super) fn surface(
     state: &TickState,
     overlay: &rustc_hash::FxHashSet<(i32, i32)>,
     x: i32,
     z: i32,
 ) -> Option<BlockPos> {
-    let geometry = state.dimension.geometry();
-    let solid = |id: u32| state.registry.materials.classify(id) != mc_physics::BlockMaterial::Air;
-    let column = (x.div_euclid(16), z.div_euclid(16));
-    let direct = state
-        .world
+    scan(&state.world, overlay.contains(&(x, z)), x, z, |id| {
+        state.registry.materials.classify(id) != mc_physics::BlockMaterial::Air
+    })
+}
+
+/// Collision-free crops intercept liquid precipitation. The existing snow,
+/// lightning and freezing samples keep their own collision-based surface.
+pub(super) fn rain_top(
+    world: &crate::world::ChunkWorld,
+    edited: bool,
+    x: i32,
+    z: i32,
+) -> Option<BlockPos> {
+    let pos = scan(world, edited, x, z, |id| {
+        world
+            .registry()
+            .by_id(mc_world::BlockStateId(id))
+            .is_some_and(|b| !matches!(b.block.id.path(), "air" | "void_air" | "cave_air"))
+    })?;
+    let film = BlockPos {
+        y: pos.y + 1,
+        ..pos
+    };
+    if world
+        .hydro
+        .cells
+        .get(film)
+        .is_some_and(|cell| cell.kind == crate::fluids::Fluid::Water)
+    {
+        Some(film)
+    } else {
+        Some(pos)
+    }
+}
+
+fn scan(
+    world: &crate::world::ChunkWorld,
+    edited: bool,
+    x: i32,
+    z: i32,
+    solid: impl Fn(u32) -> bool,
+) -> Option<BlockPos> {
+    let geometry = world.geometry();
+    let direct = world
         .chunk(crate::boundary::ChunkPos {
-            x: column.0,
-            z: column.1,
+            x: x.div_euclid(16),
+            z: z.div_euclid(16),
         })
-        .filter(|chunk| {
-            !overlay.contains(&column)
-                && chunk.geometry().min_y() == geometry.min_y()
-                && chunk.geometry().max_y() == geometry.max_y()
-        });
+        .filter(|chunk| !edited && chunk.geometry() == geometry);
     let Some(chunk) = direct else {
         for y in (geometry.min_y()..geometry.max_y()).rev() {
-            let id = state.world.block_at(x, y, z)?;
+            let id = world.block_at(x, y, z)?;
             if solid(id) {
                 return Some(BlockPos { x, y, z });
             }
@@ -139,15 +163,6 @@ pub(super) fn precipitate(
         .and_then(|(_, value)| value.parse::<u8>().ok())
         .unwrap_or(0);
     let next = match (name, weather) {
-        ("cauldron" | "water_cauldron", Precipitation::Rain)
-            if level < 3 && roll.is_multiple_of(20) =>
-        {
-            Some(crate::portals::state_id(
-                state,
-                "minecraft:water_cauldron",
-                &[("level", &(level + 1).to_string())],
-            ))
-        }
         ("cauldron" | "powder_snow_cauldron", Precipitation::Snow)
             if level < 3 && roll.is_multiple_of(10) =>
         {

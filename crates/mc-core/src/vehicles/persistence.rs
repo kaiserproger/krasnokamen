@@ -10,6 +10,8 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 pub(super) struct VehicleImage {
     kind: VehicleKind,
+    #[serde(default)]
+    wagon_owner: Option<uuid::Uuid>,
     slots: Vec<ItemStack>,
     #[serde(default)]
     loot_table: Option<mc_data::Identifier>,
@@ -53,6 +55,7 @@ impl TryFrom<VehicleImage> for VehicleState {
         }
         let state = Self {
             kind: v.kind,
+            wagon_owner: v.wagon_owner,
             slots: v.slots,
             loot_table: v.loot_table,
             loot_seed: v.loot_seed,
@@ -66,6 +69,9 @@ impl TryFrom<VehicleImage> for VehicleState {
             on_ground: v.on_ground,
             paddles: [false; 2],
         };
+        if state.kind == VehicleKind::Wagon || state.wagon_owner.is_some() {
+            validate_kind(&state, super::carriage::WAGON)?;
+        }
         super::loot::validate(&state)?;
         Ok(state)
     }
@@ -90,6 +96,11 @@ pub(crate) fn from_record(
     };
     let fields = &record.extra_fields;
     v.on_ground = record.on_ground;
+    if v.kind == VehicleKind::Wagon {
+        let owner = unique(fields, "carriages:Owner")?
+            .ok_or_else(|| error("carriages:wagon: missing carriages:Owner"))?;
+        v.wagon_owner = Some(crate::mounts::persistence::uuid(owner, "carriages:Owner")?);
+    }
     if let Some(tag) = unique(fields, "LootTable")? {
         let Tag::String(name) = tag else {
             return Err(error("vehicle LootTable: expected identifier string"));
@@ -215,6 +226,12 @@ pub(crate) fn to_fields(
     items: &mc_data::items::ItemRegistry,
 ) -> Vec<(String, Tag)> {
     let mut fields = Vec::new();
+    if let Some(owner) = v.wagon_owner {
+        fields.push((
+            "carriages:Owner".into(),
+            crate::mounts::persistence::uuid_tag(owner),
+        ));
+    }
     if let Some(id) = &v.loot_table {
         fields.push(("LootTable".into(), Tag::String(id.to_string())));
         if v.loot_seed != 0 {
@@ -241,7 +258,7 @@ pub(crate) fn to_fields(
             }),
         ));
     }
-    // Save only variant-applicable fields; the variant is the vanilla entity id.
+    // Save only variant-applicable fields; the native entity id identifies the variant.
     if v.fuel != 0 || v.push != [0.0; 2] {
         fields.extend([
             ("Fuel".into(), Tag::Short(v.fuel as i16)),
@@ -277,6 +294,13 @@ pub(crate) fn validate_kind(v: &VehicleState, name: &str) -> Result<(), String> 
     if super::name_kind(name) != Some(v.kind) || container_size(name) != v.slots.len() {
         return Err(format!("vehicle {name}: kind/container size mismatch"));
     }
+    if (v.kind == VehicleKind::Wagon) != v.wagon_owner.is_some()
+        || v.kind == VehicleKind::Wagon && v.loot_table.is_some()
+    {
+        return Err(format!(
+            "vehicle {name}: invalid wagon owner or generated freight"
+        ));
+    }
     if name != "minecraft:furnace_minecart" && (v.fuel != 0 || v.push != [0.0; 2]) {
         return Err(format!(
             "vehicle {name}: furnace state on non-furnace vehicle"
@@ -295,6 +319,86 @@ pub(crate) fn validate_kind(v: &VehicleState, name: &str) -> Result<(), String> 
     Ok(())
 }
 
+/// Mount recovery already checks seat capacity, duplicate riders and nesting.
+/// A wagon has no offline player seat. Resolve both ends against this dimension
+/// and reject duplicate draft claims before restoring any body or inventory.
+pub(crate) fn validate_wagons(
+    registry: &CoreRegistry,
+    replay: &crate::journal::Replay,
+) -> Result<(), CoreError> {
+    use super::carriage::{TYPE_ID, valid_animal};
+    use crate::leash::Holder;
+    let mut claims = std::collections::BTreeMap::new();
+    for (id, record) in &replay.entities {
+        let life = &record.state.entity_life;
+        if record.type_id != *TYPE_ID {
+            if life
+                .vehicle
+                .as_ref()
+                .is_some_and(|v| v.kind == VehicleKind::Wagon)
+            {
+                return Err(error(format!("entity {id}: wagon custody on another type")));
+            }
+            continue;
+        }
+        validate_replay(registry, record)?;
+        let owner = life
+            .vehicle
+            .as_ref()
+            .and_then(|v| v.wagon_owner)
+            .ok_or_else(|| error(format!("wagon {id}: missing owner or vehicle")))?;
+        if !record.alive
+            || record.health <= 0.0
+            || record.item.is_some()
+            || record.appearance.experience_orb.is_some()
+            || record.appearance.baby
+            || life.child_ticks != 0
+            || life.mount.chested
+            || !life.mount.cargo.is_empty()
+        {
+            return Err(error(format!(
+                "wagon {id}: invalid body or duplicate inventory"
+            )));
+        }
+        if let Some(holder) = &life.leash {
+            let Holder::Entity(animal) = holder else {
+                return Err(error(format!("wagon {id}: fence hitch")));
+            };
+            if claims.insert(*animal, (owner, true)).is_some() {
+                return Err(error(format!("wagon {id}: duplicate draft claim {animal}")));
+            }
+        }
+        for &rider in &life.mount.riders {
+            if claims.insert(rider, (owner, false)).is_some() {
+                return Err(error(format!(
+                    "wagon {id}: duplicate passenger claim {rider}"
+                )));
+            }
+        }
+    }
+    if claims.is_empty() {
+        return Ok(());
+    }
+    for (id, record) in &replay.entities {
+        let uuid = uuid::Uuid::parse_str(&record.uuid)
+            .map_err(|_| error(format!("entity {id}: invalid UUID")))?;
+        let Some((owner, draft)) = claims.remove(&uuid) else {
+            continue;
+        };
+        let life = &record.state.entity_life;
+        if !record.alive
+            || record.health <= 0.0
+            || !valid_animal(registry, record.type_id, life, owner, draft)
+        {
+            return Err(error(format!("wagon: invalid animal {uuid}")));
+        }
+    }
+    if let Some((uuid, _)) = claims.first_key_value() {
+        return Err(error(format!("wagon: missing animal {uuid}")));
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_replay(
     registry: &CoreRegistry,
     record: &crate::journal::ReplayEntity,
@@ -302,8 +406,8 @@ pub(crate) fn validate_replay(
     let Some(v) = &record.state.entity_life.vehicle else {
         return Ok(());
     };
-    let name = mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(record.type_id)
-        .map(|c| c.name)
+    let name = registry
+        .entity_type_name(record.type_id)
         .ok_or_else(|| error("vehicle type_id: unknown entity type"))?;
     validate_kind(v, name).map_err(error)?;
     super::loot::validate(v).map_err(error)?;

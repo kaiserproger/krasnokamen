@@ -14,6 +14,10 @@ pub struct PlayerSession {
 }
 
 impl PlayerSession {
+    const JOIN_INPUTS: usize = 4;
+    /// Initial settings and Join, plus the independently held Leave permit.
+    pub(super) const MIN_QUEUE_CAPACITY: usize = Self::JOIN_INPUTS + 1;
+
     pub(super) fn admit(
         sender: &Sender<PlayerInput>,
         connection: ConnectionId,
@@ -36,10 +40,13 @@ impl PlayerSession {
             })?;
         // Reserve all initial inputs before publishing any. A refused join
         // leaves no radius row behind, and no caller waits while holding credit.
-        let mut inputs = sender.try_reserve_many(4).map_err(|error| match error {
-            TrySendError::Full(_) => CoreError::InputFull,
-            TrySendError::Closed(_) => CoreError::TickStopped,
-        })?;
+        let mut inputs =
+            sender
+                .try_reserve_many(Self::JOIN_INPUTS)
+                .map_err(|error| match error {
+                    TrySendError::Full(_) => CoreError::InputFull,
+                    TrySendError::Closed(_) => CoreError::TickStopped,
+                })?;
         inputs
             .next()
             .expect("four reserved inputs")

@@ -289,20 +289,12 @@ fn path_possible(state: &mut TickState, slot: EntitySlot, target: ScriptBlockPos
     let row = state.entities.body(slot);
     let (width, height) = (row.half_width, row.height);
     let start = state.entities.pos(slot);
-    if crate::settlements::allocator::standing(
-        &state.world,
-        &state.registry,
-        block(target),
-        width,
-        height,
-    )
-    .is_none()
-    {
+    if navigation::standing(&state.world, &state.registry, block(target), width, height).is_none() {
         return false;
     }
-    let mut cache = crate::settlements::allocator::PoiCache::default();
+    let mut cache = navigation::RouteScratch::default();
     let mut path = Vec::new();
-    crate::settlements::allocator::find_path_exact(
+    navigation::find_path_exact(
         state,
         &mut cache,
         start,

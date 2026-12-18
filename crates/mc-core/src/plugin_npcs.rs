@@ -4,6 +4,7 @@
 use crate::boundary::BlockPos;
 use crate::entities::EntitySlot;
 use crate::tick::TickState;
+use crate::tick::navigation;
 use mc_domain::EntityId;
 use mc_script::*;
 use serde::{Deserialize, Serialize};
@@ -319,10 +320,11 @@ fn new_record(
     let mut custody: BTreeMap<String, (String, String)> =
         read_domain(state, NATIVE, "npc/custody")?;
     let row = state.entities.row(slot);
-    if row
-        .villager
-        .as_ref()
-        .is_none_or(|v| v.wandering || v.conversion_time.is_some())
+    if crate::settlements::charter::travelling(&state.settlements, row.uuid)
+        || row
+            .villager
+            .as_ref()
+            .is_none_or(|v| v.wandering || v.conversion_time.is_some())
     {
         return Err(ScriptOperationFailure::Forbidden);
     }
@@ -387,6 +389,10 @@ fn execute_identity(
     let revision = next_revision(state, id);
     match operation {
         ScriptNpcOperation::Query { handles, cursor } => {
+            // The cursor limits the reply, not which owner records must exist.
+            if handles.iter().any(|handle| !all.contains_key(handle)) {
+                return Err(ScriptOperationFailure::Forbidden);
+            }
             let mut page = Vec::new();
             let selected = all.values().filter(|record| {
                 (handles.is_empty() || handles.binary_search(&record.handle).is_ok())
@@ -443,7 +449,7 @@ fn execute_identity(
                 .ok_or(ScriptOperationFailure::RuntimeUnavailable)?;
             let health = blueprint.params.max_health;
             let pos = [position.x(), position.y(), position.z()];
-            if !crate::settlements::allocator::clear_body(
+            if !navigation::clear_body(
                 &state.world,
                 &state.registry,
                 pos,
@@ -828,7 +834,7 @@ pub(crate) fn motion_target(state: &TickState, slot: EntitySlot) -> Option<[f64;
     }
     let v = row.villager.as_ref()?;
     let next = *v.navigation_path.last()?;
-    crate::settlements::allocator::standing(
+    navigation::standing(
         &state.world,
         &state.registry,
         next,
@@ -854,16 +860,10 @@ pub(super) fn navigate(
         || crate::settlements::allocator::route_changed(state, &villager);
     let mut reachable = true;
     if changed {
-        let mut cache = crate::settlements::allocator::PoiCache::default();
-        reachable = crate::settlements::allocator::standing(
-            &state.world,
-            &state.registry,
-            target,
-            width,
-            height,
-        )
-        .is_some()
-            && crate::settlements::allocator::find_path_exact(
+        let mut cache = navigation::RouteScratch::default();
+        reachable = navigation::standing(&state.world, &state.registry, target, width, height)
+            .is_some()
+            && navigation::find_path_exact(
                 state,
                 &mut cache,
                 pos,
@@ -884,27 +884,20 @@ pub(super) fn navigate(
         }
     }
     while villager.navigation_path.last().is_some_and(|next| {
-        crate::settlements::allocator::standing(&state.world, &state.registry, *next, width, height)
-            .is_some_and(|p| {
-                distance(pos, p)
-                    < if villager.navigation_path.len() == 1 {
-                        1.0e-8
-                    } else {
-                        0.04
-                    }
-            })
+        navigation::standing(&state.world, &state.registry, *next, width, height).is_some_and(|p| {
+            distance(pos, p)
+                < if villager.navigation_path.len() == 1 {
+                    1.0e-8
+                } else {
+                    0.04
+                }
+        })
     }) {
         villager.navigation_path.pop();
     }
     if !changed && villager.navigation_path.is_empty() {
-        reachable = crate::settlements::allocator::standing(
-            &state.world,
-            &state.registry,
-            target,
-            width,
-            height,
-        )
-        .is_some_and(|p| distance(pos, p) < 1.0e-8);
+        reachable = navigation::standing(&state.world, &state.registry, target, width, height)
+            .is_some_and(|p| distance(pos, p) < 1.0e-8);
     }
     state.entities.row_mut(slot).villager = Some(villager);
     reachable
@@ -989,7 +982,7 @@ pub(crate) fn standable(state: &TickState, dimension: &str, at: [i32; 3]) -> Opt
     let state = crate::plugin_inventories::world(state, dimension).ok()?;
     state.world.block_at(at[0], at[1], at[2])?;
     Some(
-        crate::settlements::allocator::standing(
+        navigation::standing(
             &state.world,
             &state.registry,
             BlockPos {
@@ -1021,16 +1014,16 @@ pub(crate) fn reachable(
             .ok_or(ScriptOperationFailure::Unloaded)?
             .world
     };
-    let mut ctx = crate::settlements::allocator::RouteCtx {
+    let mut ctx = navigation::RouteCtx {
         world,
         registry: &state.registry,
         dimension,
         consumer: crate::tick_budget::Consumer::Allocator,
         budget: &mut state.tick_budget,
     };
-    let mut cache = crate::settlements::allocator::PoiCache::default();
+    let mut cache = navigation::RouteScratch::default();
     let mut path = Vec::new();
-    Ok(crate::settlements::allocator::find_path_exact_ctx(
+    Ok(navigation::find_path_exact_ctx(
         &mut ctx,
         &mut cache,
         [

@@ -5,12 +5,23 @@ use std::sync::Arc;
 
 thread_local! {
     static VISITS: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
+    static PICKUP_VISITS: std::cell::Cell<[usize; 2]> = const { std::cell::Cell::new([0; 2]) };
+}
+
+pub(super) fn pickup_visit(pass: usize) {
+    let mut counts = PICKUP_VISITS.get();
+    counts[pass] += 1;
+    PICKUP_VISITS.set(counts);
 }
 
 pub(super) fn visit(pass: usize) {
+    visit_rows(pass, 1);
+}
+
+pub(super) fn visit_rows(pass: usize, rows: usize) {
     VISITS.with(|visits| {
         let mut counts = visits.get();
-        counts[pass] += 1;
+        counts[pass] += rows;
         visits.set(counts);
     });
 }
@@ -132,13 +143,13 @@ fn old_observe_slot(state: &mut TickState, slot: EntitySlot) {
     // Native rows outlive residency, unlike vanilla's loaded-entity census.
     // Keep their bodies indexed for overlap checks, but not in loaded mob caps.
     let cell = chunk_of(position);
-    let category = (!persistent(&state.entities, state.entities.row(slot))
-        && state.world.has_chunk(cell.0, cell.1))
-    .then(|| category_of(state, slot))
-    .and_then(category_index);
+    let resident = state.world.has_chunk(cell.0, cell.1);
+    let category = (!persistent(&state.entities, state.entities.row(slot)) && resident)
+        .then(|| category_of(state, slot))
+        .and_then(category_index);
     state
         .spawn_census
-        .observe(entity, position, width, category);
+        .observe(entity, position, width, category, resident);
     if category.is_some() {
         crate::dimensions::spawning::observe(state, slot);
     }
@@ -361,13 +372,13 @@ fn fixture_in_with_gap(
         grass: registry.states.grass_block,
         geometry: dimension.geometry(),
     });
-    let mut world = crate::world::ChunkWorld::new(
+    let mut world = crate::world::ChunkWorld::in_dimension(
         42,
+        dimension,
         generator,
         &registry,
         mc_world::BlockStateId(registry.states.air),
         [0, 250, 0],
-        dimension.geometry(),
     );
     let radius = if gap.is_some() { 5 } else { 4 };
     let wanted = crate::world::chunks_in_radius(mc_world::ChunkPos { x: 0, z: 0 }, radius)
@@ -492,6 +503,7 @@ fn assert_census(actual: &TickState, expected: &TickState) {
         assert_eq!(chunk.counts, old.counts);
         assert_eq!(chunk.entities, old.entities);
         assert_eq!(chunk.active, old.active);
+        assert_eq!(chunk.resident, actual.world.has_chunk(cell.0, cell.1));
     }
     for slot in expected.entities.slots() {
         let pos = expected.entities.pos(slot);
@@ -1004,3 +1016,9 @@ fn maintenance_oracle_rejects_reversed_grazer_rng_order() {
         "maintenance oracle accepted reordered RNG consumers"
     );
 }
+
+#[path = "natural_spawn_friends_tests.rs"]
+mod friends;
+
+#[path = "natural_spawn_inactive_tests.rs"]
+mod inactive;

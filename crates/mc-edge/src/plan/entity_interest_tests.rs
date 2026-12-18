@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "entity_delivery_tests.rs"]
+mod delivery;
+
 fn type_id_of(name: &str) -> u32 {
     mc_data::entity_types::krasnokamen_required_entity_types()
         .id_of(&mc_data::Identifier::parse(name).unwrap())
@@ -70,7 +73,8 @@ fn late_player_profile_respawns_previously_tracked_stationary_player() {
     player.type_id = type_id_of("minecraft:player");
     let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
     viewer.loaded_chunks.insert((0, 0), 0);
-    let out = output(vec![], vec![player.clone()], ChangeSet::default());
+    list_player(&mut viewer, &player);
+    let mut out = output(vec![], vec![player.clone()], ChangeSet::default());
     assert!(
         plan_entities_for(&out, &mut viewer, 32)
             .iter()
@@ -78,6 +82,9 @@ fn late_player_profile_respawns_previously_tracked_stationary_player() {
     );
     // Seed the incremental interest index while the entity is already tracked.
     plan_entities_for(&out, &mut viewer, 32);
+    let previous_uuid = player.uuid;
+    player.uuid = uuid::Uuid::from_u128(10);
+    Arc::get_mut(&mut out.snapshot).unwrap().entities = vec![player.clone()].into();
     let roster = PlayerChange::Roster {
         players: Arc::from([mc_core::dimensions::RosterPlayer {
             connection: ConnectionId(10),
@@ -86,7 +93,7 @@ fn late_player_profile_respawns_previously_tracked_stationary_player() {
             name: "Existing".into(),
             game_mode: 0,
         }]),
-        removed: Arc::from([]),
+        removed: Arc::from([previous_uuid]),
     };
     let packets = crate::plan::plan_player_changes(&[roster], &mut viewer);
     assert!(!packets.iter().any(|p| p.id == RemoveEntities::ID));
@@ -866,6 +873,10 @@ impl Mover {
         let mut out = output(vec![], vec![], ChangeSet::default());
         let snapshot = Arc::get_mut(&mut out.snapshot).unwrap();
         snapshot.entities = store.views();
+        let subject = snapshot.entities.get(id).unwrap();
+        if subject.type_id == player_entity_type_id() {
+            list_player(&mut viewer, subject);
+        }
         snapshot.tick = (0..20)
             .find(|&tick| entity_movement_due(snapshot.entities.get(id).unwrap(), tick, None))
             .unwrap();

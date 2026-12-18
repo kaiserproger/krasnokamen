@@ -385,15 +385,7 @@ impl CompiledPlugin {
 /// the same plugins in about a second at ~0.4 GB peak server RSS; plugin guest
 /// code is host-call-bound glue, so its slower code is the accepted price.
 pub fn engine(limits: &PluginLimits) -> Result<Engine, HostError> {
-    let mut config = Config::new();
-    config
-        .wasm_component_model(true)
-        .consume_fuel(true)
-        .epoch_interruption(true)
-        .wasm_backtrace(false)
-        .parallel_compilation(false)
-        .strategy(wasmtime::Strategy::Winch)
-        .max_wasm_stack(usize::try_from(limits.wasm_stack_bytes).unwrap_or(usize::MAX));
+    let mut config = engine_config(limits);
     match wasmtime::Cache::from_file(None) {
         Ok(cache) => {
             config.cache(Some(cache));
@@ -403,6 +395,21 @@ pub fn engine(limits: &PluginLimits) -> Result<Engine, HostError> {
         }
     }
     Engine::new(&config).map_err(|error| HostError::Engine(error.to_string()))
+}
+
+// A deployment check uses the identical compiler and limits but must not create
+// Wasmtime's cache directory or write compiled modules to disk.
+fn engine_config(limits: &PluginLimits) -> Config {
+    let mut config = Config::new();
+    config
+        .wasm_component_model(true)
+        .consume_fuel(true)
+        .epoch_interruption(true)
+        .wasm_backtrace(false)
+        .parallel_compilation(false)
+        .strategy(wasmtime::Strategy::Winch)
+        .max_wasm_stack(usize::try_from(limits.wasm_stack_bytes).unwrap_or(usize::MAX));
+    config
 }
 
 /// A `Store` prepared for one plugin instance, with every limit already applied.

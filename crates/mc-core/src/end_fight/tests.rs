@@ -6,18 +6,39 @@ use crate::tick::run_tick;
 use mc_domain::ConnectionId;
 use std::sync::Arc;
 
+#[path = "pillar_tests.rs"]
+mod pillar_tests;
+
 fn state() -> TickState {
+    arena(42, None)
+}
+
+fn arena(seed: i64, root: Option<&std::path::Path>) -> TickState {
     let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
     let generator =
-        Arc::new(mc_worldgen::EndGenerator::try_new(42, Arc::clone(&registry.blocks)).unwrap());
-    let world = crate::world::ChunkWorld::new(
-        42,
-        generator,
-        &registry,
-        mc_world::BlockStateId(registry.states.air),
-        [0, 70, 0],
-        Dimension::End.geometry(),
-    );
+        Arc::new(mc_worldgen::EndGenerator::try_new(seed, Arc::clone(&registry.blocks)).unwrap());
+    let air = mc_world::BlockStateId(registry.states.air);
+    let world = if let Some(dir) = root {
+        crate::world::ChunkWorld::new_native(
+            seed,
+            crate::world::world_tests::native_store(dir, &registry),
+            crate::native_checkpoint::dimension_id(Dimension::End),
+            generator,
+            &registry,
+            air,
+            [0, 70, 0],
+            Dimension::End.geometry(),
+        )
+    } else {
+        crate::world::ChunkWorld::in_dimension(
+            seed,
+            Dimension::End,
+            generator,
+            &registry,
+            air,
+            [0, 70, 0],
+        )
+    };
     let mut state = TickState::new(registry, world, 0, 4096);
     state.dimension = Dimension::End;
     state.gamerules.insert("spawn_mobs".into(), "false".into());
@@ -27,16 +48,16 @@ fn state() -> TickState {
     state.world.ensure_blocking(&want);
     state
 }
+fn fighter() -> PlayerInput {
+    PlayerInput::Join {
+        connection: ConnectionId(1),
+        uuid: Uuid::from_u128(12345),
+        name: "fighter".into(),
+        permission_level: 0,
+    }
+}
 fn join(state: &mut TickState) {
-    run_tick(
-        state,
-        &[PlayerInput::Join {
-            connection: ConnectionId(1),
-            uuid: Uuid::from_u128(12345),
-            name: "fighter".into(),
-            permission_level: 0,
-        }],
-    );
+    run_tick(state, &[fighter()]);
 }
 fn running() -> TickState {
     let mut s = state();
@@ -132,6 +153,71 @@ fn first_entry_spawns_once_and_builds_ten_crystals_two_cages() {
     }
     assert_eq!(guarded, 2);
 }
+#[test]
+fn respawn_waits_for_missing_corner_then_rebuilds_once() {
+    // The east spike's 21x21 rebuild reaches this chunk, but neither of
+    // the two opposite corners previously sampled lies inside it.
+    let directory = tempfile::tempdir().unwrap();
+    let mut s = arena(42, Some(directory.path()));
+    s.world.flush_dirty(&Default::default()).unwrap();
+    let missing = mc_world::ChunkPos { x: 3, z: -1 };
+    let mut want: rustc_hash::FxHashMap<_, _> =
+        s.world.chunks().map(|chunk| (chunk.pos, 0)).collect();
+    want.remove(&missing);
+    assert_eq!(s.world.evict_outside(&want), [missing]);
+    assert!(!s.world.has_chunk(missing.x, missing.z));
+
+    // A restored fight can resume on the very tick of a rebuild, before
+    // the arena ticket has finished admitting all its chunks.
+    let position = pillars::position(&s, 0);
+    let crystal = type_id(&s, "minecraft:end_crystal");
+    let old = s.spawn_mob(crystal, position, 1.0);
+    for [x, z] in [[0, -3], [3, 0], [0, 3], [-3, 0]] {
+        s.spawn_mob(crystal, [f64::from(x) + 0.5, 65.0, f64::from(z) + 0.5], 1.0);
+    }
+    s.end_fight.dragon_killed = true;
+    restore(&mut s).unwrap();
+    try_respawn(&mut s, &mut ChangeSet::default());
+    let ritual = s.end_fight.respawn.as_mut().unwrap();
+    ritual.stage = 2;
+    ritual.time = 39;
+    let before = s.end_fight.clone();
+    let step = |s: &mut TickState| {
+        let mut changes = ChangeSet::default();
+        respawn_effects(s, &mut changes);
+        respawn_tick(s, &mut changes);
+        changes
+    };
+    let pending = step(&mut s);
+    assert_eq!(
+        (
+            pending.blocks.len(),
+            pending.entities_removed.len(),
+            pending.entities_spawned.len(),
+            s.end_fight.respawn.as_ref().unwrap().time,
+        ),
+        (0, 0, 0, 39),
+        "partial rebuild during admission"
+    );
+    assert_eq!(s.end_fight, before);
+    assert!(!s.world.has_chunk(missing.x, missing.z));
+
+    want.insert(missing, 0);
+    assert_eq!(s.world.ensure(&want), [missing]);
+    assert!(s.world.has_chunk(missing.x, missing.z));
+    let admitted = step(&mut s);
+    assert_eq!(admitted.entities_removed, [old]);
+    let [new] = admitted.entities_spawned[..] else {
+        panic!("expected one replacement crystal");
+    };
+    assert_eq!(s.entities.pos(s.entities.slot_of(new).unwrap()), position);
+    assert_eq!(s.end_fight.respawn.as_ref().unwrap().time, 40);
+    let next = step(&mut s);
+    assert!(next.blocks.is_empty());
+    assert!(next.entities_spawned.is_empty() && next.entities_removed.is_empty());
+    assert_eq!(s.end_fight.respawn.as_ref().unwrap().time, 41);
+}
+
 #[test]
 fn multipart_damage_routes_head_and_reduces_body_and_reserves_ids() {
     let mut s = running();
@@ -526,16 +612,36 @@ fn interrupted_wal_death_award_reopens_native_checkpoint_without_duplicate_xp() 
     s.end_fight.death_ticks = 149;
     let directory = tempfile::tempdir().unwrap();
     native_fixture(&s, directory.path());
-    let core = crate::Core::open(config(directory.path())).unwrap();
+    drop(s);
+    let cfg = config(directory.path());
+    let core = crate::Core::open(cfg.clone()).unwrap();
+    // Empty server ticks advance the End's atmosphere but not its fight.
+    // Let the checkpoint diverge from the original arena deterministically.
+    let mut live = core.subscribe();
+    for _ in 0..3 {
+        live.blocking_recv().unwrap();
+    }
     assert!(core.checkpoint());
     core.shutdown();
-    let base = crate::native_checkpoint::tests::read_manifest(&config(directory.path()))
-        .unwrap()
-        .tick;
-    s.tick = base;
+    drop(core);
+    // Recover through the same identity fence as Core::open. A dimension
+    // alone has not reserved the boss's eight multipart IDs for the next join.
+    let mut s = {
+        let registry = Arc::new(crate::native_checkpoint::recovery_registry(&cfg).unwrap());
+        let store = crate::native_checkpoint::tests::fixture_store(&cfg).unwrap();
+        let (mut root, _, _) =
+            crate::core::recover_tick_state(&cfg, &registry, &store, false, None, None).unwrap();
+        *root.other_dimensions.remove(&Dimension::End).unwrap()
+    };
+    assert_eq!(s.end_fight.death_ticks, 149);
+    let child_end = s.entities.body(dragon_slot(&s).unwrap()).id.0 + 8;
+    assert!(s.entities.wire_id_high_water() >= child_end);
+    let start = s.world.hydro.atmosphere.step;
+    assert!(start >= 3, "empty ticks must precede the interrupted tail");
     let mut writer = JournalWriter::open_test(directory.path(), 1).unwrap();
-    for _ in 0..6 {
-        let (out, _, _) = run_tick(&mut s, &[]);
+    let join = [fighter()];
+    for i in 0..6 {
+        let (out, _, _) = run_tick(&mut s, if i == 0 { &join } else { &[] });
         let entries = crate::core::journal_entries_for_tick(&mut s, &out).unwrap();
         writer
             .append(
@@ -551,7 +657,9 @@ fn interrupted_wal_death_award_reopens_native_checkpoint_without_duplicate_xp() 
     writer.flush().unwrap();
     drop(writer);
     assert_eq!(s.end_fight.death_ticks, 155);
+    assert_eq!(s.world.hydro.atmosphere.step, start + 6);
     assert_eq!(xp(&s), 960);
+    drop(s);
     // A process interruption leaves an unpublished temporary batch, never a
     // valid post-image. Recovery must retain the six complete atomic batches.
     std::fs::write(

@@ -53,11 +53,7 @@ pub use blueprint::{
     MAX_STREET_CONNECTIONS_PER_BLUEPRINT, PaletteEntry, PlacedBlock, PlacedBlockEntity,
     QuarterTurn, StreetConnection, rotate_block_state,
 };
-pub use end::{
-    END_HEIGHT, END_ISLAND_AMPLITUDE, END_ISLAND_BASE_Y, END_ISLAND_FALLOFF, END_ISLAND_RADIUS,
-    END_MIN_Y, END_NOISE_SCALE, END_PILLAR_COUNT, END_PILLAR_HALF_WIDTH, END_PILLAR_HEIGHT_SPAN,
-    END_PILLAR_MIN_HEIGHT, END_PILLAR_RADIUS, EndGenerator, EndGeneratorError, end_geometry,
-};
+pub use end::{END_HEIGHT, END_MIN_Y, EndGenerator, EndGeneratorError, end_geometry};
 pub use mosaic::{
     MosaicConfig, MosaicError, MosaicImages, render_earth_mosaic, render_mosaic, write_mosaic,
 };
@@ -143,7 +139,28 @@ pub use terrain::{HeightContextStats, height_context_stats, reset_height_context
 /// columns copied chests or lava. Revision-33 chunks continue the natural ground
 /// the gap lands on and fall back to stone when it is a structure block, a fluid
 /// or a village farm cell.
-pub const WORLDGEN_REVISION: u32 = 33;
+///
+/// 34: vary tree geometry and populate eligible new terrain with melon
+/// patches, bamboo stands and inhabited bee nests.
+///
+/// 35: keep the supported part of a tree crown at a village entrance without
+/// covering the approach with leaves or bee nests.
+///
+/// 36: generate mycelium and mushrooms on mushroom fields and use the
+/// nectar-free occupancy time in new wild nests.
+///
+/// 37: place Nether overhangs in air before ground cover, preserving the
+/// terrain under roots when a neighboring fungus reaches the hillside.
+///
+/// 38: reshape Nether terrain, lava basins, ores and canopies. Reserve the
+/// selected structures before decoration and record the new citadel layout
+/// independently of saved crosses.
+///
+/// 39: suspend the End arena and outer islands over the void, grade the
+/// arrival headland and match generated spikes to the fight. Reshape Nether
+/// galleries, banks and glowstone; grade fortress approaches, close stair
+/// roofs and support bastion landings.
+pub const WORLDGEN_REVISION: u32 = 39;
 
 /// Crate version, exposed so other crates and the binary can report it.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

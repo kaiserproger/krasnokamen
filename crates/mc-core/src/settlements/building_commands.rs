@@ -1,6 +1,6 @@
 //! Shared `/settlement building` selection, authorization and certification.
 //!
-//! Chat commands resolve the target settlement and owner/operator admission
+//! Chat commands resolve the target settlement and live management rights
 //! here before calling the same native certification API used by dialog UI.
 //! Replies are formatted for chat; world checks and mutation belong to
 //! `settlements::buildings`.
@@ -109,7 +109,7 @@ fn admit(
         ));
     }
     if !record.can_manage(actor, operator) {
-        return Err("Only the owner or an operator certifies buildings.".to_owned());
+        return Err("Only the owner, a manager or an operator can certify buildings.".to_owned());
     }
     Ok((id, kind))
 }
@@ -158,7 +158,7 @@ pub(crate) fn upgrade(
         return Err(ADMISSION_UNAVAILABLE.to_owned());
     };
     if !record.can_manage(actor, operator) {
-        return Err("Only the owner or an operator upgrades buildings.".to_owned());
+        return Err("Only the owner, a manager or an operator can upgrade buildings.".to_owned());
     }
     match upgrade_building(state, sought) {
         Ok(()) => {

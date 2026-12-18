@@ -7,17 +7,7 @@ fn main() {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("code-health") => {
-            let mut root = None;
-            while let Some(arg) = args.next() {
-                match (arg.as_str(), args.next()) {
-                    ("--root", Some(dir)) if root.is_none() => root = Some(dir.into()),
-                    _ => {
-                        eprintln!("code-health: unknown option {arg:?} (usage: --root <dir>)");
-                        std::process::exit(2);
-                    }
-                }
-            }
-            if let Err(code) = code_health::run_code_health(root) {
+            if let Err(code) = code_health::run_code_health(args) {
                 std::process::exit(code);
             }
         }
@@ -37,7 +27,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: cargo run -p xtask -- code-health [--root <dir>] | architecture [--check]"
+                "usage: cargo xtask code-health [--root <dir>] [--report <file>] [--format json] [--diff [revision]] [--explain <rule>] [--quick|--architecture|--complexity|--performance|--semantic [crate]] | architecture [--check]"
             );
             std::process::exit(2);
         }

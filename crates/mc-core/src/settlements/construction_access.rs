@@ -239,11 +239,14 @@ pub(crate) fn bound_builder(settlements: &Registry, builder: uuid::Uuid) -> bool
 /// autonomous work, otherwise the first project with no bound builder. A paid
 /// order otherwise waited behind every autonomous site opened before it
 /// (Spain seed 100: the church never got one of the three builders).
-pub(crate) fn unbound_project(settlements: &Registry, id: SettlementId) -> Option<String> {
-    projects_of(settlements, id)
-        .filter(|project| project.builder.is_none())
+/// A committed manifest waits for a certificate, not a worker. If a paid
+/// repair reopens the ledger, it competes for a builder again immediately.
+pub(crate) fn unbound_project(state: &TickState, id: SettlementId) -> Option<&Project> {
+    projects_of(&state.settlements, id)
+        .filter(|project| {
+            project.builder.is_none() && !executor::committed(state, id, &project.structure)
+        })
         .min_by_key(|project| !project.ordered)
-        .map(|project| project.structure.clone())
 }
 
 /// Heap held by the construction fields, for `SettlementRecord::heap_estimate`.

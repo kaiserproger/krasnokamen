@@ -104,7 +104,7 @@ fn builder_finishes_the_last_roof_cells_beside_a_lower_perimeter() {
     state.entities.row_mut(builder).villager = Some(v);
     let body = state.entities.body(builder);
     assert!(
-        crate::settlements::allocator::standing(
+        crate::tick::navigation::standing(
             &state.world,
             &state.registry,
             goal.pos,

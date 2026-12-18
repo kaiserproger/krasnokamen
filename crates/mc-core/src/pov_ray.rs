@@ -1,4 +1,4 @@
-//! Item POV clipping: vanilla ClipContext.Block.OUTLINE, not collision/full voxels.
+//! Shared voxel traversal: item POV clips outlines, mob sight clips collision shapes.
 
 use mc_data::collision_shapes::CollisionShape;
 use mc_physics::mth;
@@ -6,7 +6,12 @@ use mc_physics::mth;
 use crate::boundary::BlockPos;
 use crate::tick::TickState;
 
-const REACH: f64 = 4.5;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FluidClip {
+    None,
+    Pickup,
+    Any,
+}
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct OutlineState {
@@ -37,20 +42,21 @@ impl OutlineState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Hit {
     pub pos: BlockPos,
     pub face: [i32; 3],
+    pub location: [f64; 3],
 }
 
-/// Both bucket and bottle UseItem resolve the same authoritative item POV ray.
-/// Filled buckets pass `false`; empty buckets and bottles use SOURCE_ONLY fluids.
+/// Item POV uses the first outline or eligible fluid surface along the look ray.
 pub(crate) fn clip(
     state: &TickState,
     eye: [f64; 3],
     yaw: f32,
     pitch: f32,
-    source_fluids: bool,
+    fluids: FluidClip,
+    reach: f64,
 ) -> Option<Hit> {
     let (pitch, yaw) = (pitch.to_radians(), (-yaw).to_radians());
     let dir = [
@@ -58,6 +64,75 @@ pub(crate) fn clip(
         f64::from(-mth::sin(f64::from(pitch))),
         f64::from(mth::cos(f64::from(yaw)) * mth::cos(f64::from(pitch))),
     ];
+    for cell in cells(eye, dir, reach) {
+        let pos = BlockPos {
+            x: cell[0],
+            y: cell[1],
+            z: cell[2],
+        };
+        if fluids == FluidClip::Pickup && !crate::fluids::vessel_active(state, pos) {
+            return None;
+        }
+        let block = state.world.block_at(pos.x, pos.y, pos.z)?;
+        let outline = *state.registry.outlines.get(block as usize)?;
+        let translation = outline.offset(pos);
+        let local_eye =
+            std::array::from_fn(|axis| eye[axis] - f64::from(cell[axis]) - translation[axis]);
+        let mut nearest = None;
+        if let Some(shape) = outline.shape {
+            for bounds in shape.iter().map(|bounds| bounds.as_blocks()) {
+                retain_nearest(&mut nearest, clip_box(local_eye, dir, bounds, reach));
+            }
+        }
+        if fluids != FluidClip::None
+            && let Some((fluid, level)) = crate::fluids::contained(state, block)
+        {
+            let above_same = state
+                .world
+                .block_at(pos.x, pos.y + 1, pos.z)
+                .and_then(|above| crate::fluids::contained(state, above))
+                .is_some_and(|(above, _)| above == fluid);
+            let height = f64::from(crate::fluids::surface_height(level, above_same) as f32);
+            let local_eye = std::array::from_fn(|axis| eye[axis] - f64::from(cell[axis]));
+            retain_nearest(
+                &mut nearest,
+                clip_box(local_eye, dir, [0.0, 0.0, 0.0, 1.0, height, 1.0], reach),
+            );
+        }
+        if let Some((distance, face)) = nearest {
+            return Some(Hit {
+                pos,
+                face,
+                location: std::array::from_fn(|axis| eye[axis] + distance * dir[axis]),
+            });
+        }
+    }
+    None
+}
+
+pub(crate) fn unobstructed(
+    world: &crate::world::ChunkWorld,
+    registry: &crate::registry::CoreRegistry,
+    eye: [f64; 3],
+    target: [f64; 3],
+) -> bool {
+    let dir = std::array::from_fn(|axis| target[axis] - eye[axis]);
+    cells(eye, dir, 1.0).all(|cell| {
+        let Some(block) = world.block_at(cell[0], cell[1], cell[2]) else {
+            return false;
+        };
+        let shapes = &registry.collision_boxes[block as usize];
+        if shapes.is_empty() {
+            return true;
+        }
+        let local = std::array::from_fn(|axis| eye[axis] - f64::from(cell[axis]));
+        shapes
+            .iter()
+            .all(|shape| clip_box(local, dir, shape.as_blocks(), 1.0).is_none())
+    })
+}
+
+fn cells(eye: [f64; 3], dir: [f64; 3], reach: f64) -> impl Iterator<Item = [i32; 3]> {
     let mut cell = eye.map(|value| value.floor() as i32);
     let mut steps = [0; 3];
     let mut next = [f64::INFINITY; 3];
@@ -73,43 +148,7 @@ pub(crate) fn clip(
             delta[axis] = 1.0 / -dir[axis];
         }
     }
-    loop {
-        let pos = BlockPos {
-            x: cell[0],
-            y: cell[1],
-            z: cell[2],
-        };
-        let block = state.world.block_at(pos.x, pos.y, pos.z)?;
-        let outline = *state.registry.outlines.get(block as usize)?;
-        let translation = outline.offset(pos);
-        let local_eye =
-            std::array::from_fn(|axis| eye[axis] - f64::from(cell[axis]) - translation[axis]);
-        let mut nearest = None;
-        if let Some(shape) = outline.shape {
-            for bounds in shape.iter().map(|bounds| bounds.as_blocks()) {
-                retain_nearest(&mut nearest, clip_box(local_eye, dir, bounds));
-            }
-        }
-        if source_fluids && let Some((fluid, 0)) = crate::fluids::contained(state, block) {
-            let above_same = state
-                .world
-                .block_at(pos.x, pos.y + 1, pos.z)
-                .and_then(|above| crate::fluids::contained(state, above))
-                .is_some_and(|(above, _)| above == fluid);
-            let height = if above_same {
-                1.0
-            } else {
-                f64::from(8.0_f32 / 9.0)
-            };
-            let local_eye = std::array::from_fn(|axis| eye[axis] - f64::from(cell[axis]));
-            retain_nearest(
-                &mut nearest,
-                clip_box(local_eye, dir, [0.0, 0.0, 0.0, 1.0, height, 1.0]),
-            );
-        }
-        if let Some((_, face)) = nearest {
-            return Some(Hit { pos, face });
-        }
+    std::iter::once(cell).chain(std::iter::from_fn(move || {
         let axis = if next[0] < next[1] {
             if next[0] < next[2] { 0 } else { 2 }
         } else if next[1] < next[2] {
@@ -117,12 +156,13 @@ pub(crate) fn clip(
         } else {
             2
         };
-        if next[axis] > REACH {
+        if next[axis] > reach {
             return None;
         }
         cell[axis] += steps[axis];
         next[axis] += delta[axis];
-    }
+        Some(cell)
+    }))
 }
 
 fn retain_nearest(nearest: &mut Option<(f64, [i32; 3])>, candidate: Option<(f64, [i32; 3])>) {
@@ -133,9 +173,9 @@ fn retain_nearest(nearest: &mut Option<(f64, [i32; 3])>, candidate: Option<(f64,
     }
 }
 
-fn clip_box(eye: [f64; 3], dir: [f64; 3], bounds: [f64; 6]) -> Option<(f64, [i32; 3])> {
+fn clip_box(eye: [f64; 3], dir: [f64; 3], bounds: [f64; 6], reach: f64) -> Option<(f64, [i32; 3])> {
     // VoxelShape.clip first probes 0.001 of the complete ray for an inside hit.
-    let probe = std::array::from_fn::<_, 3, _>(|axis| eye[axis] + dir[axis] * REACH * 0.001);
+    let probe = std::array::from_fn::<_, 3, _>(|axis| eye[axis] + dir[axis] * reach * 0.001);
     if (0..3).all(|axis| probe[axis] >= bounds[axis] && probe[axis] < bounds[axis + 3]) {
         let mut axis = 1;
         for other in [2, 0] {
@@ -145,10 +185,10 @@ fn clip_box(eye: [f64; 3], dir: [f64; 3], bounds: [f64; 6]) -> Option<(f64, [i32
         }
         let mut face = [0; 3];
         face[axis] = if dir[axis] > 0.0 { -1 } else { 1 };
-        return Some((REACH * 0.001, face));
+        return Some((reach * 0.001, face));
     }
     let mut enter: f64 = 0.0;
-    let mut exit = REACH;
+    let mut exit = reach;
     let mut face = [0; 3];
     for axis in 0..3 {
         if dir[axis].abs() < 1.0e-7 {
@@ -180,7 +220,7 @@ fn clip_box(eye: [f64; 3], dir: [f64; 3], bounds: [f64; 6]) -> Option<(f64, [i32
             return None;
         }
     }
-    (enter > 0.0 && enter < REACH && exit > 0.0).then_some((enter, face))
+    (enter > 0.0 && enter < reach && exit > 0.0).then_some((enter, face))
 }
 
 /// Actual selection-offset users reported by the 26.1.2 outline extractor.

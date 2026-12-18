@@ -445,12 +445,143 @@ fn effect_command_rejects_poison_and_regeneration_for_undead() {
 }
 
 #[test]
+fn saturated_recovery_notifies_only_health_food_and_empty_saturation_edges() {
+    let (mut state, actor) = crate::crafter::tests::fixture(None);
+    let connection = ConnectionId(1);
+    let slot = state.entities.slot_of(actor).unwrap();
+    state.entities.row_mut(slot).protected_until = 0;
+    state.difficulty = mc_survival::Difficulty::Easy;
+    let player = state.players.get_mut(&actor).unwrap();
+    player.game_mode = GameMode::Survival;
+    player.awaiting_teleport = None;
+    player.vitals = mc_survival::Vitals::default();
+    let damage = [PlayerInput::Command {
+        connection,
+        command: "damage @s 1 minecraft:generic".into(),
+        permission_level: 2,
+    }];
+    let mut health = Vec::new();
+    for tick in 0..=25 {
+        if tick == 22 {
+            // Both recovery debits have already landed. Spend the last
+            // three points, then a food point, one debit per tick.
+            let vitals = &mut state.players.get_mut(&actor).unwrap().vitals;
+            assert_eq!((vitals.saturation, vitals.exhaustion), (3.0, 1.0));
+            vitals.add_exhaustion(16.0);
+        }
+        let (_, messages, _) =
+            crate::tick::run_tick(&mut state, if tick == 0 { &damage } else { &[] });
+        for (id, changes) in messages {
+            for change in changes {
+                if let PlayerChange::Health {
+                    health: hp,
+                    food,
+                    saturation,
+                } = change
+                {
+                    assert_eq!(id, connection);
+                    health.push((tick, hp, food, saturation));
+                }
+            }
+        }
+        if tick == 10 {
+            assert_eq!(state.players[&actor].vitals.saturation, 4.0);
+        }
+    }
+    assert_eq!(
+        health,
+        [
+            (0, 19.0, 20, 5.0),
+            (9, 19.833334, 20, 5.0),
+            (19, 20.0, 20, 4.0),
+            (24, 20.0, 20, 0.0),
+            (25, 20.0, 19, 0.0),
+        ]
+    );
+}
+
+#[test]
+fn natural_regeneration_syncs_player_appearance_health() {
+    use crate::tick::run_tick;
+    for damage in [1, 5] {
+        let (mut state, actor) = crate::crafter::tests::fixture(None);
+        let connection = ConnectionId(1);
+        let slot = state.entities.slot_of(actor).unwrap();
+        state.entities.row_mut(slot).protected_until = 0;
+        state.difficulty = mc_survival::Difficulty::Easy;
+        let player = state.players.get_mut(&actor).unwrap();
+        player.game_mode = GameMode::Survival;
+        player.awaiting_teleport = None;
+        player.vitals.food = 20;
+        player.vitals.saturation = 12.0;
+        let rule = "natural_health_regeneration";
+        state.gamerules.insert(rule.into(), "false".into());
+        run_tick(
+            &mut state,
+            &[PlayerInput::Command {
+                connection,
+                command: format!("damage @s {damage} minecraft:generic"),
+                permission_level: 2,
+            }],
+        );
+        for _ in 0..10 {
+            run_tick(&mut state, &[]);
+        }
+        let hurt = 20.0 - damage as f32;
+        assert_eq!(state.players[&actor].vitals.health, hurt);
+        assert_eq!(state.entities.row(slot).appearance.health, hurt);
+        state.gamerules.insert(rule.into(), "true".into());
+        for tick in 1..=damage * 10 {
+            let (out, messages, _) = run_tick(&mut state, &[]);
+            let expected = hurt + (tick / 10) as f32;
+            assert_eq!(state.players[&actor].vitals.health, expected);
+            assert_eq!(
+                out.snapshot.entities.get(actor).unwrap().appearance.health,
+                expected
+            );
+            if tick % 10 == 0 {
+                assert!(out.changes.entities_appearance_changed.contains(&actor));
+                assert!(messages.iter().any(|(id, changes)| *id == connection
+                    && changes.iter().any(|change| matches!(
+                        change, PlayerChange::Health { health, food: 20, .. } if *health == expected
+                    ))));
+            }
+        }
+        let (out, _, _) = run_tick(
+            &mut state,
+            &[PlayerInput::Sneak {
+                connection,
+                sneaking: true,
+            }],
+        );
+        let image = &out.snapshot.entities.get(actor).unwrap().appearance;
+        assert_eq!(image.pose, 5);
+        assert_eq!(
+            image.health, 20.0,
+            "crouching must not restore the last hit"
+        );
+        assert_eq!(state.entities.row(slot).health, 20.0);
+        assert!(state.players[&actor].vitals.saturation < 12.0);
+    }
+}
+
+#[test]
 fn haste_fatigue_melee_and_safe_fall_modifiers() {
     let mut effects = ActiveEffects::default();
     effects.add(ActiveEffect::new(EffectId::Haste, 100, 1));
     assert!((effects.dig_multiplier() - 1.4).abs() < 0.001);
     effects.add(ActiveEffect::new(EffectId::MiningFatigue, 100, 0));
     assert!((effects.dig_multiplier() - 0.42).abs() < 0.001);
+    // Vanilla 26.3 Player.getDestroySpeed: Math.pow(0.3, amplifier + 1).
+    for (amplifier, expected) in [(1, 0.09), (2, 0.027), (3, 0.0081), (4, 0.00243)] {
+        let mut fatigue = ActiveEffects::default();
+        fatigue.add(ActiveEffect::new(EffectId::MiningFatigue, 100, amplifier));
+        assert!(
+            (fatigue.dig_multiplier() - expected).abs() < 1e-6,
+            "Mining Fatigue amp {amplifier}: {} != {expected}",
+            fatigue.dig_multiplier()
+        );
+    }
     effects.add(ActiveEffect::new(EffectId::Strength, 100, 1));
     effects.add(ActiveEffect::new(EffectId::Weakness, 100, 0));
     assert_eq!(effects.melee_bonus(), 2.0);

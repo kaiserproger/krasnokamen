@@ -13,12 +13,10 @@
 //!   from every cell whose block state has non-zero `emission`. Each
 //!   BFS step decrements by `max(1, opacity[neighbour])`, with the
 //!   value capped at the source's emission and clipped at 0.
-//! - **Sky-light** — vertical heightmap shortcut: for each `(x, z)`
-//!   column walk Y top-down, marking cells as 15 while
-//!   `propagates_sky` is true. The cell *below* the first opaque
-//!   one is queued at value 15 to seed lateral / downward
-//!   propagation. BFS proceeds with the same `max(1, opacity)` cost
-//!   rule.
+//! - **Sky-light** — each column starts at 15. Scan down from the
+//!   highest potentially obstructing section, clearing everything
+//!   from the first blocked cell down. Queue the exposed edges of
+//!   direct sky for BFS with the same `max(1, opacity)` cost rule.
 //!
 //! Both passes use a single shared cost rule, which is *not* a
 //! line-by-line port of vanilla — Mojang's algorithm has
@@ -192,6 +190,7 @@ impl ChunkLight {
         Self::from_section_lights_into(
             section_lights,
             Self::zeroed_for_sections(section_lights.len()),
+            true,
         )
     }
 
@@ -204,13 +203,20 @@ impl ChunkLight {
         Self::from_section_lights_into(
             &chunk.section_lights,
             Self::zeroed_for_geometry(chunk.geometry()),
+            chunk.has_skylight,
         )
     }
 
-    fn from_section_lights_into(section_lights: &[SectionLight], mut out: Self) -> Option<Self> {
+    fn from_section_lights_into(
+        section_lights: &[SectionLight],
+        mut out: Self,
+        has_skylight: bool,
+    ) -> Option<Self> {
         let mut any = false;
         for (section_idx, section) in section_lights.iter().enumerate() {
-            if let Some(sky) = &section.sky {
+            // Complete arrays from older worlds can contain sky beneath a
+            // Nether ceiling. Preserve their block channel, never their sky.
+            if has_skylight && let Some(sky) = &section.sky {
                 out.sky.set_section(section_idx, sky);
                 any = true;
             }
@@ -269,17 +275,14 @@ fn section_cell_idx(x: usize, section_y: usize, z: usize) -> usize {
     section_y * (SECTION_DIM * SECTION_DIM) + z * SECTION_DIM + x
 }
 
-/// Reusable working buffers for the lighting engine. Allocating
-/// ~4 MB on every chunk emit measurably slows the spawn burst in
-/// debug mode (the M3.g/M4.f harness exceeds 60 s without this).
-/// Build one per connection (or one per `emit_chunks_around` call)
-/// and pass it into [`compute_chunk_light`].
+/// Reusable working buffers for [`compute_chunk_light_in`]. Keep one
+/// per producer to reuse all three grids, palette and propagation queues.
 pub struct LightWorkspace {
     geometry: ChunkGeometry,
     sky: Vec<u8>,
     block: Vec<u8>,
     opacity: Vec<u8>,
-    propagates_sky: Vec<bool>,
+    palette: Vec<LightMaterial>,
     queue: VecDeque<u32>,
     emitters: Vec<u32>,
     kernel_backend: LightKernelBackend,
@@ -298,7 +301,7 @@ impl LightWorkspace {
             sky: vec![0; N_VOL],
             block: vec![0; N_VOL],
             opacity: vec![0; N_VOL],
-            propagates_sky: vec![true; N_VOL],
+            palette: Vec::new(),
             queue: VecDeque::new(),
             emitters: Vec::new(),
             kernel_backend,
@@ -311,7 +314,7 @@ impl LightWorkspace {
         self.sky.capacity()
             + self.block.capacity()
             + self.opacity.capacity()
-            + self.propagates_sky.capacity() * size_of::<bool>()
+            + self.palette.capacity() * size_of::<LightMaterial>()
             + self.queue.capacity() * size_of::<u32>()
             + self.emitters.capacity() * size_of::<u32>()
     }
@@ -323,14 +326,14 @@ impl LightWorkspace {
             self.sky.resize(volume, 0);
             self.block.resize(volume, 0);
             self.opacity.resize(volume, 0);
-            self.propagates_sky.resize(volume, true);
         }
-        self.sky.fill(0);
-        self.block.fill(0);
+        // Only a solve with emitters can have written any block light.
+        if !self.emitters.is_empty() {
+            self.block.fill(0);
+            self.emitters.clear();
+        }
         self.opacity.fill(0);
-        self.propagates_sky.fill(true);
         self.queue.clear();
-        self.emitters.clear();
     }
 }
 
@@ -412,9 +415,8 @@ const NEIGHBOURS: [(i32, i32, i32); 6] = [
 /// `chunks` is the post-edit 3×3 chunk neighbourhood with the edit
 /// chunk at `[1][1]`; off-centre slots may be `None` (treated as
 /// air). Light arrays are only modified for chunks whose slot is
-/// present in the cache *and* whose chunk is present in `chunks` —
-/// missing entries are skipped, accepting the same boundary
-/// truncation as the full-recompute path.
+/// present in the cache *and* whose chunk is present in `chunks`.
+/// Absent chunks supply open sky without receiving any writes.
 ///
 /// Returns an empty list when the change has no possible light
 /// effect (same opacity, emission, and sky propagation in both
@@ -472,16 +474,16 @@ pub fn apply_block_change_to_light(
         &mut changed,
         chunks,
         table,
-        centre_pos,
-        world_x,
-        world_y,
-        world_z,
-        new_op,
+        edit_coord,
+        prev_state,
         new_emit,
+        shape_changed,
         geometry,
     );
 
-    if prev_op != new_op || prev_sky_pass != new_sky_pass || shape_changed {
+    if chunks[1][1].unwrap().has_skylight
+        && (prev_op != new_op || prev_sky_pass != new_sky_pass || shape_changed)
+    {
         let reseed_column = shape_changed
             || highest_opaque_changed(
                 chunks,
@@ -500,9 +502,8 @@ pub fn apply_block_change_to_light(
             world_x,
             world_y,
             world_z,
-            prev_sky_pass,
             new_sky_pass,
-            new_op,
+            shape_changed,
             reseed_column,
             geometry,
         );
@@ -755,27 +756,22 @@ fn highest_opaque_changed(
     }
 }
 
+#[path = "light_virtual.rs"]
+mod virtual_air;
+
 /// Removal+addition BFS for block-light around a single edit cell.
-/// `world_x/y/z` is the edit cell in world coords; `new_op` and
-/// `new_emit` are post-edit opacity and emission for that cell.
 #[allow(clippy::too_many_arguments)]
 fn incremental_block_light(
     window: &mut [[Option<ChunkLight>; 3]; 3],
     changed: &mut [[bool; 3]; 3],
     chunks: &[[Option<&Chunk>; 3]; 3],
     table: &BlockLightTable,
-    centre_pos: ChunkPos,
-    world_x: i32,
-    world_y: i32,
-    world_z: i32,
-    new_op: u8,
+    edit_coord: WCoord,
+    prev_state: BlockStateId,
     new_emit: u8,
+    shape_changed: bool,
     geometry: ChunkGeometry,
 ) {
-    let edit_coord = match world_to_window(centre_pos, geometry, world_x, world_y, world_z) {
-        Some(c) => c,
-        None => return,
-    };
     if !window_slot_is_some(window, edit_coord) {
         return;
     }
@@ -784,8 +780,21 @@ fn incremental_block_light(
     let mut relight: VecDeque<u64> = VecDeque::new();
 
     let old_self = block_light_at(window, edit_coord);
+    let mut air = virtual_air::Bridge::default();
+    let invalidate = old_self > new_emit || (shape_changed && old_self > 1);
+    if invalidate || new_emit < 14 {
+        air.restore(
+            window,
+            chunks,
+            table,
+            geometry,
+            edit_coord,
+            prev_state,
+            if invalidate { usize::from(old_self) } else { 1 },
+        );
+    }
     set_block_light(window, changed, edit_coord, new_emit);
-    if old_self > new_emit {
+    if invalidate {
         removal.push_back(pack_light_queue_entry(edit_coord, old_self));
     }
     if new_emit > 0 {
@@ -813,10 +822,7 @@ fn incremental_block_light(
             if n_val == 0 {
                 continue;
             }
-            // Special-case the edit cell on the *receiving* side: its
-            // opacity is already accounted for via `new_op`, but we
-            // already overwrote its light to `new_emit`, so skip it
-            // (treating it as an independent source).
+            // The edited cell is already at its new intrinsic emission.
             if ncoord == edit_coord {
                 relight.push_back(pack_light_queue_entry(ncoord, n_val));
                 continue;
@@ -824,15 +830,24 @@ fn incremental_block_light(
             let n_op = opacity_at_coord(chunks, table, ncoord, geometry);
             let cost = n_op.max(1);
             if n_val == prev_val.saturating_sub(cost) {
-                set_block_light(window, changed, ncoord, 0);
-                removal.push_back(pack_light_queue_entry(ncoord, n_val));
+                let (dx, dz, x, y, z) = coord_parts(ncoord);
+                let emission = chunks[dz][dx]
+                    .and_then(|c| c.get_block(x as u8, geometry.min_y() + y as i32, z as u8))
+                    .and_then(|state| table.emission(state.0))
+                    .unwrap_or(0);
+                if emission < n_val {
+                    set_block_light(window, changed, ncoord, emission);
+                    removal.push_back(pack_light_queue_entry(ncoord, n_val));
+                }
+                if emission != 0 {
+                    relight.push_back(pack_light_queue_entry(ncoord, emission));
+                }
             } else {
                 relight.push_back(pack_light_queue_entry(ncoord, n_val));
             }
         }
     }
 
-    let _ = new_op; // opacity drives BFS via cost; explicit to silence unused
     while let Some(packed) = relight.pop_front() {
         let (coord, _queued_level) = unpack_light_queue_entry(packed);
         if !window_slot_is_some(window, coord) {
@@ -848,7 +863,11 @@ fn incremental_block_light(
                 continue;
             };
             if !window_slot_is_some(window, ncoord) {
-                continue;
+                let (cx, cz, ..) = coord_parts(ncoord);
+                if chunks[cz][cx].is_some() {
+                    continue;
+                }
+                air.ensure(window, geometry, cx, cz);
             }
             // M9.f early-skip: skip the opacity lookup if the neighbour
             // is already at the best possible level we could push.
@@ -867,6 +886,7 @@ fn incremental_block_light(
             }
         }
     }
+    air.discard(window);
 }
 
 /// Removal+addition BFS for sky-light, with column re-seed when the
@@ -888,9 +908,8 @@ fn incremental_sky_light(
     world_x: i32,
     world_y: i32,
     world_z: i32,
-    _prev_sky_pass: bool,
     new_sky_pass: bool,
-    new_op: u8,
+    shape_changed: bool,
     reseed_column: bool,
     geometry: ChunkGeometry,
 ) {
@@ -928,7 +947,8 @@ fn incremental_sky_light(
 
     let old_self = sky_light_at(window, edit_coord);
     set_sky_light(window, changed, edit_coord, new_self);
-    if old_self > new_self {
+    // Closing a face may cut off a neighbour without dimming this source.
+    if old_self > new_self || (shape_changed && old_self > 1) {
         removal.push_back(pack_light_queue_entry(edit_coord, old_self));
     }
     if new_self > 0 {
@@ -995,6 +1015,9 @@ fn incremental_sky_light(
                 continue;
             };
             if !window_slot_is_some(window, ncoord) {
+                // A cleared cell at a missing seam can still be lit from
+                // outside, even several steps away from the original edit.
+                relight.push_back(pack_light_queue_entry(ncoord, 0));
                 continue;
             }
             let n_val = sky_light_at(window, ncoord);
@@ -1018,13 +1041,16 @@ fn incremental_sky_light(
         }
     }
 
-    let _ = new_op;
     while let Some(packed) = relight.pop_front() {
         let (coord, _queued_level) = unpack_light_queue_entry(packed);
-        if !window_slot_is_some(window, coord) {
-            continue;
-        }
-        let cur = sky_light_at(window, coord);
+        let (cx, cz, x, y, z) = coord_parts(coord);
+        let cur = match &window[cz][cx] {
+            Some(light) => light.sky.get(x, y, z),
+            // As in the full solve, an absent column is air open to
+            // the sky. A resident without a cache entry is not air.
+            None if chunks[cz][cx].is_none() => 15,
+            None => continue,
+        };
         if cur <= 1 {
             continue;
         }
@@ -1090,7 +1116,12 @@ pub fn compute_chunk_light_in(
     // skipping their BFS turns the spawn burst from ~30 s to a few
     // seconds in debug builds.
     if is_all_air_neighbourhood(&neighbourhood) {
-        return ChunkLight::filled_for_geometry(15, 0, geometry);
+        let sky = if neighbourhood[1][1].unwrap().has_skylight {
+            15
+        } else {
+            0
+        };
+        return ChunkLight::filled_for_geometry(sky, 0, geometry);
     }
 
     if let Some(light) = compute_columnar_no_emitter_light(&neighbourhood, table, geometry) {
@@ -1101,14 +1132,17 @@ pub fn compute_chunk_light_in(
 }
 
 fn shared_neighbourhood_geometry(neighbourhood: &[[Option<&Chunk>; 3]; 3]) -> ChunkGeometry {
-    let geometry = neighbourhood[1][1]
-        .expect("centre chunk must be present")
-        .geometry();
+    let centre = neighbourhood[1][1].expect("centre chunk must be present");
+    let geometry = centre.geometry();
     for chunk in neighbourhood.iter().flatten().flatten() {
         assert_eq!(
             chunk.geometry(),
             geometry,
             "lighting neighbourhood chunks must share geometry",
+        );
+        assert_eq!(
+            chunk.has_skylight, centre.has_skylight,
+            "lighting neighbourhood chunks must share skylight policy"
         );
     }
     geometry
@@ -1125,38 +1159,32 @@ fn compute_chunk_light_slow_in(
     ws.reset_for_geometry(geometry);
     let world_height = geometry.height() as usize;
 
-    populate_grids(
-        &neighbourhood,
-        table,
-        &mut ws.opacity,
-        &mut ws.propagates_sky,
-        &mut ws.block,
-        &mut ws.emitters,
-    );
+    let sky_tops = populate_grids(&neighbourhood, table, ws);
 
-    seed_sky_from_open_columns(
-        &ws.propagates_sky,
-        &mut ws.sky,
-        &mut ws.queue,
-        world_height,
-        neighbourhood.map(|row| row.map(|slot| slot.is_none())),
-        |from, to| {
-            let target = grid_idx(to.0, to.1, to.2);
-            let marked = ws.opacity[target] & 128 != 0
-                || (from.1 < world_height
-                    && ws.opacity[grid_idx(from.0, from.1, from.2)] & 128 != 0);
-            marked && face_blocked(&neighbourhood, table, from, to, geometry)
-        },
-    );
-    bfs(
-        &ws.opacity,
-        &mut ws.sky,
-        &mut ws.queue,
-        world_height,
-        |from, to| face_blocked(&neighbourhood, table, from, to, geometry),
-    );
+    let sky = if neighbourhood[1][1].unwrap().has_skylight {
+        seed_sky_from_open_columns(
+            &ws.opacity,
+            &mut ws.sky,
+            &mut ws.queue,
+            world_height,
+            sky_tops,
+            |from, to| face_blocked(&neighbourhood, table, from, to, geometry),
+        );
+        bfs(
+            &ws.opacity,
+            &mut ws.sky,
+            &mut ws.queue,
+            world_height,
+            |from, to| face_blocked(&neighbourhood, table, from, to, geometry),
+        );
+        Some(ws.sky.as_slice())
+    } else {
+        None
+    };
 
-    if !ws.emitters.is_empty() {
+    let block = if ws.emitters.is_empty() {
+        None
+    } else {
         ws.queue.extend(ws.emitters.iter().copied());
         bfs(
             &ws.opacity,
@@ -1165,9 +1193,10 @@ fn compute_chunk_light_slow_in(
             world_height,
             |from, to| face_blocked(&neighbourhood, table, from, to, geometry),
         );
-    }
+        Some(ws.block.as_slice())
+    };
 
-    extract_centre_with_backend(&ws.sky, &ws.block, ws.kernel_backend, geometry)
+    extract_centre_with_backend(sky, block, ws.kernel_backend, geometry)
 }
 
 fn compute_columnar_no_emitter_light(
@@ -1180,6 +1209,9 @@ fn compute_columnar_no_emitter_light(
     }
 
     let centre = neighbourhood[1][1]?;
+    if !centre.has_skylight {
+        return Some(ChunkLight::zeroed_for_geometry(geometry));
+    }
     let air = BlockStateId(0);
     let world_height = geometry.height() as usize;
     let mut out = ChunkLight::zeroed_for_geometry(geometry);
@@ -1216,11 +1248,15 @@ fn neighbourhood_is_columnar_without_emitters(
             let Some(chunk) = *slot else {
                 continue;
             };
-            // Scalar height hints cannot certify directional shape occlusion.
+            // A transparent emitter above the highest opaque block is
+            // invisible to a height hint. Certify the entire palette once.
+            let needs_bfs = |state: BlockStateId| {
+                table.faces(state.0) != 0 || table.emission(state.0).unwrap_or(0) != 0
+            };
             if chunk.sections.iter().any(|section| {
                 section.palette().map_or_else(
-                    || table.faces(section.get(0, 0, 0).0) != 0,
-                    |palette| palette.iter().any(|state| table.faces(state.0) != 0),
+                    || needs_bfs(section.get(0, 0, 0)),
+                    |palette| palette.iter().copied().any(needs_bfs),
                 )
             }) {
                 return false;
@@ -1239,9 +1275,6 @@ fn neighbourhood_is_columnar_without_emitters(
                     let mut blocked = false;
                     for world_y in (geometry.min_y()..geometry.max_y()).rev() {
                         let state = chunk.get_block(lx as u8, world_y, lz as u8).unwrap_or(air);
-                        if table.emission(state.0).unwrap_or(0) > 0 {
-                            return false;
-                        }
                         let propagates_sky = table.propagates_sky(state.0).unwrap_or(true);
                         if !propagates_sky && table.opacity(state.0).unwrap_or(0) < 15 {
                             return false;
@@ -1285,9 +1318,6 @@ fn hinted_column_is_columnar_without_emitters(
     let air = BlockStateId(0);
     for y in chunk.geometry().min_y()..=top_y {
         let state = chunk.get_block(x, y, z).unwrap_or(air);
-        if table.emission(state.0).unwrap_or(0) > 0 {
-            return false;
-        }
         if table.propagates_sky(state.0).unwrap_or(true) {
             return false;
         }
@@ -1323,107 +1353,105 @@ fn section_is_only(section: &crate::section::ChunkSection, state: BlockStateId) 
     section.palette().is_none() && section.get(0, 0, 0) == state
 }
 
-fn populate_grids(
-    neighbourhood: &[[Option<&Chunk>; 3]; 3],
-    table: &BlockLightTable,
-    opacity: &mut [u8],
-    propagates_sky: &mut [bool],
-    block_seed: &mut [u8],
-    emitters: &mut Vec<u32>,
-) {
-    for (cz, row) in neighbourhood.iter().enumerate() {
-        for (cx, slot) in row.iter().enumerate() {
-            let Some(chunk) = *slot else {
-                // Missing neighbour: leave the slab at the all-air
-                // defaults (opacity=0, propagates_sky=true, emission=0).
-                continue;
-            };
-            for (section_idx, section) in chunk.sections.iter().enumerate() {
-                let base_ly = section_idx * SECTION_DIM;
-                if section.palette().is_none() {
-                    let state = section.get(0, 0, 0);
-                    let op = table.opacity(state.0).unwrap_or(0)
-                        | if table.faces(state.0) != 0 { 128 } else { 0 };
-                    let sky_pass = table.propagates_sky(state.0).unwrap_or(true);
-                    let emit = table.emission(state.0).unwrap_or(0);
-                    if op == 0 && sky_pass && emit == 0 {
-                        continue;
-                    }
-                    populate_uniform_section(
-                        cx,
-                        cz,
-                        base_ly,
-                        op,
-                        sky_pass,
-                        emit,
-                        opacity,
-                        propagates_sky,
-                        block_seed,
-                        emitters,
-                    );
-                    continue;
-                }
+// The low nibble is attenuation. A zero byte represents open air, including
+// every missing slab, so the sky predicate needs no separate volume or reset.
+const BLOCKS_SKY: u8 = 1 << 6;
+const HAS_FACES: u8 = 1 << 7;
 
-                populate_indirect_section(
-                    cx,
-                    cz,
-                    base_ly,
-                    section,
-                    table,
-                    opacity,
-                    propagates_sky,
-                    block_seed,
-                    emitters,
-                );
-            }
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LightMaterial {
+    opacity: u8,
+    emission: u8,
+}
+
+impl LightMaterial {
+    fn from_state(table: &BlockLightTable, state: BlockStateId) -> Self {
+        let mut opacity = table.opacity(state.0).unwrap_or(0);
+        if !table.propagates_sky(state.0).unwrap_or(true) {
+            opacity |= BLOCKS_SKY;
+        }
+        if table.faces(state.0) != 0 {
+            opacity |= HAS_FACES;
+        }
+        Self {
+            opacity,
+            emission: table.emission(state.0).unwrap_or(0),
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+// Exclusive local Y above the last possible sky obstruction per chunk.
+// Missing chunks have no obstruction, just like empty sections.
+fn populate_grids(
+    neighbourhood: &[[Option<&Chunk>; 3]; 3],
+    table: &BlockLightTable,
+    ws: &mut LightWorkspace,
+) -> [[usize; 3]; 3] {
+    let mut sky_tops = [[0; 3]; 3];
+    for (cz, row) in neighbourhood.iter().enumerate() {
+        for (cx, slot) in row.iter().enumerate() {
+            let Some(chunk) = *slot else {
+                continue;
+            };
+            for (section_idx, section) in chunk.sections.iter().enumerate() {
+                if populate_section(cx, cz, section_idx * SECTION_DIM, section, table, ws) {
+                    sky_tops[cz][cx] = (section_idx + 1) * SECTION_DIM;
+                }
+            }
+        }
+    }
+    sky_tops
+}
+
 fn populate_uniform_section(
     cx: usize,
     cz: usize,
     base_ly: usize,
-    op: u8,
-    sky_pass: bool,
-    emit: u8,
-    opacity: &mut [u8],
-    propagates_sky: &mut [bool],
-    block_seed: &mut [u8],
-    emitters: &mut Vec<u32>,
-) {
-    for sy in 0..SECTION_DIM {
-        let ly = base_ly + sy;
+    material: LightMaterial,
+    ws: &mut LightWorkspace,
+) -> bool {
+    if material.opacity == 0 && material.emission == 0 {
+        return false;
+    }
+    for ly in base_ly..base_ly + SECTION_DIM {
         for lz in 0..SECTION_DIM {
-            let gz = cz * SECTION_DIM + lz;
-            for lx in 0..SECTION_DIM {
-                let gx = cx * SECTION_DIM + lx;
-                let idx = grid_idx(gx, ly, gz);
-                opacity[idx] = op;
-                propagates_sky[idx] = sky_pass;
-                if emit > 0 {
-                    block_seed[idx] = emit;
-                    emitters.push(idx as u32);
-                }
+            let start = grid_idx(cx * SECTION_DIM, ly, cz * SECTION_DIM + lz);
+            let end = start + SECTION_DIM;
+            ws.opacity[start..end].fill(material.opacity);
+            if material.emission > 0 {
+                ws.block[start..end].fill(material.emission);
+                ws.emitters.extend(start as u32..end as u32);
             }
         }
     }
+    material.opacity & (BLOCKS_SKY | HAS_FACES) != 0
 }
 
-#[allow(clippy::too_many_arguments)]
-fn populate_indirect_section(
+// Returns whether the direct sky scan must include this section.
+fn populate_section(
     cx: usize,
     cz: usize,
     base_ly: usize,
     section: &crate::section::ChunkSection,
     table: &BlockLightTable,
-    opacity: &mut [u8],
-    propagates_sky: &mut [bool],
-    block_seed: &mut [u8],
-    emitters: &mut Vec<u32>,
-) {
-    let palette = section.palette().expect("indirect section palette");
+    ws: &mut LightWorkspace,
+) -> bool {
+    let Some(palette) = section.palette() else {
+        let material = LightMaterial::from_state(table, section.get(0, 0, 0));
+        return populate_uniform_section(cx, cz, base_ly, material, ws);
+    };
+    // Resolve each state once. Stone, deepslate and ores often share one
+    // light material even though the section has many distinct block states.
+    ws.palette.clear();
+    ws.palette.extend(
+        palette
+            .iter()
+            .map(|&state| LightMaterial::from_state(table, state)),
+    );
+    let first = ws.palette[0];
+    if ws.palette.iter().all(|&material| material == first) {
+        return populate_uniform_section(cx, cz, base_ly, first, ws);
+    }
     let indices = section.indices().expect("indirect section indices");
     let bits = usize::from(indices.bits_per_entry());
     let entries = 64 / bits;
@@ -1438,64 +1466,99 @@ fn populate_indirect_section(
             let lz = (cell / SECTION_DIM) % SECTION_DIM;
             let ly = base_ly + cell / (SECTION_DIM * SECTION_DIM);
             let idx = grid_idx(cx * SECTION_DIM + lx, ly, cz * SECTION_DIM + lz);
-            let state = palette[((word >> (offset * bits)) & mask) as usize];
-            opacity[idx] = table.opacity(state.0).unwrap_or(0)
-                | if table.faces(state.0) != 0 { 128 } else { 0 };
-            propagates_sky[idx] = table.propagates_sky(state.0).unwrap_or(true);
-            let emit = table.emission(state.0).unwrap_or(0);
-            if emit > 0 {
-                block_seed[idx] = emit;
-                emitters.push(idx as u32);
+            let material = ws.palette[((word >> (offset * bits)) & mask) as usize];
+            ws.opacity[idx] = material.opacity;
+            if material.emission > 0 {
+                ws.block[idx] = material.emission;
+                ws.emitters.push(idx as u32);
             }
         }
     }
+    true
 }
 
-/// `missing` marks absent neighbour slabs (`[z][x]`): all air, so every one of
-/// their columns is open sky down to the floor.
-fn seed_sky_from_open_columns(
-    propagates_sky: &[bool],
-    sky: &mut [u8],
-    queue: &mut VecDeque<u32>,
-    world_height: usize,
-    missing: [[bool; 3]; 3],
-    occludes: impl Fn(WCoord, WCoord) -> bool,
-) {
-    for (cz, row) in missing.iter().enumerate() {
-        for (cx, _) in row.iter().enumerate().filter(|(_, missing)| **missing) {
-            for ly in 0..world_height {
-                for lz in 0..SECTION_DIM {
-                    let start = grid_idx(cx * SECTION_DIM, ly, cz * SECTION_DIM + lz);
-                    sky[start..start + SECTION_DIM].fill(15);
-                }
-            }
-        }
+// One mask bit per local X, low to high. Face masks identify candidates,
+// not obstructions: only the owner of the actual block shapes can decide.
+fn sky_row_masks(row: &[u8; SECTION_DIM]) -> (u16, u16) {
+    let mut blocked = 0;
+    let mut faces = 0;
+    for (lane, &material) in row.iter().enumerate() {
+        blocked |= u16::from(material & BLOCKS_SKY != 0) << lane;
+        faces |= u16::from(material & HAS_FACES != 0) << lane;
     }
-    // Each column's direct sky is one interval [bottom, world_height).
-    // Its boundary consists of the bottom cell and the portions below
-    // neighbouring columns' bottoms; no full-volume neighbour scan is needed.
+    (blocked, faces)
+}
+
+// Each batch owns 16 contiguous columns keyed by (z, chunk x, local x).
+// A lane leaves the scan at its first obstruction. Zero means open to the floor.
+fn direct_sky_bottoms(
+    opacity: &[u8],
+    sky_tops: [[usize; 3]; 3],
+    occludes: impl Fn(WCoord, WCoord) -> bool,
+) -> [u16; N_X * N_Z] {
     let mut bottoms = [0; N_X * N_Z];
-    for gx in 0..N_X {
-        for gz in 0..N_Z {
-            if missing[gz / SECTION_DIM][gx / SECTION_DIM] {
-                continue;
-            }
-            for ly in (0..world_height).rev() {
-                let idx = grid_idx(gx, ly, gz);
-                if propagates_sky[idx] && !occludes((gx, ly + 1, gz), (gx, ly, gz)) {
-                    sky[idx] = 15;
-                } else {
-                    bottoms[gz * N_X + gx] = ly + 1;
+    let rows = opacity.as_chunks::<SECTION_DIM>().0;
+    for (gz, columns) in bottoms.as_chunks_mut::<N_X>().0.iter_mut().enumerate() {
+        let batches = columns.as_chunks_mut::<SECTION_DIM>().0;
+        for (cx, batch) in batches.iter_mut().enumerate() {
+            let mut open = u16::MAX;
+            let mut faces_above = 0;
+            let gx = cx * SECTION_DIM;
+            for ly in (0..sky_tops[gz / SECTION_DIM][cx]).rev() {
+                let row = &rows[grid_idx(gx, ly, gz) / SECTION_DIM];
+                let (mut blocked, faces) = sky_row_masks(row);
+                let mut check = open & !blocked & (faces | faces_above);
+                faces_above = faces;
+                while check != 0 {
+                    let lane = check.trailing_zeros();
+                    let x = gx + lane as usize;
+                    if occludes((x, ly + 1, gz), (x, ly, gz)) {
+                        blocked |= 1 << lane;
+                    }
+                    check &= check - 1;
+                }
+                blocked &= open;
+                open &= !blocked;
+                while blocked != 0 {
+                    batch[blocked.trailing_zeros() as usize] = (ly + 1) as u16;
+                    blocked &= blocked - 1;
+                }
+                if open == 0 {
                     break;
                 }
             }
         }
     }
+    bottoms
+}
+
+fn seed_sky_from_open_columns(
+    opacity: &[u8],
+    sky: &mut [u8],
+    queue: &mut VecDeque<u32>,
+    world_height: usize,
+    sky_tops: [[usize; 3]; 3],
+    occludes: impl Fn(WCoord, WCoord) -> bool,
+) {
+    let bottoms = direct_sky_bottoms(opacity, sky_tops, occludes);
+    // Write each plane once, including missing chunks. The upper planes are
+    // wholly direct sky; the lower ones share the same column keys as bottoms.
+    let top = sky_tops.iter().flatten().copied().max().unwrap();
+    let (lower, upper) = sky.split_at_mut(top * N_X * N_Z);
+    upper.fill(15);
+    let planes = lower.as_chunks_mut::<{ N_X * N_Z }>().0;
+    for (ly, plane) in planes.iter_mut().enumerate() {
+        for (value, &bottom) in plane.iter_mut().zip(&bottoms) {
+            *value = if bottom <= ly as u16 { 15 } else { 0 };
+        }
+    }
+
+    // Emit only exposed boundaries, in the original Z/X/Y queue order.
     for gz in 0..N_Z {
         for gx in 0..N_X {
             let column = gz * N_X + gx;
             let bottom = bottoms[column];
-            if bottom == world_height {
+            if bottom == world_height as u16 {
                 continue;
             }
             let mut end = if bottom > 0 { bottom + 1 } else { 0 };
@@ -1512,7 +1575,7 @@ fn seed_sky_from_open_columns(
                 end = end.max(bottoms[column + N_X]);
             }
             for ly in bottom..end {
-                queue.push_back(grid_idx(gx, ly, gz) as u32);
+                queue.push_back(grid_idx(gx, usize::from(ly), gz) as u32);
             }
         }
     }
@@ -1564,8 +1627,7 @@ fn bfs(
             if values[nidx] >= best_propagated {
                 continue;
             }
-            // The high bit is a cold-path marker, not additional opacity.
-            if (opacity[idx] | opacity[nidx]) & 128 != 0
+            if (opacity[idx] | opacity[nidx]) & HAS_FACES != 0
                 && occludes((gx, ly, gz), (nx as usize, ny as usize, nz as usize))
             {
                 continue;
@@ -1583,8 +1645,8 @@ fn bfs(
 }
 
 fn extract_centre_with_backend(
-    sky: &[u8],
-    block: &[u8],
+    sky: Option<&[u8]>,
+    block: Option<&[u8]>,
     backend: LightKernelBackend,
     geometry: ChunkGeometry,
 ) -> ChunkLight {
@@ -1594,8 +1656,8 @@ fn extract_centre_with_backend(
         LightKernelBackend::PortableSimd => extract_light_layer_portable(grid, section_count),
     };
     ChunkLight {
-        sky: extract(sky),
-        block: extract(block),
+        sky: sky.map_or_else(|| LightLayer::zeroed_for_sections(section_count), extract),
+        block: block.map_or_else(|| LightLayer::zeroed_for_sections(section_count), extract),
         min_y: geometry.min_y(),
     }
 }
@@ -1693,7 +1755,7 @@ pub fn benchmark_extract_centre(
 ) -> ChunkLight {
     assert_eq!(sky.len(), N_VOL);
     assert_eq!(block.len(), N_VOL);
-    extract_centre_with_backend(sky, block, backend, OVERWORLD_GEOMETRY)
+    extract_centre_with_backend(Some(sky), Some(block), backend, OVERWORLD_GEOMETRY)
 }
 
 fn grid_volume(world_height: usize) -> usize {

@@ -339,7 +339,7 @@ impl WireClient {
         let reader_task = tokio::spawn(async move {
             loop {
                 let result = async {
-                    let frame = reader.read_frame().await?;
+                    let frame = reader.read_frame().await?.into_frame()?;
                     let event = match frame.id {
                         SynchronizePlayerPosition::ID => {
                             let position = exact::<SynchronizePlayerPosition>(frame.body);
@@ -1512,7 +1512,7 @@ async fn login_outcome(address: SocketAddr, name: &str) -> LoginOutcome {
     LoginOutcome::Admitted
 }
 
-/// One plugin-free server over its own world directory.
+/// One server over its own world directory, plugin-free unless configured.
 async fn start_minimal_server(
     directory: &TestDirectory,
     world: &str,
@@ -1556,6 +1556,128 @@ async fn start_minimal_server(
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(serve(listener, server));
     (core, address, task)
+}
+
+#[path = "../../mc-core/src/plugin_fanout_fixture.rs"]
+mod fanout_fixture;
+
+// Encode sdk/rust/examples/hello with mc-plugin-host's plugin_component
+// example. The controller supplies the resulting component, never a module.
+#[test]
+#[ignore = "requires KRASNOKAMEN_FANOUT_COMPONENT (SDK hello 0.9.0) and native content cache"]
+fn broadcast_fanout_reaches_every_tcp_viewer_at_the_core_boundary() {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_stack_size(16 * 1024 * 1024)
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(broadcast_fanout_wire());
+}
+
+async fn broadcast_fanout_wire() {
+    use fanout_fixture::*;
+
+    let component = std::env::var_os("KRASNOKAMEN_FANOUT_COMPONENT")
+        .expect("set KRASNOKAMEN_FANOUT_COMPONENT to the compiled SDK hello component");
+    let bytes = std::fs::read(component).expect("read SDK hello component");
+    let directory = TestDirectory::new();
+    let plugins = directory.0.join("plugins");
+    broadcasters(&plugins, &bytes);
+    neighbor(&plugins, &bytes);
+    let (core, address, server) = start_minimal_server(
+        &directory,
+        "fanout-wire",
+        |cfg| {
+            cfg.plugins.directory = Some(plugins);
+            cfg.voice.svc = false;
+        },
+        |_| {},
+    )
+    .await;
+    let _running = RunningCore(Arc::clone(&core));
+    let manifest =
+        mc_loader::LoaderManifest::from_script_bundles(core.plugin_client_bundles()).unwrap();
+    let mut viewers = Vec::with_capacity(AT_LIMIT + 1);
+    let mut delivered = 0;
+    let mut replies = 0;
+    // Serialize joins by *received* batches. The live tick can split the
+    // eight host publications across pumps. At +1 distinguish an actual halt
+    // with a terminal packet for every viewer from a wholly delivered wave.
+    for n in 1..=AT_LIMIT + 1 {
+        let name = format!("Fanout{n}");
+        viewers.push(WireClient::connect(address, &name, &manifest).await);
+        let mut first = Vec::with_capacity(BROADCASTS);
+        let mut disconnected = 0;
+        for (index, client) in viewers.iter_mut().enumerate() {
+            for line in 0..BROADCASTS {
+                let event = client
+                    .matching("guest timer broadcast or terminal packet", |event| {
+                        matches!(event, WireEvent::Chat(text) if text.contains("timer-"))
+                            || matches!(event, WireEvent::Disconnect(_))
+                    })
+                    .await;
+                let WireEvent::Chat(text) = event else {
+                    assert_eq!((n, line), (AT_LIMIT + 1, 0), "unexpected {event:?}");
+                    disconnected += 1;
+                    break;
+                };
+                if index == 0 {
+                    assert!(
+                        text.contains(&format!("timer-{:02}:", line % TIMERS)),
+                        "{text}"
+                    );
+                    first.push(text);
+                } else {
+                    assert_eq!(text, first[line], "viewer {index}, line {line}");
+                }
+                delivered += 1;
+            }
+        }
+        if disconnected > 0 {
+            assert_eq!(disconnected, n);
+            assert_eq!(core.halt_reason().as_deref(), Some(BACKLOG));
+            assert_eq!(
+                core.plugin_host_operations(),
+                (n * BROADCASTS + replies) as u64
+            );
+            assert_eq!(core.plugin_command_results(), (delivered + replies) as u64);
+            eprintln!(
+                "fanout TCP viewers={n} terminal_packets={disconnected} wave_received=0 admitted={} dispatched={} halt={BACKLOG}",
+                core.plugin_host_operations(),
+                core.plugin_command_results(),
+            );
+            break;
+        }
+        // A positive fence behind the boundary wave on *every* connection:
+        // matching keeps any intervening extra timer in pending.
+        let start = if n >= AT_LIMIT { 0 } else { n - 1 };
+        for viewer in &mut viewers[start..] {
+            viewer.command("hello", &[REPLY]).await;
+            assert!(
+                !viewer
+                    .pending
+                    .iter()
+                    .any(|event| matches!(event, WireEvent::Chat(text) if text.contains("timer-")))
+            );
+            replies += 1;
+        }
+        assert_eq!(
+            core.plugin_host_operations(),
+            (n * BROADCASTS + replies) as u64
+        );
+        assert_eq!(core.plugin_command_results(), (delivered + replies) as u64);
+        assert_eq!(core.halt_reason(), None);
+        eprintln!(
+            "fanout TCP viewers={n} wave={} received={delivered} neighbor_replies={replies} first={:?} last={:?}",
+            n * BROADCASTS,
+            first[0],
+            first[BROADCASTS - 1],
+        );
+    }
+    drop(viewers);
+    core.shutdown();
+    server.abort();
 }
 
 fn scoreboard_bulk_real_tcp(seed_before_join: bool) {

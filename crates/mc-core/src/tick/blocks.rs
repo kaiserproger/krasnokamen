@@ -8,6 +8,43 @@ use mc_plants::{
     rules::{bell_wall_update, detached_stem},
 };
 
+/// Keep each touched position at its last write, in publication order.
+/// Duplicates in an earlier phase survive unless this phase replaced them.
+/// The world itself has already observed every intermediate write.
+pub(crate) fn finish_writes(writes: &mut Vec<(BlockPos, u32)>, start: usize) {
+    let added = writes.len() - start;
+    if added == 0 {
+        return;
+    }
+    if added <= 8 {
+        // In-place and allocation-free for the usual sparse tick. Only look
+        // forward: compaction cannot overwrite an unexamined suffix entry.
+        let mut out = 0;
+        for i in 0..writes.len() {
+            let pos = writes[i].0;
+            if !writes[start.max(i + 1)..].iter().any(|&(p, _)| p == pos) {
+                if out != i {
+                    writes[out] = writes[i];
+                }
+                out += 1;
+            }
+        }
+        writes.truncate(out);
+        return;
+    }
+    let mut last = rustc_hash::FxHashMap::default();
+    last.reserve(added);
+    for (index, &(pos, _)) in writes.iter().enumerate().skip(start) {
+        last.insert(pos, index);
+    }
+    let mut index = 0;
+    writes.retain(|(pos, _)| {
+        let keep = last.get(pos).is_none_or(|&latest| latest == index);
+        index += 1;
+        keep
+    });
+}
+
 pub(crate) fn run(
     state: &mut TickState,
     writes: &mut Vec<(BlockPos, u32)>,
@@ -15,8 +52,27 @@ pub(crate) fn run(
     removed: &mut Vec<EntityId>,
 ) {
     crate::falling::run(state, writes, spawned, removed);
-    // Stair transitions also react to breaks, fluid wash and piston edits.
-    // shape_updates stages its changes until all required reads succeed.
+    settle_neighbors(state, writes, spawned);
+    crate::falling::start(state, writes, spawned);
+    crate::signs::invalidate(state, writes);
+}
+
+pub(crate) fn settle_neighbors(
+    state: &mut TickState,
+    writes: &mut Vec<(BlockPos, u32)>,
+    spawned: &mut Vec<EntityId>,
+) {
+    // Keep the input prefix stable. All reactions append; only the final
+    // compaction may replace an earlier entry, including repeated inputs.
+    let start = writes.len();
+    for i in 0..start {
+        neighbor_updates(state, writes[i].0, writes, spawned);
+    }
+    // Do not replay a spent level over its fractional postimage when the
+    // shape pass reapplies the block list.
+    finish_writes(writes, start);
+    // Use the solid post-images for connections. Shape changes still stage
+    // atomically: a missing required read leaves that pass unapplied.
     if mc_placement::shape_updates(&state.registry.blocks, writes, &|pos| {
         state.world.block_at(pos.x, pos.y, pos.z)
     })
@@ -26,13 +82,7 @@ pub(crate) fn run(
             state.world.set_block(pos.x, pos.y, pos.z, *block);
         }
     }
-    let settled: Vec<_> = writes.iter().map(|(pos, _)| *pos).collect();
-    for pos in settled {
-        neighbor_updates(state, pos, writes, spawned);
-    }
     crate::tick::pop_unsupported(state, writes, spawned);
-    crate::falling::start(state, writes, spawned);
-    crate::signs::invalidate(state, writes);
 }
 
 /// Called for each settled block write; cascades through unsupported columns.
@@ -44,6 +94,11 @@ pub(crate) fn neighbor_updates(
 ) {
     let mut pending = vec![changed];
     while let Some(changed) = pending.pop() {
+        let changed_id = state.world.block_at(changed.x, changed.y, changed.z);
+        if let Some(id) = changed_id {
+            crate::leaves::schedule(state, changed, id);
+            crate::fluids::harden_lava(state, changed, id, writes);
+        }
         for at in neighbours(changed).into_iter().chain(horizontal(BlockPos {
             y: changed.y + 1,
             ..changed
@@ -52,13 +107,45 @@ pub(crate) fn neighbor_updates(
                 continue;
             };
             crate::leaves::schedule(state, at, id);
-            if crate::farming::covered_farmland(state, at, id) {
+            if at.y < changed.y {
+                crate::farming::soil::cover_changed(state, at, id, changed, writes);
+            }
+            if at.y <= changed.y
+                && state.registry.states.lava_levels.contains(&id)
+                && changed_id.is_some_and(|block| crate::fluids::contains_water(state, block))
+                && crate::fluids::harden_lava(state, at, id, writes)
+            {
+                pending.push(at);
+            } else if crate::farming::covered_farmland(state, at, id) {
                 let dirt = state.registry.states.dirt;
                 state.world.set_block(at.x, at.y, at.z, dirt);
-                writes.retain(|(pos, _)| *pos != at);
                 writes.push((at, dirt));
                 pending.push(at);
             } else if !state.registry.plant_rules().can_stand(state, id, at) {
+                if crate::plugin_player::protects_cell(state, at) {
+                    continue;
+                }
+                // GrowingPlantBlock defers support loss by one tick per segment.
+                if let Some(block) = state.registry.blocks.by_id(mc_world::BlockStateId(id))
+                    && matches!(
+                        block.block.id.path(),
+                        "twisting_vines" | "twisting_vines_plant"
+                    )
+                {
+                    if changed == (BlockPos { y: at.y - 1, ..at })
+                        && !state.block_ticks.contains(at, &block.block.id, 0)
+                    {
+                        state
+                            .block_ticks
+                            .schedule(mc_world::ScheduledBlockTick::new(
+                                at,
+                                block.block.id.clone(),
+                                crate::command_context::execution_tick(state).saturating_add(1),
+                                0,
+                            ));
+                    }
+                    continue;
+                }
                 if !state.pop_block_loot(at, id, spawned) {
                     continue;
                 }
@@ -69,25 +156,18 @@ pub(crate) fn neighbor_updates(
                     state.registry.states.water_levels[0],
                 );
                 state.world.set_block(at.x, at.y, at.z, replacement);
-                writes.retain(|(pos, _)| *pos != at);
                 writes.push((at, replacement));
                 pending.push(at);
             } else if let Some(new) = bell_wall_update(&state.registry.blocks, state, at, id) {
                 state.world.set_block(at.x, at.y, at.z, new);
-                writes.retain(|(pos, _)| *pos != at);
                 writes.push((at, new));
             } else if let Some(new) = detached_stem(&state.registry.blocks, state, at, id) {
                 state.world.set_block(at.x, at.y, at.z, new);
-                writes.retain(|(pos, _)| *pos != at);
                 writes.push((at, new));
             } else if let Some(new) = chorus::connections(&state.registry.blocks, state, at, id) {
                 state.world.set_block(at.x, at.y, at.z, new);
-                writes.retain(|(pos, _)| *pos != at);
                 writes.push((at, new));
             }
-        }
-        if let Some(id) = state.world.block_at(changed.x, changed.y, changed.z) {
-            crate::leaves::schedule(state, changed, id);
         }
     }
 }

@@ -402,6 +402,7 @@ fn player_inventory_entry(inventory: Vec<ItemStack>, tick: u64) -> JournalEntry 
         warden_warning: Default::default(),
         current_impulse_impact_pos: None,
         burn_ticks: 0,
+        fire_contact_ticks: 0,
         opaque_player_fields: Vec::new(),
         statistics: Default::default(),
         advancement_progress: Some(crate::journal::empty_advancement_progress()),

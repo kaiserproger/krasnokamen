@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod meeting;
+
 /// Horizontal arrival radius of a committed resident waypoint.
 pub(crate) const WAYPOINT_REACH: f64 = 0.3;
 
@@ -11,15 +13,28 @@ pub(crate) const WAYPOINT_REACH: f64 = 0.3;
 #[cfg(test)]
 pub(super) const DISABLE_MOTION_GEOMETRY: bool = false;
 
-/// Route-local sampled block states and the next standing point. Neither cache
-/// participates in durable equality or journal-image cloning.
+/// A completed miss leaves no waypoint to sample. Keep these mutually
+/// exclusive observations in the same space, outside journal images.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum StandingProbe {
+    Waypoint(BlockPos, Option<[f64; 3]>),
+    Blocked {
+        start: [f64; 3],
+        revision: u64,
+        active: u64,
+        nodes: u16,
+        dimension: crate::dimensions::Dimension,
+        exact: bool,
+    },
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct MotionGeometryCache {
     pub(super) blocks: Vec<u32>,
     pub(super) min: [i32; 3],
     pub(super) max: [i32; 3],
     pub(super) body: [f64; 2],
-    pub(super) standing: Option<(BlockPos, Option<[f64; 3]>)>,
+    pub(super) standing: Option<StandingProbe>,
     pub(super) revision: u64,
     pub(super) pending: bool,
     #[cfg(test)]
@@ -132,7 +147,7 @@ impl MotionGeometryCache {
                 [(x + width).floor() as i32, (z + width).floor() as i32],
             );
         if covered
-            && let Some((cached_cell, point)) = self.standing
+            && let Some(StandingProbe::Waypoint(cached_cell, point)) = self.standing
             && cached_cell == cell
         {
             #[cfg(test)]
@@ -141,14 +156,53 @@ impl MotionGeometryCache {
             }
             return point;
         }
-        let point = allocator::standing(&(state).world, &(state).registry, cell, width, height)
+        let point = navigation::standing(&(state).world, &(state).registry, cell, width, height)
             .or_else(|| {
-                allocator::floating_stand(&(state).world, &(state).registry, cell, width, height)
+                navigation::floating_stand(&(state).world, &(state).registry, cell, width, height)
             });
         if covered {
-            self.standing = Some((cell, point));
+            self.standing = Some(StandingProbe::Waypoint(cell, point));
         }
         point
+    }
+
+    /// The path halo alone cannot certify a failed search: another street
+    /// may now connect to the goal. Require the whole search world unchanged.
+    fn replay_blocked(
+        &self,
+        ctx: &mut navigation::RouteCtx<'_>,
+        pos: [f64; 3],
+        body: [f64; 2],
+        exact_goal: bool,
+        allowance: usize,
+    ) -> bool {
+        let Some(StandingProbe::Blocked {
+            start,
+            revision,
+            active,
+            nodes,
+            dimension,
+            exact,
+        }) = self.standing
+        else {
+            return false;
+        };
+        let nodes = usize::from(nodes);
+        self.enabled()
+            && start == pos
+            && self.body == body
+            && exact == exact_goal
+            && dimension == ctx.dimension
+            && revision == ctx.world.revision_now()
+            && active == ctx.world.active_revision()
+            && ctx.world.overlay_is_empty()
+            // Equal or smaller allowance can commit a partial route. Only
+            // replay a completed miss, paying every original node in order
+            // from this consumer's reserved, shared and common allowances.
+            && allowance > nodes
+            && ctx
+                .budget
+                .try_charge(dimension, ctx.consumer, Kind::PathNode, nodes)
     }
 
     pub(super) fn block_at(&self, x: i32, y: i32, z: i32) -> Option<u32> {
@@ -322,39 +376,6 @@ impl mc_physics::BlockSampler for MotionSampler<'_> {
         }
     }
 }
-// Vanilla's MEET walk target stops at Manhattan distance six from the bell.
-// It is a gathering area, not a request to pack bodies into the POI's cell.
-fn meeting_arrived(
-    state: &TickState,
-    slot: EntitySlot,
-    v: &VillagerState,
-    target: Option<BlockPos>,
-    scheduled: Activity,
-) -> bool {
-    if scheduled != Activity::Meet {
-        return false;
-    }
-    let Some(meeting) = v.meeting_point.filter(|point| Some(*point) == target) else {
-        return false;
-    };
-    let here = at(state.entities.pos(slot));
-    let body = state.entities.body(slot);
-    here.x
-        .abs_diff(meeting.x)
-        .saturating_add(here.y.abs_diff(meeting.y))
-        .saturating_add(here.z.abs_diff(meeting.z))
-        <= 6
-        // Leaving fluid or overlapping a bank edge is not a dry-cell arrival.
-        && !immersion(state, slot).0
-        && allocator::standing(
-            &state.world,
-            &state.registry,
-            here,
-            body.half_width,
-            body.height,
-        )
-        .is_some()
-}
 
 pub(super) fn move_to(
     state: &mut TickState,
@@ -368,10 +389,19 @@ pub(super) fn move_to(
     let body = state.entities.body(slot);
     let (width, height) = (body.half_width, body.height);
     let scheduled = cache.activity_for(v.age, v.data.profession, state.day_time);
-    let target = target.filter(|_| !meeting_arrived(state, slot, v, target, scheduled));
+    if meeting::arrived(state, slot, v, target, scheduled) {
+        let unchanged = !v.navigation_path.is_empty() && !route_changed(state, v);
+        return follow_route(state, slot, v, scheduled, unchanged);
+    }
     let mut unchanged = false;
+    let mut blocked_nodes = None;
     if let Some(target) = target {
-        let new_target = v.navigation_target != Some(target);
+        // A raster stroll and an allocator proposal are not proof of an
+        // exact arrival, even when both happen to name the requested block.
+        let new_target = v.navigation_target != Some(target)
+            || v.route_owner == RouteOwner::Stroll
+            || (exact && v.route_owner == RouteOwner::Proposal);
+        v.route_owner = RouteOwner::Directed;
         let due = state.tick >= v.navigation_repath_at;
         let changed = route_changed(state, v);
         if new_target || changed {
@@ -397,43 +427,70 @@ pub(super) fn move_to(
         if (new_target || changed || (due && v.navigation_path.is_empty()) || stalled)
             && cache.spend_path(state, Consumer::Brain)
         {
-            let (horizontal, vertical) = allocator::route_bounds(at(pos), target);
             let mut seek_path = std::mem::take(&mut cache.candidate_path);
-            let mut ctx = allocator::RouteCtx {
+            let mut ctx = navigation::RouteCtx {
                 world: &state.world,
                 registry: &state.registry,
                 dimension: state.dimension,
                 consumer: Consumer::Brain,
                 budget: &mut state.tick_budget,
             };
-            let found = allocator::find_path_ctx(
-                &mut ctx,
-                cache,
-                pos,
-                target,
-                width,
-                height,
-                &mut seek_path,
-                exact,
-                horizontal,
-                vertical,
-                true,
-            );
+            let before = ctx
+                .budget
+                .allowance(ctx.dimension, ctx.consumer, Kind::PathNode);
+            // The route owns the target: replacements clear the probe in
+            // capture_route, and new/invalid targets reset search_failed above.
+            // Panic needs the closest prefix even on a completed miss.
+            let found = if v.navigation_search_failed
+                && v.navigation_path.is_empty()
+                && v.activity != Activity::Panic
+                && v.motion_geometry
+                    .replay_blocked(&mut ctx, pos, [width, height], exact, before)
+            {
+                false
+            } else {
+                let (horizontal, vertical) = allocator::route_bounds(at(pos), target);
+                allocator::find_path_ctx(
+                    &mut ctx,
+                    &mut state.route_scratch,
+                    pos,
+                    target,
+                    width,
+                    height,
+                    &mut seek_path,
+                    exact,
+                    horizontal,
+                    vertical,
+                    usize::MAX,
+                )
+            };
             // Exact cell arrival still owes the sub-cell approach. The motion
             // consumer drops this waypoint immediately when already in range.
             if found && exact && seek_path.is_empty() {
                 seek_path.push(target);
             }
-            let exhausted = ctx
+            let remaining = ctx
                 .budget
-                .allowance(ctx.dimension, ctx.consumer, Kind::PathNode)
-                == 0;
+                .allowance(ctx.dimension, ctx.consumer, Kind::PathNode);
+            let exhausted = remaining == 0;
+            // A denied search has not proved the destination unreachable.
+            // Its prefix lets a long haul progress even with a small node share.
+            // A completed failed search must not drive a worker into a wall.
+            if !found && !exhausted && v.activity != Activity::Panic {
+                seek_path.clear();
+                blocked_nodes = u16::try_from(before - remaining).ok();
+            }
             // Preserve only a budget-denied route whose target and geometry
             // remain valid. A successful search replaces the old path.
             if found || !exhausted || new_target || changed || v.navigation_path.is_empty() {
                 std::mem::swap(&mut seek_path, &mut v.navigation_path);
                 v.navigation_target = Some(target);
                 v.navigation_search_failed = !found && !exhausted;
+                if v.harvest_progress.target == Some(target) {
+                    // A budget prefix, even an empty one, is not an arrival.
+                    v.harvest_progress
+                        .searched(found, exhausted, new_target || changed);
+                }
                 capture_route(state, v, pos, true);
             }
             seek_path.clear();
@@ -460,7 +517,21 @@ pub(super) fn move_to(
         v.navigation_chunks.clear();
         v.navigation_search_failed = false;
     }
-    move_committed_with_route(state, slot, v, scheduled, unchanged);
+    follow_route(state, slot, v, scheduled, unchanged);
+    if let Some(nodes) = blocked_nodes
+        && unchanged
+        && state.world.overlay_is_empty()
+        && v.motion_geometry.enabled()
+    {
+        v.motion_geometry.standing = Some(StandingProbe::Blocked {
+            start: pos,
+            revision: state.world.revision_now(),
+            active: state.world.active_revision(),
+            nodes,
+            dimension: state.dimension,
+            exact,
+        });
+    }
 }
 
 #[cfg(test)]
@@ -474,8 +545,7 @@ pub(super) fn move_committed(
     move_committed_with_route(state, slot, v, scheduled, unchanged);
 }
 
-/// Physics and the already committed path only: no sensors or route searches.
-/// The proof is reused only within this synchronous movement call.
+/// Consume a committed path, applying the same bell arrival rule as `move_to`.
 pub(crate) fn move_committed_with_route(
     state: &mut TickState,
     slot: EntitySlot,
@@ -483,11 +553,25 @@ pub(crate) fn move_committed_with_route(
     scheduled: Activity,
     unchanged: bool,
 ) {
+    let target = v.navigation_target;
+    // An arrival can replace the caller's approach with a different route.
+    let unchanged = if meeting::arrived(state, slot, v, target, scheduled) {
+        !v.navigation_path.is_empty() && !route_changed(state, v)
+    } else {
+        unchanged
+    };
+    follow_route(state, slot, v, scheduled, unchanged);
+}
+
+/// The proof is reused only within this synchronous movement call.
+fn follow_route(
+    state: &mut TickState,
+    slot: EntitySlot,
+    v: &mut VillagerState,
+    scheduled: Activity,
+    unchanged: bool,
+) {
     let pos = state.entities.pos(slot);
-    if meeting_arrived(state, slot, v, v.navigation_target, scheduled) {
-        v.navigation_path.clear();
-        v.navigation_chunks.clear();
-    }
     let body = state.entities.body(slot);
     let (width, height) = (body.half_width, body.height);
     let mut geometry = std::mem::take(&mut v.motion_geometry);
@@ -497,8 +581,11 @@ pub(crate) fn move_committed_with_route(
             break None;
         };
         let standing = geometry.standing(state, v, cell, unchanged);
-        if waypoint_reached(state, slot, pos, cell, standing) {
+        if waypoint_reached(state, slot, pos, cell, standing, v.route_owner) {
             v.navigation_path.pop();
+            if v.route_owner == RouteOwner::Meeting && v.navigation_path.is_empty() {
+                meeting::stop(v);
+            }
         } else {
             break standing;
         }
@@ -554,15 +641,24 @@ pub(super) fn move_skipped(
         state.entities.body(slot).half_width,
         state.entities.body(slot).height,
     );
-    let allowed =
-        !merchant_busy && effective == v.activity && (v.navigation_path.is_empty() || unchanged);
+    let expired = v.route_owner == RouteOwner::Meeting && state.tick >= v.navigation_repath_at;
+    let allowed = !expired
+        && !merchant_busy
+        && v.route_owner != RouteOwner::Proposal
+        && effective == v.activity
+        && (v.navigation_path.is_empty()
+            || if v.route_owner == RouteOwner::Meeting {
+                meeting::can_follow(state, slot, v)
+            } else {
+                unchanged
+            });
     let mut reached = 0;
     let mut next = None;
     let mut has_next = false;
     if allowed {
         for &cell in v.navigation_path.iter().rev() {
             let standing = geometry.standing(state, v, cell, unchanged);
-            if waypoint_reached(state, slot, pos, cell, standing) {
+            if waypoint_reached(state, slot, pos, cell, standing, v.route_owner) {
                 reached += 1;
             } else {
                 has_next = true;
@@ -583,8 +679,19 @@ pub(super) fn move_skipped(
     } else {
         resolve_body_motion(state, slot, next, speed, v, &mut geometry, unchanged)
     };
+    let finished_meeting_walk = reached != 0 && !has_next && v.route_owner == RouteOwner::Meeting;
     *state.entities.villager_motion_geometry_mut(slot).unwrap() = geometry;
-    if reached != 0 {
+    if expired || finished_meeting_walk {
+        // Release the transient claim; only an admitted decision can replan.
+        meeting::stop(
+            state
+                .entities
+                .row_mut_unmarked(slot)
+                .villager
+                .as_mut()
+                .unwrap(),
+        );
+    } else if reached != 0 {
         state.entities.advance_villager_path(slot, reached);
     }
     apply_body_motion(state, slot, motion);
@@ -624,8 +731,14 @@ fn waypoint_reached(
     pos: [f64; 3],
     cell: BlockPos,
     standing: Option<[f64; 3]>,
+    owner: RouteOwner,
 ) -> bool {
     let point = standing.unwrap_or_else(|| centre(cell));
+    // A meeting spot is reserved for the actual box at its centre. The usual
+    // 0.3 tolerance could leave the body overlapping its neighbour or cut a corner.
+    if owner == RouteOwner::Meeting {
+        return distance(pos, point) < 1e-12;
+    }
     if (pos[0] - point[0]).powi(2) + (pos[2] - point[2]).powi(2) >= WAYPOINT_REACH * WAYPOINT_REACH
     {
         return false;
@@ -714,7 +827,8 @@ pub(super) fn resolve_body_motion(
         velocity[1] += SWIM_JUMP_BLOCKS_PER_SECOND;
     }
     let mut horizontal = [0.0; 2];
-    if let Some(next) = next {
+    if let Some(next) = next.filter(|p| !crate::villager::doors::yield_doorway(state, slot, v, *p))
+    {
         let dx = next[0] - pos[0];
         let dz = next[2] - pos[2];
         let length = mth::length2(dx, dz);
@@ -753,7 +867,7 @@ pub(super) fn resolve_body_motion(
         },
         geometry: sampled.then_some(&*geometry),
     };
-    let fixed = mc_physics::resolve_collision_displacement(
+    let mut fixed = mc_physics::resolve_collision_displacement(
         &sampler,
         body.position,
         body.aabb,
@@ -761,6 +875,7 @@ pub(super) fn resolve_body_motion(
         body.on_ground,
         mc_physics::STEP_HEIGHT,
     )?;
+    crate::tick::solid_contact::limit_delta(state, slot, &sampler, &mut fixed);
     let new = [
         pos[0] + fixed.delta.x,
         pos[1] + fixed.delta.y,

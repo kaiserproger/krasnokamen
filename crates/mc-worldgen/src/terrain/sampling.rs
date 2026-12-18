@@ -209,7 +209,9 @@ impl TerrainGenerator {
     }
 
     pub(super) fn biome_supports_land_vegetation(&self, biome: &Identifier) -> bool {
-        self.biomes.grassland.contains(biome)
+        // The fallback climate picker groups islands with grasslands, but
+        // mushroom placement uses chunk attempts, not the grove density field.
+        (self.biomes.grassland.contains(biome) && biome.as_str() != mushrooms::FIELDS)
             || self.biomes.temperate_forest.contains(biome)
             || self.biomes.jungle.contains(biome)
             || self.biomes.swamp.contains(biome)

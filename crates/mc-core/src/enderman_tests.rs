@@ -46,6 +46,92 @@ fn stare(state: &mut TickState, player: EntityId, slot: EntitySlot) {
 }
 
 #[test]
+fn enderman_nether_teleport_landing_rejects_liquid_and_missing_support() {
+    let (mut state, _, _, slot, _) = fixture();
+    state.dimension = crate::dimensions::Dimension::Nether;
+    let origin = state.entities.pos(slot);
+    assert!(enderman::teleport(&mut state, slot), "dry shore");
+    let shore = state.entities.pos(slot);
+    assert_ne!(shore, origin);
+    let [x, y, z] = shore.map(|v| v.floor() as i32);
+    assert_eq!(
+        state.world.block_at(x, y - 1, z),
+        Some(state.registry.states.stone)
+    );
+
+    let id = Identifier::parse("minecraft:oak_fence").unwrap();
+    let default = state.registry.blocks.block(&id).unwrap().default;
+    let mut props = state
+        .registry
+        .blocks
+        .by_id(default)
+        .unwrap()
+        .properties
+        .clone();
+    props
+        .iter_mut()
+        .find(|(key, _)| key == "waterlogged")
+        .unwrap()
+        .1 = "true".into();
+    let wet = state
+        .registry
+        .blocks
+        .by_name_and_props(&id, &props)
+        .unwrap()
+        .0;
+    let cases = [
+        ("lava source feet", state.registry.states.lava_levels[0], 0),
+        ("lava flowing feet", state.registry.states.lava_levels[3], 0),
+        ("lava source body", state.registry.states.lava_levels[0], 2),
+        ("lava flowing body", state.registry.states.lava_levels[3], 2),
+        ("water source", state.registry.states.water_levels[0], 0),
+        ("water flowing", state.registry.states.water_levels[3], 2),
+        ("waterlogged", wet, 0),
+        ("no support", state.registry.states.air, -1),
+    ];
+    for (name, block, dy) in cases {
+        state.world.set_block(x, y + dy, z, block);
+        state.entities.set_pos(slot, origin);
+        if enderman::teleport(&mut state, slot) {
+            assert_ne!(state.entities.pos(slot), shore, "{name}: unsafe landing");
+        } else {
+            assert_eq!(
+                state.entities.pos(slot),
+                origin,
+                "{name}: failed transfer moved"
+            );
+        }
+        state.world.set_block(
+            x,
+            y + dy,
+            z,
+            if dy == -1 {
+                state.registry.states.stone
+            } else {
+                state.registry.states.air
+            },
+        );
+    }
+
+    state.entities.set_pos(slot, origin);
+    assert!(enderman::teleport(&mut state, slot));
+    assert_eq!(state.entities.pos(slot), shore, "transfer before next tick");
+    state
+        .world
+        .set_block(x, y - 1, z, state.registry.states.air);
+    assert_eq!(
+        state.entities.pos(slot),
+        shore,
+        "support removal is not a teleport"
+    );
+    run_tick(&mut state, &[]);
+    assert!(
+        state.entities.pos(slot)[1] < shore[1],
+        "fall after support is removed"
+    );
+}
+
+#[test]
 fn enderman_projectile_is_immune_and_teleports_to_dry_solid_ground() {
     let (mut state, _, mob, slot, _) = fixture();
     let old = state.entities.pos(slot);

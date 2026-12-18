@@ -440,7 +440,9 @@ pub(crate) struct Cache {
     bytes: usize,
     order: VecDeque<ChunkPos>,
     pending: HashSet<ChunkPos>,
+    reads: u64,
     misses: u64,
+    arrivals: u64,
     denied: HashSet<ChunkPos>,
     worker: Option<(mpsc::SyncSender<ChunkPos>, mpsc::Receiver<Generated>)>,
     /// The worker owns a clone of the world's chunk source and with it the
@@ -478,7 +480,20 @@ impl Cache {
         self.misses
     }
 
+    /// Even a hit can drain the asynchronous evidence channel. Unchanged
+    /// reads prove a walk did not consult generated evidence at all.
+    pub(super) fn reads(&self) -> u64 {
+        self.reads
+    }
+
+    /// Only installed results can admit a tree or evict earlier evidence.
+    /// Queuing a miss does not change the cells another survey can use.
+    pub(super) fn evidence(&self) -> (u64, Option<bool>) {
+        (self.arrivals, self.trusted)
+    }
+
     fn block(&mut self, state: &TickState, at: [i32; 3]) -> Option<u32> {
+        self.reads += 1;
         if !*self.trusted.get_or_insert_with(|| generator_known(state)) {
             return None;
         }
@@ -522,6 +537,7 @@ impl Cache {
         }
         let (send, receive) = self.worker.as_ref().expect("forest worker");
         while let Ok((pos, chunk, micros)) = receive.try_recv() {
+            self.arrivals += 1;
             self.pending.remove(&pos);
             let Some(chunk) = chunk else {
                 if self.denied.len() >= CACHE_CHUNKS {
@@ -607,15 +623,14 @@ pub(crate) fn tree(state: &TickState, block: u32) -> bool {
 /// A planted root protects its trunk and a bounded crown, not the whole
 /// settlement column. Unknown/unloaded cells remain protected.
 fn planted(state: &TickState, at: [i32; 3]) -> bool {
+    // Roots are ordered lexicographically by [x, y, z]. Keep both edge
+    // columns in full; z and the vertical halo still need the exact test.
+    let radius = PLANTED_CROWN_RADIUS as i32;
+    let lo = [at[0].saturating_sub(radius), i32::MIN, i32::MIN];
+    let hi = [at[0].saturating_add(radius), i32::MAX, i32::MAX];
     state.settlements.records().any(|record| {
-        record.planted_trees.iter().any(|root| {
-            let dx = at[0].abs_diff(root[0]);
-            let dz = at[2].abs_diff(root[2]);
-            if dx > PLANTED_CROWN_RADIUS
-                || dz > PLANTED_CROWN_RADIUS
-                || at[1] < root[1]
-                || at[1] - root[1] > 64
-            {
+        record.planted_trees.range(lo..=hi).any(|root| {
+            if !in_halo(*root, at) {
                 return false;
             }
             let low = root[1].max(at[1] - 8);
@@ -740,13 +755,18 @@ pub(super) fn protected_tree(state: &TickState, at: [i32; 3]) -> bool {
     state.block_log.player_touched(at) || planted(state, at)
 }
 
+#[cfg(test)]
+pub(crate) fn clearable(state: &TickState, at: [i32; 3], village_property: bool) -> bool {
+    state
+        .world
+        .physics_block_at(at[0], at[1], at[2])
+        .is_some_and(|block| clearable_loaded(state, at, block, village_property))
+}
+
 /// `village_property`: the cell is inside the working settlement's territory
 /// (owner D27.4). There only the settlement's own registered planting protects
 /// a tree or sapling; attribution, history and generator evidence are not read.
-pub(crate) fn clearable(state: &TickState, at: [i32; 3], village_property: bool) -> bool {
-    let Some(block) = state.world.physics_block_at(at[0], at[1], at[2]) else {
-        return false;
-    };
+fn clearable_loaded(state: &TickState, at: [i32; 3], block: u32, village_property: bool) -> bool {
     if village_property {
         return tree_or_sapling(state, block) && !planted(state, at);
     }
@@ -880,18 +900,35 @@ impl Clearance {
         at: [i32; 3],
         lot: Option<mc_script::ScriptWorldBounds>,
     ) -> bool {
+        let Some(block) = state.world.physics_block_at(at[0], at[1], at[2]) else {
+            self.missed = false;
+            return false;
+        };
+        self.clearable_block(state, at, block, lot)
+    }
+
+    /// A surface survey already has the loaded block. Only a log, a leaf or
+    /// a sapling can pass any forestry branch; reject the rest before looking
+    /// for nearby planted roots. Missing root columns remain protected.
+    pub(super) fn clearable_block(
+        &mut self,
+        state: &TickState,
+        at: [i32; 3],
+        block: u32,
+        lot: Option<mc_script::ScriptWorldBounds>,
+    ) -> bool {
         self.missed = false;
-        if self.fells_planted
-            && self
-                .territory
-                .and_then(|id| state.settlements.get(id))
+        if self.fells_planted {
+            if !tree_or_sapling(state, block) {
+                return false;
+            }
+            if self
+                .territory(state)
                 .is_some_and(|record| record.contains(at))
-            && planted(state, at)
-        {
-            return state
-                .world
-                .physics_block_at(at[0], at[1], at[2])
-                .is_some_and(|block| tree_or_sapling(state, block));
+                && planted(state, at)
+            {
+                return true;
+            }
         }
         let property = self.village_property(state, at);
         if !property && vetoed(state, at) {
@@ -903,10 +940,7 @@ impl Clearance {
                     .into_iter()
                     .all(|axis| (bounds.min[axis]..=bounds.max[axis]).contains(&at[axis]))
         });
-        if on_lot
-            && let Some(block) = state.world.physics_block_at(at[0], at[1], at[2])
-            && let Some(definition) = state.registry.blocks.by_id(BlockStateId(block))
-        {
+        if on_lot && let Some(definition) = state.registry.blocks.by_id(BlockStateId(block)) {
             let name = definition.block.id.path();
             if !tree_name(name) && !name.ends_with("_sapling") {
                 return false;
@@ -957,7 +991,7 @@ impl Clearance {
             }
             return self.owned(state, at, false) || property || natural(state, at, block);
         }
-        clearable(state, at, property)
+        clearable_loaded(state, at, block, property)
     }
 }
 

@@ -1,33 +1,29 @@
 //! Construction material source classifier.
 //!
-//! Answers whether a raw missing material is producible by the settlement's
-//! *current* workers and buildings, so the planner can skip unfundable needs
-//! (e.g. a house needing wool with no capable shearer or sheep) instead of stalling on
-//! them. This is a capability classifier, not a funding guarantee: exact stock
+//! Explains shortages using the settlement's current workers and buildings.
+//! This is a capability classifier, not a funding guarantee: exact stock
 //! proof stays upstream with `executor::missing_stock` / `can_fund`.
 //!
-//! [`missing_source`] expands one requested item through bounded vanilla grid
-//! recipes (shaped/shapeless only, no smelting) down to raw leaves and reports
-//! the first unproducible raw ingredient, or `None` when the item is already
-//! stocked or every leaf has a live source. A stocked leaf (existing
-//! [`Image`] stock) always satisfies that leaf, even without a live worker.
+//! [`Sources::missing_explanation`] expands an unmet bill line through bounded
+//! vanilla grid recipes (shaped/shapeless only, no smelting) and reports the
+//! first unproducible raw ingredient. Stock already counted against the bill
+//! cannot supply the remainder, but stocked ingredients still satisfy leaves.
 //!
 //! Raw sources reuse the actual worker output rules:
 //!
 //! * mine drops (the miner's natural-block drop images) need a bound adult
 //!   Miner plus a certified Mine;
 //! * `<stem>_log` needs a bound adult Lumberjack plus a certified LumberCamp;
-//! * crops/seeds need a bound adult Farmer plus a certified Farmer workshop;
+//! * crops/seeds need a bound adult Farmer plus a certified Farmer workshop,
+//!   except for the first Farm's own seed-gathering project;
 //! * `<color>_wool` needs an eligible adult resident, real shears, two ingots,
 //!   or raw iron and fuel with an owned live furnace,
 //!   and a loaded adult sheep of that color. A sheared sheep still counts:
 //!   native grazing regrows its wool.
 //!
-//! Scans are bounded: one resident pass via the chunk-local
-//! [`residents`](super::residents) index and one settlement-bounded chunk-index
-//! walk for sheep. No full-world scans, no terrain scans, no new
-//! material-generation semantics. No heap allocation on the query path: the
-//! recipe cycle path is a fixed stack array.
+//! One resident pass via [`residents`](super::residents) and one bounded
+//! chunk-index walk for sheep serve all lines of the same stock snapshot.
+//! Recipe paths use the registry's grid index and a fixed cycle stack.
 
 use super::residents;
 use crate::boundary::ChunkPos;
@@ -37,14 +33,15 @@ use crate::settlements::inventory::Image;
 use crate::settlements::{SettlementId, SettlementRecord};
 use crate::tick::TickState;
 use mc_blueprint::DYE_COLORS;
-use mc_data::recipes::{Ingredient, Recipe, RecipeKind};
+use mc_data::recipes::Ingredient;
 use mc_villager::VillagerProfession;
+use std::cell::OnceCell;
 
 /// Deepest allowed recipe chain, mirroring the crafting planner.
 const MAX_DEPTH: usize = 8;
 /// Fixed cycle-detection path: one slot per chain level, no heap allocation.
 const VISIT_LEN: usize = MAX_DEPTH + 1;
-/// Total recipe/ingredient operations across one [`missing_source`] call.
+/// Total recipe/ingredient operations per requested item.
 const MAX_WORK: usize = 512;
 /// Sheep chunk-index entries examined per call; the shepherd uses 256.
 const MAX_SHEEP_EXAMINED: usize = 1024;
@@ -69,36 +66,48 @@ struct Caps {
     sheep_colors: u16,
 }
 
-/// Test-only probe: `true` when `item` is stocked or every raw leaf behind it
-/// has a live source. Production uses [`missing_source`] directly.
-#[cfg(test)]
-pub(super) fn can_produce(
-    state: &TickState,
-    id: SettlementId,
-    item: u32,
-    images: &[Image],
-) -> bool {
-    missing_source(state, id, item, images).is_none()
+/// Borrow one waiting report's live inputs. The stock-only phase log and
+/// fully stocked requests never need a worker, furnace or sheep census.
+pub(super) struct Sources<'a> {
+    state: &'a TickState,
+    pub(super) record: &'a SettlementRecord,
+    images: &'a [Image],
+    caps: OnceCell<Caps>,
 }
-/// The unproducible raw ingredient behind `item`, or `None` when the item is
-/// stocked or fully source-backed. Unknown items report `Some(item)`; a
-/// missing settlement reports `Some(item)` unless the item itself is stocked.
-pub(super) fn missing_source(
-    state: &TickState,
-    id: SettlementId,
-    item: u32,
-    images: &[Image],
-) -> Option<u32> {
-    if stocked(images, item) {
-        return None;
+
+impl<'a> Sources<'a> {
+    pub(super) fn new(
+        state: &'a TickState,
+        record: &'a SettlementRecord,
+        images: &'a [Image],
+    ) -> Self {
+        Self {
+            state,
+            record,
+            images,
+            caps: OnceCell::new(),
+        }
     }
-    let Some(record) = state.settlements.get(id) else {
-        return Some(item);
-    };
-    let caps = caps(state, id, record, images);
-    let mut work = 0usize;
-    let mut visiting = [0u32; VISIT_LEN];
-    resolve(state, &caps, item, images, 0, &mut work, &mut visiting)
+
+    /// `waiting_with` has already subtracted the requested item's stock.
+    pub(super) fn missing_explanation(&self, item: u32) -> Option<(u32, SourceReason)> {
+        let caps = self
+            .caps
+            .get_or_init(|| caps(self.state, self.record.id, self.record, self.images));
+        // A complex line must not spend the next line's search budget.
+        let mut work = 0;
+        let mut visiting = [0; VISIT_LEN];
+        let leaf = resolve(
+            self.state,
+            caps,
+            item,
+            self.images,
+            0,
+            &mut work,
+            &mut visiting,
+        )?;
+        Some((leaf, source_reason(self.state, caps, leaf)))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +118,11 @@ pub(crate) enum SourceReason {
     Lumberjack,
     Farm,
     Farmer,
+    MeadowPending,
+    Meadow,
+    MeadowBuilder,
+    MeadowSlot,
+    NoMeadow,
     Shearer,
     Furnace,
     Shears,
@@ -116,19 +130,8 @@ pub(crate) enum SourceReason {
     Unknown,
 }
 
-/// Explain the same missing leaf as `missing_source`, without changing admission.
-pub(super) fn missing_explanation(
-    state: &TickState,
-    id: SettlementId,
-    item: u32,
-    images: &[Image],
-) -> Option<(u32, SourceReason)> {
-    let leaf = missing_source(state, id, item, images)?;
-    let Some(record) = state.settlements.get(id) else {
-        return Some((leaf, SourceReason::Unknown));
-    };
-    let caps = caps(state, id, record, images);
-    let reason = state
+fn source_reason(state: &TickState, caps: &Caps, leaf: u32) -> SourceReason {
+    state
         .registry
         .items
         .name_of(leaf)
@@ -166,8 +169,7 @@ pub(super) fn missing_explanation(
                 SourceReason::Unknown
             }
         })
-        .unwrap_or(SourceReason::Unknown);
-    Some((leaf, reason))
+        .unwrap_or(SourceReason::Unknown)
 }
 
 /// Shared physical stock/carry capability proof for furnace provisioning.
@@ -423,83 +425,81 @@ fn farmer_raw(path: &str) -> bool {
     )
 }
 
-/// Whether the bill needs wool and the settlement lacks shears.
-pub(super) fn needs_shears(
-    state: &TickState,
-    id: SettlementId,
-    bill: &[(u32, u32)],
-    images: &[Image],
-) -> bool {
-    let Some(record) = state.settlements.get(id) else {
-        return false;
-    };
-    !caps(state, id, record, images).shears && needs_wool(state, bill, images)
+/// Material selection can recolor even a white bed without a canonical
+/// recipe of its own. All other lines already have their final item id.
+pub(super) fn wool_relevant(state: &TickState, materials: &[(u32, u32)]) -> bool {
+    let index = &state.registry.construction_crafting;
+    materials.iter().any(|&(item, _)| {
+        index.wool_inputs.contains_key(&item)
+            || state.registry.items.name_of(item).is_some_and(|name| {
+                name.as_str() == "minecraft:white_bed"
+                    || (name.namespace() == "minecraft" && name.path().ends_with("_wool"))
+            })
+    })
 }
 
-/// Whether a bill has an unfilled wool ingredient in its canonical grid
-/// recipe. Counts real stock, including partial wool stacks.
-pub(super) fn needs_wool(state: &TickState, bill: &[(u32, u32)], images: &[Image]) -> bool {
-    if super::super::construction_crafting::can_fund(state, bill, images) {
+/// Provisioning needs a tool, not the furnace, fuel, terrain or flock census
+/// used to explain a missing source. A detached worker is absent from its row.
+pub(super) fn has_shears(
+    state: &TickState,
+    id: SettlementId,
+    detached: Option<&crate::villager::VillagerState>,
+    images: &[Image],
+) -> bool {
+    let Some(item) = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:shears").expect("identifier"))
+    else {
         return false;
-    }
-    for &(item, count) in bill {
-        let have = |id| -> u64 {
-            images
-                .iter()
-                .flat_map(|image| &image.slots)
-                .filter(|stack| stack.item_id == id)
-                .map(|stack| stack.count.max(0) as u64)
-                .sum()
-        };
-        let missing = u64::from(count).saturating_sub(have(item));
-        if missing == 0 {
-            continue;
-        }
-        if super::super::construction_crafting::can_fund(state, &[(item, count)], images) {
-            continue;
-        }
-        if state
-            .registry
-            .items
-            .name_of(item)
-            .is_some_and(|name| name.namespace() == "minecraft" && name.path().ends_with("_wool"))
-        {
-            return true;
-        }
-        for recipe in state.registry.recipes.iter().filter(|recipe| {
-            is_grid(recipe)
-                && recipe.id == recipe.result.item
-                && result_identity(state, recipe).is_some_and(|(result, _)| result == item)
-        }) {
-            let Some(ingredients) = expanded(recipe) else {
-                continue;
-            };
-            let Some((_, output)) = result_identity(state, recipe) else {
-                continue;
-            };
-            let batches = missing.div_ceil(output as u64);
-            for (_, wool) in state.registry.items.iter().filter(|(name, _)| {
+    };
+    let tool = |stack: &mc_data::ItemStack| stack.item_id == item && stack.count > 0;
+    detached.is_some_and(|v| v.inventory.iter().flatten().any(tool))
+        || images.iter().flat_map(|image| &image.slots).any(tool)
+        || residents(state, id).any(|slot| {
+            state.entities.row(slot).villager.as_ref().is_some_and(|v| {
+                v.settlement == Some(id)
+                    && v.inventory.iter().flatten().any(tool)
+                    && state.entities.body(slot).alive
+                    && crate::villager::shepherd::eligible(state, slot, v)
+            })
+        })
+}
+
+/// Reject irrelevant or stocked lines before simulating any craft. A raw
+/// deficit is only a candidate: e.g. string can pay for wool, and a whole
+/// bill can use surplus or room not available to an isolated line.
+pub(super) fn needs_wool(state: &TickState, bill: &[(u32, u32)], images: &[Image]) -> bool {
+    use super::super::construction_crafting::can_fund;
+    let have = |id| -> u64 {
+        images
+            .iter()
+            .flat_map(|image| &image.slots)
+            .filter(|stack| stack.item_id == id)
+            .map(|stack| stack.count.max(0) as u64)
+            .sum()
+    };
+    let shortage = bill.iter().any(|&(item, count)| {
+        let ingredients = state.registry.construction_crafting.wool_inputs.get(&item);
+        let direct =
+            state.registry.items.name_of(item).is_some_and(|name| {
                 name.namespace() == "minecraft" && name.path().ends_with("_wool")
-            }) {
-                let per_batch = ingredients
-                    .iter()
-                    .flatten()
-                    .filter(|ingredient| {
-                        mc_data::recipes::ingredient_accepts_item(
-                            &state.registry.items,
-                            &state.registry.tags,
-                            wool,
-                            ingredient,
-                        )
-                    })
-                    .count() as u64;
-                if per_batch > 0 && have(wool) < batches.saturating_mul(per_batch) {
-                    return true;
-                }
-            }
+            });
+        if !direct && ingredients.is_none() {
+            return false;
         }
-    }
-    false
+        let missing = u64::from(count).saturating_sub(have(item));
+        let short = missing > 0
+            && (direct
+                || ingredients.is_some_and(|inputs| {
+                    inputs.iter().any(|input| {
+                        let batches = missing.div_ceil(u64::from(input.output));
+                        have(input.item) < batches * u64::from(input.per_batch)
+                    })
+                }));
+        short && (bill.len() == 1 || !can_fund(state, &[(item, count)], images))
+    });
+    shortage && !can_fund(state, bill, images)
 }
 
 fn raw_producible(state: &TickState, caps: &Caps, item: u32) -> Option<bool> {
@@ -548,67 +548,6 @@ fn stocked_ingredient(state: &TickState, images: &[Image], ingredient: &Ingredie
     })
 }
 
-fn is_grid(recipe: &Recipe) -> bool {
-    recipe.id.as_str().starts_with("minecraft:")
-        && matches!(
-            recipe.kind,
-            RecipeKind::Shaped(_) | RecipeKind::Shapeless(_)
-        )
-}
-
-fn result_identity(state: &TickState, recipe: &Recipe) -> Option<(u32, i32)> {
-    let count = i32::try_from(recipe.result.count).ok().filter(|c| *c > 0)?;
-    if let Some(id) = state.registry.items.id_of(&recipe.result.item) {
-        return Some((id, count));
-    }
-    let stack = recipe
-        .result
-        .to_stack(&state.registry.items, &state.registry.item_facts)?;
-    if stack.count <= 0 {
-        return None;
-    }
-    Some((stack.item_id, count))
-}
-
-/// Borrowed one-unit-per-entry ingredient list; `None` for malformed grids.
-/// Fixed stack array: shaped borrows `key` refs, shapeless borrows `iter`
-/// refs; never clones. The classifier only inspects capability, never
-/// consumes ingredients.
-fn expanded(recipe: &Recipe) -> Option<[Option<&Ingredient>; 9]> {
-    let mut out: [Option<&Ingredient>; 9] = [None; 9];
-    let mut len = 0usize;
-    match &recipe.kind {
-        RecipeKind::Shaped(shaped) => {
-            for row in &shaped.pattern {
-                for ch in row.chars() {
-                    if ch == ' ' {
-                        continue;
-                    }
-                    if len >= 9 {
-                        return None;
-                    }
-                    out[len] = Some(shaped.key.get(&ch)?);
-                    len += 1;
-                }
-            }
-        }
-        RecipeKind::Shapeless(shapeless) => {
-            if shapeless.ingredients.is_empty() || shapeless.ingredients.len() > 9 {
-                return None;
-            }
-            for ingredient in &shapeless.ingredients {
-                out[len] = Some(ingredient);
-                len += 1;
-            }
-        }
-        _ => return None,
-    }
-    if len == 0 {
-        return None;
-    }
-    Some(out)
-}
-
 /// Unproducible raw ingredient behind `item`, or `None` when stocked,
 /// raw-producible, or craftable through any supported recipe path whose
 /// every ingredient is in turn stocked or producible.
@@ -624,7 +563,7 @@ fn resolve(
     if depth > MAX_DEPTH || *work > MAX_WORK {
         return Some(item);
     }
-    if stocked(images, item) {
+    if depth != 0 && stocked(images, item) {
         return None;
     }
     let raw_source = raw_producible(state, caps, item);
@@ -636,40 +575,24 @@ fn resolve(
     }
     visiting[depth] = item;
     let mut failure = None;
-    // Prefer the item's canonical recipe for a useful shortage explanation;
-    // recoloring/repacking alternatives may need unrelated extra resources.
-    // Every alternative is still eligible to prove that a source exists.
-    'recipes: for canonical in [true, false] {
-        for recipe in state.registry.recipes.iter() {
-            if !is_grid(recipe) || (recipe.id == recipe.result.item) != canonical {
-                continue;
-            }
-            let Some((id, _)) = result_identity(state, recipe) else {
-                continue;
-            };
-            if id != item {
-                continue;
-            }
-            let Some(ingredients) = expanded(recipe) else {
-                continue;
-            };
-            *work = work.saturating_add(1);
-            match resolve_ingredients(
-                state,
-                caps,
-                item,
-                &ingredients,
-                images,
-                depth,
-                work,
-                visiting,
-            ) {
-                Ok(()) => return None,
-                Err(leaf) => {
-                    failure.get_or_insert(leaf);
-                    if *work > MAX_WORK {
-                        break 'recipes;
-                    }
+    let index = &state.registry.construction_crafting;
+    for ingredients in index.source_recipes(item, &state.registry.recipes) {
+        *work = work.saturating_add(1);
+        match resolve_ingredients(
+            state,
+            caps,
+            item,
+            ingredients,
+            images,
+            depth,
+            work,
+            visiting,
+        ) {
+            Ok(()) => return None,
+            Err(leaf) => {
+                failure.get_or_insert(leaf);
+                if *work > MAX_WORK {
+                    break;
                 }
             }
         }
@@ -690,38 +613,26 @@ fn resolve_ingredients(
     state: &TickState,
     caps: &Caps,
     parent: u32,
-    ingredients: &[Option<&Ingredient>; 9],
+    ingredients: &[usize],
     images: &[Image],
     depth: usize,
     work: &mut usize,
     visiting: &mut [u32; VISIT_LEN],
 ) -> Result<(), u32> {
-    for ingredient in ingredients.iter().flatten() {
+    let index = &state.registry.construction_crafting;
+    for &cell in ingredients {
         *work = work.saturating_add(1);
         if *work > MAX_WORK {
             return Err(parent);
         }
+        let (ingredient, candidates) = index.source_ingredient(cell);
         if stocked_ingredient(state, images, ingredient) {
             continue;
         }
         let mut satisfied = false;
         let mut failure = parent;
         let mut supported_failure = None;
-        let mut any_candidate = false;
-        for (_, candidate) in state.registry.items.iter() {
-            if !mc_data::recipes::ingredient_accepts_item(
-                &state.registry.items,
-                &state.registry.tags,
-                candidate,
-                ingredient,
-            ) {
-                continue;
-            }
-            if !any_candidate {
-                // Deterministic fallback: first registry-order candidate.
-                any_candidate = true;
-                failure = candidate;
-            }
+        for &candidate in candidates {
             *work = work.saturating_add(1);
             match resolve(state, caps, candidate, images, depth + 1, work, visiting) {
                 None => {
@@ -740,11 +651,7 @@ fn resolve_ingredients(
             }
         }
         if !satisfied {
-            return Err(if any_candidate {
-                supported_failure.unwrap_or(failure)
-            } else {
-                parent
-            });
+            return Err(supported_failure.unwrap_or(failure));
         }
     }
     Ok(())

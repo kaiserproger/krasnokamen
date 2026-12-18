@@ -137,7 +137,7 @@ fn distant_claim_keeps_walking_without_forty_tick_abandon() {
         "arrival at the composter must employ the villager"
     );
     assert!(
-        crate::settlements::allocator::distance(state.entities.pos(slot), centre(job))
+        crate::tick::navigation::distance(state.entities.pos(slot), centre(job))
             <= crate::settlements::allocator::JOB_SITE_REACH_SQUARED,
         "must arrive within workstation reach, not merely make progress"
     );

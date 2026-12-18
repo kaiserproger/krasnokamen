@@ -21,6 +21,127 @@ pub(crate) mod trades;
 pub const PIXELS: usize = 128 * 128;
 const MAX_FRAME_MARKERS: usize = 256;
 
+pub(crate) fn frame_marker(pos: [f64; 3], facing: i32) -> (i32, i32, i32) {
+    let angle = match facing {
+        2 => 180,
+        4 => 90,
+        5 => 270,
+        _ => 0,
+    };
+    (pos[0].floor() as i32, pos[2].floor() as i32, angle)
+}
+
+pub(crate) static FRAME_TYPES: std::sync::LazyLock<[u32; 2]> = std::sync::LazyLock::new(|| {
+    use mc_data::entity_types::entity_type_contract_26_1_2_by_name;
+    ["minecraft:item_frame", "minecraft:glow_item_frame"].map(|name| {
+        entity_type_contract_26_1_2_by_name(name)
+            .expect("frame type")
+            .protocol_id
+    })
+});
+
+pub(crate) fn frame_map_marker(
+    entities: &crate::entities::EntityStore,
+    slot: crate::entities::EntitySlot,
+) -> Option<(i32, (i32, i32, i32))> {
+    let crate::entities::EntityKind::Mob { type_id } = entities.body(slot).kind else {
+        return None;
+    };
+    if !FRAME_TYPES.contains(&type_id) {
+        return None;
+    }
+    let id = mc_inventory::cartography::map_id(crate::item_frame::displayed(entities, slot)?)?;
+    Some((
+        id,
+        frame_marker(entities.pos(slot), entities.row(slot).appearance.spawn_data),
+    ))
+}
+
+fn has_frame_marker(
+    entities: &crate::entities::EntityStore,
+    map_id: i32,
+    marker: (i32, i32, i32),
+    exclude: Option<crate::entities::EntitySlot>,
+) -> bool {
+    let chunk = crate::boundary::ChunkPos {
+        x: marker.0.div_euclid(16),
+        z: marker.1.div_euclid(16),
+    };
+    let mut found = false;
+    entities.for_each_slot_in_chunk(chunk, |slot| {
+        if found || exclude == Some(slot) || !entities.body(slot).alive {
+            return;
+        }
+        if frame_map_marker(entities, slot) == Some((map_id, marker)) {
+            found = true;
+        }
+    });
+    found
+}
+
+pub(crate) fn evict_frame_marker(
+    dimension: Dimension,
+    entities: &crate::entities::EntityStore,
+    maps: &mut Maps,
+    map_id: i32,
+    marker: (i32, i32, i32),
+    exclude: Option<crate::entities::EntitySlot>,
+) {
+    let Some(map) = maps.records.get_mut(&map_id) else {
+        return;
+    };
+    if map.dimension == dimension
+        && map.frame_markers.contains(&marker)
+        && !has_frame_marker(entities, map_id, marker, exclude)
+    {
+        Arc::make_mut(map)
+            .frame_markers
+            .retain(|&existing| existing != marker);
+        maps.dirty.insert(map_id);
+    }
+}
+
+pub(crate) fn evict_removed_frame(state: &mut TickState, slot: crate::entities::EntitySlot) {
+    if state.maps.records.is_empty() {
+        return;
+    }
+    let Some((id, marker)) = frame_map_marker(&state.entities, slot) else {
+        return;
+    };
+    evict_frame_marker(
+        state.dimension,
+        &state.entities,
+        &mut state.maps,
+        id,
+        marker,
+        Some(slot),
+    );
+}
+
+pub(crate) fn evict_moved_frame(
+    state: &mut TickState,
+    slot: crate::entities::EntitySlot,
+    old_pos: [f64; 3],
+) {
+    if state.maps.records.is_empty() {
+        return;
+    }
+    let Some((id, new_marker)) = frame_map_marker(&state.entities, slot) else {
+        return;
+    };
+    let old_marker = frame_marker(old_pos, state.entities.row(slot).appearance.spawn_data);
+    if old_marker != new_marker {
+        evict_frame_marker(
+            state.dimension,
+            &state.entities,
+            &mut state.maps,
+            id,
+            old_marker,
+            Some(slot),
+        );
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Decoration {
     pub kind: String,
@@ -113,6 +234,7 @@ pub struct Maps {
     pub next_id: i64,
     pub(crate) dirty: BTreeSet<i32>,
     pub(crate) cursors: BTreeMap<i32, usize>,
+    pub(crate) frame_cursors: BTreeMap<i32, usize>,
     pub(crate) viewers: BTreeMap<(mc_domain::ConnectionId, i32), (Arc<SavedMap>, u64)>,
     pub(crate) pending_loot: BTreeMap<(Dimension, [i32; 3]), loot::Pending>,
     pub(crate) pending_trades: BTreeMap<EntityId, trades::Pending>,

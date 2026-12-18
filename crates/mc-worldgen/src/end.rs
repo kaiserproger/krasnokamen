@@ -1,9 +1,8 @@
 //! End chunk router (generation only).
 //!
-//! End-stone island body shaped by a smooth height field that falls to void
-//! past the island edge, plus an obsidian pillar ring with bedrock caps near
-//! the origin island. Deterministic from seed and world coordinates;
-//! independent of chunk generation order.
+//! Seeded suspended islands, a walkable central arena and the initial spike
+//! ring. Generation and fight rebuilds use the same spike layout. The core
+//! owns the podium, platform, cages, crystals and all subsequent changes.
 //!
 //! Outer islands retain the central void moat, chorus vegetation and bounded
 //! purpur city/ship landmarks. Native tick admission owns their inhabitants
@@ -12,49 +11,21 @@
 use mc_data::Identifier;
 use mc_world::{BlockRegistry, BlockStateId, Chunk, ChunkGenerator, ChunkGeometry, ChunkPos};
 
-use super::noise::fbm_2d;
-use std::f64::consts::PI;
 use std::sync::Arc;
 
 #[path = "end/cities.rs"]
 mod cities;
 #[path = "end/gateways.rs"]
 mod gateways;
+#[path = "end/island.rs"]
+mod island;
 #[path = "end/outer.rs"]
 mod outer;
+#[path = "end/spikes.rs"]
+pub mod spikes;
 
 pub const END_MIN_Y: i32 = 0;
 pub const END_HEIGHT: i32 = 256;
-/// Main-island radius in blocks (Krasnokamen-owned tuning, not a vanilla claim:
-/// controls where the height field falls to void. Vanilla side-by-side
-/// terrain comparison is queued).
-pub const END_ISLAND_RADIUS: f64 = 64.0;
-/// Island surface baseline in blocks before noise and edge falloff
-/// (Krasnokamen-owned tuning, not a vanilla claim).
-pub const END_ISLAND_BASE_Y: f64 = 64.0;
-/// Height-field amplitude in blocks (Krasnokamen-owned tuning, not a vanilla claim).
-pub const END_ISLAND_AMPLITUDE: f64 = 12.0;
-/// Quadratic edge falloff in blocks at the island rim, i.e. what drops the
-/// rim to void (Krasnokamen-owned tuning, not a vanilla claim).
-pub const END_ISLAND_FALLOFF: f64 = 96.0;
-/// Noise input scale divisor (Krasnokamen-owned tuning, not a vanilla claim).
-pub const END_NOISE_SCALE: f64 = 96.0;
-/// Pillar ring size. The shaft/cap materials (obsidian with bedrock caps)
-/// match the vanilla End island pillars; the count, positions, heights, and
-/// square footprint below are Krasnokamen-owned simplifications (not vanilla
-/// claims): no crystals, iron bars, or cages. Vanilla side-by-side
-/// comparison is queued.
-pub const END_PILLAR_COUNT: usize = 10;
-/// Pillar ring radius in blocks (Krasnokamen-owned tuning, not a vanilla claim).
-pub const END_PILLAR_RADIUS: f64 = 42.0;
-/// Shortest pillar shaft in blocks (Krasnokamen-owned tuning, not a vanilla claim).
-pub const END_PILLAR_MIN_HEIGHT: i32 = 6;
-/// Shaft height span above the minimum, i.e. heights `MIN..MIN + SPAN`
-/// (Krasnokamen-owned tuning, not a vanilla claim).
-pub const END_PILLAR_HEIGHT_SPAN: i32 = 12;
-/// Pillar half-width: shafts and caps are `(2 * HALF + 1)` blocks square
-/// (Krasnokamen-owned tuning, not a vanilla claim).
-pub const END_PILLAR_HALF_WIDTH: i32 = 1;
 
 #[must_use]
 pub fn end_geometry() -> ChunkGeometry {
@@ -70,6 +41,7 @@ pub struct EndGenerator {
     end_stone: BlockStateId,
     obsidian: BlockStateId,
     bedrock: BlockStateId,
+    spikes: [spikes::Spike; spikes::CENTERS.len()],
     biome: Identifier,
     outer: outer::Outer,
     cities: Option<cities::Cities>,
@@ -82,14 +54,6 @@ pub enum EndGeneratorError {
     MissingRequiredBlock(&'static str),
     #[error("End generation resources: {0}")]
     Resources(String),
-}
-
-/// One pillar shaft plus its cap row. Derived purely from `(seed, index)`.
-struct Pillar {
-    cx: i32,
-    cz: i32,
-    base_y: i32,
-    top_y: i32,
 }
 
 impl EndGenerator {
@@ -113,6 +77,7 @@ impl EndGenerator {
             end_stone,
             obsidian,
             bedrock,
+            spikes: spikes::ring(seed),
             biome: Identifier::parse("minecraft:the_end").expect("static identifier"),
             outer: outer::Outer::new(&registry)?,
             cities: None,
@@ -131,51 +96,25 @@ impl EndGenerator {
         Self::try_new(seed, registry).unwrap_or_else(|err| panic!("{err}"))
     }
 
-    /// Island surface height in world `y`. Columns whose surface drops below
-    /// [`END_MIN_Y`] are void (all air).
-    fn surface_height(&self, wx: i32, wz: i32) -> i32 {
-        if (wx as f64).hypot(wz as f64) >= 1000.0 {
-            return self.outer_height(wx, wz);
+    fn place_spikes(&self, chunk: &mut Chunk) {
+        let x = chunk.pos.x * 16;
+        let z = chunk.pos.z * 16;
+        for &spike in &self.spikes {
+            let r = spike.radius;
+            if spike.x + r < x || spike.x - r >= x + 16 || spike.z + r < z || spike.z - r >= z + 16
+            {
+                continue;
+            }
+            for (wx, wz) in spike.columns() {
+                if !(x..x + 16).contains(&wx) || !(z..z + 16).contains(&wz) {
+                    continue;
+                }
+                for y in spikes::FOOTING_Y..spike.cap_y {
+                    chunk.set_block((wx - x) as u8, y, (wz - z) as u8, self.obsidian);
+                }
+            }
+            outer::put(chunk, spike.x, spike.cap_y, spike.z, self.bedrock);
         }
-        let distance = (wx as f64).hypot(wz as f64);
-        let edge = distance / END_ISLAND_RADIUS;
-        let field = fbm_2d(
-            wx as f64 / END_NOISE_SCALE,
-            wz as f64 / END_NOISE_SCALE,
-            self.seed,
-            3,
-            0.5,
-        );
-        // Krasnokamen-owned shaping (not a vanilla claim): gentle noise dome minus
-        // a quadratic rim falloff. Vanilla side-by-side terrain comparison is
-        // queued.
-        (END_ISLAND_BASE_Y + END_ISLAND_AMPLITUDE * field - END_ISLAND_FALLOFF * edge * edge)
-            .round() as i32
-    }
-
-    /// Pillar `index` placement, or `None` when its center column is void
-    /// (never happens on the origin island; guards far-ring reuse).
-    fn pillar(&self, index: usize) -> Option<Pillar> {
-        let angle = 2.0 * PI * index as f64 / END_PILLAR_COUNT as f64;
-        let cx = (END_PILLAR_RADIUS * angle.cos()).round() as i32;
-        let cz = (END_PILLAR_RADIUS * angle.sin()).round() as i32;
-        let base_y = self.surface_height(cx, cz);
-        if base_y < END_MIN_Y {
-            return None;
-        }
-        // Deterministic per-seed shaft height; order-free like everything else.
-        let hash = splitmix64(
-            (self.seed as u64)
-                .wrapping_add(0x51AB_6D4E_77C2_1B77)
-                .wrapping_add(index as u64),
-        );
-        let height = END_PILLAR_MIN_HEIGHT + (hash % END_PILLAR_HEIGHT_SPAN as u64) as i32;
-        Some(Pillar {
-            cx,
-            cz,
-            base_y,
-            top_y: base_y + height,
-        })
     }
 }
 
@@ -258,50 +197,34 @@ impl ChunkGenerator for EndGenerator {
             self.geometry,
         );
         self.fill_biomes(&mut chunk);
-        // Island body: solid end stone from the floor up to the field, air
-        // above; void columns (surface below the floor) stay all air.
-        for lx in 0..16u8 {
-            for lz in 0..16u8 {
-                let wx = pos.x * 16 + i32::from(lx);
-                let wz = pos.z * 16 + i32::from(lz);
-                let surface = self.surface_height(wx, wz);
-                // Outer islands float above the void; avoid touching empty
-                // sections and never turn every far column into a solid floor.
-                let bottom = if (wx as f64).hypot(wz as f64) >= 1000.0 {
-                    (surface - 12 - (surface - 47).max(0)).max(16)
+        let central = (-8..8).contains(&pos.x) && (-8..8).contains(&pos.z);
+        for lz in 0..16_u8 {
+            let wz = pos.z * 16 + i32::from(lz);
+            let row: [_; 16] = std::array::from_fn(|lx| {
+                let wx = pos.x * 16 + lx as i32;
+                if central {
+                    island::central(self.seed, f64::from(wx), f64::from(wz))
                 } else {
-                    END_MIN_Y
-                };
-                for y in bottom..=surface {
-                    let _ = chunk.set_block(lx, y, lz, self.end_stone);
+                    self.outer_column(wx, wz)
                 }
-            }
-        }
-        // Pillar ring overlay: pure function of (seed, index), so any chunk
-        // covering a footprint paints the same blocks regardless of order.
-        for index in 0..END_PILLAR_COUNT {
-            if let Some(pillar) = self.pillar(index) {
-                let cap_y = pillar.top_y + 1;
-                for dx in -END_PILLAR_HALF_WIDTH..=END_PILLAR_HALF_WIDTH {
-                    for dz in -END_PILLAR_HALF_WIDTH..=END_PILLAR_HALF_WIDTH {
-                        let wx = pillar.cx + dx;
-                        let wz = pillar.cz + dz;
-                        let lx = wx - pos.x * 16;
-                        let lz = wz - pos.z * 16;
-                        if !(0..16).contains(&lx) || !(0..16).contains(&lz) {
-                            continue;
-                        }
-                        let (lx, lz) = (lx as u8, lz as u8);
-                        for y in pillar.base_y + 1..=pillar.top_y {
-                            let _ = chunk.set_block(lx, y, lz, self.obsidian);
-                        }
-                        let _ = chunk.set_block(lx, cap_y, lz, self.bedrock);
+            });
+            for (lx, column) in row.into_iter().enumerate() {
+                if let Some((bottom, top)) = column {
+                    for y in bottom..=top {
+                        chunk.set_block(lx as u8, y, lz, self.end_stone);
+                    }
+                    if !central && top >= 60 {
+                        self.plant_chorus(&mut chunk, pos.x * 16 + lx as i32, top, wz);
                     }
                 }
             }
         }
-        self.decorate_outer(&mut chunk);
-        self.decorate_gateways(&mut chunk);
+        if central {
+            self.place_spikes(&mut chunk);
+        } else {
+            self.decorate_outer(&mut chunk);
+            self.decorate_gateways(&mut chunk);
+        }
         chunk.status = "minecraft:full".into();
         chunk.mark_dirty();
         chunk

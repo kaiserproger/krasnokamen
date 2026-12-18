@@ -44,6 +44,12 @@ impl FoundingExpedition {
         })
     }
 
+    pub(in crate::settlements) fn overlaps_charter(&self, anchor: [i32; 3], radius: u32) -> bool {
+        sphere_overlaps(anchor, radius, self.bounds())
+            || crate::settlements::charter::squared(anchor, self.anchor())
+                <= i128::from(radius + CHILD_RADIUS).pow(2)
+    }
+
     fn anchor(&self) -> [i32; 3] {
         [
             self.destination[0] + 17,
@@ -197,8 +203,15 @@ fn household_ready(state: &TickState, parent: SettlementId, household: &str, foo
             .entities
             .slot_of(entity)
             .expect("living household member");
-        let v = state.entities.row(slot).villager.as_ref().unwrap();
+        let row = state.entities.row(slot);
+        let v = row.villager.as_ref().unwrap();
+        // An outbound walker is already committed to migration: a whole
+        // household must not found while any member walks (split filters
+        // candidates the same way). Do not fold this into the shared
+        // `member_unreserved`: migration's own walk re-check must allow them.
         member_unreserved(state, parent, entity)
+            && !v.wandering
+            && super::super::migration::target(state, row.uuid).is_none()
             && (!food || v.data.profession != Profession::Builder)
             && (!food
                 || v.age < 0
@@ -421,6 +434,9 @@ fn admit(state: &mut TickState, parent: SettlementId) {
         return;
     }
     let bounds = expedition.bounds();
+    if state.settlements.charters.conflicts(&expedition) {
+        return;
+    }
     if state.settlements.records().any(|town| {
         sphere_overlaps(town.anchor, town.radius, bounds)
             || town
@@ -644,19 +660,6 @@ fn finish(state: &mut TickState, parent: SettlementId, expedition: &FoundingExpe
     {
         return false;
     }
-    let Some(next) = state
-        .settlement_sequence
-        .max(state.settlements.high_water())
-        .checked_add(1)
-        .filter(|next| *next <= u64::from(u32::MAX))
-    else {
-        return false;
-    };
-    let child = SettlementId(next);
-    let name = format!("colony_{next}");
-    if state.settlements.find(&name).is_some() {
-        return false;
-    }
     let mut certificates = Vec::with_capacity(4);
     for (name, origin) in expedition.sites() {
         let blueprint = blueprints::get(&state.registry, name).unwrap();
@@ -677,6 +680,14 @@ fn finish(state: &mut TickState, parent: SettlementId, expedition: &FoundingExpe
         };
         certificates.push((blueprint.kind, bounds, points));
     }
+    let Ok(identity) = state.settlements.next_generated_identity(
+        state.settlement_sequence,
+        u64::from(u32::MAX),
+        |next| format!("colony_{next}"),
+    ) else {
+        return false;
+    };
+    let child = identity.id();
     let Ok(transfer) =
         executor::prepare_founding_transfer(state, parent, child, &expedition.sites())
     else {
@@ -688,17 +699,16 @@ fn finish(state: &mut TickState, parent: SettlementId, expedition: &FoundingExpe
     // fallible check above has completed; creation now admits against all
     // remaining claims, and certificates belong directly to the daughter.
     state.settlements.get_mut(parent).unwrap().founding = None;
-    let created = state
+    state
         .settlements
-        .create(
+        .create_owned(
             &mut state.settlement_sequence,
-            name,
+            identity,
             owner,
             expedition.anchor(),
             CHILD_RADIUS,
         )
         .expect("prevalidated daughter identity");
-    assert_eq!(created, child);
     for (kind, bounds, _) in certificates {
         buildings::certify(state, child, kind, bounds).expect("prevalidated daughter certificate");
     }

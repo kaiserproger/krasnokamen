@@ -501,6 +501,87 @@ fn builder_that_cannot_advance_the_project_is_replaced_and_chosen_last() {
     assert_eq!(profession(&state, third), Profession::Builder);
 }
 
+/// Rotation must let another resident resume the same paid job, not merely
+/// change the profession badge or discard a partially built camp.
+#[test]
+fn a_replacement_resumes_the_stalled_lumber_camp_at_its_next_paid_cell() {
+    use crate::settlements::allocator::tests::villager;
+    use crate::villager::building;
+
+    let (mut state, id, stuck) = fixture();
+    fund(&mut state, "lumber_camp", 1);
+    start(&mut state, id, "lumber_camp", 1, None);
+    let handle = state.settlements.get(id).unwrap().projects[0]
+        .structure
+        .clone();
+    // The incumbent actually fetches and spends stock before getting stuck.
+    for _ in 0..8 {
+        super::tests::attempt(&mut state, id, stuck);
+        if !executor::status(&state, id, &handle)
+            .unwrap()
+            .consumed
+            .is_empty()
+        {
+            break;
+        }
+    }
+    let paid = executor::status(&state, id, &handle).unwrap().consumed;
+    assert!(!paid.is_empty());
+    let next = executor::next_cell(&state, id, &handle).unwrap().unwrap();
+    let planned = executor::next_plan_state(&state, id, &handle)
+        .unwrap()
+        .unwrap();
+    let [x, y, z] = next;
+    assert_ne!(state.world.block_at(x, y, z), Some(planned));
+
+    // The incumbent can still walk to storage but stays inside the future
+    // building. Run ordinary planning and placement admissions without motion.
+    state.entities.set_pos(stuck, [8.5, 201.0, 8.5]);
+    let other = villager(&mut state, [2.5, 201.0, 1.5]);
+    let entity = state.entities.body(other).id;
+    crate::settlements::bind(&mut state, id, entity).unwrap();
+    assign_builder(&mut state, id);
+    let incumbent = |state: &TickState| {
+        let project = access::project_for_structure(state.settlements.get(id).unwrap(), &handle)?;
+        incumbent_slot(state, id, project)
+    };
+    for _ in 0..BUILDER_STALL_SHIFT_TICKS / PLAN_CADENCE {
+        state.tick += PLAN_CADENCE;
+        building::tick(&mut state, id);
+        assert_eq!(incumbent(&state), Some(stuck));
+        assign_builder(&mut state, id);
+    }
+    assert_eq!(incumbent(&state), Some(other));
+    assert_eq!(
+        executor::next_cell(&state, id, &handle).unwrap(),
+        Some(next)
+    );
+
+    // No helper moves or binds the replacement: its own fetch and placement
+    // have to advance this exact structure.
+    for _ in 0..200 {
+        crate::tick::run_tick(&mut state, &[]);
+        if state.world.block_at(x, y, z) == Some(planned) {
+            break;
+        }
+    }
+    assert_eq!(state.world.block_at(x, y, z), Some(planned));
+    assert_eq!(incumbent(&state), Some(other));
+    assert_ne!(
+        executor::next_cell(&state, id, &handle).unwrap(),
+        Some(next)
+    );
+    let after = executor::status(&state, id, &handle).unwrap();
+    for entry in paid {
+        assert!(
+            after
+                .consumed
+                .iter()
+                .any(|now| now.resource == entry.resource && now.quantity >= entry.quantity)
+        );
+    }
+}
+
 /// The re-check never costs a working builder its slot, and an off-shift
 /// builder (asleep behind a closed door at night) is left alone.
 #[test]
@@ -985,22 +1066,24 @@ fn standing_storage_gets_the_street_its_door_faces_paved_then_lit() {
     let storage = state.settlements.get(id).unwrap().projects[0].clone();
     complete(&mut state, id, slot);
     assert_eq!((storage.origin, storage.rotation), ([11, 200, 13], 1));
-    let mut stretches = 0;
-    loop {
+    // The crossing and the single avenue to the door are separate jobs.
+    // Each completion releases its builder; plan() alone does not hire one.
+    for origin in [[7, 200, 7], [7, 200, 10]] {
         plan(&mut state, id);
-        let Some(project) = state.settlements.get(id).unwrap().projects.first().cloned() else {
-            break;
-        };
+        let project = &state.settlements.get(id).unwrap().projects[0];
         assert_eq!(project.blueprint, layout::ROAD, "free paving comes first");
+        assert_eq!(project.origin, origin);
         assert!(!project.ordered && project.building.is_none());
+        assign_builder(&mut state, id);
         complete(&mut state, id, slot);
-        stretches += 1;
-        assert!(stretches <= 4, "only the walk to the door is paved");
     }
-    assert_eq!(
-        stretches, 1,
-        "the avenue stretch from the plaza to the door"
-    );
+    plan(&mut state, id);
+    assert!(state.settlements.get(id).unwrap().projects.is_empty());
+    for x in 7..=14 {
+        for z in 7..=9 {
+            assert_eq!(block_name(&state, x, 200, z), "dirt_path", "{x} {z}");
+        }
+    }
     for z in 10..=23 {
         for x in 7..=9 {
             assert_eq!(block_name(&state, x, 200, z), "dirt_path", "{x} {z}");
@@ -1016,8 +1099,7 @@ fn standing_storage_gets_the_street_its_door_faces_paved_then_lit() {
     // A paved road reopens: the restored ledger accepts free paving.
     crate::plugin_structures::validate(&state).expect("committed road reopens");
 
-    // The stretch's lamp post waits for its two fences and torch.
-    assert!(state.settlements.get(id).unwrap().projects.is_empty());
+    // Fund one post at a time: the crossing first, then the avenue.
     let item = |name: &str| {
         state
             .registry
@@ -1026,40 +1108,38 @@ fn standing_storage_gets_the_street_its_door_faces_paved_then_lit() {
             .unwrap()
     };
     let (fence, torch) = (item("minecraft:oak_fence"), item("minecraft:torch"));
-    let chest = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
-    chest[25] = mc_data::ItemStack::new(fence, 2);
-    chest[26] = mc_data::ItemStack::new(torch, 1);
-    // The direct-work helper ended in an unticketed neighbour chunk, where
-    // construction cannot hire the only resident: no autonomous site opens
-    // until it is back on the active fixture.
-    plan(&mut state, id);
-    assert!(state.settlements.get(id).unwrap().projects.is_empty());
-    state.entities.set_pos(slot, [1.5, 201.0, 2.5]);
-    plan(&mut state, id);
-    let lamp = state
-        .settlements
-        .get(id)
-        .unwrap()
-        .projects
-        .first()
-        .cloned()
-        .expect("funded lamp post");
-    assert_eq!(lamp.blueprint, layout::LAMP);
-    assert_eq!(
-        lamp.origin,
-        [10, 201, 19],
-        "the stretch's verge lamp column"
-    );
-    assign_builder(&mut state, id);
-    complete(&mut state, id, slot);
-    assert_eq!(block_name(&state, 10, 201, 19), "oak_fence");
-    assert_eq!(block_name(&state, 10, 202, 19), "oak_fence");
-    assert_eq!(block_name(&state, 10, 203, 19), "torch");
-    crate::plugin_structures::validate(&state).expect("committed lamp post reopens");
-    plan(&mut state, id);
-    assert!(state.settlements.get(id).unwrap().projects.is_empty());
+    for (z, lamps) in [(10, 1), (19, 2)] {
+        let chest = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+        chest[25] = mc_data::ItemStack::new(fence, 2);
+        chest[26] = mc_data::ItemStack::new(torch, 1);
+        if lamps == 1 {
+            // The avenue ended in an unticketed neighbour chunk. The only
+            // resident cannot be hired until back on the active fixture.
+            plan(&mut state, id);
+            assert!(state.settlements.get(id).unwrap().projects.is_empty());
+            state.entities.set_pos(slot, [1.5, 201.0, 2.5]);
+        }
+        plan(&mut state, id);
+        let lamp = &state.settlements.get(id).unwrap().projects[0];
+        assert_eq!(lamp.blueprint, layout::LAMP);
+        assert_eq!(lamp.origin, [10, 201, z], "the stretch's verge lamp column");
+        assign_builder(&mut state, id);
+        complete(&mut state, id, slot);
+        assert_eq!(block_name(&state, 10, 201, z), "oak_fence");
+        assert_eq!(block_name(&state, 10, 202, z), "oak_fence");
+        assert_eq!(block_name(&state, 10, 203, z), "torch");
+        let chest = &state.block_entities[&(1, 201, 1)].slots;
+        assert!(chest[25].is_empty() && chest[26].is_empty());
+        crate::plugin_structures::validate(&state).expect("committed lamp post reopens");
+        plan(&mut state, id);
+        assert!(state.settlements.get(id).unwrap().projects.is_empty());
+        let report = layout::report(&state, state.settlements.get(id).unwrap());
+        assert!(
+            report.contains(&format!("Lamps: {lamps} standing")),
+            "{report}"
+        );
+    }
     let report = layout::report(&state, state.settlements.get(id).unwrap());
-    assert!(report.contains("Lamps: 1 standing"), "{report}");
     assert!(
         report.contains("Buildings: 1/1 face a reachable road."),
         "{report}"
@@ -1400,7 +1480,7 @@ fn waiting_house_wool_demand_survives_an_active_street_project() {
             .any(|kind| kind.blueprint == "house")
     );
     assert!(
-        wool_demand(&state, id),
+        wool_demand(&state, id).is_some(),
         "the published unmet house bill still needs wool while a road occupies the project slot"
     );
 }
@@ -2339,4 +2419,354 @@ fn probe_retained_village_site_supply() {
         }
         println!("PROBE simulated_admitted_at_pass={admitted:?}");
     }
+}
+
+/// Unlike `fund`, supply only the non-seed part of the bill, before any meadow work.
+fn stock_farm_except_seeds(state: &mut TickState, bill: &[(u32, u32)], seed: u32) {
+    let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+    let mut free = slots.iter_mut().filter(|stack| stack.is_empty());
+    for &(item, count) in bill {
+        if item == seed {
+            continue;
+        }
+        let mut remaining = count as i32;
+        while remaining > 0 {
+            let mut stack = mc_data::ItemStack::new(item, remaining);
+            stack.count = remaining.min(state.registry.item_rules().max_stack(&stack));
+            remaining -= stack.count;
+            *free.next().unwrap() = stack;
+        }
+    }
+}
+
+fn empty_meadow_town() -> (TickState, SettlementId, crate::entities::EntitySlot) {
+    let (mut state, id, slot) = meadow_fixture();
+    // Keep all three-by-three open-plan chunks simulated, including the
+    // resident's last stand at Storage and the far edge of the meadow.
+    state.tickets.insert(
+        "meadow".into(),
+        (crate::boundary::ChunkPos { x: 0, z: 0 }, 1),
+    );
+    state.refresh_active_chunks(state.tick);
+    growth_tests::stock_buildings(&mut state, &[]);
+    assert_eq!(stored_seeds(&state), 0);
+    (state, id, slot)
+}
+
+#[test]
+fn a_waiting_farm_cannot_take_the_heads_turn_or_overtake_a_funded_house() {
+    let (mut state, id, _) = empty_meadow_town();
+    let town = state.settlements.get(id).unwrap();
+    assert!(meadow_needed(
+        &state,
+        town,
+        &executor::source_images(&state, id)
+    ));
+    assert!(meadow_site(&state, town).is_some());
+    request_build(&mut state, id, "house").unwrap();
+    request_build(&mut state, id, "farm").unwrap();
+    plan(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert!(town.projects.is_empty());
+    assert_eq!(access::head_order(town).unwrap().blueprint, "house");
+    cancel_pending(&mut state, id).unwrap();
+    let farm = access::head_order(state.settlements.get(id).unwrap())
+        .unwrap()
+        .clone();
+    assert_eq!(farm.blueprint, "farm");
+
+    fund(&mut state, "house", 1);
+    request_build(&mut state, id, "house").unwrap();
+    super::tests::plan_until_project(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert!(matches!(town.projects.as_slice(), [p] if p.ordered && p.blueprint == "house"));
+    assert_eq!(access::head_order(town), Some(&farm));
+
+    // An unbound project has first call on the only resident. Binding them
+    // does not free another worker for the meadow.
+    assert!(builder_free(&state, id));
+    plan(&mut state, id);
+    assert_eq!(state.settlements.get(id).unwrap().projects.len(), 1);
+    assign_builder(&mut state, id);
+    assert!(!builder_free(&state, id));
+    plan(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert!(
+        matches!(town.projects.as_slice(), [p] if p.blueprint == "house" && p.builder.is_some())
+    );
+    assert_eq!(access::head_order(town), Some(&farm));
+    let seed_reason = |state: &TickState| {
+        waiting(state, id)
+            .into_iter()
+            .flat_map(|kind| kind.needs)
+            .find(|need| need.item == "minecraft:wheat_seeds")
+            .unwrap()
+            .source_reason
+    };
+    assert_eq!(seed_reason(&state), Some(SourceReason::MeadowBuilder));
+    cancel_pending(&mut state, id).unwrap();
+    request_build(&mut state, id, "farm").unwrap();
+    assert_eq!(seed_reason(&state), Some(SourceReason::MeadowPending));
+}
+
+#[test]
+fn a_waiting_farm_gets_one_meadow_only_on_a_planner_pass_and_only_when_short() {
+    let (mut state, id, _) = empty_meadow_town();
+    stock_seeds(&mut state, 12);
+    request_build(&mut state, id, "farm").unwrap();
+    plan(&mut state, id);
+    assert!(state.settlements.get(id).unwrap().projects.is_empty());
+
+    growth_tests::stock_buildings(&mut state, &[]);
+    assert_eq!(stored_seeds(&state), 0);
+    plan_order(&mut state, id, &mut Default::default());
+    assert!(state.settlements.get(id).unwrap().projects.is_empty());
+    plan(&mut state, id);
+    assign_builder(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert!(
+        matches!(town.projects.as_slice(), [p] if p.blueprint == layout::MEADOW && p.builder.is_some())
+    );
+    let first = town.projects[0].structure.clone();
+
+    let spare = crate::settlements::allocator::tests::villager(&mut state, [1.5, 201.0, 3.5]);
+    let entity = state.entities.body(spare).id;
+    crate::settlements::bind(&mut state, id, entity).unwrap();
+    assert!(builder_free(&state, id));
+    assert!(layout::meadow_work(&state, state.settlements.get(id).unwrap()).is_some());
+    plan(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert!(matches!(town.projects.as_slice(), [p] if p.structure == first));
+    assert_eq!(access::head_order(town).unwrap().blueprint, "farm");
+}
+
+/// A paid order can lift as soon as the twelfth seed arrives, even before
+/// the last meadow cell. No stand driver, direct admission or manual binding.
+#[test]
+fn the_first_farm_order_lifts_from_real_meadow_deliveries_through_ticks() {
+    let (mut state, id, slot) = empty_meadow_town();
+    let bill = &blueprints::get(&state.registry, "farm")
+        .unwrap()
+        .level(1)
+        .unwrap()
+        .materials;
+    let seed = wheat_seeds(&state);
+    stock_farm_except_seeds(&mut state, bill, seed);
+    request_build(&mut state, id, "farm").unwrap();
+    let seq = access::head_order(state.settlements.get(id).unwrap())
+        .unwrap()
+        .seq;
+    assert_eq!(
+        access::pending_missing(&state, id, 0),
+        [("minecraft:wheat_seeds".to_owned(), 12)]
+    );
+    let start = state.tick;
+    let origin = state.entities.pos(slot);
+    let mut clearing = None;
+    let mut deposit = None;
+    for _ in 0..BUILDER_STALL_SHIFT_TICKS {
+        crate::tick::run_tick(&mut state, &[]);
+        let town = state.settlements.get(id).unwrap();
+        if clearing.is_none()
+            && access::projects(town).any(|p| {
+                p.blueprint == layout::MEADOW
+                    && p.builder.map(|b| b.0) == Some(state.entities.row(slot).uuid)
+            })
+        {
+            clearing = Some(state.tick);
+        }
+        let banked = stored_seeds(&state);
+        if banked > 0 && deposit.is_none() {
+            deposit = Some(state.tick);
+        }
+        if let Some(farm) = access::projects(town).find(|p| p.blueprint == "farm") {
+            assert!(farm.ordered && farm.order_seq == Some(seq) && town.orders.is_empty());
+            assert!(matches!((clearing, deposit), (Some(open), Some(first)) if open <= first));
+            assert_ne!(origin, state.entities.pos(slot));
+            assert!(banked >= 12);
+            eprintln!(
+                "Farm #{seq}: start={start} meadow={clearing:?} first_seed={deposit:?} admitted={} seeds={banked}",
+                state.tick
+            );
+            return;
+        }
+    }
+    panic!(
+        "Farm #{seq} did not start: meadow={clearing:?} first_seed={deposit:?} stored={} status={:?}",
+        stored_seeds(&state),
+        project_status(&state, id)
+    );
+}
+
+#[test]
+fn first_farm_spends_seeds_from_short_grass_starting_with_none() {
+    first_farm_from_meadow(false);
+}
+
+#[test]
+fn queued_first_farm_gathers_its_own_seeds_without_losing_its_order() {
+    first_farm_from_meadow(true);
+}
+
+/// Street work starts with seeds, and clearing a storehouse lot can itself yield
+/// seeds. Isolate one meadow so the Farm site cannot pay for itself while clearing.
+fn first_farm_from_meadow(ordered: bool) {
+    let (mut state, id, slot) = fixture();
+    open_plan(&mut state);
+    let meadow = || {
+        (-8..8)
+            .flat_map(|x| (-8..8).map(move |z| (x, z)))
+            .filter(|&p| p != (1, 1))
+    };
+    let grass = crate::settlements::allocator::tests::block(&state, "minecraft:grass_block", &[]);
+    let plant = crate::settlements::allocator::tests::block(&state, "minecraft:short_grass", &[]);
+    for (x, z) in meadow() {
+        state.world.set_block(x, 200, z, grass);
+        state.world.set_block(x, 201, z, plant);
+    }
+    state.world.fold_overlay();
+    fund(&mut state, "storage", 1);
+    request_started(&mut state, id, "storage");
+    super::tests::complete(&mut state, id, slot);
+
+    let farm = blueprints::get(&state.registry, "farm").unwrap();
+    let level = farm.level(1).unwrap();
+    let seed = wheat_seeds(&state);
+    let need = level
+        .materials
+        .iter()
+        .find_map(|&(item, count)| (item == seed).then_some(count))
+        .unwrap();
+    stock_farm_except_seeds(&mut state, &level.materials, seed);
+    let has_farm = |state: &TickState| {
+        state
+            .settlements
+            .get(id)
+            .unwrap()
+            .buildings
+            .values()
+            .any(|b| b.kind == farm.kind)
+    };
+    let carries_seeds = |state: &TickState| {
+        state
+            .entities
+            .row(slot)
+            .villager
+            .as_ref()
+            .unwrap()
+            .inventory
+            .iter()
+            .flatten()
+            .any(|s| s.item_id == seed)
+    };
+    assert!(!has_farm(&state));
+    assert!(!carries_seeds(&state));
+    assert_eq!(stored_seeds(&state), 0);
+    let shortage = funding_error(&state, id, &level.materials);
+    assert_eq!(
+        shortage,
+        Some(format!("not enough: minecraft:wheat_seeds x{need}"))
+    );
+
+    let order = ordered.then(|| {
+        assert_eq!(
+            request_build(&mut state, id, "farm").unwrap(),
+            OrderOutcome::Queued { reason: shortage.clone().unwrap() }
+        );
+        assert_eq!(access::pending_missing(&state, id, 0), [("minecraft:wheat_seeds".to_owned(), need)]);
+        let waiting = waiting(&state, id);
+        assert!(matches!(waiting.as_slice(), [farm] if farm.blueprint == "farm"
+            && matches!(farm.needs.as_slice(), [n] if n.item == "minecraft:wheat_seeds"
+                && n.have == 0 && n.total == u64::from(need) && n.source_reason == Some(SourceReason::MeadowPending))));
+        let record = state.settlements.get(id).unwrap();
+        assert!(record.projects.is_empty() && builder_free(&state, id));
+        assert!(layout::meadow_work(&state, record).is_some());
+        access::head_order(record).unwrap().clone()
+    });
+    let mut log = decision_log::Plan::default();
+    let opened = plan_pass_observed(&mut state, id, &mut Default::default(), Some(&mut log));
+    assign_builder(&mut state, id);
+    let record = state.settlements.get(id).unwrap();
+    assert_eq!(access::head_order(record), order.as_ref());
+    assert!(
+        opened
+            && matches!(record.projects.as_slice(), [p] if p.blueprint == layout::MEADOW
+            && !p.ordered && p.order_seq.is_none() && p.builder.map(|b| b.0) == Some(state.entities.row(slot).uuid)),
+        "pass={} order={order:?} missing={shortage:?} projects={:?}",
+        log.verdict,
+        record.projects
+    );
+    assert_eq!(stored_seeds(&state), 0);
+    assert!(meadow().all(|(x, z)| state.world.block_at(x, 201, z) == Some(plant)));
+    super::tests::complete(&mut state, id, slot);
+    let cleared = meadow()
+        .filter(|&(x, z)| state.world.block_at(x, 201, z) == Some(state.registry.states.air))
+        .count();
+    assert_eq!(cleared, meadow().count());
+    assert!(!has_farm(&state));
+    let images = executor::source_images(&state, id);
+    let mut earned = 0;
+    for image in &images {
+        for stack in image.slots.iter().filter(|stack| stack.item_id == seed) {
+            println!("deposit: {:?} seeds={}", image.endpoint, stack.count);
+            earned += stack.count;
+        }
+    }
+    println!("meadow: {shortage:?}, short grass cleared={cleared}, usable seeds=0->{earned}");
+    assert!(
+        earned >= need as i32,
+        "clearing {cleared} short grass banked {earned}/{need} wheat seeds"
+    );
+    assert_eq!(earned, stored_seeds(&state));
+    assert!(!carries_seeds(&state));
+    assert!(funded_variant(&state, id, &level.materials, &images).is_some());
+
+    // Free meadow work releases the resident. The direct work driver alone
+    // cannot recruit a Builder: run the normal hiring pass on the new project.
+    assert_eq!(profession(&state, slot), Profession::None);
+    assert_eq!(
+        access::head_order(state.settlements.get(id).unwrap()),
+        order.as_ref()
+    );
+    super::tests::plan_until_project(&mut state, id);
+    assign_builder(&mut state, id);
+    let record = state.settlements.get(id).unwrap();
+    assert!(access::orders(record).next().is_none());
+    let project = &record.projects[0];
+    assert_eq!(project.blueprint, "farm");
+    assert_eq!(project.level, 1);
+    assert_eq!(project.ordered, ordered);
+    assert_eq!(project.order_seq, order.map(|o| o.seq));
+    assert_eq!(
+        project.builder.map(|b| b.0),
+        Some(state.entities.row(slot).uuid)
+    );
+    assert_eq!(stored_seeds(&state), earned, "admission is not payment");
+    let origin = project.origin;
+    let placed = level.rotated(Rotation::from_quarter_turns(project.rotation));
+    let handle = project.structure.clone();
+    super::tests::complete(&mut state, id, slot);
+    let receipt = executor::status(&state, id, &handle).unwrap();
+    assert_eq!(receipt.state, ScriptStructureState::Committed);
+    let paid: u64 = receipt
+        .consumed
+        .iter()
+        .filter(|m| m.resource == "minecraft:wheat_seeds")
+        .map(|m| m.quantity)
+        .sum();
+    assert_eq!(paid, u64::from(need));
+    let remaining = stored_seeds(&state);
+    assert_eq!(remaining, earned - need as i32);
+    assert!(!carries_seeds(&state));
+    assert!(has_farm(&state));
+    let wheat = placed
+        .blocks
+        .iter()
+        .filter(|(offset, _)| {
+            let [x, y, z] = placed.world(origin, *offset);
+            block_name(&state, x, y, z) == "wheat"
+        })
+        .count();
+    println!("first Farm at {origin:?}: seeds={earned}->{remaining}, paid={paid}, wheat={wheat}");
+    assert_eq!(wheat, need as usize);
 }

@@ -333,6 +333,8 @@ pub(crate) fn run(state: &mut TickState, intents: &mut Vec<Intent>, changes: &mu
         if !pillars::ready(state) {
             return;
         }
+        // Player inputs can place or remove crystals while simulation is frozen.
+        sync_crystals(state);
         state.end_fight.initialized = true;
         state.end_fight.gateways = pillars::shuffle::<20>(state.world.seed()).to_vec();
         crate::end_portals::set_exit_portal(state, changes, false);
@@ -569,8 +571,8 @@ fn respawn_effects(state: &mut TickState, changes: &mut ChangeSet) {
     let Some(respawn) = state.end_fight.respawn.clone() else {
         return;
     };
-    if respawn.stage == 2 && respawn.time % 40 == 39 {
-        pillars::rebuild(state, changes, (respawn.time / 40) as u8);
+    if let pillars::Rebuild::Ready(index) = pillars::rebuild_step(state, &respawn) {
+        pillars::rebuild(state, changes, index);
     }
     if respawn.stage == 3 && respawn.time == 100 {
         let excluded = respawn.crystals.map(|uuid| {
@@ -590,6 +592,13 @@ fn respawn_tick(state: &mut TickState, changes: &mut ChangeSet) {
     let Some(mut respawn) = state.end_fight.respawn.take() else {
         return;
     };
+    if matches!(
+        pillars::rebuild_step(state, &respawn),
+        pillars::Rebuild::Waiting
+    ) {
+        state.end_fight.respawn = Some(respawn);
+        return;
+    }
     let target = if respawn.stage == 2 {
         pillars::position(state, (respawn.time / 40).min(9) as u8).map(|v| v.floor() as i32)
     } else {
@@ -895,14 +904,8 @@ pub(crate) fn restore(state: &mut TickState) -> Result<(), crate::config::CoreEr
         }
     }
     sync_crystals(state);
-    // Identify native spike crystals without a Krasnokamen membership extension.
-    for index in 0..10 {
-        let expected = pillars::position(state, index);
-        for crystal in &mut state.end_fight.crystals {
-            if crystal.position == expected {
-                crystal.pillar = Some(index);
-            }
-        }
+    if state.end_fight.native_import || state.end_fight.initialized {
+        pillars::restore_membership(state);
     }
     if let Some(uuid) = state.end_fight.flame_cloud {
         let Some(slot) = state.entities.slot_of_uuid(uuid) else {

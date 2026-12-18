@@ -514,31 +514,7 @@ pub(crate) fn hydrate(state: &mut TickState) {
         let Some(chunk) = state.world.chunk(cp) else {
             continue;
         };
-        let mut cells = Vec::new();
-        for (index, s) in chunk.sections.iter().enumerate() {
-            if s.is_empty() {
-                continue;
-            }
-            for y in 0..16 {
-                for z in 0..16 {
-                    for x in 0..16 {
-                        if state
-                            .registry
-                            .blocks
-                            .by_id(s.get(x, y, z))
-                            .is_some_and(|b| sculk(b.block.id.path()))
-                        {
-                            cells.push(BlockPos {
-                                x: cp.x * 16 + i32::from(x),
-                                y: chunk.geometry().min_y() + index as i32 * 16 + i32::from(y),
-                                z: cp.z * 16 + i32::from(z),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        for pos in cells {
+        for pos in vibration::listener_cells(chunk, &state.registry.blocks, sculk) {
             changed(state, pos);
         }
     }

@@ -33,6 +33,65 @@ pub(crate) fn server(root: &std::path::Path) -> EdgeServer {
 }
 
 #[tokio::test]
+async fn hydro_console_returns_scoped_json_while_simulation_is_frozen() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = server(dir.path());
+    let epoch = uuid::Uuid::from_bytes(server.hub.wal_identity().store);
+    let replies = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        execute(&server, "/tick freeze").await.unwrap();
+        let mut replies = Vec::new();
+        for line in [
+            "/hydro",
+            "hydro -4097 91 -34",
+            "/hydro",
+            "execute in minecraft:the_nether run hydro -4097 91 -34",
+        ] {
+            execute(&server, line).await.unwrap();
+            *server.console_state.response.lock() = Some(Ok(String::new()));
+            for (id, changes) in server.hub.try_drain_outbox() {
+                if id == CONNECTION {
+                    output(&server.console_state, &changes);
+                }
+            }
+            let text = server
+                .console_state
+                .response
+                .lock()
+                .take()
+                .unwrap()
+                .unwrap();
+            let mut lines = text.lines().filter(|line| line.starts_with('{'));
+            let json: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+            assert_eq!(lines.next(), None);
+            replies.push(json);
+        }
+        replies
+    })
+    .await
+    .unwrap();
+    server.hub.shutdown();
+    let epoch = epoch.to_string();
+    for reply in &replies[..3] {
+        assert_eq!(reply["process_id"], std::process::id());
+        assert_eq!(reply["epoch"], epoch);
+        assert_eq!(reply["dimension"], "minecraft:overworld");
+        assert_eq!(reply["clock"], replies[0]["clock"]);
+        assert_eq!(reply["cloud_q"], replies[0]["cloud_q"]);
+        assert_eq!(reply["owed_q"], replies[0]["owed_q"]);
+    }
+    assert!(replies[0].get("x").is_none());
+    assert_eq!(replies[1]["x"], -4097);
+    assert_eq!(replies[1]["z"], -34);
+    assert_eq!(replies[1]["resident"], false);
+    assert_eq!(replies[1]["held_q"], 0);
+    assert_eq!(replies[1].get("water_q"), Some(&serde_json::Value::Null));
+    assert!(replies[0]["tick"].as_u64().unwrap() < replies[2]["tick"].as_u64().unwrap());
+    assert_eq!(replies[3]["dimension"], "minecraft:the_nether");
+    assert_eq!(replies[3]["epoch"], epoch);
+    assert_eq!(replies[3]["resident"], false);
+}
+
+#[tokio::test]
 async fn console_runs_native_and_admin_commands_and_stop_checkpoints() {
     let dir = tempfile::tempdir().unwrap();
     let server = server(dir.path());

@@ -105,9 +105,11 @@ impl ChunkGenerator for TerrainGenerator {
         }
         match self.vanilla() {
             Some((_, density)) => {
-                let grid = self
-                    .solid_cache
-                    .around(pos, |pos| chunk_solids(density, pos));
+                let grid = self.solid_cache.around(pos, |claims| {
+                    density.solid_batch(claims.iter().map(|&(x, z)| {
+                        (world_block_coordinate(x, 0), world_block_coordinate(z, 0))
+                    }))
+                });
                 self.generate_with_solids(pos, Some(&grid))
             }
             None => self.generate_with_solids(pos, None),

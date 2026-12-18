@@ -878,7 +878,8 @@ async fn hook_free_contended_door_keeps_winner_and_acknowledges_rejection() {
             .len(),
         2
     );
-    let (output, drains, _) = run_tick(&mut state, &[place(), door]);
+    // Arrival order is deliberately the reverse of the actor-id tie break.
+    let (output, drains, _) = run_tick(&mut state, &[door, place()]);
     let planks = block(&state, "oak_planks", &[]);
     assert_eq!(state.world.block_at(POS.x, POS.y, POS.z), Some(planks));
     assert_eq!(
@@ -897,10 +898,465 @@ async fn hook_free_contended_door_keeps_winner_and_acknowledges_rejection() {
         .filter(|(connection, _)| *connection == second_connection)
         .flat_map(|(_, changes)| changes)
         .collect();
-    // The acknowledgement rolls both client-predicted door cells back; only
-    // the winning plank placement belongs in the world change stream.
-    assert_ack(&changes);
-    assert!(changes.contains(&state.players[&second].inventory_contents()));
+    assert_repair(&state, second, &changes, &[BASE, POS, UPPER]);
+    let ack = changes
+        .iter()
+        .position(|change| matches!(change, PlayerChange::BlockActionsAcked { .. }))
+        .unwrap();
+    assert!(changes[..ack].contains(&state.players[&second].inventory_contents()));
+    assert!(changes[..ack].contains(&PlayerChange::BlockResynced {
+        position: POS,
+        block: planks,
+    }));
+    assert!(changes[..ack].contains(&PlayerChange::BlockResynced {
+        position: UPPER,
+        block: state.registry.states.air,
+    }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn chained_placement_updates_the_builders_own_fence_shape() {
+    let (mut state, actor) = fixture(None);
+    held(&mut state, actor, "oak_fence", 3);
+    let east = BlockPos {
+        x: POS.x + 1,
+        ..POS
+    };
+    let (_, drains, _) = run_tick(
+        &mut state,
+        &[
+            place(),
+            PlayerInput::UseItemOn {
+                connection: CONNECTION,
+                hand: Hand::Main,
+                position: POS,
+                face: 5,
+                cursor: [1.0, 0.5, 0.5],
+                sequence: SEQUENCE + 1,
+            },
+        ],
+    );
+    let changes = changes_for_player(drains);
+    let ack = first_covering_ack(&changes, SEQUENCE + 1);
+    for (position, side) in [(POS, "east"), (east, "west")] {
+        let connected = block(&state, "oak_fence", &[(side, "true")]);
+        assert_eq!(
+            state.world.block_at(position.x, position.y, position.z),
+            Some(connected)
+        );
+        assert!(changes[..ack].contains(&PlayerChange::BlockResynced {
+            position,
+            block: connected,
+        }));
+    }
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
+}
+
+fn first_covering_ack(changes: &[PlayerChange], target: i32) -> usize {
+    let ack = changes.iter().position(|change| {
+        matches!(change, PlayerChange::BlockActionsAcked { sequence } if *sequence >= target)
+    });
+    assert!(ack.is_some(), "unacknowledged prediction {target}");
+    ack.unwrap()
+}
+
+fn bridge_cell(x: i32) -> BlockPos {
+    BlockPos { x, y: 84, z: 8 }
+}
+
+fn extend_bridge(x: i32) -> PlayerInput {
+    PlayerInput::UseItemOn {
+        connection: CONNECTION,
+        hand: Hand::Main,
+        position: bridge_cell(x - 1),
+        face: 5,
+        cursor: [1.0, 0.5, 0.5],
+        sequence: x,
+    }
+}
+
+fn walk_to(x: i32) -> PlayerInput {
+    PlayerInput::Move {
+        connection: CONNECTION,
+        position: [f64::from(x) + 0.5, 85.0, 8.5],
+        yaw: 90.0,
+        pitch: 45.0,
+        on_ground: true,
+    }
+}
+
+fn nether_bridge() -> (TickState, EntityId, u32) {
+    use crate::boundary::ChunkPos;
+    use crate::dimensions::Dimension;
+    use crate::world::ChunkWorld;
+
+    let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
+    let generator =
+        Arc::new(mc_worldgen::NetherGenerator::try_new(42, Arc::clone(&registry.blocks)).unwrap());
+    let world = ChunkWorld::in_dimension(
+        42,
+        Dimension::Nether,
+        generator,
+        &registry,
+        mc_world::BlockStateId(registry.states.air),
+        [14, 85, 8],
+    );
+    let mut state = TickState::new(registry, world, 0, 512);
+    state.dimension = Dimension::Nether;
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    for x in [0, 1] {
+        state
+            .tickets
+            .insert(format!("bridge-{x}"), (ChunkPos { x, z: 0 }, 0));
+    }
+    let wanted = state.desired_chunks();
+    state.world.ensure_blocking(&wanted);
+    let rock = block(&state, "netherrack", &[]);
+    let lava = block(&state, "lava", &[]);
+    let air = state.registry.states.air;
+    for x in 13..=19 {
+        for z in 7..=9 {
+            state.world.set_block(x, 80, z, lava);
+            for y in 81..=88 {
+                state.world.set_block(x, y, z, air);
+            }
+        }
+    }
+    state.world.set_block(14, 84, 8, rock);
+    state.world.fold_overlay();
+    run_tick(
+        &mut state,
+        &[PlayerInput::Join {
+            connection: CONNECTION,
+            uuid: uuid::Uuid::from_u128(1),
+            name: "bridge".into(),
+            permission_level: 0,
+        }],
+    );
+    let actor = state.connections.entity_of(CONNECTION).unwrap();
+    let teleport_id = state.players[&actor].awaiting_teleport.unwrap();
+    let slot = state.entities.slot_of(actor).unwrap();
+    state.entities.set_pos(slot, [14.5, 85.0, 8.5]);
+    held(&mut state, actor, "netherrack", 7);
+    run_tick(
+        &mut state,
+        &[
+            PlayerInput::ConfirmTeleport {
+                connection: CONNECTION,
+                teleport_id,
+            },
+            walk_to(14),
+        ],
+    );
+    assert_eq!(state.players[&actor].awaiting_teleport, None);
+    assert_eq!(
+        state.players[&actor].game_mode,
+        crate::commands::GameMode::Survival
+    );
+    assert!(state.entities.ground(slot));
+    for x in 15..=17 {
+        assert_eq!(state.world.block_at(x, 84, 8), Some(air));
+        assert_eq!(state.world.block_at(x, 80, 8), Some(lava));
+    }
+    (state, actor, rock)
+}
+
+#[test]
+fn nether_bridge_same_batch_and_separate_ticks_support_each_step() {
+    for batched in [true, false] {
+        let (mut state, actor, rock) = nether_bridge();
+        let mut inputs = Vec::new();
+        for x in 15..=17 {
+            inputs.push(extend_bridge(x));
+            if batched && x < 17 {
+                continue;
+            }
+            inputs.push(walk_to(x));
+            let (output, drains, _) = run_tick(&mut state, &inputs);
+            inputs.clear();
+            let changes = changes_for_player(drains);
+            let first = if batched { 15 } else { x };
+            for target in first..=x {
+                assert_eq!(
+                    state.world.block_at(target, 84, 8),
+                    Some(rock),
+                    "missing native support at x={target}, batched={batched}"
+                );
+                assert_eq!(
+                    output
+                        .changes
+                        .blocks
+                        .iter()
+                        .filter(|edit| edit.position == bridge_cell(target) && edit.state == rock)
+                        .count(),
+                    1
+                );
+                let ack = first_covering_ack(&changes, target);
+                assert!(changes[..ack].contains(&PlayerChange::BlockResynced {
+                    position: bridge_cell(target),
+                    block: rock,
+                }));
+            }
+            let slot = state.entities.slot_of(actor).unwrap();
+            assert_eq!(state.entities.pos(slot), [f64::from(x) + 0.5, 85.0, 8.5]);
+            assert!(state.entities.ground(slot), "step to x={x} lost support");
+            assert_eq!(state.players[&actor].inventory.slots[0].count, 7 - (x - 14));
+            let acks: Vec<_> = changes
+                .iter()
+                .filter_map(|change| match change {
+                    PlayerChange::BlockActionsAcked { sequence } => Some(*sequence),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(acks, (first..=x).collect::<Vec<_>>());
+            assert!(changes.contains(&state.players[&actor].inventory_contents()));
+        }
+    }
+}
+
+#[test]
+fn nether_bridge_denied_link_and_dependent_repair_before_cumulative_ack() {
+    let (mut state, actor, rock) = nether_bridge();
+    // The first payment is free stock; the second would breach custody.
+    crate::crafter::tests::hold(
+        &mut state,
+        mc_script::ScriptInventoryEndpoint::PlayerInventory {
+            player_id: CONNECTION.0,
+        },
+        "netherrack",
+        6,
+    );
+    let (_, drains, _) = run_tick(
+        &mut state,
+        &[
+            extend_bridge(15),
+            walk_to(15),
+            extend_bridge(16),
+            extend_bridge(17),
+            walk_to(17),
+            PlayerInput::UseItem {
+                connection: CONNECTION,
+                hand: Hand::Main,
+                yaw: 90.0,
+                pitch: 0.0,
+                sequence: 18,
+            },
+        ],
+    );
+    let changes = changes_for_player(drains);
+    assert_eq!(state.world.block_at(15, 84, 8), Some(rock));
+    let slot = state.entities.slot_of(actor).unwrap();
+    assert_eq!(state.entities.pos(slot), [17.5, 85.0, 8.5]);
+    assert!(
+        !state.entities.ground(slot),
+        "denied bridge granted support"
+    );
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 6);
+    for x in [16, 17] {
+        assert_eq!(
+            state.world.block_at(x, 84, 8),
+            Some(state.registry.states.air)
+        );
+        let start = first_covering_ack(&changes, x - 1) + 1;
+        let ack = first_covering_ack(&changes, x);
+        assert!(start < ack, "missing repair window for {x}");
+        let repair = &changes[start..ack];
+        assert!(repair.contains(&PlayerChange::BlockResynced {
+            position: bridge_cell(x),
+            block: state.registry.states.air,
+        }));
+        assert!(repair.contains(&state.players[&actor].inventory_contents()));
+    }
+    assert!(changes.contains(&PlayerChange::BlockActionsAcked { sequence: 18 }));
+    let (_, drains, _) = run_tick(&mut state, &[]);
+    assert!(
+        !changes_for_player(drains)
+            .iter()
+            .any(|change| matches!(change, PlayerChange::BlockActionsAcked { .. }))
+    );
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 6);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn earlier_break_claim_refuses_placement_and_its_air_click_child() {
+    let (mut state, actor) = fixture(None);
+    held(&mut state, actor, "dirt", 3);
+    crate::tick::mining_tests::ready_to_finish(&mut state, CONNECTION, BASE);
+    let (_, drains, _) = run_tick(
+        &mut state,
+        &[
+            PlayerInput::Dig {
+                connection: CONNECTION,
+                position: BASE,
+                action: DigAction::Finish,
+                face: 1,
+                sequence: SEQUENCE - 1,
+            },
+            place(),
+            PlayerInput::UseItemOn {
+                connection: CONNECTION,
+                position: POS,
+                hand: Hand::Main,
+                face: 1,
+                cursor: [0.5, 1.0, 0.5],
+                sequence: SEQUENCE + 1,
+            },
+        ],
+    );
+    let changes = changes_for_player(drains);
+    for position in [BASE, POS, UPPER] {
+        assert_eq!(
+            state.world.block_at(position.x, position.y, position.z),
+            Some(state.registry.states.air)
+        );
+        assert!(changes.contains(&PlayerChange::BlockResynced {
+            position,
+            block: state.registry.states.air,
+        }));
+    }
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 3);
+}
+
+fn follow_up_click(position: BlockPos) -> PlayerInput {
+    PlayerInput::UseItemOn {
+        connection: CONNECTION,
+        hand: Hand::Main,
+        position,
+        face: 3,
+        cursor: [0.5; 3],
+        sequence: SEQUENCE + 1,
+    }
+}
+
+fn follow_up_changes(changes: &[PlayerChange]) -> &[PlayerChange] {
+    let acks: Vec<_> = changes
+        .iter()
+        .filter_map(|change| match change {
+            PlayerChange::BlockActionsAcked { sequence } => Some(*sequence),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(acks, [SEQUENCE, SEQUENCE + 1]);
+    let start = first_covering_ack(changes, SEQUENCE) + 1;
+    let end = first_covering_ack(changes, SEQUENCE + 1);
+    &changes[start..end]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn placement_then_use_toggles_lever_and_both_door_halves_before_ack() {
+    for (item, clicked, property, cells) in [
+        ("lever", POS, "powered", &[POS][..]),
+        ("oak_door", POS, "open", &[POS, UPPER][..]),
+        ("oak_door", UPPER, "open", &[POS, UPPER][..]),
+    ] {
+        let (mut state, actor) = fixture(None);
+        held(&mut state, actor, item, 2);
+        let (output, drains, _) = run_tick(&mut state, &[place(), follow_up_click(clicked)]);
+        let changes = changes_for_player(drains);
+        let updates = follow_up_changes(&changes);
+        for &position in cells {
+            let block = state
+                .world
+                .block_at(position.x, position.y, position.z)
+                .unwrap();
+            let entry = state
+                .registry
+                .blocks
+                .by_id(mc_world::BlockStateId(block))
+                .unwrap();
+            assert_eq!(entry.block.id.path(), item);
+            assert!(
+                entry
+                    .properties
+                    .iter()
+                    .any(|(key, value)| key == property && value == "true"),
+                "{item} clicked at {clicked:?} did not toggle {position:?}"
+            );
+            assert!(updates.contains(&PlayerChange::BlockResynced { position, block }));
+            assert_eq!(
+                output
+                    .changes
+                    .blocks
+                    .iter()
+                    .rfind(|edit| edit.position == position)
+                    .map(|edit| edit.state),
+                Some(block)
+            );
+        }
+        assert_eq!(
+            state.players[&actor].inventory.slots[0],
+            stack(&state, item, 1)
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn placement_then_bucket_waterlogs_or_repairs_reserved_exchange_before_ack() {
+    for (ray, reserved) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (mut state, actor) = fixture(None);
+        held(&mut state, actor, "oak_slab", 2);
+        let water = stack(&state, "water_bucket", 1);
+        state.players.get_mut(&actor).unwrap().inventory.slots[1] = water;
+        if reserved {
+            crate::crafter::tests::hold(
+                &mut state,
+                mc_script::ScriptInventoryEndpoint::PlayerInventory {
+                    player_id: CONNECTION.0,
+                },
+                "water_bucket",
+                1,
+            );
+        }
+        let mut inputs = vec![
+            place(),
+            PlayerInput::SelectSlot {
+                connection: CONNECTION,
+                slot: 1,
+            },
+        ];
+        if !ray {
+            inputs.push(follow_up_click(POS));
+        }
+        // From (8.5, 201, 10.5) hit the top of the new bottom slab.
+        let sequence = SEQUENCE + if ray { 1 } else { 2 };
+        inputs.push(PlayerInput::UseItem {
+            connection: CONNECTION,
+            hand: Hand::Main,
+            yaw: 180.0,
+            pitch: 30.0,
+            sequence,
+        });
+        let (_, drains, _) = run_tick(&mut state, &inputs);
+        let expected = block(
+            &state,
+            "oak_slab",
+            &[
+                ("type", "bottom"),
+                ("waterlogged", if reserved { "false" } else { "true" }),
+            ],
+        );
+        assert_eq!(state.world.block_at(POS.x, POS.y, POS.z), Some(expected));
+        let player = &state.players[&actor];
+        assert_eq!(player.inventory.slots[0], stack(&state, "oak_slab", 1));
+        assert_eq!(
+            player.inventory.slots[1],
+            stack(&state, if reserved { "water_bucket" } else { "bucket" }, 1)
+        );
+        let changes = changes_for_player(drains);
+        let updates = if ray {
+            follow_up_changes(&changes)
+        } else {
+            let last = first_covering_ack(&changes, sequence);
+            let clicked = follow_up_changes(&changes[..last]);
+            assert!(!clicked.contains(&player.inventory_contents()));
+            &changes[first_covering_ack(&changes, sequence - 1) + 1..last]
+        };
+        assert!(updates.contains(&PlayerChange::BlockResynced {
+            position: POS,
+            block: expected,
+        }));
+        assert!(updates.contains(&player.inventory_contents()));
+    }
 }
 
 async fn direct_interaction(
@@ -1241,13 +1697,13 @@ async fn child_dimension_preview_uses_and_restores_global_protection_and_kv_auth
         let registry = Arc::clone(&state.registry);
         let generator =
             Arc::new(mc_worldgen::EndGenerator::try_new(42, Arc::clone(&registry.blocks)).unwrap());
-        let mut world = ChunkWorld::new(
+        let mut world = ChunkWorld::in_dimension(
             42,
+            Dimension::End,
             generator,
             &registry,
             mc_world::BlockStateId(registry.states.air),
             [8, 201, 10],
-            Dimension::End.geometry(),
         );
         let chunk = ChunkPos { x: 0, z: 0 };
         tokio::task::block_in_place(|| world.ensure_blocking(&[(chunk, 0)].into_iter().collect()));
@@ -1422,6 +1878,7 @@ async fn bone_meal_keep_freezes_growth_roll_across_ticks_and_deny_preserves_crop
         let wheat = block(&state, "wheat", &[("age", "0")]);
         plant(&mut state, BASE, farmland);
         plant(&mut state, POS, wheat);
+        state.world.hydro.soil.put(BASE, Some(544));
         held(&mut state, actor, "bone_meal", 3);
         let input = use_on(POS, Hand::Main, 1);
         // Deliberately choose a native simulation tick whose successor would
@@ -1449,15 +1906,17 @@ async fn bone_meal_keep_freezes_growth_roll_across_ticks_and_deny_preserves_crop
             },
         )
         .await;
+        let grown = frozen.footprint.block_write[0].1;
+        let (age, _) = crate::farming::age_of(&state.registry.blocks, grown).unwrap();
+        let remaining = 544 - 40 * age as u16;
+        let moisture = (remaining * 7).div_ceil(576).to_string();
+        let dry = block(&state, "farmland", &[("moisture", &moisture)]);
         assert_eq!(
             edits,
-            vec![BuildEdit::new(
-                POS.x,
-                POS.y,
-                POS.z,
-                wheat,
-                frozen.footprint.block_write[0].1
-            )]
+            vec![
+                BuildEdit::new(POS.x, POS.y, POS.z, wheat, grown),
+                BuildEdit::new(BASE.x, BASE.y, BASE.z, farmland, dry),
+            ]
         );
         let (idle, _, _) = run_tick(&mut state, &[]);
         assert_no_build_journal(&mut state, &idle);
@@ -1480,7 +1939,14 @@ async fn bone_meal_keep_freezes_growth_roll_across_ticks_and_deny_preserves_crop
             assert_committed(&mut state, &output, &edits);
             assert_ack(&changes);
             assert_eq!(state.players[&actor].inventory.slots[0].count, 2);
+            assert_eq!(state.world.hydro.soil.get(BASE), Some(remaining));
+            assert_eq!(
+                state.world.hydro.vapour.rows.values().sum::<u64>(),
+                40 * u64::from(age)
+            );
         } else {
+            assert_eq!(state.world.hydro.soil.get(BASE), Some(544));
+            assert!(state.world.hydro.vapour.rows.is_empty());
             assert_eq!(state.world.block_at(POS.x, POS.y, POS.z), Some(wheat));
             assert_eq!(state.players[&actor].inventory.slots, inventory);
             assert_repair(&state, actor, &changes, &[POS, UPPER]);
@@ -1679,12 +2145,35 @@ async fn clicked_bucket_pickup_and_pour_keep_and_deny_use_real_native_exchange()
             }
             let inventory = state.players[&actor].inventory.slots.clone();
             let fluids = state.fluid_ticks.image();
-            let input = if pickup {
-                use_on(POS, Hand::Main, 1)
-            } else {
-                place()
-            };
+            let slot = state.entities.slot_of(actor).unwrap();
+            state.entities.set_pos(slot, [8.5, 202.0, 8.5]);
             let (gateway, _boundary, mut endpoint) = hooked(&mut state);
+            // The client's block pick ignores the fluid. This first packet
+            // must neither reach the build hook nor change native state.
+            let click = PlayerInput::UseItemOn {
+                connection: CONNECTION,
+                hand: Hand::Main,
+                position: BASE,
+                face: 1,
+                cursor: [0.5, 1.0, 0.5],
+                sequence: SEQUENCE - 1,
+            };
+            let direct = direct_interaction(&mut state, &gateway, click).await;
+            let (output, drains, _) = run_tick(&mut state, &[direct]);
+            assert_no_build_journal(&mut state, &output);
+            assert_eq!(state.players[&actor].inventory.slots, inventory);
+            assert!(
+                changes_for_player(drains).contains(&PlayerChange::BlockActionsAcked {
+                    sequence: SEQUENCE - 1
+                })
+            );
+            let input = PlayerInput::UseItem {
+                connection: CONNECTION,
+                hand: Hand::Main,
+                yaw: 0.0,
+                pitch: 90.0,
+                sequence: SEQUENCE,
+            };
             let (result, edits) =
                 through_host(&mut state, &gateway, &mut endpoint, input, |request| {
                     request.answer(decision, Vec::new()).unwrap();
@@ -1732,6 +2221,56 @@ async fn clicked_bucket_pickup_and_pour_keep_and_deny_use_real_native_exchange()
                     if pickup { &[POS, UPPER] } else { &[BASE, POS] },
                 );
                 assert_no_build_journal(&mut state, &output);
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn bucket_cauldron_consumes_only_the_offhand_block_packet_in_build_precommit() {
+    for decision in [HookDecision::Keep, HookDecision::Cancel] {
+        let (mut state, actor) = fixture(None);
+        let dry = block(&state, "cauldron", &[]);
+        let wet = block(&state, "water_cauldron", &[("level", "3")]);
+        plant(&mut state, POS, dry);
+        held(&mut state, actor, "stone", 1);
+        let full = stack(&state, "water_bucket", 1);
+        let empty = stack(&state, "bucket", 1);
+        state.players.get_mut(&actor).unwrap().inventory.slots[mc_inventory::OFF_HAND] =
+            full.clone();
+        let (gateway, _boundary, mut endpoint) = hooked(&mut state);
+        for (before, after, held, result) in [(dry, wet, &full, &empty), (wet, dry, &empty, &full)]
+        {
+            let input = use_on(POS, Hand::Off, 1);
+            let (admission, edits) =
+                through_host(&mut state, &gateway, &mut endpoint, input, |request| {
+                    request.answer(decision, Vec::new()).unwrap();
+                })
+                .await;
+            assert_eq!(edits, [BuildEdit::new(POS.x, POS.y, POS.z, before, after)]);
+            let submitted = match admission {
+                Ok(input) => input,
+                Err(refusal) => {
+                    assert_eq!(refusal.reason, HookFailure::Cancelled);
+                    PlayerInput::BuildResync {
+                        request: refusal.correction,
+                    }
+                }
+            };
+            let (output, drains, _) = run_tick(&mut state, &[submitted]);
+            let changes = changes_for_player(drains);
+            let inventory = &state.players[&actor].inventory.slots;
+            assert_eq!(inventory[0], stack(&state, "stone", 1));
+            if decision == HookDecision::Keep {
+                assert_eq!(&inventory[mc_inventory::OFF_HAND], result);
+                assert_ack(&changes);
+                assert_committed(&mut state, &output, &edits);
+            } else {
+                assert_eq!(&inventory[mc_inventory::OFF_HAND], held);
+                assert_eq!(state.world.block_at(POS.x, POS.y, POS.z), Some(before));
+                assert_repair(&state, actor, &changes, &[POS, UPPER]);
+                assert_no_build_journal(&mut state, &output);
+                break;
             }
         }
     }
@@ -1830,6 +2369,68 @@ async fn raycast_air_bucket_keep_and_deny_pick_up_exactly_the_native_target() {
             assert_eq!(state.players[&actor].inventory.slots, inventory);
             assert_repair(&state, actor, &changes, &[pool]);
             assert_no_build_journal(&mut state, &output);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn bucket_approval_targets_the_touched_face_and_seals_all_eight_paid_cells() {
+    use crate::fluids::{Fluid, hydro};
+    for stale in [false, true] {
+        let (mut state, actor) = fixture(None);
+        let cells = std::array::from_fn::<_, 8, _>(|i| BlockPos {
+            x: 8 + i as i32,
+            y: 200,
+            z: 10,
+        });
+        let stone = state.registry.states.stone;
+        for pos in cells {
+            plant(&mut state, BlockPos { y: 199, ..pos }, stone);
+            hydro::write(&mut state, pos, Fluid::Water, 6_000, &mut Vec::new());
+        }
+        state.world.fold_overlay();
+        held(&mut state, actor, "bucket", 1);
+        let (gateway, _boundary, mut endpoint) = hooked(&mut state);
+        let input = PlayerInput::UseItem {
+            connection: CONNECTION,
+            hand: Hand::Main,
+            yaw: 0.0,
+            pitch: 90.0,
+            sequence: SEQUENCE,
+        };
+        let (admitted, edits) = keep(&mut state, &gateway, &mut endpoint, input).await;
+        assert_eq!(edits.len(), 8);
+        if stale {
+            // Same visible eighth. Both the source id and the projected air
+            // would match, but the last cell would retain a different film.
+            hydro::write(&mut state, cells[7], Fluid::Water, 6_001, &mut Vec::new());
+        }
+        let (out, drains, _) = run_tick(&mut state, &[admitted]);
+        let changes = changes_for_player(drains);
+        if stale {
+            assert_repair(&state, actor, &changes, &cells);
+            assert_eq!(
+                state.players[&actor].inventory.slots[0],
+                stack(&state, "bucket", 1)
+            );
+            assert_eq!(hydro::free(&state, cells[7], Fluid::Water), Some(6_001));
+            assert_no_build_journal(&mut state, &out);
+        } else {
+            assert_committed(&mut state, &out, &edits);
+            assert_ack(&changes);
+            assert_eq!(
+                state.players[&actor].inventory.slots[0],
+                stack(&state, "water_bucket", 1)
+            );
+        }
+        for pos in &cells[..7] {
+            assert_eq!(
+                hydro::free(&state, *pos, Fluid::Water),
+                Some(if stale { 6_000 } else { 0 })
+            );
+        }
+        if !stale {
+            assert_eq!(hydro::free(&state, cells[7], Fluid::Water), Some(0));
         }
     }
 }

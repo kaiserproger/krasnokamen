@@ -8,7 +8,7 @@
 //! - `y = geometry.min_y()` → bedrock
 //! - `geometry.min_y() < y < height - 3` → stone
 //! - `height - 3 ≤ y < height` → dirt
-//! - `y = height` → grass_block
+//! - `y = height` → biome surface (grass, mycelium, sand, …)
 //! - `y > height` → air
 //!
 //! Output is deterministic in `(seed, world_x, world_z)` and independent of
@@ -49,6 +49,7 @@ mod caves;
 mod config;
 mod decorations;
 mod height;
+mod mushrooms;
 mod ores;
 mod sampling;
 mod spawn;
@@ -231,6 +232,7 @@ struct ColumnPlan {
 
 #[derive(Clone)]
 struct DecorationBlocks {
+    mushrooms: mushrooms::MushroomBlocks,
     oak_log: Option<BlockStateId>,
     oak_leaves: Option<BlockStateId>,
     forest_log: Option<BlockStateId>,
@@ -252,6 +254,11 @@ struct DecorationBlocks {
     dandelion: Option<BlockStateId>,
     poppy: Option<BlockStateId>,
     pumpkin: Option<BlockStateId>,
+    melon: Option<BlockStateId>,
+    bamboo: Option<BlockStateId>,
+    bamboo_mid: Option<BlockStateId>,
+    bamboo_top: Option<BlockStateId>,
+    bee_nest: [Option<BlockStateId>; 4],
     sugar_cane: Option<BlockStateId>,
     cactus: Option<BlockStateId>,
     seagrass: Option<BlockStateId>,
@@ -265,6 +272,7 @@ struct DecorationBlocks {
 impl DecorationBlocks {
     fn new(registry: &BlockRegistry) -> Self {
         let mut decorations = Self {
+            mushrooms: mushrooms::MushroomBlocks::new(registry),
             oak_log: optional_block(registry, "minecraft:oak_log"),
             oak_leaves: optional_generated_leaves(registry, "minecraft:oak_leaves"),
             forest_log: optional_block(registry, "minecraft:birch_log")
@@ -294,6 +302,11 @@ impl DecorationBlocks {
             dandelion: optional_block(registry, "minecraft:dandelion"),
             poppy: optional_block(registry, "minecraft:poppy"),
             pumpkin: optional_block(registry, "minecraft:pumpkin"),
+            melon: optional_block(registry, "minecraft:melon"),
+            bamboo: optional_block(registry, "minecraft:bamboo"),
+            bamboo_mid: None,
+            bamboo_top: None,
+            bee_nest: [None; 4],
             sugar_cane: optional_block(registry, "minecraft:sugar_cane"),
             cactus: optional_block(registry, "minecraft:cactus"),
             seagrass: optional_block(registry, "minecraft:seagrass"),
@@ -308,6 +321,33 @@ impl DecorationBlocks {
                 })
                 .collect(),
         };
+        // Bamboo segment variants and the four horizontal nest facings share
+        // the wet-roots rewrite: clone the default state's properties, set
+        // the discriminating ones, and fall back to the default state.
+        let variant = |template: Option<BlockStateId>, changes: &[(&str, &str)]| {
+            template.and_then(|template| {
+                let state = registry.by_id(template)?;
+                let mut properties = state.properties.clone();
+                for (name, value) in changes {
+                    properties.iter_mut().find(|(key, _)| key == name)?.1 = (*value).to_owned();
+                }
+                registry.by_name_and_props(&state.block.id, &properties)
+            })
+        };
+        decorations.bamboo_mid = variant(
+            decorations.bamboo,
+            &[("age", "0"), ("leaves", "small"), ("stage", "0")],
+        )
+        .or(decorations.bamboo);
+        decorations.bamboo_top = variant(
+            decorations.bamboo,
+            &[("age", "1"), ("leaves", "large"), ("stage", "0")],
+        )
+        .or(decorations.bamboo);
+        let bee_nest = optional_block(registry, "minecraft:bee_nest");
+        decorations.bee_nest = ["north", "south", "west", "east"].map(|facing| {
+            variant(bee_nest, &[("facing", facing), ("honey_level", "0")]).or(bee_nest)
+        });
         decorations.wet_mangrove_roots = decorations.mangrove_roots.and_then(|root| {
             let state = registry.by_id(root)?;
             let mut properties = state.properties.clone();
@@ -484,5 +524,13 @@ mod profile_tests;
 mod environment_tests;
 
 #[cfg(test)]
+#[path = "terrain/mushrooms_tests.rs"]
+mod mushrooms_tests;
+
+#[cfg(test)]
 #[path = "terrain/modern_jigsaw_tests.rs"]
 mod modern_jigsaw_tests;
+
+#[cfg(test)]
+#[path = "terrain/decorations_tests.rs"]
+mod decorations_tests;

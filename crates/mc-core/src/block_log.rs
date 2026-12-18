@@ -269,6 +269,37 @@ impl BlockLog {
             })
     }
 
+    /// Check just the appended tail of the player attribution index for a
+    /// waiting site. An eviction may have *released* a veto, and unsealed
+    /// edits already count, so neither can be inferred from the tail alone.
+    pub(crate) fn site_history(
+        &self,
+        since: Option<(bool, u64, u64)>,
+        local: impl Fn([i32; 3]) -> bool,
+    ) -> Option<(bool, u64, u64)> {
+        if let Some((enabled, seq, floor)) = since
+            && (enabled != self.enabled()
+                || floor != self.coverage
+                || self.next_seq < seq
+                || self
+                    .records
+                    .iter()
+                    .rev()
+                    .take_while(|r| r.seq >= seq)
+                    .any(|r| {
+                        !r.actor.starts_with('#')
+                            && matches!(r.change, Change::Block { .. })
+                            && local(r.pos)
+                    }))
+        {
+            return None;
+        }
+        self.blocks
+            .iter()
+            .all(|edit| edit.actor.starts_with('#') || !local([edit.pos.x, edit.pos.y, edit.pos.z]))
+            .then_some((self.enabled(), self.next_seq, self.coverage))
+    }
+
     pub(crate) fn enabled(&self) -> bool {
         self.settings.enabled
     }
@@ -338,12 +369,21 @@ pub(crate) fn note_merge(state: &mut TickState, entity: EntityId, from: usize) {
     if !state.block_log.settings.enabled || state.merge_block_writes.len() <= from {
         return;
     }
-    let Some(actor) = actor(state, entity) else {
+    let writes = std::mem::take(&mut state.merge_block_writes);
+    note_writes(state, entity, &writes[from..]);
+    state.merge_block_writes = writes;
+}
+
+/// Record the old blocks before applying an admitted batch. Liquid transfers
+/// install their exact postimages immediately rather than at confirmation.
+pub(crate) fn note_writes(state: &mut TickState, entity: EntityId, writes: &[(BlockPos, u32)]) {
+    if !state.block_log.settings.enabled || writes.is_empty() {
         return;
-    };
-    for index in from..state.merge_block_writes.len() {
-        let pos = state.merge_block_writes[index].0;
-        note(state, pos, &actor);
+    }
+    if let Some(actor) = actor(state, entity) {
+        for &(pos, _) in writes {
+            note(state, pos, &actor);
+        }
     }
 }
 

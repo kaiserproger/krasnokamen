@@ -83,7 +83,7 @@ fn job_survives_distant_sleep_unload_across_three_days() {
                 slept = true;
                 let here = state.entities.pos(slot);
                 assert!(
-                    crate::settlements::allocator::distance(here, job_centre) > reach,
+                    crate::tick::navigation::distance(here, job_centre) > reach,
                     "night {night}: sleep must happen far from the workstation"
                 );
                 break;
@@ -159,8 +159,7 @@ fn job_survives_distant_sleep_unload_across_three_days() {
                 "day {night}: profession must survive the return to work"
             );
             if arrived_at.is_none()
-                && crate::settlements::allocator::distance(state.entities.pos(slot), job_centre)
-                    <= reach
+                && crate::tick::navigation::distance(state.entities.pos(slot), job_centre) <= reach
             {
                 arrived_at = Some(state.tick);
             }
@@ -321,4 +320,98 @@ fn job_survives_site_unload_reload_but_not_destruction() {
         mc_villager::VillagerProfession::Farmer,
         "traded profession survives its destroyed site"
     );
+}
+
+#[test]
+fn farmer_strolls_without_reversing_across_the_work_radius() {
+    let mut state = control_state();
+    state.day_time = 2_000;
+    let job = BlockPos {
+        x: 10,
+        y: 201,
+        z: 8,
+    };
+    let composter = block(&state, "minecraft:composter", &[]);
+    state.world.set_block(job.x, job.y, job.z, composter);
+    state.world.fold_overlay();
+    let slot = villager(&mut state, [2.5, 201.0, 7.5]);
+    let farmer = |s: &TickState| {
+        s.entities
+            .row(slot)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession
+            == Profession::Farmer
+    };
+    for _ in 0..200 {
+        step(&mut state);
+        if farmer(&state) {
+            break;
+        }
+    }
+    assert!(farmer(&state), "did not take the composter");
+    let arrival = state.entities.pos(slot);
+    let acquired = state.tick;
+    let mut farthest = 0.0_f64;
+    let mut prev = arrival;
+    let mut reversals = 0;
+    let mut last = [0.0; 3];
+    for _ in 0..320 {
+        step(&mut state);
+        let pos = state.entities.pos(slot);
+        let v = state.entities.row(slot).villager.as_ref().unwrap();
+        assert_eq!(v.job_site, Some(job));
+        let delta = [pos[0] - prev[0], 0.0, pos[2] - prev[2]];
+        // A turn at a destination is normal. Repeating the same full
+        // step and its inverse on open ground is not a new trip.
+        if delta[0] * last[0] + delta[2] * last[2] < -0.02 {
+            reversals += 1;
+        } else {
+            reversals = 0;
+        }
+        assert!(
+            reversals < 4,
+            "farmer pacing at {:?} on tick {} toward {:?}",
+            pos,
+            state.tick,
+            v.navigation_target
+        );
+        farthest = farthest.max(distance(pos, arrival));
+        last = delta;
+        prev = pos;
+    }
+    assert!(farthest > 1.0, "farmer must still stroll near its job");
+    assert!(
+        state
+            .entities
+            .row(slot)
+            .villager
+            .as_ref()
+            .unwrap()
+            .last_work
+            >= acquired as i64
+    );
+    let replacement = BlockPos { x: 3, ..job };
+    state
+        .world
+        .set_block(job.x, job.y, job.z, state.registry.states.air);
+    state
+        .world
+        .set_block(replacement.x, replacement.y, replacement.z, composter);
+    state.world.fold_overlay();
+    let changed = state.tick;
+    for _ in 0..240 {
+        step(&mut state);
+        let v = state.entities.row(slot).villager.as_ref().unwrap();
+        if v.job_site == Some(replacement)
+            && farmer(&state)
+            && v.last_work >= changed as i64
+            && distance(state.entities.pos(slot), centre(replacement)) <= JOB_SITE_REACH_SQUARED
+        {
+            return;
+        }
+    }
+    panic!("farmer did not reach and work at the replacement composter");
 }

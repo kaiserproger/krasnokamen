@@ -36,7 +36,7 @@ pub fn warn_unsafe_startup(cfg: &EdgeConfig, core: &mc_core::Core) {
                 file = %path.display(),
                 mode = %mode,
                 "file holds a secret (proxy.secret, msmp.bearer_token, \
-                 dashboard.metrics_bearer_token or rcon.password) and is readable or writable \
+                 dashboard.metrics_bearer_token, dashboard.profiler_token or rcon.password) and is readable or writable \
                  by group/other; restrict it with chmod 600"
             );
         }
@@ -80,6 +80,11 @@ fn carries_secret(cfg: &EdgeConfig) -> bool {
         || cfg
             .dashboard
             .metrics_bearer_token
+            .as_deref()
+            .is_some_and(|token| !token.is_empty())
+        || cfg
+            .dashboard
+            .profiler_token
             .as_deref()
             .is_some_and(|token| !token.is_empty())
         || (!cfg.rcon.password.is_empty() && !cfg.rcon_password_imported)

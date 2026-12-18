@@ -96,6 +96,9 @@ pub(crate) fn execute(
         match name {
             "max_health" => f64::from(blueprint.params.max_health),
             "movement_speed" => f64::from(blueprint.params.speed) / 10.0,
+            "jump_strength" if blueprint.name == mc_data::entity_types::HORSE => {
+                crate::entity_loot::horse::DEFAULT_JUMP
+            }
             "attack_damage" => f64::from(blueprint.params.attack_damage),
             "armor" => blueprint.params.armor,
             "armor_toughness" => 0.0,

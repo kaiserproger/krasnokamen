@@ -715,6 +715,42 @@ fn krasnokamen_required_client_tags_bind_complete_axe_oracle_membership() {
 }
 
 #[test]
+fn piglin_protection_and_guarded_blocks_match_full_263_registry() {
+    let embedded = krasnokamen_required_client_tags(
+        &crate::items::krasnokamen_required_items(),
+        &crate::blocks::krasnokamen_required_blocks_report(),
+    );
+    assert_eq!(
+        embedded
+            .raw_ids(ITEM_REGISTRY, "minecraft:piglin_safe_armor")
+            .unwrap()
+            .len(),
+        4
+    );
+    assert_eq!(
+        embedded
+            .raw_ids(BLOCK_REGISTRY, "minecraft:guarded_by_piglins")
+            .unwrap()
+            .len(),
+        35
+    );
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla/26.3");
+    if !root.join("reports/registries.json").is_file() {
+        eprintln!("SKIP Java 26.3 comparison: missing {}", root.display());
+        return;
+    }
+    let full = load(&root, &crate::load(&root).unwrap()).unwrap();
+    for (registry, tag) in [
+        (ITEM_REGISTRY, "minecraft:piglin_safe_armor"),
+        (BLOCK_REGISTRY, "minecraft:guarded_by_piglins"),
+    ] {
+        let mut actual = embedded.raw_ids(registry, tag).unwrap().to_vec();
+        actual.sort_unstable();
+        assert_eq!(actual, full.raw_ids(registry, tag).unwrap(), "{tag}");
+    }
+}
+
+#[test]
 fn real_cache_263_block_tags_include_cinnabar_when_present() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()

@@ -9,18 +9,149 @@ const SWIMMING_POSE: u8 = 3;
 // Stock 26.3 Avatar uses the 0.6F-high short body for swimming.
 const SWIMMING_HEIGHT: f64 = 0.6_f32 as f64;
 
+pub(super) struct PlayerPose {
+    pose: u8,
+    flags: u8,
+}
+
+impl PlayerPose {
+    pub(super) fn apply(self, entities: &mut EntityStore, slot: EntitySlot) {
+        let (body, row) = entities.parts_mut(slot);
+        body.height = match self.pose {
+            SWIMMING_POSE => SWIMMING_HEIGHT,
+            CROUCHING_POSE => mc_blueprint::PLAYER_CROUCHING_HEIGHT,
+            _ => mc_blueprint::PLAYER_BODY.height,
+        };
+        let appearance = Arc::make_mut(&mut row.appearance);
+        appearance.shared_flags = self.flags;
+        appearance.pose = self.pose;
+    }
+}
+
+/// All three boxes have the same feet and width. The lowest overlapping
+/// underside determines which fit, even when the lid just moved *into* the
+/// current box (a movement sweep ignores an initial penetration).
+fn fitted_pose(state: &TickState, slot: EntitySlot, desired: u8, current: u8) -> u8 {
+    const EPS: f64 = 1e-7;
+    let [x, y, z] = state.entities.pos(slot);
+    let half = state.entities.body(slot).half_width;
+    let height = if desired == CROUCHING_POSE {
+        mc_blueprint::PLAYER_CROUCHING_HEIGHT
+    } else {
+        mc_blueprint::PLAYER_BODY.height
+    };
+    let mut clearance = height;
+    // Only cells reaching above the shortest hull can force a lower pose.
+    // A player in open air needs just the local state IDs, not a motion scan.
+    let bottom = (y + SWIMMING_HEIGHT - f64::from(state.registry.max_collision_box_y) / 16.0)
+        .floor() as i32
+        + 1;
+    for bx in (x - half + EPS).floor() as i32..(x + half - EPS).ceil() as i32 {
+        for bz in (z - half + EPS).floor() as i32..(z + half - EPS).ceil() as i32 {
+            for by in bottom..(y + height - EPS).ceil() as i32 {
+                let Some(id) = state.world.physics_block_at(bx, by, bz) else {
+                    return current;
+                };
+                if id == state.registry.states.air {
+                    continue;
+                }
+                let Some(shapes) = state.registry.collision_boxes.get(id as usize) else {
+                    return current;
+                };
+                // As in movement, a scaffold platform is not a ceiling from below.
+                if shapes.is_empty()
+                    || state
+                        .registry
+                        .blocks
+                        .by_id(mc_world::BlockStateId(id))
+                        .is_some_and(|block| block.block.id.path() == "scaffolding")
+                {
+                    continue;
+                }
+                let [dx, dy, dz] = [x - f64::from(bx), y - f64::from(by), z - f64::from(bz)];
+                let body = [dx - half, dy, dz - half, dx + half, dy + height, dz + half];
+                for shape in shapes {
+                    let bounds = shape.as_blocks();
+                    if mc_physics::aabb_intersects_deflated_obstacle(body, bounds, EPS) {
+                        clearance = clearance.min(bounds[1] - dy);
+                        if clearance + EPS < SWIMMING_HEIGHT {
+                            return current;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if clearance + EPS < mc_blueprint::PLAYER_CROUCHING_HEIGHT {
+        SWIMMING_POSE
+    } else if clearance + EPS < mc_blueprint::PLAYER_BODY.height {
+        CROUCHING_POSE
+    } else {
+        0
+    }
+}
+
+/// A server relocation can put the player under an existing roof. Otherwise
+/// only edited columns under the footprint can invalidate a standing hull.
+pub(super) fn pose_after_blocks(
+    state: &TickState,
+    slot: EntitySlot,
+    since: u64,
+) -> Option<PlayerPose> {
+    let body = state.entities.body(slot);
+    let appearance = &state.entities.row(slot).appearance;
+    if appearance.pose == 0
+        && state.world.overlay_is_empty()
+        && state.players[&body.id].awaiting_teleport.is_none()
+    {
+        if state.world.revision_now() == since {
+            return None;
+        }
+        let [x, _, z] = state.entities.pos(slot);
+        let columns = |v: f64| {
+            ((v - body.half_width).floor() as i32).div_euclid(16)
+                ..=((v + body.half_width).floor() as i32).div_euclid(16)
+        };
+        if columns(x).all(|cx| columns(z).all(|cz| state.world.chunk_revision(cx, cz) <= since)) {
+            return None;
+        }
+    }
+    player_pose_change(state, slot, appearance.shared_flags)
+}
+
+/// The swimming flag describes active water travel. Dry crawling shares
+/// only the pose, dimensions and eye height, never the water or sprint bits.
+fn player_pose_change(state: &TickState, slot: EntitySlot, flags: u8) -> Option<PlayerPose> {
+    let body = state.entities.body(slot);
+    let appearance = &state.entities.row(slot).appearance;
+    let current = appearance.pose;
+    if !body.alive || !matches!(current, 0 | CROUCHING_POSE | SWIMMING_POSE) {
+        return None;
+    }
+    let pose = if flags & SWIMMING_FLAG != 0 {
+        SWIMMING_POSE
+    } else if state.players[&body.id].spectator()
+        || crate::mounts::vehicle(state, body.id).is_some()
+    {
+        0
+    } else {
+        let desired = if flags & SNEAKING_FLAG != 0 {
+            CROUCHING_POSE
+        } else {
+            0
+        };
+        fitted_pose(state, slot, desired, current)
+    };
+    (pose != current || flags != appearance.shared_flags).then_some(PlayerPose { pose, flags })
+}
+
 fn update_player_swimming(state: &mut TickState, entity: EntityId, slot: EntitySlot) {
     let row = state.entities.row(slot);
     let old_pose = row.appearance.pose;
-    if !matches!(old_pose, 0 | CROUCHING_POSE | SWIMMING_POSE) {
-        return;
-    }
     let old_flags = row.appearance.shared_flags;
     let player = &state.players[&entity];
-    let spectator = player.spectator();
-    let sprinting = player.sprinting && !player.vitals.is_dead() && !spectator;
-    if !sprinting && old_flags & (SPRINTING_FLAG | SWIMMING_FLAG) == 0 && old_pose != SWIMMING_POSE
-    {
+    let sprinting = player.sprinting && !player.vitals.is_dead() && !player.spectator();
+    if !sprinting && old_flags & (SPRINTING_FLAG | SWIMMING_FLAG) == 0 {
         return;
     }
     let [x, y, z] = state.entities.pos(slot);
@@ -32,58 +163,15 @@ fn update_player_swimming(state: &mut TickState, entity: EntityId, slot: EntityS
         && crate::fluids::water_at_point(state, [x, y, z])
         && (old_flags & SWIMMING_FLAG != 0
             || crate::fluids::water_at_point(state, [x, y + player_eye_height(old_pose), z]));
-    let pose = if swimming {
-        SWIMMING_POSE
-    } else if old_pose != SWIMMING_POSE {
-        old_pose
-    } else if spectator {
-        // A spectator does not collide with the roof when leaving the swim pose.
-        0
-    } else {
-        let half_width = state.entities.body(slot).half_width;
-        let sampler = TickSampler {
-            world: &state.world,
-            registry: &state.registry,
-        };
-        let fits = |height| {
-            let rise = height - SWIMMING_HEIGHT;
-            mc_physics::resolve_collision_displacement(
-                &sampler,
-                mc_physics::Vec3::new(x, y, z),
-                mc_physics::Aabb {
-                    half_width,
-                    height: SWIMMING_HEIGHT,
-                },
-                mc_physics::Vec3::new(0.0, rise, 0.0),
-                false,
-                0.0,
-            )
-            .is_some_and(|resolved| (resolved.delta.y - rise).abs() < 1e-7)
-        };
-        if old_flags & SNEAKING_FLAG == 0 && fits(mc_blueprint::PLAYER_BODY.height) {
-            0
-        } else if fits(mc_blueprint::PLAYER_CROUCHING_HEIGHT) {
-            CROUCHING_POSE
-        } else {
-            SWIMMING_POSE
-        }
-    };
     let flags = (old_flags & !(SPRINTING_FLAG | SWIMMING_FLAG))
         | if sprinting { SPRINTING_FLAG } else { 0 }
         | if swimming { SWIMMING_FLAG } else { 0 };
-    if (flags, pose) == (old_flags, old_pose) {
-        return;
+    if flags != old_flags
+        && let Some(change) = player_pose_change(state, slot, flags)
+    {
+        change.apply(&mut state.entities, slot);
+        state.appearance_changed.push(entity);
     }
-    let (body, row) = state.entities.parts_mut(slot);
-    body.height = match pose {
-        SWIMMING_POSE => SWIMMING_HEIGHT,
-        CROUCHING_POSE => mc_blueprint::PLAYER_CROUCHING_HEIGHT,
-        _ => mc_blueprint::PLAYER_BODY.height,
-    };
-    let appearance = Arc::make_mut(&mut row.appearance);
-    appearance.shared_flags = flags;
-    appearance.pose = pose;
-    state.appearance_changed.push(entity);
 }
 
 /// Keep the key-down flag distinct from crouching forced by a low ceiling.
@@ -96,58 +184,15 @@ pub(super) fn update_player_crouching(
     if state.sleepers.contains_key(&entity) {
         return;
     }
-    let row = state.entities.row(slot);
-    if row.appearance.pose == SWIMMING_POSE {
-        // The key is still meaningful when the swimmer sinks; do not replace
-        // the swimming hull with the crouching hull while it is held.
-        let old = row.appearance.shared_flags;
-        let flags = (old & !SNEAKING_FLAG) | if sneaking { SNEAKING_FLAG } else { 0 };
-        if flags != old {
-            Arc::make_mut(&mut state.entities.row_mut(slot).appearance).shared_flags = flags;
-            state.appearance_changed.push(entity);
-        }
-        return;
-    }
-    if !matches!(row.appearance.pose, 0 | CROUCHING_POSE) {
-        return;
-    }
-    let half_width = state.entities.body(slot).half_width;
-    let position = state.entities.pos(slot);
-    // Expanding a crouching box to standing occupies the same space
-    // as sweeping the crouching box upward by the height difference.
-    let crouching = sneaking
-        || (row.appearance.pose == CROUCHING_POSE
-            && !mc_physics::resolve_collision_displacement(
-                &TickSampler {
-                    world: &state.world,
-                    registry: &state.registry,
-                },
-                mc_physics::Vec3::new(position[0], position[1], position[2]),
-                mc_physics::Aabb {
-                    half_width,
-                    height: mc_blueprint::PLAYER_CROUCHING_HEIGHT,
-                },
-                mc_physics::Vec3::new(0.0, 0.3, 0.0),
-                false,
-                0.0,
-            )
-            .is_some_and(|resolved| (resolved.delta.y - 0.3).abs() < 1e-7));
-    let (body, row) = state.entities.parts_mut(slot);
-    body.height = if crouching {
-        mc_blueprint::PLAYER_CROUCHING_HEIGHT
-    } else {
-        mc_blueprint::PLAYER_BODY.height
-    };
-    let appearance = Arc::make_mut(&mut row.appearance);
-    let flags = if sneaking {
-        appearance.shared_flags | SNEAKING_FLAG
-    } else {
-        appearance.shared_flags & !SNEAKING_FLAG
-    };
-    let pose = if crouching { CROUCHING_POSE } else { 0 };
-    if (flags, pose) != (appearance.shared_flags, appearance.pose) {
-        appearance.shared_flags = flags;
-        appearance.pose = pose;
+    let appearance = &state.entities.row(slot).appearance;
+    let flags =
+        (appearance.shared_flags & !SNEAKING_FLAG) | if sneaking { SNEAKING_FLAG } else { 0 };
+    // A move already passed collision with the current hull. Only a key
+    // transition or a shortened body can require resizing after that move.
+    if (flags != appearance.shared_flags || appearance.pose != 0)
+        && let Some(change) = player_pose_change(state, slot, flags)
+    {
+        change.apply(&mut state.entities, slot);
         state.appearance_changed.push(entity);
     }
 }
@@ -190,7 +235,6 @@ pub(crate) fn within_block_reach(state: &TickState, entity: EntityId, target: Bl
     let range = player
         .effective_attribute("block_interaction_range")
         .unwrap_or(4.5)
-        + if player.creative() { 0.5 } else { 0.0 }
         + 1.0;
     distance_squared < range * range
 }
@@ -238,7 +282,6 @@ pub(super) fn within_entity_reach(state: &TickState, entity: EntityId, target: E
     let range = player
         .effective_attribute("entity_interaction_range")
         .unwrap_or(3.0)
-        + if player.creative() { 2.0 } else { 0.0 }
         + 3.0;
     distance_squared < range * range
 }
@@ -289,7 +332,9 @@ pub(super) fn apply_inputs<'a>(
     intents: &mut Vec<Intent>,
     changes: &mut ChangeSet,
 ) {
-    for input in inputs {
+    let mut placements = input::interact::PlacementBatch::default();
+    let mut inputs = inputs.into_iter().fuse();
+    while let Some(input) = placements.next(state, &mut inputs, intents) {
         if let PlayerInput::BuildPreviewFence { fence } = input {
             input::interact::build_preview_fence(fence);
             continue;
@@ -382,9 +427,11 @@ pub(super) fn apply_inputs<'a>(
                 name,
                 permission_level,
             } => input::session::join(state, (connection, uuid, name, permission_level), changes),
-            PlayerInput::Leave { connection } => input::session::leave(state, connection, changes),
+            PlayerInput::Leave { connection } => {
+                input::session::leave(state, connection, intents, changes)
+            }
             PlayerInput::ProfileLogin { connection, uuid } => {
-                input::session::profile_login(state, (connection, uuid), changes)
+                input::session::profile_login(state, (connection, uuid), intents, changes)
             }
             PlayerInput::RequestStats { connection } => {
                 input::social::request_stats(state, connection)
@@ -430,24 +477,24 @@ pub(super) fn apply_inputs<'a>(
                 position,
                 face,
             } => mining::change_face(state, *connection, *position, *face),
-            PlayerInput::UseItemOn {
-                connection,
-                position,
-                hand,
-                face,
-                cursor,
-                sequence,
-            } => input::interact::use_item_on(
-                state,
-                (connection, position, hand, face, cursor, sequence),
-                input,
-                intents,
-                changes,
-            ),
+            PlayerInput::UseItemOn { .. } => {
+                input::interact::use_item_on(state, input, intents, changes, &mut placements)
+            }
             PlayerInput::Attack { connection, target } => {
                 input::combat::attack(state, (connection, target), intents, changes)
             }
-            PlayerInput::Punch { connection } => input::combat::punch(state, *connection, changes),
+            PlayerInput::Punch { connection } => input::combat::swing(
+                state,
+                *connection,
+                input::combat::SwingInput::Punch,
+                changes,
+            ),
+            PlayerInput::LegacySwing { connection, hand } => input::combat::swing(
+                state,
+                *connection,
+                input::combat::SwingInput::Legacy(*hand),
+                changes,
+            ),
             PlayerInput::Stab { connection } => {
                 input::combat::stab(state, connection, intents, changes)
             }
@@ -581,12 +628,22 @@ pub(super) fn apply_inputs<'a>(
                 yaw,
                 pitch,
                 sequence,
-            } => input::interact::use_item(
-                state,
-                (connection, hand, yaw, pitch, sequence),
-                intents,
-                changes,
-            ),
+            } => {
+                let Some(entity) = state.connections.entity_of(*connection) else {
+                    continue;
+                };
+                let first = intents.len();
+                if !placements.paired_cauldron(entity, *hand, *sequence) {
+                    input::interact::use_item(
+                        state,
+                        entity,
+                        (connection, hand, yaw, pitch),
+                        intents,
+                        changes,
+                    );
+                }
+                placements.finish_use(state, input, intents, first);
+            }
             PlayerInput::ReleaseUseItem { connection } => {
                 input::interact::release_use_item(state, connection)
             }
@@ -656,21 +713,18 @@ pub(crate) fn respawn_player(
     let Some(slot) = state.entities.slot_of_any(entity) else {
         return true;
     };
-    if state.entities.body(slot).alive {
+    if state.entities.body(slot).alive || state.session_locked(connection) {
         return true;
     }
+    let Some(player) = state.players.get(&entity) else {
+        return true;
+    };
+    let destination = if player.respawn_point.is_some() {
+        player.respawn_dimension
+    } else {
+        crate::dimensions::Dimension::Overworld
+    };
     crate::mounts::reset_player(state, entity);
-    let destination =
-        state
-            .players
-            .get(&entity)
-            .map_or(crate::dimensions::Dimension::Overworld, |player| {
-                if player.respawn_point.is_some() {
-                    player.respawn_dimension
-                } else {
-                    crate::dimensions::Dimension::Overworld
-                }
-            });
     if destination != state.dimension {
         state.dimension_respawns.push(entity);
         return true;
@@ -680,20 +734,7 @@ pub(crate) fn respawn_player(
     }
     let personal = crate::sleep::respawn_position(state, entity);
     if personal.is_none() {
-        if let Some(player) = state.players.get_mut(&entity) {
-            if player.respawn_point.take().is_some() {
-                state
-                    .outbox
-                    .entry(connection)
-                    .or_default()
-                    .push(PlayerChange::Chat {
-                        message:
-                            "You have no home bed or charged respawn anchor, or it was obstructed"
-                                .to_owned(),
-                    });
-            }
-            player.respawn_dimension = crate::dimensions::Dimension::Overworld;
-        }
+        crate::sleep::clear_invalid_spawn(state, entity);
         if state.dimension != crate::dimensions::Dimension::Overworld {
             state.dimension_respawns.push(entity);
             return true;
@@ -725,13 +766,22 @@ pub(crate) fn respawn_player(
         crate::natural_spawn::player_spawn(state, u64::from(entity.0 as u32) ^ state.tick)
     });
     let (body, row) = state.entities.parts_mut(slot);
+    let player = state.players.get_mut(&entity).expect("respawning player");
+    let effects = player.respawn(
+        position,
+        yaw,
+        pitch,
+        state.dimension,
+        &state.registry.item_rules(),
+        &row.loot.attributes,
+    );
     body.alive = true;
     body.burn_ticks = 0;
-    row.health = 20.0;
+    row.health = player.vitals.health;
     row.protected_until = state.tick + crate::entities::SPAWN_INVULNERABLE_TICKS;
     row.embedded_projectile_timers = [0; 2];
     let appearance = Arc::make_mut(&mut row.appearance);
-    appearance.health = 20.0;
+    appearance.health = row.health;
     appearance.respawn_count = appearance.respawn_count.wrapping_add(1);
     appearance.arrow_count = 0;
     appearance.stinger_count = 0;
@@ -740,11 +790,6 @@ pub(crate) fn respawn_player(
     state.entities.set_pos(slot, position);
     state.entities.set_rot(slot, yaw, pitch);
     state.entities.set_vel(slot, [0.0; 3]);
-    let effects = state
-        .players
-        .get_mut(&entity)
-        .map(|player| player.respawn(position, yaw, pitch, state.dimension))
-        .unwrap_or_default();
     update_player_swimming(state, entity, slot);
     apply_player_effects(state, connection, entity, effects, changes);
     crate::bossbar::sync_dimension(state, connection);
@@ -837,34 +882,45 @@ fn sync_player_active_hand(state: &mut TickState, slot: EntitySlot, entity: Enti
     set_player_active_hand(state, slot, hand);
 }
 
-/// Per-tick player maintenance: eating progress, vitals (regen, starvation,
-/// drowning). Damage routes through merge like combat; deaths produce drops +
-/// Died via commit.
+/// Start each player's body step once. Carry the same roster to food settlement.
 pub(super) fn tick_players(
     state: &mut TickState,
     changes: &mut ChangeSet,
     intents: &mut Vec<Intent>,
-) {
-    let difficulty = state.difficulty;
-    let natural_regeneration = crate::command_rules::boolean(
-        state,
-        crate::command_rules::BoolRule::NATURAL_HEALTH_REGENERATION,
-    );
+) -> Vec<(EntitySlot, EntityId, ConnectionId)> {
+    state.entities.player_step_at = Some(state.tick);
     crate::statistics::tick(state, state.tick + 1);
-    // Snapshot player entities to avoid borrow issues.
-    let players = live_players(state);
-    for (_, entity, connection) in players {
-        if state.session_locked(connection) {
-            continue;
-        }
+    let mut players = live_players(state);
+    if state.require_plugin_login {
+        players.retain(|&(_, _, connection)| !state.session_locked(connection));
+    }
+    for &(_, entity, connection) in &players {
         let Some(slot) = state.entities.slot_of(entity) else {
             continue;
         };
-        // Vanilla LivingEntity.rideTick resets a passenger's fall distance every tick.
-        if crate::mounts::vehicle(state, entity).is_some()
-            && let Some(player) = state.players.get_mut(&entity)
-        {
-            player.fall_distance = 0.0;
+        let riding = crate::mounts::vehicle(state, entity).is_some();
+        if let Some(player) = state.players.get_mut(&entity) {
+            // Vanilla LivingEntity.rideTick resets a passenger's fall distance every tick.
+            if riding {
+                player.fall_distance = 0.0;
+            }
+            let (pending, dy) = player.tick_travel(
+                state.entities.ground(slot),
+                riding,
+                state.entities.vel(slot) != [0.0; 3],
+            );
+            if dy != 0.0 {
+                input::movement::travel_fire(state, slot, dy);
+            }
+            if let Some(vy) = pending {
+                state.push_player(
+                    connection,
+                    PlayerChange::Motion {
+                        entity,
+                        velocity: [0.0, vy, 0.0],
+                    },
+                );
+            }
         }
         elytra::tick(state, entity);
         update_player_swimming(state, entity, slot);
@@ -908,6 +964,14 @@ pub(super) fn tick_players(
             crate::vibration::emit(state, pos, event, Some(entity));
         }
         if let Some(item) = &effects.consumed_item {
+            if !state.players[&entity].creative() && crate::bottles::water(state, item) {
+                state
+                    .world
+                    .hydro
+                    .evaporate(u64::from(crate::fluids::hydro::BOTTLE));
+            }
+            // ServerPlayer.completeUsingItem sends the owner finish-use before the slot update.
+            state.push_player(connection, PlayerChange::EntityStatus { entity, event: 9 });
             let item = crate::advancements::item_snapshot(state, item);
             crate::advancements::trigger(
                 state,
@@ -960,15 +1024,11 @@ pub(super) fn tick_players(
                         &player.inventory.slots[39],
                         &mut player.enchantment_seed,
                     );
-                let max_health = player.effective_attribute("max_health").unwrap_or(20.0) as f32;
-                player.vitals.tick_with_max_health(
-                    difficulty,
-                    eye_in_water,
-                    can_drown,
-                    consume_air,
-                    natural_regeneration,
-                    max_health,
-                )
+                let mut air = mc_survival::VitalsTick::default();
+                player
+                    .vitals
+                    .tick_air(eye_in_water, can_drown, consume_air, &mut air);
+                air
             })
             .unwrap_or_default();
         if vitals_tick.air_changed
@@ -977,45 +1037,32 @@ pub(super) fn tick_players(
             let change = player.air_change();
             state.push_player(connection, change);
         }
-        // Vitals damage through merge (footprinted on the player).
-        for (kind, amount) in vitals_tick.damage {
-            let seq = state.next_seq(entity);
-            intents.push(Intent {
-                actor: entity,
-                seq,
-                kind: IntentKind::DamageEntity {
-                    target: entity,
-                    amount,
-                    kind,
-                    source: None,
-                },
-                footprint: Footprint {
-                    entity_reads: vec![entity],
-                    entity_writes: vec![entity],
-                    ..Default::default()
-                },
-            });
-        }
-        if vitals_tick.health_changed {
-            let (health, food, saturation) = state
-                .players
-                .get(&entity)
-                .map(|player| {
-                    (
-                        player.vitals.health,
-                        player.vitals.food,
-                        player.vitals.saturation,
-                    )
-                })
-                .unwrap_or((20.0, 20, 5.0));
-            state.push_player(
-                connection,
-                PlayerChange::Health {
-                    health,
-                    food: food.clamp(0, 20) as u8,
-                    saturation,
-                },
-            );
-        }
+        push_vitals_damage(state, entity, vitals_tick, intents);
+    }
+    players
+}
+
+pub(super) fn push_vitals_damage(
+    state: &mut TickState,
+    entity: EntityId,
+    vitals: mc_survival::VitalsTick,
+    intents: &mut Vec<Intent>,
+) {
+    for (kind, amount) in vitals.damage {
+        intents.push(Intent {
+            actor: entity,
+            seq: state.next_seq(entity),
+            kind: IntentKind::DamageEntity {
+                target: entity,
+                amount,
+                kind,
+                source: None,
+            },
+            footprint: Footprint {
+                entity_reads: vec![entity],
+                entity_writes: vec![entity],
+                ..Default::default()
+            },
+        });
     }
 }

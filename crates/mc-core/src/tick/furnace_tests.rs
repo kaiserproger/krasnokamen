@@ -21,6 +21,72 @@ fn install(state: &mut TickState) {
 }
 
 #[test]
+fn wet_sponge_furnace_only_releases_uncaptured_water_and_never_consumes_bucket_stacks() {
+    let (mut state, _) = fixture(None);
+    install(&mut state);
+    let due = state.world.hydro.atmosphere.step + 1_200;
+    let dry = stack(&state, "sponge", 1);
+    let wet = stack(&state, "wet_sponge", 2);
+    let water = stack(&state, "water_bucket", 1);
+    let bucket = stack(&state, "bucket", 1);
+    let pair = stack(&state, "bucket", 2);
+    let chunk = ChunkPos { x: 0, z: 0 };
+    let mut expected = 0;
+    for (fuel, remaining, released) in [
+        (bucket, water, 48_000),
+        (pair.clone(), pair, 96_000),
+        (mc_data::ItemStack::EMPTY, mc_data::ItemStack::EMPTY, 96_000),
+    ] {
+        let record = state.block_entities.get_mut(&KEY).unwrap();
+        record.slots = vec![wet.clone(), fuel, mc_data::ItemStack::EMPTY];
+        let progress = record.furnace.as_mut().unwrap();
+        progress.lit_remaining = 500;
+        progress.lit_total = 500;
+        tick_furnaces(&mut state, &mut Vec::new(), Some((chunk, 400)));
+        let slots = &state.block_entities[&KEY].slots;
+        assert!(slots[0].is_empty());
+        assert_eq!(slots[1], remaining);
+        assert_eq!(slots[2].item_id, dry.item_id);
+        assert_eq!(slots[2].count, 2);
+        expected += released;
+        assert_eq!(state.world.hydro.vapour.get(due), Some(expected));
+    }
+    let full = stack(&state, "sponge", 64);
+    let record = state.block_entities.get_mut(&KEY).unwrap();
+    record.slots = vec![wet.clone(), mc_data::ItemStack::EMPTY, full.clone()];
+    record.furnace.as_mut().unwrap().cook_progress = 199;
+    tick_furnaces(&mut state, &mut Vec::new(), None);
+    assert_eq!(state.block_entities[&KEY].slots[0], wet);
+    assert_eq!(state.block_entities[&KEY].slots[2], full);
+    assert_eq!(state.world.hydro.vapour.get(due), Some(expected));
+    assert_eq!(state.world.hydro.vapour.rows.len(), 1);
+}
+
+#[test]
+fn wet_sponge_furnace_reserved_input_does_not_pay_vapour_on_rejected_catch_up() {
+    let (mut state, _) = fixture(None);
+    install(&mut state);
+    let due = state.world.hydro.atmosphere.step + 1_200;
+    let wet = stack(&state, "wet_sponge", 2);
+    let record = state.block_entities.get_mut(&KEY).unwrap();
+    record.slots[0] = wet;
+    let progress = record.furnace.as_mut().unwrap();
+    progress.lit_remaining = 500;
+    progress.lit_total = 500;
+    crate::crafter::tests::hold_block(&mut state, POS, "wet_sponge", 1);
+    let chunk = ChunkPos { x: 0, z: 0 };
+    tick_furnaces(&mut state, &mut Vec::new(), Some((chunk, 200)));
+    let slots = state.block_entities[&KEY].slots.clone();
+    assert_eq!(slots[0], stack(&state, "wet_sponge", 1));
+    assert_eq!(slots[2], stack(&state, "sponge", 1));
+    assert_eq!(state.world.hydro.vapour.get(due), Some(48_000));
+    tick_furnaces(&mut state, &mut Vec::new(), Some((chunk, 200)));
+    assert_eq!(state.block_entities[&KEY].slots, slots);
+    assert_eq!(state.world.hydro.vapour.get(due), Some(48_000));
+    assert_eq!(state.world.hydro.vapour.rows.len(), 1);
+}
+
+#[test]
 fn furnace_bank_survives_wal_and_native_chunk_checkpoint() {
     let dir = std::env::temp_dir().join(format!("furnace-bank-{}", uuid::Uuid::new_v4()));
     let (mut state, _) = fixture(Some(dir.clone()));

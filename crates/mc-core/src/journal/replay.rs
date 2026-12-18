@@ -1,6 +1,7 @@
 //! Replay reducer: batch images, chunk clocks and entity state images.
 
 use super::*;
+use mc_data::block_entity_kinds::BlockEntityKind;
 
 /// Replayed state: absolute post-images keyed by domain.
 #[derive(Debug, Default)]
@@ -9,10 +10,19 @@ pub struct Replay {
     pub(crate) plugins: crate::plugin::PluginState,
     /// Block post-images.
     pub blocks: BTreeMap<(i32, i32, i32), u32>,
+    pub(crate) crop_yields: BTreeMap<(i32, i32, i32), bool>,
     /// Player post-images by uuid string.
     pub players: BTreeMap<String, ReplayPlayer>,
     /// Block-entity post-images by block position.
     pub block_entities: BTreeMap<(i32, i32, i32), ReplayBlockEntity>,
+    /// Typed base removals are distinct from clearing opaque NBT alone.
+    /// A later slot or opaque image is applied on top of this cleared base.
+    pub(crate) removed_containers: BTreeSet<(i32, i32, i32)>,
+    /// A superseded full postimage can prove that an unopened chest had
+    /// already been materialized, even if a later edit restores its seed.
+    pub(crate) prior_loot: BTreeMap<(i32, i32, i32), Option<LootSource>>,
+    /// Only the first block write at a cell can need its native predecessor.
+    pub(crate) prior_owner_blocks: BTreeMap<(i32, i32, i32), OwnerTransition>,
     pub opaque_block_entities: BTreeMap<(i32, i32, i32), Option<Vec<u8>>>,
     /// Entity post-images by wire id.
     pub entities: BTreeMap<i32, ReplayEntity>,
@@ -37,6 +47,10 @@ pub struct Replay {
     pub generated_entity_claims: std::collections::BTreeSet<String>,
     pub block_ticks: crate::block_ticks::BlockTicksImage,
     pub fluid_ticks: crate::fluids::FluidTicksImage,
+    /// None only for a newly created world before its first capture.
+    pub(crate) hydro: Option<crate::fluids::hydro::Hydrology>,
+    /// In-progress scheduler index, private to the streamed recovery.
+    pub(crate) fluid_tail: fluid_ticks::Tail,
     pub inhabited_time: BTreeMap<[i32; 2], InhabitedTimeImage>,
     /// 001 slice0 per-chunk catch-up debt (authority, active-only clock).
     pub sim_debt: BTreeMap<[i32; 2], SimDebtImage>,
@@ -72,8 +86,207 @@ pub struct Replay {
     pub block_log: Vec<crate::block_log::Delta>,
     /// Recovered WAL tail, which must be persisted before the WAL is pruned.
     pub(crate) block_log_tail: Vec<crate::block_log::Delta>,
+    /// Durable boundary before folding any batches, shared by all dimensions.
+    pub(crate) checkpoint_tick: u64,
     /// Highest tick seen.
     pub tick: u64,
+}
+
+/// An old WAL can omit a removal. Until the preceding family is known,
+/// newer slot and NBT images supersede the two halves independently.
+#[derive(Debug)]
+pub(crate) struct OwnerTransition {
+    state: u32,
+    retire_slots: bool,
+    retire_nbt: bool,
+}
+
+fn chest_kind(
+    blocks: &mc_world::BlockRegistry,
+    state: mc_world::BlockStateId,
+) -> Option<BlockEntityKind> {
+    let block = blocks.by_id(state)?;
+    BlockEntityKind::for_block(block.block.id.path()).filter(|kind| {
+        matches!(
+            kind,
+            BlockEntityKind::Chest | BlockEntityKind::TrappedChest | BlockEntityKind::Barrel
+        )
+    })
+}
+
+type LootSource = (String, i64);
+
+fn loot_source(fields: &[(String, mc_nbt::Tag)]) -> Option<(&str, i64)> {
+    use mc_data::item_nbt::field;
+    use mc_nbt::Tag;
+    let Tag::String(table) = field(fields, "LootTable")? else {
+        return None;
+    };
+    // The checkpoint encoder omits seed zero. An explicit 0L in a /data
+    // postimage therefore changed the source, even on a zero-seed chest.
+    let seed = match field(fields, "LootTableSeed") {
+        None => 0,
+        Some(Tag::Long(value)) if *value != 0 => *value,
+        _ => return None,
+    };
+    field(fields, "Items")
+        .is_none()
+        .then_some((table.as_str(), seed))
+}
+
+impl Replay {
+    // Only the final image is installed. Fold earlier images down to one
+    // common source per chest; None means the seal was broken in this tail.
+    fn superseded_nbt(&mut self, cell: (i32, i32, i32), bytes: &[u8]) {
+        use mc_nbt::Tag;
+        if self.checkpoint_tick == 0
+            || self.block_entities.contains_key(&cell)
+            || self.removed_containers.contains(&cell)
+            || matches!(self.prior_loot.get(&cell), Some(None))
+        {
+            return;
+        }
+        let Ok(Tag::Compound(fields)) = mc_nbt::read_network(&mut &*bytes) else {
+            return;
+        };
+        let Some(Tag::String(id)) = mc_data::item_nbt::field(&fields, "id") else {
+            return;
+        };
+        if ![
+            BlockEntityKind::Chest,
+            BlockEntityKind::TrappedChest,
+            BlockEntityKind::Barrel,
+        ]
+        .iter()
+        .any(|kind| kind.vanilla_id() == id)
+        {
+            return;
+        }
+        let source = loot_source(&fields);
+        self.prior_loot
+            .entry(cell)
+            .and_modify(|previous| {
+                if previous.as_ref().map(|(id, seed)| (id.as_str(), *seed)) != source {
+                    *previous = None;
+                }
+            })
+            .or_insert_with(|| source.map(|(id, seed)| (id.to_owned(), seed)));
+    }
+
+    /// Live recovery and Anvil export must project the same owner onto the
+    /// final block. A name-only image isn't an inventory replacement.
+    pub fn apply_opaque_block_entity(
+        &self,
+        chunk: &mut mc_world::Chunk,
+        pos: BlockPos,
+        bytes: Option<Vec<u8>>,
+        registry: &crate::registry::CoreRegistry,
+    ) -> Result<(), CoreError> {
+        use mc_nbt::Tag;
+        let cell = (pos.x, pos.y, pos.z);
+        if self.removed_containers.contains(&cell) {
+            chunk.chests.remove(&pos);
+        }
+        if let Some(nbt) = &bytes {
+            let storage = |error: String| {
+                CoreError::Storage(format!("storage block entity at {cell:?}: {error}"))
+            };
+            let Tag::Compound(fields) = mc_nbt::read_network(&mut nbt.as_slice())
+                .map_err(|error| storage(error.to_string()))?
+            else {
+                return Err(storage("expected compound".into()));
+            };
+            mc_data::storage_blocks::validate(&fields, &registry.items).map_err(storage)?;
+            if !self.block_entities.contains_key(&cell)
+                && let Some(kind) = chunk
+                    .get_block(
+                        pos.x.rem_euclid(16) as u8,
+                        pos.y,
+                        pos.z.rem_euclid(16) as u8,
+                    )
+                    .and_then(|id| chest_kind(&registry.blocks, id))
+                && let Some(Tag::String(id)) = mc_data::item_nbt::field(&fields, "id")
+                && id == kind.vanilla_id()
+            {
+                self.restore_chest_inventory(chunk, pos, fields, &registry.items)
+                    .map_err(storage)?;
+            }
+        }
+        crate::world::ChunkWorld::write_opaque(chunk, pos, bytes);
+        Ok(())
+    }
+
+    // After pruning the only slot image, older writers could omit an
+    // unchanged inventory but retain a command's intermediate NBT. Even a
+    // clean column can have had an implicit empty owner: a player opened a
+    // bare chest, or an empty hopper probed a sealed one.
+    fn restore_chest_inventory(
+        &self,
+        chunk: &mut mc_world::Chunk,
+        pos: BlockPos,
+        mut fields: Vec<(String, mc_nbt::Tag)>,
+        registry: &mc_data::items::ItemRegistry,
+    ) -> Result<(), String> {
+        use mc_data::item_nbt::field;
+        let items = field(&fields, "Items").is_some();
+        let cell = (pos.x, pos.y, pos.z);
+        if self.checkpoint_tick != 0 && !self.removed_containers.contains(&cell) {
+            // /data wrote a full chest image. Even a rename retains the table;
+            // removing it at seed zero leaves just id and coordinates.
+            let Some(saved) = chunk.chests.get_mut(&pos) else {
+                if items || field(&fields, "LootTable").is_some() {
+                    chunk.chests.insert(pos, Default::default());
+                }
+                return Ok(());
+            };
+            if let Some(original) = &saved.loot_table {
+                let same = loot_source(&fields) == Some((original.as_str(), saved.loot_seed));
+                let unchanged = self.prior_loot.get(&cell).is_none_or(|earlier| {
+                    earlier.as_ref().is_some_and(|(table, seed)| {
+                        table == original.as_str() && *seed == saved.loot_seed
+                    })
+                });
+                if !same || !unchanged {
+                    saved.loot_table = None;
+                    saved.loot_seed = 0;
+                }
+            }
+            return Ok(());
+        }
+        if !items && field(&fields, "LootTable").is_none() {
+            return Ok(());
+        }
+        // A materialized list, even empty, takes precedence over residual
+        // loot tags on an old /data image.
+        if items {
+            fields.retain(|(key, _)| !matches!(key.as_str(), "LootTable" | "LootTableSeed"));
+        }
+        let chest = mc_world::anvil::chunk_nbt::decode_chest(&fields, registry)
+            .map_err(|error| error.to_string())?;
+        chunk.chests.insert(pos, chest);
+        Ok(())
+    }
+
+    pub(crate) fn retire_replaced(
+        &mut self,
+        blocks: &mc_world::BlockRegistry,
+        cell: (i32, i32, i32),
+        previous: u32,
+        transition: OwnerTransition,
+    ) {
+        if crate::world::ChunkWorld::same_storage_family(blocks, previous, transition.state) {
+            return;
+        }
+        self.prior_owner_blocks.remove(&cell);
+        self.prior_loot.remove(&cell);
+        self.removed_containers.insert(cell);
+        if transition.retire_slots {
+            self.block_entities.remove(&cell);
+        }
+        if transition.retire_nbt {
+            self.opaque_block_entities.insert(cell, None);
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -206,7 +419,16 @@ fn advance_entity_clocks(
         clock.advance_villager(villager, record.tick, tick, game);
     }
     record.breed_cooldown = record.state.breed_cooldown;
+    advance_item_pickup_delay(record, elapsed);
     elapsed
+}
+
+fn advance_item_pickup_delay(record: &mut ReplayEntity, elapsed: u64) {
+    if record.item.is_some() && record.pickup_delay != crate::entities::PICKUP_DELAY_NEVER {
+        record.pickup_delay = record
+            .pickup_delay
+            .saturating_sub(elapsed.min(u64::from(u32::MAX)) as u32);
+    }
 }
 
 /// One replayed entity record. Ordinary intra-chunk mob motion is checkpoint
@@ -561,12 +783,15 @@ impl EntityStateImage {
         let mut retained: Vec<_> = record
             .extra_fields
             .iter()
-            .filter(|(key, _)| {
+            .filter(|(key, value)| {
                 !(owned.iter().any(|(typed, _)| typed == key)
                     || projectile_kind
                         .is_some_and(|kind| crate::projectiles::persistence::owns_field(kind, key))
                     || villager && crate::villager::persistence::owns_field(key)
                     || key == "IsBaby" && crate::entity_life::uses_is_baby(&record.id)
+                    || record.id == mc_data::entity_types::HORSE
+                        && key == "Variant"
+                        && matches!(value, mc_nbt::Tag::Int(_))
                     || record.id == "minecraft:frog" && key == "krasnokamen:FrogPregnant"
                     || image.entity_life.vehicle.is_some() && key == "Items"
                     || crate::mounts::persistence::owns_cargo_field(&record.id, key)
@@ -669,6 +894,15 @@ fn unaffiliated(faction: &u16) -> bool {
 /// an empty base (fresh world).
 #[cfg(test)]
 pub fn replay_batches(replay: Replay, batches: &[(u64, u64, Vec<JournalEntry>)]) -> Replay {
+    // A historical log includes a prefix already folded into this base.
+    // Skip complete published frames as visit_complete_batches_after does.
+    // A fresh set of postimages at the current tick is an incremental fold,
+    // not a reread: damage and other domain updates can share a tick.
+    let batches = if batches.first().is_some_and(|(lo, _, _)| *lo < replay.tick) {
+        &batches[batches.partition_point(|(_, hi, _)| *hi <= replay.tick)..]
+    } else {
+        batches
+    };
     let mut replay = apply_batch_images(replay, batches);
     advance_replay_clocks(&mut replay);
     replay
@@ -686,6 +920,13 @@ fn root_clock(replay: &mut Replay) -> Result<ReplayGameClock, CoreError> {
     clock.observe_debt_stamp(replay.climate, replay.tick)?;
     Ok(clock)
 }
+
+#[cfg(test)]
+pub(crate) static TEST_BLOCKS: std::sync::LazyLock<mc_world::BlockRegistry> =
+    std::sync::LazyLock::new(|| {
+        mc_world::BlockRegistry::from_report(&mc_data::blocks::krasnokamen_required_blocks_report())
+            .expect("embedded block report")
+    });
 
 /// Fold absolute images without scanning unrelated retained entities per batch.
 #[cfg(test)]
@@ -706,7 +947,13 @@ pub(crate) fn apply_batch_images(
         replay.game_clock = Some(clock);
         return replay;
     }
-    replay = apply_batch_images_with_clock(replay, batches, &clock);
+    replay = apply_batch_images_with_clock(
+        replay,
+        batches,
+        &clock,
+        &TEST_BLOCKS,
+        crate::dimensions::Dimension::Overworld,
+    );
     replay.game_clock = Some(clock);
     replay
 }
@@ -715,25 +962,40 @@ pub(crate) fn apply_batch_images_with_clock(
     mut replay: Replay,
     batches: &[(u64, u64, Vec<JournalEntry>)],
     game: &ReplayGameClock,
+    blocks: &impl std::ops::Deref<Target = mc_world::BlockRegistry>,
+    dimension: crate::dimensions::Dimension,
 ) -> Replay {
-    for (_, hi, entries) in batches {
-        replay = apply_batch_entries(replay, *hi, entries, game);
+    for (lo, hi, entries) in batches {
+        replay = apply_batch_entries(replay, *lo, *hi, entries, game, blocks, dimension);
     }
     replay
 }
 
 fn apply_batch_entries(
     mut replay: Replay,
+    lo: u64,
     hi: u64,
     entries: &[JournalEntry],
     game: &ReplayGameClock,
+    blocks: &impl std::ops::Deref<Target = mc_world::BlockRegistry>,
+    dimension: crate::dimensions::Dimension,
 ) -> Replay {
+    if replay.fluid_tail.fault.is_some() {
+        return replay;
+    }
     if replay.simulation_clocks.is_empty() {
         for (&chunk, image) in &replay.sim_debt {
             replay
                 .simulation_clocks
                 .insert(chunk, ReplayChunkClock::new(replay.tick, image.active));
         }
+    }
+    if let Some(hydro) = &mut replay.hydro {
+        // Project before folding: an explicit Hydro postimage, including one
+        // from a writer that journaled every step, supersedes this prediction.
+        hydro
+            .atmosphere
+            .project_clocks(game.between(replay.tick, hi), dimension, replay.climate);
     }
     replay.tick = replay.tick.max(hi);
     // Debt is emitted after entity images. Fold its boundaries first so
@@ -776,7 +1038,7 @@ fn apply_batch_entries(
             }
             JournalEntry::Dimension { dimension, entries } => {
                 if *dimension == crate::dimensions::Dimension::Overworld {
-                    replay = apply_batch_entries(replay, hi, entries, game);
+                    replay = apply_batch_entries(replay, lo, hi, entries, game, blocks, *dimension);
                 } else {
                     let base = replay
                         .dimensions
@@ -785,7 +1047,9 @@ fn apply_batch_entries(
                         .unwrap_or_default();
                     replay.dimensions.insert(
                         *dimension,
-                        Box::new(apply_batch_entries(base, hi, entries, game)),
+                        Box::new(apply_batch_entries(
+                            base, lo, hi, entries, game, blocks, *dimension,
+                        )),
                     );
                 }
             }
@@ -798,9 +1062,17 @@ fn apply_batch_entries(
             } => {
                 replay.block_ticks.apply(image.clone(), *next_sequence);
             }
-            JournalEntry::FluidTicks { image } => {
-                replay.fluid_ticks = image.clone();
+            JournalEntry::FluidTicks { delta } => {
+                if let Err(reason) =
+                    replay
+                        .fluid_tail
+                        .apply(&mut replay.fluid_ticks, delta, lo, hi, game)
+                {
+                    replay.fluid_tail.fault.get_or_insert(reason);
+                    return replay;
+                }
             }
+            JournalEntry::Hydro { delta } => delta.apply(replay.hydro.get_or_insert_default()),
             JournalEntry::InhabitedTime { image } => {
                 replay.inhabited_time.insert(image.chunk, *image);
             }
@@ -845,7 +1117,42 @@ fn apply_batch_entries(
                 replay.datapack_selection = Some(value.clone());
             }
             JournalEntry::Block { pos, state } => {
-                replay.blocks.insert((pos[0], pos[1], pos[2]), *state);
+                let cell = (pos[0], pos[1], pos[2]);
+                let previous = replay.blocks.insert(cell, *state);
+                // This tick's typed image precedes Block but already belongs
+                // to the new state. Its opaque image follows Block in the WAL.
+                let retire_slots = replay
+                    .block_entities
+                    .get(&cell)
+                    .is_some_and(|owner| owner.tick < hi);
+                let has_prior_image = retire_slots
+                    || matches!(replay.opaque_block_entities.get(&cell), Some(Some(_)));
+                let transition = OwnerTransition {
+                    state: *state,
+                    retire_slots,
+                    retire_nbt: true,
+                };
+                if let Some(previous) = previous {
+                    // The final overlay clears a different checkpoint family,
+                    // but cannot see a return to the original one. Check that
+                    // edge even without WAL images, only for possible owners.
+                    if !has_prior_image
+                        && blocks
+                            .by_id(mc_world::BlockStateId(*state))
+                            .and_then(|block| BlockEntityKind::for_block(block.block.id.path()))
+                            .is_none()
+                    {
+                        continue;
+                    }
+                    replay.retire_replaced(blocks, cell, previous, transition);
+                } else if has_prior_image {
+                    replay.prior_owner_blocks.insert(cell, transition);
+                }
+            }
+            JournalEntry::CropYield { pos, fertilized } => {
+                replay
+                    .crop_yields
+                    .insert((pos[0], pos[1], pos[2]), *fertilized);
             }
             JournalEntry::BlockLog { value } => {
                 replay.block_log_tail.push((**value).clone());
@@ -900,6 +1207,7 @@ fn apply_batch_entries(
                 current_impulse_impact_pos,
                 fall_flying,
                 burn_ticks,
+                fire_contact_ticks,
                 portal,
                 tick,
             } => {
@@ -950,6 +1258,7 @@ fn apply_batch_entries(
                         current_impulse_impact_pos: *current_impulse_impact_pos,
                         fall_flying: *fall_flying,
                         burn_ticks: *burn_ticks,
+                        fire_contact_ticks: *fire_contact_ticks,
                         portal: *portal,
                         tick: *tick,
                     },
@@ -961,8 +1270,12 @@ fn apply_batch_entries(
                 furnace,
                 tick,
             } => {
+                let cell = (pos[0], pos[1], pos[2]);
+                if let Some(pending) = replay.prior_owner_blocks.get_mut(&cell) {
+                    pending.retire_slots = false;
+                }
                 replay.block_entities.insert(
-                    (pos[0], pos[1], pos[2]),
+                    cell,
                     ReplayBlockEntity {
                         slots: slots.clone(),
                         furnace: furnace.clone(),
@@ -971,15 +1284,41 @@ fn apply_batch_entries(
                 );
             }
             JournalEntry::RemoveBlockEntity { pos, .. } => {
-                replay.block_entities.remove(&(pos[0], pos[1], pos[2]));
+                let cell = (pos[0], pos[1], pos[2]);
+                replay.block_entities.remove(&cell);
+                replay.prior_owner_blocks.remove(&cell);
+                replay.prior_loot.remove(&cell);
+                replay.removed_containers.insert(cell);
                 replay
                     .opaque_block_entities
                     .insert((pos[0], pos[1], pos[2]), None);
             }
             JournalEntry::OpaqueBlockEntity { pos, nbt } => {
-                replay
-                    .opaque_block_entities
-                    .insert((pos[0], pos[1], pos[2]), nbt.clone());
+                let cell = (pos[0], pos[1], pos[2]);
+                if let Some(pending) = replay.prior_owner_blocks.get_mut(&cell) {
+                    pending.retire_nbt = false;
+                } else if nbt.is_some()
+                    && replay.checkpoint_tick != 0
+                    && !replay.block_entities.contains_key(&cell)
+                    && !replay.removed_containers.contains(&cell)
+                    && let Some(&state) = replay.blocks.get(&cell)
+                    && chest_kind(blocks, mc_world::BlockStateId(state)).is_some()
+                {
+                    // The first block write may precede the only NBT image.
+                    // Distinguish a new placement from a surviving empty chest.
+                    replay.prior_owner_blocks.insert(
+                        cell,
+                        OwnerTransition {
+                            state,
+                            retire_slots: false,
+                            retire_nbt: false,
+                        },
+                    );
+                }
+                if let Some(Some(previous)) = replay.opaque_block_entities.insert(cell, nbt.clone())
+                {
+                    replay.superseded_nbt(cell, &previous);
+                }
             }
             JournalEntry::Entity {
                 id,
@@ -1129,6 +1468,11 @@ fn apply_batch_entries(
                     if *tick < record.tick {
                         continue;
                     }
+                    let elapsed = replay
+                        .simulation_clocks
+                        .get(&replay_entity_chunk(record.pos))
+                        .map_or(0, |clock| clock.between(record.tick, *tick, game));
+                    advance_item_pickup_delay(record, elapsed);
                     if let Some(villager) = &mut record.villager
                         && let Some(clock) = replay
                             .simulation_clocks
@@ -1202,6 +1546,9 @@ fn apply_batch_entries(
             }
             JournalEntry::Transit { id, record, .. } => {
                 replay.settlement_tail.fold_transit(*id, record);
+            }
+            JournalEntry::SettlementCharter { owner, record } => {
+                replay.settlement_tail.fold_charter(*owner, record);
             }
             JournalEntry::FoundingSurvey {
                 settlement, cursor, ..
@@ -1375,6 +1722,9 @@ fn compact_fault(replay: &mut Replay, id: i32) {
 /// Refuse a replayed tail whose compact records lost their base image. Every
 /// dimension is checked: a child tail folds its own records.
 pub(crate) fn validate_replay(replay: &Replay) -> Result<(), CoreError> {
+    if let Some(fault) = &replay.fluid_tail.fault {
+        return Err(CoreError::Storage(format!("fluid_ticks: {fault}")));
+    }
     if let Some(fault) = &replay.clock_fault {
         return Err(CoreError::Storage(fault.clone()));
     }
@@ -1409,6 +1759,16 @@ pub(crate) fn advance_replay_clocks_with_clock(
 ) {
     replay.recovered_held_ticks = held_ticks;
     replay.sim_debt_anchored_since = game.anchored_since();
+    if replay.fluid_tail.fault.is_some() {
+        return;
+    }
+    if let Err(reason) = replay
+        .fluid_tail
+        .finish(&mut replay.fluid_ticks, replay.tick, game)
+    {
+        replay.fluid_tail.fault = Some(reason);
+        return;
+    }
     // The copy-only converter validates debt after assigning its new anchors.
     // Ordinary recovery must still refuse invalid persisted authority here.
     if !legacy {
@@ -1443,6 +1803,7 @@ pub(crate) fn advance_replay_clocks_with_clock(
             }
             record.breed_cooldown = record.state.breed_cooldown;
             record.age = crate::entities::advance_lifetime_age(record.age, elapsed as u32);
+            advance_item_pickup_delay(record, elapsed);
             record.tick = replay.tick;
             // A frozen row projects nothing and still equals its stored row.
             if elapsed != 0 || villager_advanced {

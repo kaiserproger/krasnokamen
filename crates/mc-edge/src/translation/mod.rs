@@ -9,6 +9,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, ensure};
 use bytes::BytesMut;
 use mc_data::protocol_versions::{SUPPORTED, Version, cache_root, step_root};
+use mc_domain::Hand;
 use mc_protocol::{Compression, RawFrame};
 
 /// Direction of the client relative to the server for a particular step.
@@ -19,9 +20,27 @@ enum Direction {
     Up,
 }
 
+/// A serverbound operation after translation. A legacy swing has no canonical
+/// packet ID: it carries animation intent, not a 26.3 attack charge reset.
+#[derive(Debug)]
+pub enum Serverbound {
+    Frame(RawFrame),
+    LegacySwing(Hand),
+}
+
+impl Serverbound {
+    pub(crate) fn into_frame(self) -> Result<RawFrame> {
+        match self {
+            Self::Frame(frame) => Ok(frame),
+            Self::LegacySwing(_) => anyhow::bail!("unexpected legacy swing outside Play input"),
+        }
+    }
+}
+
 trait StepSession: Send {
     fn clientbound(&mut self, direction: Direction, frame: RawFrame) -> Result<Option<RawFrame>>;
-    fn serverbound(&mut self, direction: Direction, frame: RawFrame) -> Result<Option<RawFrame>>;
+    fn serverbound(&mut self, direction: Direction, frame: RawFrame)
+    -> Result<Option<Serverbound>>;
     fn split(&self) -> Box<dyn StepSession>;
 }
 
@@ -268,14 +287,14 @@ impl Session {
         .map(|frame| frame.map(|frame| (frame.id, frame.body.to_vec())))
     }
 
-    pub fn serverbound(&mut self, mut frame: RawFrame) -> Result<Option<RawFrame>> {
+    pub fn serverbound(&mut self, mut frame: RawFrame) -> Result<Option<Serverbound>> {
         for (step, direction) in self.steps.iter_mut().rev() {
-            let Some(next) = step.serverbound(*direction, frame)? else {
-                return Ok(None);
-            };
-            frame = next;
+            match step.serverbound(*direction, frame)? {
+                Some(Serverbound::Frame(next)) => frame = next,
+                operation => return Ok(operation),
+            }
         }
-        Ok(Some(frame))
+        Ok(Some(Serverbound::Frame(frame)))
     }
 
     /// Compression/framing is decoded and re-encoded once for the entire chain,

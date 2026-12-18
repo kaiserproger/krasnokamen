@@ -88,7 +88,7 @@ fn certify_needs_owner_or_operator_and_known_kind() {
     assert!(certify_here(&mut state, executor, None, false, "farmer").is_err());
     assert_eq!(
         certify_here(&mut state, executor, Some("stranger"), false, "farmer").unwrap_err(),
-        "Only the owner or an operator certifies buildings.",
+        "Only the owner, a manager or an operator can certify buildings.",
     );
     assert_eq!(
         certify_here(&mut state, executor, Some("owner"), false, "castle").unwrap_err(),
@@ -143,7 +143,7 @@ fn upgrade_authorizes_home_owner_from_anywhere_and_resolves_globally() {
     );
     assert_eq!(
         upgrade(&mut state, Some("stranger"), false, id).unwrap_err(),
-        "Only the owner or an operator upgrades buildings.",
+        "Only the owner, a manager or an operator can upgrade buildings.",
     );
     assert_eq!(
         upgrade(&mut state, None, false, id).unwrap_err(),

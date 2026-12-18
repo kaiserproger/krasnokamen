@@ -166,7 +166,7 @@ pub(super) fn execute(
                 .registry
                 .blueprint(type_id)
                 .ok_or(ScriptOperationFailure::RuntimeUnavailable)?;
-            if !crate::settlements::allocator::clear_body(
+            if !crate::tick::navigation::clear_body(
                 &state.world,
                 &state.registry,
                 pos,

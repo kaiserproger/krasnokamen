@@ -171,6 +171,20 @@ pub(crate) fn sync_appearance(
     }
 }
 
+/// Runtime ownership of the current path, not another durable POI claim.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum RouteOwner {
+    #[default]
+    Directed,
+    /// The allocator proved reachability. The brain has not chosen this goal yet.
+    Proposal,
+    Stroll,
+    /// Keep the bell as the goal; the end of the walk reserves a dry meeting spot.
+    Meeting,
+    /// An optional pickup or other shared errand, not an assigned delivery.
+    Errand,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct VillagerState {
@@ -231,6 +245,8 @@ pub struct VillagerState {
     pub(crate) navigation_path: Vec<BlockPos>,
     #[serde(skip)]
     pub(crate) navigation_target: Option<BlockPos>,
+    #[serde(skip)]
+    pub(crate) route_owner: RouteOwner,
     /// Builder work/supply destination selected by `building::work`; the brain
     /// clears it unless that target owns the route committed this tick.
     #[serde(skip)]
@@ -337,6 +353,7 @@ impl Default for VillagerState {
             partner: None,
             navigation_path: Vec::new(),
             navigation_target: None,
+            route_owner: Default::default(),
             work_navigation: None,
             navigation_chunks: Vec::new(),
             navigation_search_failed: false,

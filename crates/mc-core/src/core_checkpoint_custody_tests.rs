@@ -398,6 +398,12 @@ impl World {
 #[path = "core_checkpoint_drowning_tests.rs"]
 mod drowning;
 
+#[path = "core_checkpoint_item_debt_tests.rs"]
+mod item_debt;
+
+#[path = "core_checkpoint_bookshelf_tests.rs"]
+mod bookshelf;
+
 #[test]
 fn native_faction_nbt_is_omitted_for_ordinary_mobs_and_written_once_for_battle() {
     let directory = tempfile::tempdir().unwrap();
@@ -422,6 +428,86 @@ fn native_faction_nbt_is_omitted_for_ordinary_mobs_and_written_once_for_battle()
             assert_eq!(faction_fields[0].1, mc_nbt::Tag::Int(i32::from(faction)));
         }
     }
+}
+
+#[test]
+fn mixed_appearance_marks_keep_full_and_compact_images_disjoint_after_checkpoint() {
+    use crate::effects::{ActiveEffect, EffectId};
+    use mc_villager::VillagerProfession;
+
+    fn give(state: &mut TickState, id: EntityId, effect: EffectId) {
+        let target = slot(state, id);
+        state
+            .entities
+            .row_mut(target)
+            .active_effects
+            .add(ActiveEffect::new(effect, 200, 0));
+        crate::effects::sync_appearance(state, id);
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut world = World::new(directory.path());
+    let first = world.spawn("minecraft:cow", [2.5, 80.0, 0.5]);
+    let middle = world.spawn("minecraft:cow", [4.5, 80.0, 0.5]);
+    let last = world.spawn("minecraft:villager", [6.5, 80.0, 0.5]);
+    let quiet = world.spawn("minecraft:cow", [8.5, 80.0, 0.5]);
+    world.tick(|state| {
+        give(state, first, EffectId::Glowing);
+        give(state, quiet, EffectId::Glowing);
+    });
+    let checkpoint = world.checkpoint();
+
+    // Only middle and last have full images in this tail.
+    world.tick(|state| {
+        give(state, middle, EffectId::Glowing);
+        give(state, last, EffectId::Glowing);
+    });
+    world.tick(|state| {
+        // A career change requires the villager image and also marks appearance.
+        // The first cow then needs its first image in this tail, while the
+        // middle cow can take a delta. The villager is marked twice.
+        let target = slot(state, last);
+        let row = state.entities.row_mut(target);
+        row.villager.as_mut().unwrap().data.profession = VillagerProfession::Farmer;
+        crate::villager::sync_appearance(state, target);
+        for id in [middle, first, last] {
+            give(state, id, EffectId::Invisibility);
+        }
+    });
+    let batches = crate::journal::read_complete_batches_after(
+        &directory.path().join("journal"),
+        checkpoint,
+        world.writer.identity(),
+    )
+    .unwrap();
+    let world = world.crash();
+    for id in [first, middle, last, quiet] {
+        let row = world.state.entities.row(slot(&world.state, id));
+        assert!(row.active_effects.has(EffectId::Glowing));
+        assert_eq!(row.active_effects.has(EffectId::Invisibility), id != quiet);
+        assert_eq!(row.appearance.shared_flags & 0x20 != 0, id != quiet);
+    }
+    let villager = world.state.entities.row(slot(&world.state, last));
+    assert_eq!(
+        villager.villager.as_ref().unwrap().data.profession,
+        VillagerProfession::Farmer
+    );
+
+    let images = |entity: EntityId| {
+        batches
+            .iter()
+            .flat_map(|(_, _, entries)| entries)
+            .filter_map(|entry| match entry {
+                JournalEntry::Entity { id, .. } if *id == entity.0 => Some("full"),
+                JournalEntry::EntityAppearance { id, .. } if *id == entity.0 => Some("compact"),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(images(first), ["full"]);
+    assert_eq!(images(middle), ["full", "compact"]);
+    assert_eq!(images(last), ["full", "full"]);
+    assert!(images(quiet).is_empty());
 }
 
 #[test]
@@ -464,6 +550,170 @@ fn mob_rider_survives_checkpoint_wal_and_restart() {
             .riders,
         vec![rider_uuid]
     );
+}
+
+#[test]
+fn companion_travel_same_chunk_snap_and_pose_survive_native_restart() {
+    use crate::boundary::PlayerInput;
+    use crate::mounts::tests::{hold, spawn};
+    use mc_data::entity_data_value::EntityDataValue;
+    use mc_domain::ConnectionId;
+
+    for (species, food) in [("wolf", "bone"), ("cat", "cod")] {
+        let directory = tempfile::tempdir().unwrap();
+        let mut world = World::new(directory.path());
+        let owner_uuid = uuid::Uuid::from_u128(81);
+        let connection = ConnectionId(81);
+        let join = || PlayerInput::Join {
+            connection,
+            uuid: owner_uuid,
+            name: "Owner".into(),
+            permission_level: 0,
+        };
+        let source = [1.5, 200.0, 1.5];
+        let far = [10.5, 200.0, 9.5];
+        let pose = |state: &mut TickState, id, at| {
+            let slot = slot(state, id);
+            state.entities.set_pos(slot, at);
+            state.entities.set_vel(slot, [0.0; 3]);
+            state.entities.set_ground(slot, true);
+        };
+        world
+            .state
+            .gamerules
+            .insert("spawn_mobs".into(), "false".into());
+        world.run(&[join()]);
+        let owner = world.state.connections.entity_of(connection).unwrap();
+        pose(&mut world.state, owner, source);
+        world
+            .state
+            .world
+            .ensure_blocking(&world.state.desired_chunks());
+        // The only support in the landing band is inside chunk (0,0): the
+        // WAL test must not accidentally pass through normal crossing custody.
+        for x in 0..16 {
+            for z in 0..16 {
+                world
+                    .state
+                    .world
+                    .set_block(x, 199, z, world.state.registry.states.stone);
+            }
+        }
+        world.state.world.fold_overlay();
+        let pet = spawn(&mut world.state, species, source);
+        let pet_uuid = uuid_of(&mut world.state, pet);
+        hold(&mut world.state, owner, food, 1);
+        world.run(&[use_entity_at(connection, pet)]);
+        assert!(
+            world
+                .state
+                .entities
+                .row(slot(&world.state, pet))
+                .entity_life
+                .sitting
+        );
+        // The wild mob already took its last step before the tame committed.
+        let seated = world.state.entities.pos(slot(&world.state, pet));
+        world.checkpoint();
+        world = world.crash();
+        let saved = world
+            .state
+            .entities
+            .slot_of_uuid(pet_uuid)
+            .expect("checkpoint pet");
+        assert!(world.state.entities.row(saved).entity_life.sitting);
+        assert_eq!(
+            world.state.entities.row(saved).entity_life.taming.owner,
+            Some(owner_uuid)
+        );
+        assert_eq!(world.state.entities.pos(saved), seated);
+
+        // The owner uses the very same restored UUID, stands it up, and
+        // makes a catch-up gap without crossing a chunk boundary.
+        world.run(&[join()]);
+        let owner = world.state.connections.entity_of(connection).unwrap();
+        let saved = world
+            .state
+            .entities
+            .slot_of_uuid(pet_uuid)
+            .expect("rejoined pet");
+        let pet = world.state.entities.body(saved).id;
+        pose(&mut world.state, owner, source);
+        world.run(&[use_entity_at(connection, pet)]);
+        assert!(
+            !world
+                .state
+                .entities
+                .row(slot(&world.state, pet))
+                .entity_life
+                .sitting
+        );
+        pose(&mut world.state, pet, source);
+        pose(&mut world.state, owner, far);
+        let mut landed = None;
+        for _ in 0..35 {
+            world.tick(|_| {});
+            let at = world.state.entities.pos(slot(&world.state, pet));
+            if at != source {
+                landed = Some(at);
+                break;
+            }
+        }
+        let landed = landed.expect("same-chunk companion must catch up");
+        let offset = (landed[0] - far[0]).abs().max((landed[2] - far[2]).abs());
+        assert!(
+            (2.0..=3.0).contains(&offset) && landed[1] == 200.0,
+            "{landed:?}"
+        );
+        // Crash without another checkpoint. A second real reopen must neither
+        // reapply a relative delta nor reinsert the old checkpoint identity.
+        world = world.crash();
+        world = world.crash();
+        let restored = world
+            .state
+            .entities
+            .slot_of_uuid(pet_uuid)
+            .expect("WAL pet");
+        assert_eq!(world.state.entities.pos(restored), landed);
+        assert!(world.state.entities.ground(restored));
+        let (output, _, _) = crate::tick::run_tick(&mut world.state, &[join()]);
+        let mut projected = output
+            .snapshot
+            .entities
+            .iter()
+            .filter(|view| view.uuid == pet_uuid);
+        let view = projected
+            .next()
+            .expect("recovered pet visible in a live tick");
+        assert!(
+            projected.next().is_none(),
+            "duplicate visible pet after replay"
+        );
+        assert!(
+            view.appearance
+                .extra
+                .contains(&(18, EntityDataValue::Byte(4)))
+        );
+        assert!(view.appearance.extra.contains(&(
+            19,
+            EntityDataValue::OptionalLivingEntityReference(Some(owner_uuid)),
+        )));
+        assert!(
+            view.position
+                .into_iter()
+                .zip(landed)
+                .all(|(a, b)| (a - b).abs() < 0.7)
+        );
+    }
+
+    fn use_entity_at(connection: ConnectionId, target: EntityId) -> PlayerInput {
+        PlayerInput::InteractEntity {
+            connection,
+            target,
+            hand: mc_domain::Hand::Main,
+            location: [0.0; 3],
+        }
+    }
 }
 
 #[test]
@@ -1620,6 +1870,169 @@ fn infinite_item_clocks_survive_wal_ticks_in_an_active_chunk_and_crash_recovery(
     assert_eq!(world.state.entities.body(slot).pickup_delay, 32767);
 }
 
+/// A genuine player throw, followed by a checkpoint and a quiet WAL tail.
+/// The owner is moved away before the tail so nothing can collect the item.
+#[test]
+fn dripstone_throw_resting_clocks_and_pickup_survive_checkpoint_and_wal() {
+    use crate::boundary::PlayerInput;
+    use mc_domain::ConnectionId;
+
+    for name in ["minecraft:pointed_dripstone", "minecraft:dripstone_block"] {
+        for frozen in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut world = World::new(directory.path());
+            world
+                .state
+                .gamerules
+                .insert("spawn_mobs".into(), "false".into());
+            let connection = ConnectionId(77);
+            let player_uuid = uuid::Uuid::from_u128(77);
+            let join = || PlayerInput::Join {
+                connection,
+                uuid: player_uuid,
+                name: "Thrower".into(),
+                permission_level: 0,
+            };
+            world.run(&[join()]);
+            let player = world.state.connections.entity_of(connection).unwrap();
+            let item_type = world
+                .state
+                .registry
+                .items
+                .id_of(&mc_data::Identifier::parse(name).unwrap())
+                .unwrap();
+            world
+                .state
+                .players
+                .get_mut(&player)
+                .unwrap()
+                .inventory
+                .slots[0] = mc_data::ItemStack::new(item_type, 1);
+            world.run(&[PlayerInput::DropSelected {
+                connection,
+                whole_stack: true,
+            }]);
+            let item = world
+                .state
+                .entities
+                .slots()
+                .find_map(|slot| {
+                    world
+                        .state
+                        .entities
+                        .row(slot)
+                        .item
+                        .as_ref()
+                        .filter(|stack| stack.item_id == item_type)
+                        .map(|_| world.state.entities.body(slot).id)
+                })
+                .expect("player throw creates the dripstone item");
+            let uuid = uuid_of(&mut world.state, item);
+            let chunk = mc_world::ChunkPos { x: 2, z: 2 };
+            world.tick(|state| {
+                state.tickets.insert("custody".into(), (chunk, 0));
+                state.refresh_active_chunks(state.tick);
+                state
+                    .world
+                    .ensure_blocking(&[(chunk, 0)].into_iter().collect());
+                let player_slot = slot(state, player);
+                state.entities.set_pos(player_slot, [8.5, 200.0, 8.5]);
+                let item_slot = slot(state, item);
+                state.entities.set_pos(item_slot, [40.5, 90.0, 40.5]);
+                state.entities.set_vel(item_slot, [0.0; 3]);
+                crate::entity_controls::set_no_gravity(state, item_slot, true);
+            });
+            world.checkpoint();
+            let item_slot = slot(&world.state, item);
+            let age = world.state.entities.row(item_slot).age;
+            let delay = world.state.entities.body(item_slot).pickup_delay;
+            let position = world.state.entities.pos(item_slot);
+            assert!(delay > 5 && delay < crate::entities::PICKUP_DELAY_NEVER);
+            assert_eq!(world.state.entities.vel(item_slot), [0.0; 3]);
+            world.state.tick_control.set_frozen(frozen);
+            for _ in 0..5 {
+                let (output, _, _) = crate::tick::run_tick(&mut world.state, &[]);
+                let entries = journal_entries_for_tick(&mut world.state, &output).unwrap();
+                assert!(
+                    !entries.iter().any(|entry| match entry {
+                        JournalEntry::Entity { id, .. } | JournalEntry::ItemMotion { id, .. } =>
+                            *id == item.0,
+                        _ => false,
+                    }),
+                    "quiet tail must use the actual journal, without an item image"
+                );
+                world
+                    .writer
+                    .append(output.tick, output.tick, &entries)
+                    .unwrap();
+            }
+            let live_slot = slot(&world.state, item);
+            let expected_age = age + if frozen { 0 } else { 5 };
+            let expected_delay = delay - if frozen { 0 } else { 5 };
+            assert_eq!(world.state.entities.row(live_slot).age, expected_age);
+            assert_eq!(
+                world.state.entities.body(live_slot).pickup_delay,
+                expected_delay
+            );
+            assert_eq!(world.state.entities.pos(live_slot), position);
+            let mut world = world.crash();
+            let restored = world
+                .state
+                .entities
+                .slot_of_uuid(uuid)
+                .expect("throw survives WAL restore");
+            assert_eq!(world.state.entities.row(restored).age, expected_age);
+            assert_eq!(
+                world.state.entities.body(restored).pickup_delay,
+                expected_delay
+            );
+            assert_eq!(world.state.entities.pos(restored), position);
+            assert_eq!(world.state.entities.vel(restored), [0.0; 3]);
+            assert_eq!(
+                world
+                    .state
+                    .entities
+                    .row(restored)
+                    .item
+                    .as_ref()
+                    .unwrap()
+                    .item_id,
+                item_type
+            );
+            assert_eq!(
+                world
+                    .state
+                    .entities
+                    .row(restored)
+                    .item
+                    .as_ref()
+                    .unwrap()
+                    .count,
+                1
+            );
+            world.state.tick_control.set_frozen(false);
+            world.run(&[join()]);
+            let player = world.state.connections.entity_of(connection).unwrap();
+            let player_slot = slot(&world.state, player);
+            world.state.entities.set_pos(player_slot, position);
+            world.state.entities.set_vel(player_slot, [0.0; 3]);
+            for _ in 0..=expected_delay + 2 {
+                world.tick(|_| {});
+            }
+            assert!(world.state.entities.slot_of_uuid(uuid).is_none());
+            assert_eq!(
+                world.state.players[&player]
+                    .inventory
+                    .slots
+                    .iter()
+                    .filter(|stack| stack.item_id == item_type)
+                    .map(|stack| stack.count)
+                    .sum::<i32>(),
+                1
+            );
+        }
+    }
+}
 #[test]
 fn crash_after_commit_before_ack_reopens_at_the_fence() {
     let directory = tempfile::tempdir().unwrap();
@@ -2276,6 +2689,195 @@ fn scheduled_ticks_of_a_refused_chunk_survive_checkpoint_and_restart() {
         (1, 1),
         "the manifest scheduler images kept both ticks"
     );
+}
+
+/// A stale tick can be consumed without editing its chunk (its cell is air).
+/// A later load failure must not turn that tick into an early release or flow
+/// when the repaired chunk gets a new button and water at the same cells.
+#[test]
+fn consumed_ticks_of_a_refused_chunk_do_not_fire_after_repair() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut world = World::new(directory.path());
+    let chunk = CONTAINER_CHUNK;
+    let button = TRANSFER_POS;
+    let water = NEIGHBOUR_POS;
+    let want = [(chunk, 0)].into_iter().collect();
+    world.tick(|state| {
+        state.tickets.insert("custody".into(), (chunk, 0));
+        state.world.ensure_blocking(&want);
+        let due = state.tick + 3;
+        assert!(
+            state
+                .block_ticks
+                .schedule(mc_world::ScheduledBlockTick::new(
+                    button,
+                    mc_data::Identifier::parse("minecraft:stone_button").unwrap(),
+                    due,
+                    3,
+                ))
+        );
+        assert!(state.fluid_ticks.schedule(
+            water,
+            &mc_data::Identifier::parse("minecraft:water").unwrap(),
+            due,
+            0,
+        ));
+    });
+    world.checkpoint();
+    let source = world.state.world.chunk_source();
+    let store = source.native.as_ref().unwrap();
+    let base = source.resolve_base(chunk).unwrap();
+    let mut valid = source.load_native(chunk).unwrap().unwrap();
+    assert_eq!(valid.scheduled_block_ticks()[0].pos, button);
+    assert!(valid.scheduled_fluid_ticks().is_empty());
+    let saved = crate::native_checkpoint::tests::read_fluids(
+        &world.config,
+        crate::dimensions::Dimension::Overworld,
+    );
+    let row = saved
+        .due
+        .iter()
+        .find(|row| row.pos == [water.x, water.y, water.z])
+        .unwrap();
+    // Simulate a repair from an older native seed. Reusing it after the WAL
+    // clear would cause the next pour to move before its own deadline.
+    valid.load_scheduled_fluid_ticks(vec![mc_world::ScheduledFluidTick::from_storage(
+        water,
+        row.fluid.clone(),
+        row.deadline - world.state.tick,
+        row.priority,
+        row.sequence,
+    )]);
+    for _ in 0..3 {
+        world.tick(|_| {});
+    }
+    let covered_empty = |state: &TickState| {
+        let column = [chunk.x, chunk.z];
+        let fluids = state.fluid_ticks.image();
+        (
+            state
+                .block_ticks
+                .image()
+                .chunks
+                .iter()
+                .any(|entry| entry.chunk == column && entry.ticks.is_empty()),
+            fluids.covered.contains(&column)
+                && !fluids
+                    .due
+                    .iter()
+                    .any(|tick| tick.pos == [water.x, water.y, water.z]),
+        )
+    };
+    assert_eq!(covered_empty(&world.state), (true, true));
+    world.writer.flush().unwrap();
+    let config = world.config.clone();
+    drop(world);
+
+    // The WAL owns both clears. Install the stale source with an invalid
+    // conduit to prevent admission until the later repair.
+    let mut corrupt = valid.clone();
+    let pos = mc_world::BlockPos { x: 46, ..button };
+    corrupt.block_entities.insert(
+        pos,
+        mc_data::trial_nbt::encode(
+            vec![("Target".into(), mc_nbt::Tag::IntArray(vec![1, 2, 3]))],
+            "minecraft:conduit",
+            [pos.x, pos.y, pos.z],
+        ),
+    );
+    let install = |image: &mut mc_world::Chunk| {
+        store
+            .apply_offline_snapshot(
+                source.dimension,
+                &base,
+                image,
+                &source.blocks,
+                &source.items,
+            )
+            .unwrap();
+    };
+    install(&mut corrupt);
+    let mut world = World::open(config.clone());
+    assert_eq!(covered_empty(&world.state), (true, true));
+    world.tick(|state| {
+        state.tickets.remove("custody");
+        state.world.ensure_blocking(&want);
+        assert!(state.world.load_error(chunk).is_some());
+    });
+    world.checkpoint();
+    assert!(source.load_native(chunk).is_err());
+    world.tick(|_| {});
+    let after_ack = covered_empty(&world.state);
+    // Lose the next ACK after the native transaction, with the chunk still
+    // quarantined. Recovery must not need any in-memory refusal information.
+    let (job, done) = world.capture();
+    assert!(world.commit(job, &done).is_some());
+    drop(world);
+
+    install(&mut valid);
+    let mut world = World::open(config);
+    world.tick(|_| {});
+    let after_restart = covered_empty(&world.state);
+    let admit = |state: &mut TickState| {
+        state.tickets.insert("custody".into(), (chunk, 0));
+        let loaded = state.world.ensure_blocking(&want);
+        assert_eq!(loaded, [chunk]);
+        crate::fluids::hydrate(state, &loaded, &[]);
+        crate::tick::sync_chunk_block_entities(state);
+    };
+    admit(&mut world.state);
+    world.checkpoint();
+    let saved = source.load_native(chunk).unwrap().unwrap();
+    let mut world = world.crash();
+    let state = &mut world.state;
+    admit(state);
+    let pressed = crate::crafter::tests::block(state, "stone_button", &[("powered", "true")]);
+    let writes = [(button, pressed), (water, state.registry.states.water)];
+    for (pos, id) in writes {
+        state.world.set_block(pos.x, pos.y, pos.z, id);
+    }
+    state.world.fold_overlay();
+    crate::redstone::neighbours(state, &writes);
+    crate::fluids::schedule(state, &writes);
+    let cells = |state: &TickState| {
+        (
+            state.world.block_at(button.x, button.y, button.z) == Some(pressed),
+            state.world.block_at(water.x, water.y - 1, water.z) == Some(state.registry.states.air),
+        )
+    };
+    for _ in 0..4 {
+        world.tick(|_| {});
+    }
+    assert_eq!(
+        cells(&world.state),
+        (true, true),
+        "early button release / water flow: after ACK {after_ack:?}, restart {after_restart:?}"
+    );
+    assert_eq!(after_ack, (true, true));
+    assert_eq!(after_restart, (true, true));
+    assert!(saved.scheduled_block_ticks().is_empty());
+    assert!(saved.scheduled_fluid_ticks().is_empty());
+    // A finite pour vacates the first receiver on its next step. Observe
+    // the transfer at its deadline, not a permanent stream at button release.
+    for elapsed in 5..=21 {
+        world.tick(|_| {});
+        let state = &world.state;
+        let y = water.y - elapsed / 5;
+        assert_eq!(
+            state.world.block_at(water.x, y + 1, water.z),
+            Some(state.registry.states.air),
+            "donor at step {elapsed}"
+        );
+        let id = state.world.block_at(water.x, y, water.z).unwrap();
+        assert!(
+            matches!(
+                crate::fluids::fluid_at(&state.registry.states, id),
+                Some((crate::fluids::Fluid::Water, _))
+            ),
+            "receiver at step {elapsed}: {id}"
+        );
+    }
+    assert!(!cells(&world.state).0, "new button release still fires");
 }
 
 /// A WAL write into a chunk refused at load. The chunk checkpointed valid; then an item
@@ -3172,6 +3774,7 @@ fn chiseled_bookshelf_old_save_interaction_preserves_all_books() {
             ("slot_0_occupied", "true"),
             ("slot_1_occupied", "true"),
             ("slot_2_occupied", "true"),
+            ("slot_3_occupied", "true"),
         ],
     );
     world
@@ -3190,6 +3793,9 @@ fn chiseled_bookshelf_old_save_interaction_preserves_all_books() {
     );
     let mut slots = vec![mc_data::ItemStack::EMPTY; 6];
     slots[..3].fill(book.clone());
+    let mut legacy_stack = book.clone();
+    legacy_stack.count = 6;
+    slots[3] = legacy_stack;
     let mut fields = vec![
         (
             "id".into(),
@@ -3257,7 +3863,15 @@ fn chiseled_bookshelf_old_save_interaction_preserves_all_books() {
         world.state.players[&entity].inventory.slots[0], book,
         "interaction: player took book"
     );
+    world.run(&[use_on(0.5)]);
+    assert_eq!(world.state.players[&entity].inventory.slots[0].count, 2);
     world.run(&[use_on(0.1)]);
+    assert_eq!(world.state.players[&entity].inventory.slots[0], book);
+    assert_eq!(
+        world.state.block_entities[&(TRANSFER_POS.x, TRANSFER_POS.y, TRANSFER_POS.z)].slots[0],
+        book
+    );
+    world.run(&[use_on(0.5)]);
     slots[0] = book;
     assert_eq!(
         world
@@ -3270,6 +3884,19 @@ fn chiseled_bookshelf_old_save_interaction_preserves_all_books() {
         "interaction: inserting restores shelf slots"
     );
     assert!(world.state.players[&entity].inventory.slots[0].is_empty());
+    let lower_left = PlayerInput::UseItemOn {
+        connection: ConnectionId(1),
+        position: TRANSFER_POS,
+        hand: Hand::Main,
+        face: 3,
+        cursor: [0.1, 0.25, 0.5],
+        sequence: 2,
+    };
+    world.run(std::slice::from_ref(&lower_left));
+    assert_eq!(world.state.players[&entity].inventory.slots[0].count, 6);
+    world.run(&[lower_left]);
+    assert_eq!(world.state.players[&entity].inventory.slots[0].count, 5);
+    slots[3] = slots[0].clone();
     world.run(&[PlayerInput::Leave {
         connection: ConnectionId(1),
     }]);
@@ -3286,17 +3913,14 @@ fn chiseled_bookshelf_old_save_interaction_preserves_all_books() {
         .slots;
     assert_eq!(actual, &slots, "restart: all six shelf slots");
     let player = &world.state.offline_players[&CONTAINER_PLAYER].inventory;
-    assert!(
-        player.iter().all(mc_data::ItemStack::is_empty),
-        "restart: player inventory"
-    );
+    assert_eq!(player.iter().map(|item| item.count.max(0)).sum::<i32>(), 5);
     assert_eq!(
         actual
             .iter()
             .chain(player)
             .map(|item| item.count.max(0))
             .sum::<i32>(),
-        3,
+        9,
         "restart: total book custody"
     );
 }
@@ -3742,11 +4366,12 @@ fn a_funded_liquid_lot_charges_once_across_a_real_checkpoint_and_root_tick() {
             .into_iter()
             .collect(),
     );
-    // Flat two-cell lot with a floor: A holds a real source, B is dry.
+    // A holds a real source. Keep a stone partition between the two fills:
+    // otherwise water spreads into B before the builder can pay for A.
     let a = [11, 201, 11];
-    let b = [11, 201, 12];
+    let b = [11, 201, 13];
     let chest = [12, 201, 11];
-    let stand = [13, 201, 10];
+    let stand = [13, 201, 11];
     for x in 10..=14 {
         for z in 9..=14 {
             state.world.set_block(x, 200, z, stone);
@@ -3757,8 +4382,8 @@ fn a_funded_liquid_lot_charges_once_across_a_real_checkpoint_and_root_tick() {
     }
     // A closed shell is part of the real liquid proof, not a skipped fence.
     for x in 10..=12 {
-        for z in 10..=13 {
-            if x != 11 || !(11..=12).contains(&z) {
+        for z in 10..=14 {
+            if [x, 201, z] != a && [x, 201, z] != b {
                 state.world.set_block(x, 201, z, stone);
             }
         }

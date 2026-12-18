@@ -14,6 +14,8 @@ use mc_physics::mth::floor_i32;
 use mc_survival::DamageKind;
 use std::sync::{Arc, LazyLock};
 
+mod admission;
+
 // Test-only attribution of the whole contact pass, including the cauldron tail.
 // Counts are collected on the serial owner, never on classifier worker threads.
 #[cfg(test)]
@@ -37,6 +39,49 @@ pub(crate) fn take_work_counts() -> [usize; 5] {
     WORK.with(|work| work.replace([0; 5]))
 }
 
+/// A rim miss is valid at this position only. A sampled non-cauldron is valid
+/// throughout the exact feet cell, including sub-cell drift into the interior.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CauldronProof {
+    Unchecked,
+    Outside,
+    ClearCell,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct HazardProbes {
+    pub(crate) cells: [[i32; 3]; 3],
+    cauldron: CauldronProof,
+    active_revision: u64,
+}
+
+type HazardStamp = crate::world::ContactStamp<HazardProbes>;
+
+/// An inactive or non-living mob still participates in the cauldron tail.
+/// Its feet-only proof must never satisfy a body, eye or support probe.
+#[derive(Clone, Copy)]
+pub(crate) enum Memo {
+    Body(HazardStamp),
+    Feet {
+        entity: EntityId,
+        kind: crate::entities::EntityKind,
+        position: [f64; 3],
+        active_revision: u64,
+        // None is a rim miss, not a read of a missing column.
+        cell: Option<(i32, i32, i32)>,
+        revision: u64,
+    },
+}
+
+impl Memo {
+    fn body(&mut self) -> Option<&mut HazardStamp> {
+        match self {
+            Self::Body(stamp) => Some(stamp),
+            _ => None,
+        }
+    }
+}
+
 /// Reused per-pass section-predicate caches for the contact run.
 ///
 /// `hazard` gates body/foot-support samples on any nonzero hazard flag;
@@ -44,13 +89,14 @@ pub(crate) fn take_work_counts() -> [usize; 5] {
 /// Both hold one fixed predicate's verdicts for a single read-only pass and
 /// are `reset` once per `run`; `TickState` retains their capacity between runs.
 ///
-/// `negative` memoizes proven raw geometric absence per dense entity slot as
-/// `world::ContactStamp<3>` (`probes` are the foot-support center cell and the
-/// exact eye cell from the actual height, which can exceed the clamped body
-/// envelope). Slots are fenced by `EntityId` against swap-remove compaction;
-/// the `Vec` retains capacity across ticks. Only true raw absence is stored:
-/// any suffocating eye, any nonzero body hazard flag, or magma support blocks
-/// the memo even when sneaking, frost-walker, or stationary-berry rules would
+/// `negative` records raw geometric absence per dense entity slot, either as
+/// `HazardStamp` (support center and both eye-box corners, which can exceed
+/// the clamped body envelope, plus the independent cauldron verdict) or
+/// just the cauldron miss when the simulation gate excluded body contact.
+/// Slots are fenced by `EntityId` against swap-remove compaction;
+/// the `Vec` retains capacity across ticks. For a body proof any suffocating
+/// eye, nonzero body hazard flag, or magma support blocks the memo even when
+/// sneaking, frost-walker, or stationary-berry rules would
 /// suppress the damage intent. A hit bypasses geometric reads only; retained
 /// burn timers still decay below.
 ///
@@ -60,8 +106,20 @@ pub(crate) fn take_work_counts() -> [usize; 5] {
 pub(crate) struct Scratch {
     pub(crate) hazard: crate::world::SectionMatchCache,
     pub(crate) suffocation: crate::world::SectionMatchCache,
-    pub(crate) negative: Vec<Option<crate::world::ContactStamp<3>>>,
+    pub(crate) negative: Vec<Option<Memo>>,
+    pub(crate) end_motion: crate::end_portals::motion::Batch,
+    admission: admission::Admission,
     cauldron: Vec<[u8; 2]>,
+}
+
+#[cfg(test)]
+impl Scratch {
+    pub(crate) fn body_stamp(&self, slot: crate::entities::EntitySlot) -> Option<HazardStamp> {
+        match self.negative[slot.0 as usize]? {
+            Memo::Body(stamp) => Some(stamp),
+            _ => None,
+        }
+    }
 }
 
 /// Set the retained timer and publish only the shared burning bit.
@@ -69,11 +127,27 @@ pub(crate) fn ignite(state: &mut TickState, entity: EntityId, ticks: u32) {
     let Some(slot) = state.entities.slot_of(entity) else {
         return;
     };
+    if ticks == 0 {
+        return;
+    }
+    let body = state.entities.body(slot);
+    if matches!(body.kind, crate::entities::EntityKind::Player { .. })
+        && let Some(player) = state.players.get_mut(&entity)
+    {
+        player.fire_contact_ticks = 0;
+    }
+    let ticks = body.burn_ticks.max(ticks);
+    set_burn(state, slot, ticks);
+}
+
+fn set_burn(state: &mut TickState, slot: crate::entities::EntitySlot, ticks: u32) {
     let (body, row) = state.entities.parts_mut(slot);
-    body.burn_ticks = body.burn_ticks.max(ticks);
-    if ticks > 0 && row.appearance.shared_flags & 1 == 0 {
-        Arc::make_mut(&mut row.appearance).shared_flags |= 1;
-        state.appearance_changed.push(entity);
+    body.burn_ticks = ticks;
+    let burning = ticks > 0;
+    if (row.appearance.shared_flags & 1 != 0) != burning {
+        let flags = &mut Arc::make_mut(&mut row.appearance).shared_flags;
+        *flags = (*flags & !1) | u8::from(burning);
+        state.appearance_changed.push(body.id);
     }
 }
 
@@ -124,7 +198,10 @@ fn damage(
     amount: f32,
     intents: &mut Vec<Intent>,
 ) {
-    let seq = state.next_seq(entity);
+    damage_at(state.next_seq(entity), entity, kind, amount, intents);
+}
+
+fn damage_at(seq: u32, entity: EntityId, kind: DamageKind, amount: f32, intents: &mut Vec<Intent>) {
     intents.push(Intent {
         actor: entity,
         seq,
@@ -157,13 +234,21 @@ static LIVING_BY_TYPE: LazyLock<[bool; mc_data::entity_types::ENTITY_TYPE_COUNT]
 
 type ContactCells = ((i32, i32, i32), (i32, i32, i32), [[i32; 3]; 3]);
 
-/// Vanilla `Entity.getEyeHeight` above the feet: a player's pose height, else
-/// the type contract's eye height scaled to the live body height (`0.9 *
-/// height`, the engine's old rule, when the contract carries none).
+/// Vanilla `Entity.getEyeHeight` above the feet: explicit pose or baby eyes
+/// where applicable, otherwise the type's eyes scaled to the live body height.
 #[inline]
 pub(crate) fn eye_height(kind: crate::entities::EntityKind, pose: u8, height: f64) -> f64 {
     match kind {
         crate::entities::EntityKind::Player { .. } => crate::tick::player_eye_height(pose),
+        // The live height is the exact widened f32 from the age transition.
+        crate::entities::EntityKind::Mob { type_id }
+            if height == mc_blueprint::BABY_HOGLIN_BODY.height
+                && crate::piglin::is_hoglin_type(type_id) =>
+        {
+            mc_blueprint::BABY_HOGLIN_BODY
+                .eye_height
+                .expect("hoglin eyes")
+        }
         crate::entities::EntityKind::Mob { type_id }
         | crate::entities::EntityKind::Item { type_id }
         | crate::entities::EntityKind::ExperienceOrb { type_id } => {
@@ -239,19 +324,13 @@ fn retained_burn(
     }
     let entity = body.id;
     let water = water || crate::conduit::rain_exposed(state, state.entities.pos(slot));
-    let (body, row) = state.entities.parts_mut(slot);
-    if water {
-        body.burn_ticks = 0;
+    let ticks = if water {
+        0
     } else {
-        body.burn_ticks = body.burn_ticks.saturating_sub(1);
-    }
-    let burning = body.burn_ticks > 0;
-    if (row.appearance.shared_flags & 1 != 0) != burning {
-        let flags = &mut Arc::make_mut(&mut row.appearance).shared_flags;
-        *flags = (*flags & !1) | u8::from(burning);
-        state.appearance_changed.push(entity);
-    }
-    if burning && state.tick.is_multiple_of(20) && !burning_contact {
+        body.burn_ticks.saturating_sub(1)
+    };
+    set_burn(state, slot, ticks);
+    if ticks > 0 && state.tick.is_multiple_of(20) && !burning_contact {
         damage(state, entity, DamageKind::OnFire, 1.0, intents);
     }
 }
@@ -282,17 +361,34 @@ pub(crate) const MIN_PARALLEL_ROWS: usize = 8192;
 /// the rayon pool once `rows.len() >= min_parallel`, otherwise inline) and
 /// return ascending `(row index, work)` pairs for nonempty results, grouped
 /// per job. `classify` may only mutate its own row and must not depend on any
-/// other row, so the result is identical for every thread count.
+/// other row, so the result is identical for every thread count. An empty
+/// admission mask visits all rows; otherwise each set bit admits one slot.
 pub(crate) fn classify_rows<S: Send, R: Send>(
     rows: &mut [S],
     min_parallel: usize,
+    admission: &[u64],
     classify: impl Fn(usize, &mut S) -> Option<R> + Sync,
 ) -> Vec<Vec<(u32, R)>> {
+    const { assert!(CLASSIFY_JOB_ROWS.is_multiple_of(64)) };
     let job = |first: usize, rows: &mut [S]| {
         let mut flagged = Vec::new();
-        for (offset, row) in rows.iter_mut().enumerate() {
-            if let Some(work) = classify(first + offset, row) {
-                flagged.push(((first + offset) as u32, work));
+        let mut visit = |index, row: &mut S| {
+            if let Some(work) = classify(index, row) {
+                flagged.push((index as u32, work));
+            }
+        };
+        if admission.is_empty() {
+            for (offset, row) in rows.iter_mut().enumerate() {
+                visit(first + offset, row);
+            }
+        } else {
+            for (word, group) in rows.chunks_mut(64).enumerate() {
+                let mut bits = admission[first / 64 + word];
+                while bits != 0 {
+                    let bit = bits.trailing_zeros() as usize;
+                    visit(first + word * 64 + bit, &mut group[bit]);
+                    bits &= bits - 1;
+                }
             }
         }
         flagged
@@ -307,31 +403,39 @@ pub(crate) fn classify_rows<S: Send, R: Send>(
         .collect()
 }
 
-/// Reuse a geometric-absence proof, refreshing raw drift only while the same
-/// cells and world revision still prove quiet. Return computed coverage for a
-/// stale proof so the serial scan never repeats the cell math.
-fn quiet_proof(
+/// None means the same exact cells and world revision still prove absence.
+/// Resolve eye height only when computing new coverage, not on a resting row.
+#[inline]
+fn cells_to_scan(
     world: &crate::world::ChunkWorld,
     hazard: &crate::world::SectionMatchCache,
-    stamp: &mut crate::world::ContactStamp<3>,
+    previous: Option<&mut HazardStamp>,
     pos: [f64; 3],
     shape: [f64; 2],
     foot_xz: [i32; 2],
-    eye: f64,
-) -> (bool, Option<ContactCells>) {
-    let raw_same = stamp.position == pos && stamp.shape == shape;
-    let cells = if raw_same {
-        (stamp.min, stamp.max, stamp.probes)
-    } else {
-        contact_cells(pos, shape, foot_xz, eye)
+    eye: impl FnOnce() -> f64,
+) -> Option<ContactCells> {
+    let compute = || contact_cells(pos, shape, foot_xz, eye());
+    let Some(stamp) = previous else {
+        return Some(compute());
     };
-    let quiet = (raw_same || cells == (stamp.min, stamp.max, stamp.probes))
-        && world.contact_unchanged_since(stamp.min, stamp.max, stamp.revision, hazard);
-    if quiet && !raw_same {
-        stamp.position = pos;
-        stamp.shape = shape;
+    let unchanged = || world.contact_unchanged_since(stamp.min, stamp.max, stamp.revision, hazard);
+    if stamp.position == pos && stamp.shape == shape {
+        if unchanged() {
+            return None;
+        }
+        return Some((stamp.min, stamp.max, stamp.probes.cells));
     }
-    (quiet, (!quiet).then_some(cells))
+    let cells = compute();
+    if cells != (stamp.min, stamp.max, stamp.probes.cells) || !unchanged() {
+        return Some(cells);
+    }
+    stamp.position = pos;
+    stamp.shape = shape;
+    if stamp.probes.cauldron == CauldronProof::Outside {
+        stamp.probes.cauldron = CauldronProof::Unchecked;
+    }
+    None
 }
 
 /// What the pure classifier leaves for the serial owner on one row.
@@ -354,6 +458,7 @@ struct ContactWork {
 enum Verdict {
     Scan,
     Quiet,
+    FeetOnly,
 }
 
 /// Cauldron kind codes in [`Scratch::cauldron`].
@@ -420,28 +525,17 @@ fn cauldron_cell(body: &crate::entities::Body, pos: [f64; 3]) -> Option<(i32, i3
 /// cauldron under the feet is found here too; no block write of this pass
 /// turns a non-cauldron cell into one, so the serial pass need only revisit
 /// the flagged rows and re-read their live state.
-fn classify_row(
-    pass: &Pass,
-    index: usize,
-    stamp: &mut Option<crate::world::ContactStamp<3>>,
-) -> Option<ContactWork> {
+fn classify_row(pass: &Pass, index: usize, memo: &mut Option<Memo>) -> Option<ContactWork> {
     let entities = pass.entities;
     let body = &entities.bodies()[index];
+    let world = pass.world;
     let mut work = ContactWork::default();
-    if let Some(cell) = cauldron_cell(body, entities.positions()[index]) {
-        #[cfg(test)]
-        {
-            work.sampled = true;
-        }
-        work.cauldron = pass
-            .world
-            .block_at(cell.0, cell.1, cell.2)
-            .is_some_and(|id| pass.cauldrons.get(id as usize).is_some_and(|c| c[0] != 0));
-    }
-    match classify_contact(pass, index, stamp) {
-        None => {}
-        Some(Verdict::Scan) => work.scan = true,
-        Some(Verdict::Quiet) => {
+    let mut proof = None;
+    match classify_contact(pass, index, memo)? {
+        Verdict::FeetOnly => {}
+        Verdict::Scan => work.scan = true,
+        Verdict::Quiet => {
+            proof = memo.as_mut().and_then(Memo::body);
             #[cfg(test)]
             {
                 work.quiet = true;
@@ -453,6 +547,47 @@ fn classify_row(
                     .shared_flags
                     & 1
                     != 0;
+        }
+    }
+    if proof
+        .as_ref()
+        .is_none_or(|s| s.probes.cauldron == CauldronProof::Unchecked)
+    {
+        let position = entities.positions()[index];
+        let cell = cauldron_cell(body, position);
+        let revision = world.revision_now();
+        let clear = cell.is_none_or(|c| {
+            #[cfg(test)]
+            {
+                work.sampled = true;
+            }
+            let Some(id) = world.block_at(c.0, c.1, c.2) else {
+                return false;
+            };
+            work.cauldron = pass.cauldrons.get(id as usize).is_some_and(|c| c[0] != 0);
+            // Neither a real cauldron nor an overlay that can revert before
+            // fold without a revision bump can prove absence.
+            !work.cauldron
+                && (world.overlay_is_empty()
+                    || world.contact_unchanged_since(c, c, revision, pass.hazard))
+        });
+        if clear && !work.scan {
+            if let Some(stamp) = proof {
+                stamp.probes.cauldron = if cell.is_some() {
+                    CauldronProof::ClearCell
+                } else {
+                    CauldronProof::Outside
+                };
+            } else {
+                *memo = Some(Memo::Feet {
+                    entity: body.id,
+                    kind: body.kind,
+                    position,
+                    active_revision: world.active_revision(),
+                    cell,
+                    revision,
+                });
+            }
         }
     }
     let any = work.scan || work.burn || work.cauldron;
@@ -469,6 +604,39 @@ struct Pass<'a> {
     hazard: &'a crate::world::SectionMatchCache,
     cauldrons: &'a [[u8; 2]],
     border: crate::command_border::Border,
+}
+
+/// Share one resident-column lookup across a multi-cell eye/body scan.
+/// Seam and pending-overlay reads still use the full world reader.
+#[inline]
+fn contact_reader(
+    world: &crate::world::ChunkWorld,
+    min: (i32, i32, i32),
+    max: (i32, i32, i32),
+    [support, eye_min, eye_max]: [[i32; 3]; 3],
+    multi_cell: bool,
+) -> impl Fn(i32, i32, i32) -> Option<u32> + Copy + '_ {
+    let borrowed = if multi_cell && world.overlay_is_empty() {
+        let column = crate::boundary::ChunkPos {
+            x: min.0.div_euclid(16),
+            z: min.2.div_euclid(16),
+        };
+        let same = |x: i32, z: i32| x.div_euclid(16) == column.x && z.div_euclid(16) == column.z;
+        (same(max.0, max.2)
+            && same(support[0], support[2])
+            && same(eye_min[0], eye_min[2])
+            && same(eye_max[0], eye_max[2]))
+        .then(|| world.chunk(column))
+        .flatten()
+    } else {
+        None
+    };
+    move |x: i32, y: i32, z: i32| match borrowed {
+        Some(chunk) => chunk
+            .get_block(x.rem_euclid(16) as u8, y, z.rem_euclid(16) as u8)
+            .map(|id| id.0),
+        None => world.block_at(x, y, z),
+    }
 }
 
 /// Whether the exact cells of one body hold neither a suffocating eye block
@@ -489,31 +657,40 @@ fn exactly_clear(
 ) -> bool {
     let (world, hazard, registry) = (pass.world, pass.hazard, pass.registry);
     let suffocates = |id: u32| registry.light.suffocating(id) == Some(true);
-    if world.may_hold_matching_state_shared(
+    let eye_gate = world.may_hold_matching_state_shared(
         (eye_min[0], eye_min[1], eye_min[2]),
         (eye_max[0], eye_max[1], eye_max[2]),
         hazard,
         |seen| suffocates(seen.0),
-    ) {
+    );
+    let flags = &registry.hazard_flags;
+    let gated =
+        world.may_hold_matching_state_shared((min.0, support[1], min.2), max, hazard, |seen| {
+            flags.get(seen.0 as usize).copied().unwrap_or(0) != 0
+        });
+    let block_at = contact_reader(
+        world,
+        min,
+        max,
+        [support, eye_min, eye_max],
+        gated || (eye_gate && eye_min != eye_max),
+    );
+    if eye_gate {
         for x in eye_min[0]..=eye_max[0] {
             for y in eye_min[1]..=eye_max[1] {
                 for z in eye_min[2]..=eye_max[2] {
-                    if world.block_at(x, y, z).is_some_and(suffocates) {
+                    if block_at(x, y, z).is_some_and(suffocates) {
                         return false;
                     }
                 }
             }
         }
     }
-    let flags = &registry.hazard_flags;
-    if !world.may_hold_matching_state_shared((min.0, support[1], min.2), max, hazard, |seen| {
-        flags.get(seen.0 as usize).copied().unwrap_or(0) != 0
-    }) {
+    if !gated {
         return true;
     }
     let flag_at = |x, y, z| {
-        world
-            .block_at(x, y, z)
+        block_at(x, y, z)
             .and_then(|id| flags.get(id as usize).copied())
             .unwrap_or(0)
     };
@@ -522,7 +699,8 @@ fn exactly_clear(
             .all(|x| (min.1..=max.1).all(|y| (min.2..=max.2).all(|z| flag_at(x, y, z) == 0)))
 }
 
-/// Body/position part of the classifier: scan, quiet, or neither.
+/// Classify body contact separately from the live cauldron tail. `None`
+/// means neither pass needs work; `FeetOnly` still requires the inset check.
 ///
 /// A mob without a valid proof (new, moved to other cells, or its chunk
 /// changed) is proven quiet here when its exact eye cell, body cells and
@@ -530,46 +708,66 @@ fn exactly_clear(
 /// the serial scan would then find nothing, bank this exact stamp and only run
 /// `retained_burn`. Rows with a real hazard or suffocation keep the exact
 /// serial scan.
-fn classify_contact(
-    pass: &Pass,
-    index: usize,
-    stamp: &mut Option<crate::world::ContactStamp<3>>,
-) -> Option<Verdict> {
+fn classify_contact(pass: &Pass, index: usize, memo: &mut Option<Memo>) -> Option<Verdict> {
     let (entities, world, hazard) = (pass.entities, pass.world, pass.hazard);
     let row = &entities.bodies()[index];
     let type_id = match row.kind {
-        crate::entities::EntityKind::Mob { type_id } => type_id,
+        crate::entities::EntityKind::Mob { type_id } if row.alive => type_id,
         crate::entities::EntityKind::Player { .. } | crate::entities::EntityKind::Item { .. } => {
             return Some(Verdict::Scan);
         }
         _ => {
-            *stamp = None;
+            *memo = None;
             return None;
         }
     };
+    let pos = entities.positions()[index];
+    // Only the same excluded mob in the same simulation set can reuse a
+    // feet-only miss. Chunk edits and pending writes are a separate fence.
+    if let Some(Memo::Feet {
+        entity,
+        kind,
+        position,
+        active_revision,
+        cell,
+        revision,
+    }) = memo
+        && *entity == row.id
+        && *kind == row.kind
+        && *position == pos
+        && *active_revision == world.active_revision()
+        && cell.is_none_or(|c| world.contact_unchanged_since(c, c, *revision, hazard))
+    {
+        return None;
+    }
     // Data-defined blueprints are living through their presentation type.
     let living = LIVING_BY_TYPE
         .get(mc_blueprint::wire_type_id(type_id) as usize)
         .copied()
         .unwrap_or(false);
-    if !row.alive || !living {
-        *stamp = None;
-        return None;
-    }
-    let pos = entities.positions()[index];
     let shape = [row.half_width, row.height];
-    let previous = stamp.as_ref().filter(|stamp| stamp.entity == row.id);
-    let foot_xz = if let Some(stamp) = previous
+    let previous = memo
+        .as_mut()
+        .and_then(Memo::body)
+        .filter(|stamp| stamp.entity == row.id);
+    // Membership is independent of block revisions. A body proof was made
+    // in an active column; only the same x/z and activity epoch inherit it.
+    let (foot_xz, known_active) = if let Some(stamp) = previous.as_ref()
         && stamp.position[0] == pos[0]
         && stamp.position[2] == pos[2]
     {
-        [stamp.probes[0][0], stamp.probes[0][2]]
+        (
+            [stamp.probes.cells[0][0], stamp.probes.cells[0][2]],
+            stamp.probes.active_revision == world.active_revision(),
+        )
     } else {
-        [floor_i32(pos[0]), floor_i32(pos[2])]
+        ([floor_i32(pos[0]), floor_i32(pos[2])], false)
     };
-    if !world.is_active(foot_xz[0].div_euclid(16), foot_xz[1].div_euclid(16)) {
-        *stamp = None;
-        return None;
+    if !living
+        || (!known_active && !world.is_active(foot_xz[0].div_euclid(16), foot_xz[1].div_euclid(16)))
+    {
+        *memo = None;
+        return Some(Verdict::FeetOnly);
     }
     let border = pass.border;
     if border.damage_per_block > 0.0
@@ -580,33 +778,36 @@ fn classify_contact(
     {
         return Some(Verdict::Scan);
     }
-    let eye = eye_height(row.kind, 0, row.height);
-    let (quiet, computed) = stamp
-        .as_mut()
-        .filter(|stamp| stamp.entity == row.id)
-        .map_or((false, None), |stamp| {
-            quiet_proof(world, hazard, stamp, pos, shape, foot_xz, eye)
-        });
-    if quiet {
+    let Some((min, max, probes)) =
+        cells_to_scan(world, hazard, previous, pos, shape, foot_xz, || {
+            eye_height(row.kind, 0, row.height)
+        })
+    else {
+        if !known_active && let Some(Memo::Body(stamp)) = memo {
+            stamp.probes.active_revision = world.active_revision();
+        }
         return Some(Verdict::Quiet);
-    }
-    let (min, max, probes) = computed.unwrap_or_else(|| contact_cells(pos, shape, foot_xz, eye));
+    };
     if !exactly_clear(pass, min, max, probes) {
         return Some(Verdict::Scan);
     }
-    *stamp = Some(crate::world::ContactStamp {
+    *memo = Some(Memo::Body(crate::world::ContactStamp {
         entity: row.id,
         position: pos,
         shape,
         min,
         max,
-        probes,
+        probes: HazardProbes {
+            cells: probes,
+            cauldron: CauldronProof::Unchecked,
+            active_revision: world.active_revision(),
+        },
         revision: world.revision_now(),
-    });
+    }));
     Some(Verdict::Quiet)
 }
 
-/// Classify every row on the pool (pure reads), then run the exact serial
+/// Classify admitted rows on the pool (pure reads), then run the exact serial
 /// scan, in row order, only for rows that need it, so intent, fire and
 /// appearance sequences match the all-serial pass. Cauldron contact follows
 /// all scans, as before, over the rows the classifier flagged.
@@ -626,11 +827,24 @@ pub(crate) fn run_with(
         scratch.cauldron = cauldron_table(state);
     }
     let rows = state.entities.len();
-    #[cfg(test)]
-    count_work(0, rows);
     if scratch.negative.len() < rows {
         scratch.negative.resize(rows, None);
     }
+    let admission = scratch
+        .admission
+        .select(state, &mut scratch.negative[..rows]);
+    #[cfg(test)]
+    count_work(
+        0,
+        if admission.is_empty() {
+            rows
+        } else {
+            admission
+                .iter()
+                .map(|word| word.count_ones() as usize)
+                .sum()
+        },
+    );
     let pending = {
         let pass = Pass {
             entities: &state.entities,
@@ -643,12 +857,19 @@ pub(crate) fn run_with(
         classify_rows(
             &mut scratch.negative[..rows],
             min_parallel,
+            admission,
             |index, stamp| classify_row(&pass, index, stamp),
         )
     };
     let classified = std::time::Instant::now();
     // This pass cannot spawn/remove rows; indexing avoids an ID snapshot.
+    let mut has_cauldron = false;
     for &(index, ref work) in pending.iter().flatten() {
+        has_cauldron |= work.cauldron;
+        #[cfg(test)]
+        if work.sampled {
+            count_work(4, 1);
+        }
         #[cfg(test)]
         if work.quiet {
             count_work(2, 1);
@@ -668,18 +889,16 @@ pub(crate) fn run_with(
         }
     }
     let cauldron_start = std::time::Instant::now();
-    for &(index, ref work) in pending.iter().flatten() {
-        #[cfg(test)]
-        if work.sampled {
-            count_work(4, 1);
-        }
-        if work.cauldron {
-            cauldron_row(
-                state,
-                &scratch.cauldron,
-                crate::entities::EntitySlot(index),
-                intents,
-            );
+    if has_cauldron {
+        for &(index, ref work) in pending.iter().flatten() {
+            if work.cauldron {
+                cauldron_row(
+                    state,
+                    &scratch.cauldron,
+                    crate::entities::EntitySlot(index),
+                    intents,
+                );
+            }
         }
     }
     state.contact_hazards_scratch = scratch;
@@ -712,11 +931,13 @@ fn cauldron_row(
     let id = body.id;
     match kind {
         CAULDRON_WATER | CAULDRON_POWDER_SNOW if level > 0 && body.burn_ticks > 0 => {
+            if !lower_cauldron(state, cell, level) {
+                return;
+            }
             let (body, row) = state.entities.parts_mut(slot);
             body.burn_ticks = 0;
             Arc::make_mut(&mut row.appearance).shared_flags &= !1;
             state.appearance_changed.push(id);
-            lower_cauldron(state, cell, current, level, kind == CAULDRON_POWDER_SNOW);
         }
         CAULDRON_LAVA => {
             damage(state, id, DamageKind::Lava, 4.0, intents);
@@ -772,11 +993,13 @@ pub(crate) fn cauldron_contact(state: &mut TickState, intents: &mut Vec<Intent>)
         let id = body.id;
         match name.as_str() {
             "water_cauldron" | "powder_snow_cauldron" if level > 0 && body.burn_ticks > 0 => {
+                if !lower_cauldron(state, cell, level) {
+                    continue;
+                }
                 let (body, row) = state.entities.parts_mut(slot);
                 body.burn_ticks = 0;
                 Arc::make_mut(&mut row.appearance).shared_flags &= !1;
                 state.appearance_changed.push(id);
-                lower_cauldron(state, cell, current, level, name == "powder_snow_cauldron");
             }
             "lava_cauldron" => {
                 damage(state, id, DamageKind::Lava, 4.0, intents);
@@ -789,35 +1012,17 @@ pub(crate) fn cauldron_contact(state: &mut TickState, intents: &mut Vec<Intent>)
 
 /// Debit one cauldron level serially: water drops one level (1 empties);
 /// powder snow melts into water one level lower.
-fn lower_cauldron(
-    state: &mut TickState,
-    cell: (i32, i32, i32),
-    current: u32,
-    level: u8,
-    snow: bool,
-) {
+fn lower_cauldron(state: &mut TickState, cell: (i32, i32, i32), level: u8) -> bool {
     use mc_data::Identifier;
-    let next = if snow {
-        if level <= 1 {
-            state
-                .registry
-                .blocks
-                .block(&Identifier::parse(mc_data::blocks::CAULDRON).expect("vanilla block"))
-                .expect("cauldron")
-                .default
-                .0
-        } else {
-            state
-                .registry
-                .blocks
-                .by_name_and_props(
-                    &Identifier::parse(mc_data::blocks::WATER_CAULDRON).expect("vanilla block"),
-                    &[("level".into(), (level - 1).to_string())],
-                )
-                .expect("water cauldron level")
-                .0
-        }
-    } else if level <= 1 {
+    let at = crate::boundary::BlockPos {
+        x: cell.0,
+        y: cell.1,
+        z: cell.2,
+    };
+    if !crate::fluids::vessel_active(state, at) {
+        return false;
+    }
+    let next = if level <= 1 {
         state
             .registry
             .blocks
@@ -836,13 +1041,11 @@ fn lower_cauldron(
             .expect("water cauldron level")
             .0
     };
-    let at = crate::boundary::BlockPos {
-        x: cell.0,
-        y: cell.1,
-        z: cell.2,
-    };
-    let _ = current;
     state.world.set_block(at.x, at.y, at.z, next);
+    state
+        .world
+        .hydro
+        .evaporate(u64::from(crate::fluids::hydro::BOTTLE));
     if let Some((_, value)) = state
         .merge_block_writes
         .iter_mut()
@@ -852,6 +1055,7 @@ fn lower_cauldron(
     } else {
         state.merge_block_writes.push((at, next));
     }
+    true
 }
 
 /// The pre-split behaviour: the exact serial scan over every row. Differential
@@ -869,6 +1073,47 @@ pub(crate) fn run_all_serial(state: &mut TickState, intents: &mut Vec<Intent>) {
     }
     state.contact_hazards_scratch = scratch;
     cauldron_contact(state, intents);
+}
+
+/// A departing player no longer has a row when the dimension contact batch
+/// runs. Consume that row here, once, with the same scan and retained clock.
+pub(crate) fn departing_contact(
+    state: &mut TickState,
+    slot: crate::entities::EntitySlot,
+    intents: &mut Vec<Intent>,
+) {
+    let mut scratch = std::mem::take(&mut state.contact_hazards_scratch);
+    scratch.hazard.reset(&state.world);
+    scratch.suffocation.reset(&state.world);
+    let index = slot.0 as usize;
+    if scratch.negative.len() <= index {
+        scratch.negative.resize(index + 1, None);
+    }
+    scan_row(state, &mut scratch, intents, index);
+    state.contact_hazards_scratch = scratch;
+}
+
+/// One renewal per player contact, not per touched block. The old clock
+/// loses one tick before a positive burn gains one or two, net zero or one.
+fn player_fire_ticks(
+    state: &mut TickState,
+    slot: crate::entities::EntitySlot,
+    contact_ticks: u8,
+) -> u32 {
+    let body = state.entities.body(slot);
+    if body.burn_ticks > 0 {
+        let mut rng = crate::natural_spawn::Rng(
+            state.world.seed() as u64 ^ state.tick.rotate_left(17) ^ body.id.0 as u64,
+        );
+        return body.burn_ticks.saturating_add(rng.below(2) as u32).max(160);
+    }
+    if contact_ticks + 1 == crate::player::FIRE_IGNITION_TICKS {
+        return 160;
+    }
+    if let Some(player) = state.players.get_mut(&body.id) {
+        player.fire_contact_ticks = contact_ticks + 1;
+    }
+    0
 }
 
 fn scan_row(state: &mut TickState, scratch: &mut Scratch, intents: &mut Vec<Intent>, index: usize) {
@@ -896,25 +1141,44 @@ fn scan_row(state: &mut TickState, scratch: &mut Scratch, intents: &mut Vec<Inte
     }
     let pos = state.entities.pos(slot);
     let shape = [body.half_width, body.height];
+    // A dry endpoint cannot disprove a fire crossing. An End portal
+    // truncates the accepted path before the remaining source-world leg.
+    let prior = if is_player {
+        scratch.end_motion.accepted_heat(entity)
+    } else {
+        Default::default()
+    };
     let previous = scratch.negative[index]
-        .as_ref()
-        .filter(|stamp| !item && stamp.entity == entity);
+        .as_mut()
+        .and_then(Memo::body)
+        .filter(|stamp| prior.flags == 0 && !item && stamp.entity == entity);
     // Reuse exact foot coordinates as well as body cells on a resting row.
     // Activity still gets checked every pass, even when content is unchanged.
-    let foot_xz = if let Some(stamp) = previous
+    let foot_xz = if let Some(stamp) = previous.as_ref()
         && stamp.position[0] == pos[0]
         && stamp.position[2] == pos[2]
     {
-        [stamp.probes[0][0], stamp.probes[0][2]]
+        [stamp.probes.cells[0][0], stamp.probes.cells[0][2]]
     } else {
         [floor_i32(pos[0]), floor_i32(pos[2])]
     };
     let mut sneaking = state.entities.row(slot).appearance.shared_flags & 2 != 0;
     let mut moving = true;
     let mut immune = false;
+    // Leave may precede the active-centre refresh. An accepted crossing
+    // still counts, but an unavailable chunk isn't proof of a dry tick.
+    let active = prior.flags != 0
+        || state
+            .world
+            .is_active(foot_xz[0].div_euclid(16), foot_xz[1].div_euclid(16));
+    let mut fire_contact_ticks = 0;
     // Non-players keep `moving = true`; only players have player-map rows.
     if is_player && let Some(player) = state.players.get_mut(&entity) {
         immune = player.creative() || player.spectator() || player.vitals.is_dead();
+        // A dry tick, including a cached negative scan, breaks the streak.
+        if active || immune {
+            fire_contact_ticks = std::mem::take(&mut player.fire_contact_ticks);
+        }
         moving = player.last_contact_position.is_some_and(|old| {
             (old[0] - pos[0]).abs() > 1.0e-9 || (old[2] - pos[2]).abs() > 1.0e-9
         });
@@ -947,36 +1211,23 @@ fn scan_row(state: &mut TickState, scratch: &mut Scratch, intents: &mut Vec<Inte
             );
         }
     }
-    if !state
-        .world
-        .is_active(foot_xz[0].div_euclid(16), foot_xz[1].div_euclid(16))
-    {
+    if !active {
         scratch.negative[index] = None;
         return;
     }
     let row = state.entities.row(slot);
-    let eye = eye_height(kind, row.appearance.pose, body_height);
-    let (quiet, computed) = scratch.negative[index]
-        .as_mut()
-        .filter(|stamp| !item && stamp.entity == entity)
-        .map(|stamp| {
-            quiet_proof(
-                &state.world,
-                &scratch.hazard,
-                stamp,
-                pos,
-                shape,
-                foot_xz,
-                eye,
-            )
-        })
-        .unwrap_or((false, None));
-    if quiet {
+    let Some((body_min, body_max, [support, eye_min, eye_max])) = cells_to_scan(
+        &state.world,
+        &scratch.hazard,
+        previous,
+        pos,
+        shape,
+        foot_xz,
+        || eye_height(kind, row.appearance.pose, body_height),
+    ) else {
         retained_burn(state, slot, false, false, intents);
         return;
-    }
-    let (body_min, body_max, [support, eye_min, eye_max]) =
-        computed.unwrap_or_else(|| contact_cells(pos, shape, foot_xz, eye));
+    };
     // Gate the eye-box reads on resident sections holding any
     // suffocating state; overlay/missing chunks fail open to the exact
     // read so a fresh wall still suffocates.
@@ -1014,36 +1265,17 @@ fn scan_row(state: &mut TickState, scratch: &mut Scratch, intents: &mut Vec<Inte
             |seen| flags.get(seen.0 as usize).copied().unwrap_or(0) != 0,
         )
     };
-    // Borrow a resident column once for multi-cell hazard scans. Otherwise
-    // retain the exact overlay-first reader; an eye-only pass needs just
-    // one lookup and does not benefit from the column checks.
-    let borrowed_chunk = if gated && state.world.overlay_is_empty() {
-        let column = crate::boundary::ChunkPos {
-            x: body_min.0.div_euclid(16),
-            z: body_min.2.div_euclid(16),
-        };
-        (body_max.0.div_euclid(16) == column.x
-            && body_max.2.div_euclid(16) == column.z
-            && support[0].div_euclid(16) == column.x
-            && support[2].div_euclid(16) == column.z
-            && eye_min[0].div_euclid(16) == column.x
-            && eye_max[0].div_euclid(16) == column.x
-            && eye_min[2].div_euclid(16) == column.z
-            && eye_max[2].div_euclid(16) == column.z)
-            .then(|| state.world.chunk(column))
-            .flatten()
-    } else {
-        None
-    };
-    let block_at = |x: i32, y: i32, z: i32| {
-        #[cfg(test)]
+    let block_at = contact_reader(
+        &state.world,
+        body_min,
+        body_max,
+        [support, eye_min, eye_max],
+        gated || (eye_gate && eye_min != eye_max),
+    );
+    #[cfg(test)]
+    let block_at = |x, y, z| {
         count_work(3, 1);
-        match borrowed_chunk {
-            Some(chunk) => chunk
-                .get_block(x.rem_euclid(16) as u8, y, z.rem_euclid(16) as u8)
-                .map(|id| id.0),
-            None => state.world.block_at(x, y, z),
-        }
+        block_at(x, y, z)
     };
     let flag_at = |x, y, z| {
         block_at(x, y, z)
@@ -1086,7 +1318,13 @@ fn scan_row(state: &mut TickState, scratch: &mut Scratch, intents: &mut Vec<Inte
                     } else if flags & HAZARD_LAVA != 0 {
                         lava = true;
                     } else if flags & HAZARD_FIRE != 0 {
-                        fire = true;
+                        fire |= !is_player
+                            || crate::end_portals::motion::Bounds::fire(
+                                crate::boundary::BlockPos { x, y, z },
+                                shape[0],
+                                shape[1],
+                            )
+                            .contains(pos);
                     } else if flags & HAZARD_CACTUS != 0 {
                         cactus = true;
                     } else if flags & HAZARD_BERRY != 0 {
@@ -1144,34 +1382,66 @@ fn scan_row(state: &mut TickState, scratch: &mut Scratch, intents: &mut Vec<Inte
             intents,
         )
     }
-    if lava {
-        damage(state, entity, DamageKind::Lava, 4.0, intents)
-    } else if fire {
-        damage(state, entity, DamageKind::InFire, 1.0, intents)
-    }
-    // Evaluated only for burning contact so the common case skips the
-    // player-map and gamerule probes; identical truth table to before.
-    if (lava || fire)
-        && !water
-        && (!state.players.contains_key(&entity)
-            || crate::command_rules::boolean(state, crate::command_rules::BoolRule::FIRE_DAMAGE))
+    if is_player
+        && (water || lava)
+        && let Some(player) = state.players.get_mut(&entity)
     {
-        ignite(state, entity, if lava { 300 } else { 160 });
+        // Only the endpoint affects travel, not lava crossed on the way out.
+        player.enter_fluid(lava && !water && state.entities.ground(slot));
+    }
+    lava |= prior.flags & HAZARD_LAVA != 0;
+    fire |= prior.flags & HAZARD_FIRE != 0;
+    if lava || fire {
+        let (flag, kind, amount) = if lava {
+            (HAZARD_LAVA, DamageKind::Lava, 4.0)
+        } else {
+            (HAZARD_FIRE, DamageKind::InFire, 1.0)
+        };
+        let seq = prior
+            .seq
+            .filter(|_| prior.flags & flag != 0)
+            .unwrap_or_else(|| state.next_seq(entity));
+        damage_at(seq, entity, kind, amount, intents);
     }
     // Bank raw absence independently of the live burn clock. A newly
     // ignited body can remain geometrically quiet throughout its burn.
     scratch.negative[index] = if !suffocates && !raw_body_hazard && !raw_magma_support {
-        Some(crate::world::ContactStamp {
+        Some(Memo::Body(crate::world::ContactStamp {
             entity,
             position: pos,
             shape,
             min: body_min,
             max: body_max,
-            probes: [support, eye_min, eye_max],
+            probes: HazardProbes {
+                cells: [support, eye_min, eye_max],
+                cauldron: CauldronProof::Unchecked,
+                active_revision: state.world.active_revision(),
+            },
             revision: state.world.revision_now(),
-        })
+        }))
     } else {
         None
     };
+    if is_player && (lava || fire) {
+        // The old clock advances before ignition. FIRE_DAMAGE gates the
+        // injury at merge, not the player's timer or first burning image.
+        let ticks = if water || crate::conduit::rain_exposed(state, pos) {
+            0
+        } else if lava {
+            state
+                .entities
+                .body(slot)
+                .burn_ticks
+                .saturating_sub(1)
+                .max(300)
+        } else {
+            player_fire_ticks(state, slot, fire_contact_ticks)
+        };
+        set_burn(state, slot, ticks);
+        return;
+    }
+    if (lava || fire) && !water {
+        ignite(state, entity, if lava { 300 } else { 160 });
+    }
     retained_burn(state, slot, water, lava || fire, intents);
 }

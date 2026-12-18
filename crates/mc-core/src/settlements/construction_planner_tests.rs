@@ -571,6 +571,11 @@ fn pending_house_allows_only_its_own_furnace_prerequisite() {
 /// store's own level.
 #[test]
 fn a_furnace_site_stays_at_the_store_level_not_on_a_platform_above_it() {
+    check_furnace_platform(false);
+    check_furnace_platform(true);
+}
+
+fn check_furnace_platform(has_roof_stand: bool) {
     let (mut state, id, _) = smelting_house_stock();
     for stack in &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots {
         if state
@@ -586,6 +591,10 @@ fn a_furnace_site_stays_at_the_store_level_not_on_a_platform_above_it() {
     // search tries (distance 2 on +x), with headroom: the gate's shape.
     let stone = crate::settlements::allocator::tests::block(&state, "minecraft:cobblestone", &[]);
     state.world.set_block(3, 205, 1, stone);
+    if has_roof_stand {
+        // A tender could stand beside the furnace on this roof, but cannot reach it from the store.
+        state.world.set_block(4, 205, 1, stone);
+    }
     request_build(&mut state, id, "house").unwrap();
     plan(&mut state, id);
     let record = state.settlements.get(id).unwrap();
@@ -1389,6 +1398,45 @@ fn partial_delivery_funds_a_blueprint_proven_upgrade_without_mutating_stock() {
 }
 
 #[test]
+fn delivery_shortfall_tracks_the_bound_builders_carry_without_spending_it() {
+    let (mut state, id, worker) = fixture();
+    let handle = smelting_tests::start_bill(&mut state, id, &[("minecraft:oak_log", 2)]);
+    tests::bind_project(&mut state, id, &handle, worker);
+    let log = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("oak_log").unwrap())
+        .unwrap();
+    let carry = [Some(mc_data::ItemStack::new(log, 1))];
+    let closes = |state: &TickState| candidate_funded_by_delivery(state, id, &carry);
+    assert!(!closes(&state));
+    state
+        .entities
+        .row_mut(worker)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = carry[0].clone();
+    assert!(closes(&state));
+    assert_eq!(joint_active_bill(&state, id), Some(vec![(log, 1)]));
+    assert!(
+        state.block_entities[&(1, 201, 1)]
+            .slots
+            .iter()
+            .all(mc_data::ItemStack::is_empty)
+    );
+    state
+        .entities
+        .row_mut(worker)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[1] = carry[0].clone();
+    assert!(!closes(&state));
+    assert_eq!(joint_active_bill(&state, id), Some(Vec::new()));
+}
+
+#[test]
 fn an_already_funded_candidate_does_not_send_each_harvested_log_home() {
     for active in [false, true] {
         let (mut state, id, _) = fixture();
@@ -1644,7 +1692,11 @@ fn colored_wool_funds_and_builds_matching_bed_without_mixing() {
     slots[empty] = mc_data::ItemStack::new(blue_wool, 1);
     let empty = slots.iter().position(mc_data::ItemStack::is_empty).unwrap();
     slots[empty] = mc_data::ItemStack::new(planks, 3);
-    assert!(wool_demand(&state, id), "mixed wool cannot satisfy a bed");
+    assert_eq!(
+        wool_demand(&state, id).and_then(|request| request.color),
+        Some(14),
+        "mixed wool cannot satisfy a bed; prefer the larger red stack"
+    );
     assert!(
         funding_error(
             &state,
@@ -1659,7 +1711,7 @@ fn colored_wool_funds_and_builds_matching_bed_without_mixing() {
     );
     state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots[bed].count = 3;
     assert!(
-        !wool_demand(&state, id),
+        wool_demand(&state, id).is_none(),
         "three matching wool satisfy the bed"
     );
     request_started(&mut state, id, "house");
@@ -1762,7 +1814,10 @@ fn colored_sheep_is_the_house_wool_source() {
         level: 1,
         building: None,
     }];
-    assert!(wool_demand(&state, id));
+    assert_eq!(
+        wool_demand(&state, id).and_then(|request| request.color),
+        Some(14)
+    );
     let house = waiting(&state, id);
     let bed = house
         .iter()
@@ -1771,7 +1826,7 @@ fn colored_sheep_is_the_house_wool_source() {
         .unwrap();
     assert_eq!(bed.item, "minecraft:red_bed");
     assert_eq!(
-        bed.no_source, None,
+        bed.source_reason, None,
         "red sheep and real iron supply red wool"
     );
 }

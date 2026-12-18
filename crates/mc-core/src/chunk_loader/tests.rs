@@ -194,18 +194,14 @@ fn corrupt_native_block_entity_never_generates_or_overwrites_at_checkpoint() {
     assert!(scheduled.written().is_empty());
     scheduled.write().unwrap();
     let mut scheduled_fluid = world.capture_dirty(&Default::default());
-    world.capture_scheduled_fluid_ticks(
-        &mut scheduled_fluid,
-        vec![(
-            pos,
-            vec![mc_world::ScheduledFluidTick::new(
-                block,
-                mc_data::Identifier::parse("minecraft:water").unwrap(),
-                1,
-                0,
-            )],
-        )],
-    );
+    let mut fluids = crate::fluids::FluidTicks::default();
+    assert!(fluids.schedule(
+        block,
+        &mc_data::Identifier::parse("minecraft:water").unwrap(),
+        1,
+        0
+    ));
+    world.capture_scheduled_fluid_ticks(&mut scheduled_fluid, &fluids);
     assert!(scheduled_fluid.load_error().is_none());
     assert_eq!(scheduled_fluid.refused()[0].scheduled, 1);
     assert!(scheduled_fluid.written().is_empty());
@@ -278,6 +274,212 @@ fn corrupt_native_block_entity_never_generates_or_overwrites_at_checkpoint() {
 }
 
 #[test]
+fn nether_repairs_stored_sky_keeps_seam_emission_and_reopens_dark() {
+    use crate::dimensions::Dimension;
+    use mc_world::BlockStateId;
+    use mc_world::light::ChunkLight;
+
+    let directory = tempfile::tempdir().unwrap();
+    let registry = CoreRegistry::load(Some(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"),
+    ))
+    .unwrap();
+    let dim = crate::native_checkpoint::dimension_id(Dimension::Nether);
+    let geometry = Dimension::Nether.geometry();
+    let a = ChunkPos { x: -1, z: 0 };
+    let b = ChunkPos { x: 0, z: 0 };
+    let air = BlockStateId(registry.states.air);
+    let open = || {
+        ChunkWorld::new_native(
+            42,
+            crate::world::world_tests::native_store(directory.path(), &registry),
+            dim,
+            Arc::new(CountingEmpty {
+                air: air.0,
+                geometry,
+                generated: Arc::new(AtomicUsize::new(0)),
+            }),
+            &registry,
+            air,
+            [0, 64, 0],
+            geometry,
+        )
+    };
+    let mut world = open();
+    {
+        let source = world.chunk_source();
+        for pos in [a, b] {
+            // Previous servers baked direct sky even in this dimension.
+            let mut chunk = source.generator.generate(pos);
+            if pos == a {
+                chunk.set_block(15, 80, 7, BlockStateId(registry.states.torch));
+            }
+            mc_light::bake_missing(&mut chunk, &registry.light);
+            assert_eq!(
+                ChunkLight::from_chunk(&chunk).unwrap().sky_at(2, 110, 2),
+                15
+            );
+            source
+                .native
+                .as_ref()
+                .unwrap()
+                .import_chunk(dim, &chunk, &registry.blocks, &registry.items)
+                .unwrap();
+        }
+    }
+    let mut wanted = rustc_hash::FxHashMap::default();
+    for pos in [a, b] {
+        wanted.insert(pos, 0);
+        assert!(world.ensure(&wanted).is_empty());
+        world.wait_for_ready_for_test(pos);
+        assert_eq!(world.ensure(&wanted), [pos]);
+        assert_eq!(world.light_at(pos.x * 16, 110, 2), Some((0, 0)));
+    }
+    assert_eq!(world.light_at(0, 80, 7), Some((0, 13)));
+    world.set_block(-1, 80, 7, registry.states.stone);
+    world.fold_overlay();
+    assert_eq!(world.light_at(0, 80, 7), Some((0, 0)));
+    world.set_block(-1, 80, 7, registry.states.torch);
+    world.fold_overlay();
+    assert_eq!(world.light_at(0, 80, 7), Some((0, 13)));
+    world.flush_dirty(&Default::default()).unwrap();
+    drop(world);
+    let mut world = open();
+    for pos in [a, b] {
+        let stored = world.chunk_source().load_native(pos).unwrap().unwrap();
+        assert!(
+            stored
+                .section_lights
+                .iter()
+                .all(|s| s.sky.as_ref().unwrap().is_zero())
+        );
+    }
+    world.ensure_blocking(&wanted);
+    assert_eq!(world.light_at(0, 80, 7), Some((0, 13)));
+    let chunk = world.chunk(b).unwrap();
+    let wire = mc_world::wire::encode_chunk_light(
+        &ChunkLight::from_chunk(chunk).unwrap(),
+        chunk.has_skylight,
+    );
+    assert!(wire.sky_updates.is_empty());
+    assert_eq!(
+        wire.empty_sky_y_mask,
+        [(1_i64 << (geometry.section_count() + 2)) - 1]
+    );
+    assert!(!wire.block_updates.is_empty());
+}
+
+#[test]
+fn stored_nether_sky_is_repaired_without_a_block_edit_or_even_residency() {
+    use crate::dimensions::Dimension;
+    use mc_world::{BlockStateId, LightSection};
+
+    let directory = tempfile::tempdir().unwrap();
+    let registry = CoreRegistry::load(Some(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"),
+    ))
+    .unwrap();
+    let dim = crate::native_checkpoint::dimension_id(Dimension::Nether);
+    let geometry = Dimension::Nether.geometry();
+    let store = crate::world::world_tests::native_store(directory.path(), &registry);
+    let generated = Arc::new(AtomicUsize::new(0));
+    let loader = source(Arc::clone(&store), dim, geometry, &registry, &generated);
+    let mut world = ChunkWorld::new_native(
+        42,
+        Arc::clone(&store),
+        dim,
+        Arc::clone(&loader.generator),
+        &registry,
+        BlockStateId(registry.states.air),
+        [0, 80, 0],
+        geometry,
+    );
+    let near = ChunkPos { x: 0, z: 0 };
+    let far = ChunkPos { x: 9, z: 0 };
+    for pos in [near, far] {
+        let mut old = loader.generator.generate(pos);
+        old.set_block(8, 80, 8, BlockStateId(registry.states.torch));
+        mc_light::bake_missing(&mut old, &registry.light);
+        old.boundary_section_lights[1].sky = Some(LightSection::uniform(0xff));
+        if pos == far {
+            old.section_lights[4].sky = None;
+            // The torch lighting the corner is across the chunk boundary.
+            old.section_lights[5].block.as_mut().unwrap().set(0, 13);
+        }
+        store
+            .import_chunk(dim, &old, &registry.blocks, &registry.items)
+            .unwrap();
+        let raw = loader.load_native(pos).unwrap().unwrap();
+        assert_eq!(raw.section_lights[5].sky.as_ref().unwrap().get(0), 15);
+    }
+    let mut wanted = rustc_hash::FxHashMap::default();
+    wanted.insert(near, 0);
+    assert!(world.ensure(&wanted).is_empty());
+    world.wait_for_ready_for_test(near);
+    assert_eq!(world.ensure(&wanted), [near]);
+    assert_eq!(world.light_at(8, 80, 8), Some((0, 14)));
+    let mut capture = world.capture_dirty(&Default::default());
+    world.capture_scheduled_block_ticks(
+        &mut capture,
+        vec![(
+            far,
+            vec![mc_world::ScheduledBlockTick::new(
+                mc_world::BlockPos {
+                    x: 152,
+                    y: 80,
+                    z: 8,
+                },
+                mc_data::Identifier::parse("minecraft:torch").unwrap(),
+                1,
+                0,
+            )],
+        )],
+    );
+    world.mark_flushed(&capture.write().unwrap());
+    assert!(!world.has_chunk(far.x, far.z));
+    drop(capture);
+    drop(world);
+    drop(loader);
+    drop(store);
+    let reopened = crate::world::world_tests::native_store(directory.path(), &registry);
+    for pos in [near, far] {
+        let raw = reopened
+            .read_chunk(
+                dim,
+                pos,
+                &registry.blocks,
+                &registry.items,
+                &registry.chest_loot,
+            )
+            .unwrap()
+            .unwrap();
+        assert!(
+            raw.section_lights
+                .iter()
+                .all(|s| s.sky.as_ref().unwrap().is_zero()),
+            "{pos:?}"
+        );
+        assert!(
+            raw.boundary_section_lights
+                .iter()
+                .all(|s| s.sky.as_ref().is_none_or(LightSection::is_zero))
+        );
+        assert_eq!(
+            raw.section_lights[5]
+                .block
+                .as_ref()
+                .unwrap()
+                .get(8 * 16 + 8),
+            14
+        );
+        if pos == far {
+            assert_eq!(raw.section_lights[5].block.as_ref().unwrap().get(0), 13);
+        }
+        assert_eq!(raw.scheduled_block_ticks().len(), usize::from(pos == far));
+    }
+}
+
+#[test]
 fn native_imported_air_wins_and_only_absence_generates_in_each_dimension() {
     let directory = tempfile::tempdir().unwrap();
     let registry = CoreRegistry::load(Some(
@@ -317,6 +519,17 @@ fn native_imported_air_wins_and_only_absence_generates_in_each_dimension() {
         let (fresh, was_generated) = source.load_or_generate(absent_pos).unwrap();
         assert!(was_generated);
         assert_eq!(fresh.geometry(), geometry);
+        let sky = if dimension
+            == crate::native_checkpoint::dimension_id(crate::dimensions::Dimension::Nether)
+        {
+            0
+        } else {
+            15
+        };
+        for air in [&stored, &fresh] {
+            let light = mc_world::light::ChunkLight::from_chunk(air).unwrap();
+            assert_eq!(light.sky_at(8, 100, 8), sky, "dimension {dimension}");
+        }
         assert_eq!(generated.load(Ordering::Relaxed), 1);
     }
     let generated = Arc::new(AtomicUsize::new(0));
@@ -505,16 +718,17 @@ fn absent_checkpoint_metadata_is_frozen_and_prepared_off_tick_in_each_dimension(
             3,
             -1,
         )];
-        let fluids = vec![mc_world::ScheduledFluidTick::new(
+        let mut fluids = crate::fluids::FluidTicks::default();
+        assert!(fluids.schedule(
             block,
-            mc_data::Identifier::parse("minecraft:water").unwrap(),
-            4,
-            1,
-        )];
+            &mc_data::Identifier::parse("minecraft:water").unwrap(),
+            24,
+            1
+        ));
         let original_counts = store.record_counts().unwrap();
         let mut capture = world.capture_dirty(&Default::default());
         world.capture_scheduled_block_ticks(&mut capture, vec![(pos, blocks.clone())]);
-        world.capture_scheduled_fluid_ticks(&mut capture, vec![(pos, fluids.clone())]);
+        world.capture_scheduled_fluid_ticks(&mut capture, &fluids);
         assert_eq!(
             generated.load(Ordering::Relaxed),
             0,
@@ -535,7 +749,12 @@ fn absent_checkpoint_metadata_is_frozen_and_prepared_off_tick_in_each_dimension(
         world.tick_inhabited_time(pos, 21);
         world.finish_inhabited_tick(21);
         world.set_scheduled_block_ticks(pos, Vec::new());
-        world.set_scheduled_fluid_ticks(pos, Vec::new());
+        assert!(fluids.schedule(
+            block,
+            &mc_data::Identifier::parse("minecraft:lava").unwrap(),
+            30,
+            0
+        ));
         let mut visits = 0;
         capture
             .visit_native(|snapshot| {
@@ -546,7 +765,7 @@ fn absent_checkpoint_metadata_is_frozen_and_prepared_off_tick_in_each_dimension(
                 assert!(snapshot.base.scheduled_fluid_ticks().is_empty());
                 assert_eq!(snapshot.effective.inhabited_time(), 80);
                 assert_eq!(snapshot.effective.scheduled_block_ticks(), blocks);
-                assert_eq!(snapshot.effective.scheduled_fluid_ticks(), fluids);
+                assert!(snapshot.effective.scheduled_fluid_ticks().is_empty());
                 Ok(())
             })
             .unwrap();

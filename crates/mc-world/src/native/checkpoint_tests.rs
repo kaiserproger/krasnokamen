@@ -6,9 +6,20 @@ use std::collections::BTreeMap;
 #[path = "player_duplicate_custody_tests.rs"]
 mod player_duplicate_custody;
 
+#[path = "fluid_queue_tests.rs"]
+mod fluid_queue_tests;
+
 pub(super) fn globals(tick: u64) -> BTreeMap<String, NativeDomainRecord> {
-    let manifest = json!({"tick":tick,"dimensions":{},"end_fight":null,"raids":null,"tickets":{},"players":{},"world_spawn":[0,64,0],"world_spawn_rotation":[0,0],"generated_entity_claims":[],"climate":{},"border":{},"difficulty":"Normal","block_ticks":{"next_sequence":0,"chunks":[]},"fluid_ticks":{"next_sequence":0,"covered":[],"due":[]},"gamerules":{},"domain_versions":{"manifest":1,"climate":1,"gamerules":1,"block_ticks":1,"fluid_ticks":1,"claims":1,"tickets":1,"raids":1,"end_fight":1}});
-    let mut manifest = manifest;
+    let mut manifest = json!({
+        "tick":tick,"dimensions":{},"end_fight":null,"raids":null,"tickets":{},"players":{},
+        "world_spawn":[0,64,0],"world_spawn_rotation":[0,0],"generated_entity_claims":[],
+        "climate":{},"border":{},"difficulty":"Normal","block_ticks":{"next_sequence":0,"chunks":[]},
+        "fluid_ticks":crate::native::fluid_queue::Header::default(),"gamerules":{},
+        "hydro":{"pages":0,"crc32":0,"atmosphere":{"step":0,"cloud_q":0,"owed_q":0,
+            "rain_prefix":0,"cursor":0,"rate":0,"fraction":0,"clear_steps":0}},
+        "domain_versions":{"manifest":checkpoint::MANIFEST_VERSION,"hydro":1,"climate":1,
+            "gamerules":1,"block_ticks":1,"fluid_ticks":crate::native::fluid_queue::VERSION,"claims":1,"tickets":1,"raids":1,"end_fight":1}
+    });
     manifest["domain_versions"]["plugins"] = json!(1);
     manifest["domain_versions"]["plugin_startup"] = json!(1);
     let child = manifest.clone();
@@ -111,6 +122,83 @@ fn native_checkpoint_map_rows_and_sequence_roundtrip_with_strict_keys() {
     let mut missing_sequence = globals(2);
     missing_sequence.insert("map/0".into(), record(2, json!({})));
     assert!(commit(&store, 2, 1, &missing_sequence, &[], &[]).is_err());
+}
+
+#[test]
+fn hydro_missing_header_version_or_page_refuses_the_entire_checkpoint() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = NativeStore::create(&directory.path().join("state.redb"), [1; 32]).unwrap();
+    commit(&store, 0, 0, &globals(0), &[], &[]).unwrap();
+    for dimension in [
+        "",
+        "/dimensions/minecraft:the_nether",
+        "/dimensions/minecraft:the_end",
+    ] {
+        for field in [
+            "/hydro",
+            "/domain_versions/hydro",
+            "/hydro/atmosphere/cloud_q",
+            "/hydro/pages",
+        ] {
+            let mut records = globals(1);
+            let record = records.get_mut("checkpoint").unwrap();
+            let mut manifest: Value = serde_json::from_slice(&record.payload).unwrap();
+            let path = format!("{dimension}{field}");
+            if field == "/hydro/pages" {
+                *manifest.pointer_mut(&path).unwrap() = json!(1);
+            } else {
+                let (parent, key) = path.rsplit_once('/').unwrap();
+                manifest
+                    .pointer_mut(parent)
+                    .unwrap()
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(key)
+                    .unwrap();
+            }
+            record.payload = serde_json::to_vec(&manifest).unwrap();
+            let error = commit(&store, 1, 0, &records, &[], &[])
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("hydro"), "missing {path}: {error}");
+            assert_eq!(store.read_checkpoint().unwrap().tick, 0);
+        }
+    }
+}
+
+#[test]
+fn hydro_previous_store_is_refused_byte_for_byte_even_after_an_unclean_stop() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state.redb");
+    let store = NativeStore::create(&path, [9; 32]).unwrap();
+    let tx = store.database.begin_write().unwrap();
+    tx.open_table(HEADER)
+        .unwrap()
+        .insert("schema", 3u32.to_be_bytes().as_slice())
+        .unwrap();
+    tx.commit().unwrap();
+    // A live snapshot has redb's recovery bit set. A writable open without
+    // staging would repair that allocator even on the rejected branch.
+    let dirty = directory.path().join("unclean.redb");
+    std::io::copy(
+        &mut store.snapshot_reader(),
+        &mut std::fs::File::create(&dirty).unwrap(),
+    )
+    .unwrap();
+    drop(store);
+    for file in [&path, &dirty] {
+        let before = std::fs::read(file).unwrap();
+        assert!(matches!(
+            NativeStore::open(file, [9; 32]),
+            Err(NativeError::UnsupportedSchema(3))
+        ));
+        assert_eq!(std::fs::read(file).unwrap(), before);
+        assert!(matches!(
+            NativeStore::open_learning_identity(file, DB_CACHE_BYTES),
+            Err(NativeError::UnsupportedSchema(3))
+        ));
+        assert_eq!(std::fs::read(file).unwrap(), before);
+    }
 }
 
 #[test]
@@ -243,7 +331,7 @@ fn native_checkpoint_reports_the_manifest_version_before_decoding_rows() {
     {
         let record = records.get_mut("checkpoint").unwrap();
         let mut manifest: Value = serde_json::from_slice(&record.payload).unwrap();
-        manifest["domain_versions"]["manifest"] = json!(2);
+        manifest["domain_versions"]["manifest"] = json!(1);
         record.payload = serde_json::to_vec(&manifest).unwrap();
     }
     // Only a row decode could fail later; the version gate must answer first.
@@ -260,7 +348,8 @@ fn native_checkpoint_reports_the_manifest_version_before_decoding_rows() {
 #[test]
 fn old_manifest_refuses_compact_and_carry_over_before_any_row() {
     let directory = tempfile::tempdir().unwrap();
-    let store = NativeStore::create(&directory.path().join("state.redb"), [1; 32]).unwrap();
+    let path = directory.path().join("state.redb");
+    let store = NativeStore::create(&path, [1; 32]).unwrap();
     commit(&store, 0, 0, &globals(0), &[], &[]).unwrap();
     // Rewrite the committed manifest the way a build without the version entry did.
     let tx = store.database.begin_write().unwrap();
@@ -293,13 +382,24 @@ fn old_manifest_refuses_compact_and_carry_over_before_any_row() {
         error.contains("unsupported manifest format version"),
         "{error}"
     );
+    drop(store);
+    let before = std::fs::read(&path).unwrap();
+    let error = NativeStore::open(&path, [1; 32])
+        .err()
+        .expect("old manifest");
+    assert!(
+        error
+            .to_string()
+            .contains("unsupported manifest format version")
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
 #[test]
 fn native_checkpoint_requires_the_manifest_format_version() {
     let directory = tempfile::tempdir().unwrap();
     let store = NativeStore::create(&directory.path().join("state.redb"), [1; 32]).unwrap();
-    for wrong in [None, Some(2u64)] {
+    for wrong in [None, Some(1u64), Some(2)] {
         let mut records = globals(0);
         let record = records.get_mut("checkpoint").unwrap();
         let mut manifest: Value = serde_json::from_slice(&record.payload).unwrap();
@@ -347,11 +447,18 @@ fn native_checkpoint_round_trips_the_manifest_format_version() {
     commit(&store, 0, 0, &globals(0), &[], &[]).unwrap();
     let image = store.read_checkpoint().unwrap();
     let manifest: Value = serde_json::from_slice(&image.globals["checkpoint"].payload).unwrap();
-    assert_eq!(manifest["domain_versions"]["manifest"], json!(1));
+    assert_eq!(
+        manifest["domain_versions"]["manifest"],
+        json!(checkpoint::MANIFEST_VERSION)
+    );
     let children = manifest["dimensions"].as_object().unwrap();
     assert_eq!(children.len(), 2);
     for (name, child) in children {
-        assert_eq!(child["domain_versions"]["manifest"], json!(1), "{name}");
+        assert_eq!(
+            child["domain_versions"]["manifest"],
+            json!(checkpoint::MANIFEST_VERSION),
+            "{name}"
+        );
     }
 }
 

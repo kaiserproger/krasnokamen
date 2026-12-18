@@ -1,8 +1,33 @@
-//! Rest proofs: whether a row's feet, footprint and wander physics are
-//! provably unchanged since the last committed tick. Byte-exact move out of
-//! `entity_phase.rs`; the proof rules are unchanged.
+//! Prove unchanged motion and commit rows that stayed at rest.
 
 use super::*;
+
+pub(super) fn writeback(state: &mut TickState, resting: &mut Vec<EntitySlot>, mob_audio: bool) {
+    retain_resting_writeback(state, resting);
+    for slot in resting.drain(..) {
+        if mob_audio {
+            sounds::tick_ambient(state, slot);
+        }
+        let body = state.entities.body(slot);
+        if !crate::battle::battle_row(body.faction) {
+            let aggressive = state.hostile.targets.contains_key(&body.id);
+            crate::hostile::set_zombie_aggressive(state, slot, aggressive);
+        }
+        // A quiet row's writeback is a no-op; the hot flag spares the cold
+        // row (a cache miss per resting body).
+        if state.entities.motion_flags(slot) & crate::entities::MOTION_QUIET_TIMERS != 0 {
+            continue;
+        }
+        let body = state.entities.body(slot);
+        state.entities.set_motion_state(
+            slot,
+            [0.0; 2],
+            body.air_supply,
+            crate::entities::tick_pickup_delay(body.pickup_delay),
+            body.attack_cooldown.saturating_sub(1),
+        );
+    }
+}
 
 pub(in crate::tick) fn unchanged_entity_footprint(
     pos: [f64; 3],
@@ -40,22 +65,27 @@ pub(in crate::tick) fn early_entity_rest(
 ) -> bool {
     let flags = view.entities.motion_flags(slot);
     // The rotation the skipped step would write must be the stored one. A
-    // projected battle row's step writes its published facing, so it rests
-    // exactly when that facing is bit-identical to the stored rotation (D36;
-    // BATTLE-REST-SKIPS-TARGET-FACING). Any other body rests only with its head
-    // on its body: a head still settling is motion the footprint shortcut
-    // cannot see, refused before it on every activation period.
+    // battle projection and livestock LOOK can hold a head away from the
+    // body. All other heads have to finish settling before they can rest.
+    let body = &view.bodies[slot.0 as usize];
+    let battle = crate::battle::battle_row(body.faction);
+    let animal = !battle
+        && matches!(body.kind, EntityKind::Mob { type_id } if livestock::animal(type_id).is_some());
     let rotation = view.rotations[slot.0 as usize];
     if !view
         .hostile
         .battle
         .facing
         .of(slot)
-        .map_or(rotation[2] == rotation[0], |facing| facing.rests(rotation))
+        .map_or(animal || rotation[2] == rotation[0], |facing| {
+            facing.rests(rotation)
+        })
     {
         return false;
     }
-    let battle = crate::battle::battle_row(view.bodies[slot.0 as usize].faction);
+    let think = motion_thinks(view.tick, flags, period)
+        || matches!(view.bodies[slot.0 as usize].kind, EntityKind::Mob { type_id }
+            if view.registry.blueprint(type_id).is_some_and(|bp| bp.capabilities.relative_walk));
     let battle_thrust = view
         .hostile
         .battle
@@ -65,6 +95,9 @@ pub(in crate::tick) fn early_entity_rest(
         .is_some_and(|drive| *drive != [0.0; 3]);
     if battle && battle_thrust
         || flags & MOTION_REST == 0
+        || view
+            .companion_drive(&view.bodies[slot.0 as usize])
+            .is_some()
         || matches!(view.bodies[slot.0 as usize].kind, EntityKind::Mob { type_id } if crate::goat::is_goat(type_id))
             && crate::goat::drive(view.entities.row(slot)).is_some()
         || matches!(view.bodies[slot.0 as usize].kind, EntityKind::Mob { type_id } if crate::turtle::is_turtle(type_id))
@@ -86,7 +119,7 @@ pub(in crate::tick) fn early_entity_rest(
             .is_some_and(|s| s.target.is_some())
         || !special_idle
         || (!battle
-            && motion_thinks(view.tick, flags, period)
+            && think
             && flags & crate::entities::MOTION_WANDER_REST == 0
             && !(targets_empty && flags & crate::entities::MOTION_TARGETLESS_WANDER_REST != 0))
         || (flags & MOTION_EFFECTS != 0
@@ -100,7 +133,6 @@ pub(in crate::tick) fn early_entity_rest(
     {
         return false;
     }
-    let body = &view.bodies[slot.0 as usize];
     // A hop tick is a decision tick even in rings that would otherwise rest:
     // refuse before the ring/footprint shortcut, not only before the memo.
     if let crate::entities::EntityKind::Mob { type_id } = body.kind
@@ -154,7 +186,7 @@ pub(in crate::tick) fn early_entity_rest(
         return false;
     }
     if !battle
-        && motion_thinks(view.tick, flags, period)
+        && think
         && let EntityKind::Mob { type_id } = body.kind
         && view.registry.blueprint(type_id).is_some_and(|blueprint| {
             (blueprint.capabilities.temptable && view.has_tempting_items)
@@ -166,18 +198,20 @@ pub(in crate::tick) fn early_entity_rest(
         // Decision ticks must observe them even when geometry is unchanged.
         return false;
     }
-    if !battle && motion_thinks(view.tick, flags, period) {
+    let motion_rests = if !battle && think {
         // The proof samples current geometry, so unrelated edits anywhere in
         // the footprint's chunk need not reject an otherwise exact no-op.
-        return idle_rest_proved(view, slot, flags);
-    }
-    unchanged_entity_footprint(
-        view.positions[slot.0 as usize],
-        body.half_width,
-        |cx, cz| view.world.chunk_revision(cx, cz),
-        view.world.pending_block_chunks(),
-        unchanged_since,
-    )
+        idle_rest_proved(view, slot, flags, animal)
+    } else {
+        unchanged_entity_footprint(
+            view.positions[slot.0 as usize],
+            body.half_width,
+            |cx, cz| view.world.chunk_revision(cx, cz),
+            view.world.pending_block_chunks(),
+            unchanged_since,
+        )
+    };
+    motion_rests && (!animal || livestock::rests(view, slot, rotation))
 }
 
 /// Every input of the idle motion step except the blocks and the tick, folded
@@ -221,14 +255,14 @@ fn rest_proof_key(view: &PrepView, slot: EntitySlot, flags: u16) -> u64 {
 }
 
 /// [`idle_wander_motion_unchanged`] through the [`RestProofs`] memo.
-fn idle_rest_proved(view: &PrepView, slot: EntitySlot, flags: u16) -> bool {
+fn idle_rest_proved(view: &PrepView, slot: EntitySlot, flags: u16, animal: bool) -> bool {
     let index = slot.0 as usize;
     let body = &view.bodies[index];
     let Some(proofs) = view
         .rest_proofs
         .filter(|_| body.movement != mc_blueprint::MovementClass::Swimmer)
     else {
-        return idle_wander_motion_unchanged(view, slot);
+        return idle_wander_motion_unchanged(view, slot, animal);
     };
     // The slime driver steers through `wander_heading`; `wander` is the same
     // walker's next step, and between hops the hop block leaves the horizontal
@@ -258,7 +292,7 @@ fn idle_rest_proved(view: &PrepView, slot: EntitySlot, flags: u16) -> bool {
     {
         return true;
     }
-    let proved = idle_wander_motion_unchanged(view, slot);
+    let proved = idle_wander_motion_unchanged(view, slot, animal);
     // A pending write is visible to the sampler but not yet in any revision.
     if proved && unchanged_entity_footprint(pos, body.half_width, |_, _| 0, pending, 0) {
         proofs.set(slot, key);
@@ -274,7 +308,7 @@ thread_local! {
 
 /// Keep the same physics, breathing and effect integration as `step_entity`.
 /// In particular, an imported on-ground flag is not itself a support proof.
-pub(in crate::tick) fn idle_wander_motion_unchanged(view: &PrepView, slot: EntitySlot) -> bool {
+fn idle_wander_motion_unchanged(view: &PrepView, slot: EntitySlot, animal: bool) -> bool {
     #[cfg(test)]
     REST_PHYSICS_PROOFS.with(|runs| runs.set(runs.get() + 1));
     let body = &view.bodies[slot.0 as usize];
@@ -314,10 +348,15 @@ pub(in crate::tick) fn idle_wander_motion_unchanged(view: &PrepView, slot: Entit
             body: physics_body,
             movement: body.movement,
             drive: [0.0; 3],
+            relative_walk: false,
             impulse: view.impulses[slot.0 as usize],
             rotation,
             look_target: None,
-            facing: None,
+            // LOOK is projected independently after this motion-only proof.
+            facing: animal.then_some(mc_entity_motion::Facing::Set {
+                rotation,
+                body: rotation[0],
+            }),
             battle_facing: false,
             legacy_facing: false,
             mount_yaw: None,

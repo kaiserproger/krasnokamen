@@ -23,7 +23,7 @@ pub(crate) fn chunk_light(chunk: &Chunk) -> LightData {
         );
         return LightData::empty();
     };
-    let wire = mc_world::wire::encode_chunk_light(&baked);
+    let wire = mc_world::wire::encode_chunk_light(&baked, chunk.has_skylight);
     LightData {
         sky_y_mask: wire.sky_y_mask,
         block_y_mask: wire.block_y_mask,

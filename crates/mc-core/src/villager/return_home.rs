@@ -1,13 +1,14 @@
 //! Runtime-only homeless-resident fallback. Claims and membership stay native;
-//! routes use the allocator's router and the brain's committed motion only.
+//! routes use the shared ground router and the brain's committed motion only.
 use super::VillagerState;
 use crate::boundary::BlockPos;
 use crate::entities::EntitySlot;
 use crate::settlements::{
     SettlementId,
-    allocator::{self, PoiCache, RouteCtx},
+    allocator::{self, PoiCache},
 };
 use crate::tick::TickState;
+use crate::tick::navigation::{self, RouteCtx};
 use crate::tick_budget::Consumer;
 
 const LEG_BLOCKS: f64 = 62.0; // rounding leaves every endpoint within 64 blocks
@@ -53,7 +54,7 @@ fn clear(v: &mut VillagerState) {
 }
 
 fn inside(state: &TickState, id: SettlementId, pos: [f64; 3]) -> bool {
-    let p = allocator::at(pos);
+    let p = navigation::at(pos);
     state
         .settlements
         .get(id)
@@ -75,8 +76,8 @@ fn nearest_bed(
                 && allocator::claimable_bed(state, cache, owner, Some(memory.settlement), *poi)
         })
         .min_by(|(a, p), (b, q)| {
-            allocator::distance(pos, allocator::centre(p.pos))
-                .total_cmp(&allocator::distance(pos, allocator::centre(q.pos)))
+            navigation::distance(pos, navigation::centre(p.pos))
+                .total_cmp(&navigation::distance(pos, navigation::centre(q.pos)))
                 .then_with(|| a.id.cmp(&b.id))
                 .then_with(|| (p.pos.x, p.pos.y, p.pos.z).cmp(&(q.pos.x, q.pos.y, q.pos.z)))
         })
@@ -132,7 +133,7 @@ fn waypoint(state: &TickState, slot: EntitySlot, goal: BlockPos) -> Option<Block
         }
         for dy in [0, 1, -1, 2, -2, 4, -4, 8, -8, 16, -16, 32, -32] {
             let p = BlockPos { x, y: y + dy, z };
-            if allocator::standing(
+            if navigation::standing(
                 &state.world,
                 &state.registry,
                 p,
@@ -292,7 +293,7 @@ pub(crate) fn step(
             memory.goal = None;
         }
         if memory.failures >= MAX_FAILURES
-            && allocator::distance(pos, memory.origin) >= DISPLACEMENT_SQUARED
+            && navigation::distance(pos, memory.origin) >= DISPLACEMENT_SQUARED
         {
             memory.failures = 0;
             memory.rejected = [None; MAX_FAILURES];
@@ -314,7 +315,7 @@ pub(crate) fn step(
             }
         } else {
             if let Some((target, deadline)) = memory.segment {
-                let supported = allocator::standing(
+                let supported = navigation::standing(
                     &state.world,
                     &state.registry,
                     target,
@@ -344,7 +345,7 @@ pub(crate) fn step(
                 }
                 if let Some((goal, bed)) = memory.goal {
                     if bed
-                        && allocator::distance(pos, allocator::centre(goal))
+                        && navigation::distance(pos, navigation::centre(goal))
                             <= HOME_WAKE_BLOCKS * HOME_WAKE_BLOCKS
                     {
                         clear(v);
@@ -353,7 +354,7 @@ pub(crate) fn step(
                         memory.waiting = Some(state.tick.saturating_add(1));
                     } else if !bed
                         && inside(state, id, pos)
-                        && allocator::distance(pos, allocator::centre(goal))
+                        && navigation::distance(pos, navigation::centre(goal))
                             <= ANCHOR_APPROACH_SQUARED
                     {
                         clear(v);
@@ -367,10 +368,16 @@ pub(crate) fn step(
                                 state.entities.body(slot).half_width,
                                 state.entities.body(slot).height,
                             );
-                            let mut ctx = RouteCtx::tick(state, Consumer::Brain);
-                            let found = allocator::find_path_limited_ctx(
+                            let mut ctx = RouteCtx {
+                                world: &state.world,
+                                registry: &state.registry,
+                                dimension: state.dimension,
+                                consumer: Consumer::Brain,
+                                budget: &mut state.tick_budget,
+                            };
+                            let found = allocator::find_path_ctx(
                                 &mut ctx,
-                                cache,
+                                &mut state.route_scratch,
                                 pos,
                                 target,
                                 width,
@@ -379,13 +386,12 @@ pub(crate) fn step(
                                 true,
                                 72,
                                 64,
-                                true,
                                 NODE_LIMIT,
                             );
                             if found {
                                 v.navigation_target = Some(target);
                                 allocator::capture_route(state, v, pos, true);
-                                let seconds = allocator::distance(pos, allocator::centre(target))
+                                let seconds = navigation::distance(pos, navigation::centre(target))
                                     .sqrt()
                                     / WALK_BLOCKS_PER_SECOND;
                                 memory.segment = Some((

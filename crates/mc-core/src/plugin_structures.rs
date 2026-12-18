@@ -16,6 +16,8 @@ use crate::tick::TickState;
 mod features;
 #[path = "plugin_structures/ledger.rs"]
 mod ledger;
+#[path = "plugin_structures/placement.rs"]
+mod placement;
 #[path = "plugin_structures/portions.rs"]
 mod portions;
 #[path = "plugin_structures/provenance.rs"]
@@ -85,6 +87,26 @@ impl LedgerCache {
             "domain write invalidates its decoded ledger"
         );
     }
+}
+
+/// A waiting survey must not keep the ledger alive or turn a later write
+/// into a full clone. Invalidation drops the cache's Arc; even a sole writer
+/// using `Arc::make_mut` dissociates the old Weak before mutating the ledger.
+#[derive(Debug)]
+pub(crate) struct LedgerIdentity(std::sync::Weak<Ledger>);
+
+impl LedgerIdentity {
+    pub(crate) fn current(&self, state: &TickState) -> bool {
+        matches!(
+            state.plugins.structure_cache.decoded.get(),
+            Some(Ok(image)) if Arc::as_ptr(image) == self.0.as_ptr()
+        )
+    }
+}
+
+pub(crate) fn ledger_identity(state: &TickState) -> Option<LedgerIdentity> {
+    let image = state.plugins.structure_cache.decoded.get()?.as_ref().ok()?;
+    Some(LedgerIdentity(Arc::downgrade(image)))
 }
 
 /// Reads share an immutable decoded image; a writer clones only on mutation.
@@ -671,6 +693,8 @@ fn advance_cells<'a>(
 #[derive(Debug, PartialEq)]
 pub(crate) struct PreparedBuild {
     pub(crate) context: mc_script::precommit::HookContext,
+    // The hook's block IDs alone cannot fence sub-layer liquid changes.
+    remainders: Vec<(BlockPos, crate::fluids::hydro::Remainder)>,
     reservation_revision: u64,
     reservation: ScriptInventoryReservationSnapshot,
     inventory_fence: ScriptInventoryFence,
@@ -736,22 +760,22 @@ pub(crate) fn prepare_structure_build(
     if portions::stale_reason(target, record, portion)?.is_some() {
         return Ok(None);
     }
-    let mut edits = Vec::with_capacity(portion.len());
-    for cell in portion {
+    let plan = placement::plan(target, &ledger, record, bounds, portion)?;
+    let mut edits = Vec::with_capacity(portion.len() + plan.receivers.len());
+    let mut remainders = Vec::new();
+    for (pos, proposed) in portion
+        .iter()
+        .map(Cell::image)
+        .chain(plan.receivers.iter().map(|receiver| receiver.cell(target)))
+    {
         let previous = target
             .world
-            .block_at(cell.at[0], cell.at[1], cell.at[2])
+            .block_at(pos.x, pos.y, pos.z)
             .ok_or(Failure::Unloaded)?;
-        if target
-            .block_entities
-            .get(&(cell.at[0], cell.at[1], cell.at[2]))
-            .is_some_and(|block| block.slots.iter().any(|stack| !stack.is_empty()))
-        {
-            return Err(Failure::Blocked);
+        edits.push(BuildEdit::new(pos.x, pos.y, pos.z, previous, proposed));
+        if let Some(stock) = target.world.hydro.cells.get(pos) {
+            remainders.push((pos, stock));
         }
-        edits.push(BuildEdit::new(
-            cell.at[0], cell.at[1], cell.at[2], previous, cell.state,
-        ));
     }
     let reservation = inventories::reservation(state, owner, reservation_ref)?;
     if reservation.snapshot.resource_plan_hash != record.snapshot.resource_plan_hash
@@ -775,6 +799,7 @@ pub(crate) fn prepare_structure_build(
     );
     Ok(Some(PreparedBuild {
         context,
+        remainders,
         reservation_revision: reservation.revision,
         reservation: reservation.snapshot,
         inventory_fence,
@@ -1160,30 +1185,9 @@ fn execute_operation(
                     },
                 ));
             }
+            let placement = placement::plan(target, &ledger, &record, bounds, portion)?;
             let mut consumed = BTreeMap::new();
-            // A village retirement and a free paving rewrite the soil already in
-            // place: when the world no longer holds that ground (a player dug it,
-            // the footprint changed and recovery resumed the same manifest) the
-            // cell is a no-op instead of a block from nothing or a foreign block
-            // overwritten without credit.
-            let mut retired_noop: BTreeSet<[i32; 3]> = BTreeSet::new();
             for cell in portion {
-                let current = target
-                    .world
-                    .block_at(cell.at[0], cell.at[1], cell.at[2])
-                    .ok_or(Failure::Unloaded)?;
-                if record.settlement.is_some()
-                    && settlement_builds::soil_work_noop(target, cell, current)
-                {
-                    retired_noop.insert(cell.at);
-                }
-                if target
-                    .block_entities
-                    .get(&(cell.at[0], cell.at[1], cell.at[2]))
-                    .is_some_and(|s| s.slots.iter().any(|stack| !stack.is_empty()))
-                {
-                    return Err(Failure::Blocked);
-                }
                 if let Some(resource) = &cell.resource {
                     *consumed.entry(resource.clone()).or_insert(0) += u64::from(cell.quantity);
                 }
@@ -1232,6 +1236,7 @@ fn execute_operation(
                     portion,
                     &record.portions[index].expected[offset..offset + count],
                     portions::PortionKind::is_terrain(&record.snapshot.stages[index].stage),
+                    &placement.retired_noop,
                     &mut record.cut_credits,
                 )?;
             } else {
@@ -1245,22 +1250,7 @@ fn execute_operation(
                 )?;
             }
             let target = world_mut(state, &record.snapshot.dimension).expect("preflight dimension");
-            for cell in portion {
-                if retired_noop.contains(&cell.at) {
-                    continue;
-                }
-                let pos = BlockPos {
-                    x: cell.at[0],
-                    y: cell.at[1],
-                    z: cell.at[2],
-                };
-                crate::block_entity_defaults::accepted_placement(target, pos, cell.state);
-                target
-                    .world
-                    .set_block(cell.at[0], cell.at[1], cell.at[2], cell.state);
-                crate::block_entity_defaults::after_blocks(target, &[(pos, cell.state)]);
-                target.plugin_block_writes.push((pos, cell.state));
-            }
+            placement.apply(target, portion);
             if record.settlement.is_none() {
                 record.image =
                     fingerprint(target, bounds, false).expect("preflight native footprint");

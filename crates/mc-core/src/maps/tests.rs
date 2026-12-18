@@ -5,6 +5,9 @@ use crate::maps::{Maps, SavedMap};
 use mc_domain::Hand;
 use mc_inventory::cartography::map_id;
 
+#[path = "deposit_tests.rs"]
+mod deposit_tests;
+
 #[test]
 fn framed_waypoints_survive_nbt_roundtrip() {
     // MAP-FRAME-WAYPOINT-PERSISTENCE: retained markers save/load.
@@ -238,6 +241,178 @@ fn nether_map_noise_uses_vanilla_colors_not_roof_blocks() {
     state.tick = 15;
     crate::maps::tick(&mut state);
     assert_eq!(&state.maps.records[&id].colors[index..index + 32], &colors);
+}
+
+#[test]
+fn named_banner_marker_reaches_friend_copy_after_checkpoint() {
+    use mc_inventory::{ClickMode, MenuKind};
+
+    let mut state = test_state();
+    let alice = join(&mut state, 1, "mapper");
+    let bob = join(&mut state, 2, "friend");
+    let slot = state.entities.slot_of(alice).unwrap();
+    state.entities.set_pos(slot, [6.5, 65.0, 8.5]);
+    state.world.set_block(8, 64, 8, state.registry.states.stone);
+    state.world.fold_overlay();
+
+    let banner_id = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:white_banner").unwrap())
+        .unwrap();
+    state.players.get_mut(&alice).unwrap().game_mode = crate::commands::GameMode::Creative;
+    let registry = Arc::clone(&state.registry);
+    let player = state.players.get_mut(&alice).unwrap();
+    player.open_menu(&registry.item_rules(), MenuKind::Anvil, "Anvil".into(), &[]);
+    let menu = player.open.as_mut().unwrap();
+    menu.grid[0] = mc_data::ItemStack::new(banner_id, 1);
+    let window = menu.window;
+    run_tick(
+        &mut state,
+        &[PlayerInput::RenameItem {
+            connection: ConnectionId(1),
+            name: "Home harbor".into(),
+        }],
+    );
+    let revision = state.players[&alice].open.as_ref().unwrap().state_id;
+    run_tick(
+        &mut state,
+        &[PlayerInput::ContainerClick {
+            connection: ConnectionId(1),
+            window,
+            state_id: revision,
+            slot: 2,
+            button: 0,
+            mode: ClickMode::Pickup,
+        }],
+    );
+    let renamed = std::mem::take(
+        &mut state
+            .players
+            .get_mut(&alice)
+            .unwrap()
+            .open
+            .as_mut()
+            .unwrap()
+            .carried,
+    );
+    assert_eq!(
+        renamed.custom_name.as_deref(),
+        Some("Home harbor"),
+        "anvil rename"
+    );
+    run_tick(
+        &mut state,
+        &[PlayerInput::ContainerClose {
+            connection: ConnectionId(1),
+            window,
+        }],
+    );
+    state.players.get_mut(&alice).unwrap().inventory.slots[0] = renamed;
+    run_tick(
+        &mut state,
+        &[PlayerInput::UseItemOn {
+            connection: ConnectionId(1),
+            hand: Hand::Main,
+            position: crate::boundary::BlockPos { x: 8, y: 64, z: 8 },
+            face: 1,
+            cursor: [0.5, 1.0, 0.5],
+            sequence: 1,
+        }],
+    );
+
+    let id = state
+        .maps
+        .allocate(SavedMap::new([0, 0], 0, Dimension::Overworld).unwrap())
+        .unwrap();
+    state.players.get_mut(&alice).unwrap().inventory.slots[0] =
+        crate::maps::filled_map(&state, id).unwrap();
+    run_tick(
+        &mut state,
+        &[PlayerInput::UseItemOn {
+            connection: ConnectionId(1),
+            hand: Hand::Main,
+            position: crate::boundary::BlockPos { x: 8, y: 65, z: 8 },
+            face: 1,
+            cursor: [0.5; 3],
+            sequence: 2,
+        }],
+    );
+
+    let map_item = state.players[&alice].inventory.slots[0].clone();
+    let empty = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:map").unwrap())
+        .unwrap();
+    let registry = Arc::clone(&state.registry);
+    let player = state.players.get_mut(&alice).unwrap();
+    player.open_menu(
+        &registry.item_rules(),
+        MenuKind::Cartography,
+        "Cartography".into(),
+        &[],
+    );
+    let menu = player.open.as_mut().unwrap();
+    menu.grid[0] = map_item;
+    menu.grid[1] = mc_data::ItemStack::new(empty, 1);
+    let (window, revision) = (menu.window, menu.state_id);
+    crate::maps::cartography::click(
+        &mut state,
+        alice,
+        (window, revision, 2, 0, ClickMode::Pickup),
+        &mut ChangeSet::default(),
+    );
+    let copy = state.players[&alice].open.as_ref().unwrap().carried.clone();
+    assert_eq!(copy.count, 2, "cartography must produce the friend's copy");
+    state.players.get_mut(&bob).unwrap().inventory.slots[0] = copy;
+
+    state.outbox.clear();
+    state.tick = 10;
+    crate::maps::tick(&mut state);
+    let label = |state: &TickState, connection| {
+        state.outbox[&ConnectionId(connection)]
+            .iter()
+            .find_map(|change| match change {
+                PlayerChange::Map { update } if update.id == id => update
+                    .markers
+                    .iter()
+                    .find(|marker| {
+                        marker.kind == crate::maps::decoration_id("banner_white").unwrap()
+                    })
+                    .and_then(|marker| marker.name.clone()),
+                _ => None,
+            })
+    };
+    let before_restart = label(&state, 2);
+
+    let mut globals = std::collections::BTreeMap::new();
+    crate::maps::checkpoint(&state.maps.records, state.tick, &mut globals).unwrap();
+    let banner_block = state.world.block_at(8, 65, 8).unwrap();
+    let mut restarted = test_state();
+    restarted.world.set_block(8, 65, 8, banner_block);
+    restarted.world.fold_overlay();
+    let friend = join(&mut restarted, 2, "friend");
+    restarted.maps = Maps::restore(
+        crate::maps::recover(&globals).unwrap(),
+        crate::maps::sequence(&globals).unwrap(),
+    )
+    .unwrap();
+    restarted.players.get_mut(&friend).unwrap().inventory.slots[0] =
+        state.players[&bob].inventory.slots[0].clone();
+    restarted.outbox.clear();
+    restarted.tick = 10;
+    crate::maps::tick(&mut restarted);
+    assert_eq!(
+        label(&restarted, 2).as_deref(),
+        Some("Home harbor"),
+        "friend sees name after rejoin"
+    );
+    assert_eq!(
+        before_restart.as_deref(),
+        Some("Home harbor"),
+        "friend sees banner name"
+    );
 }
 
 #[test]
@@ -560,7 +735,7 @@ fn a_released_locate_plan_lets_the_container_open_again() {
         .expect("a pending plan");
     let release = crate::command_locate::take_pending_callback_release(&mut state)
         .expect("the queued container search must be releasable");
-    release(&mut state);
+    release(&mut state, crate::command_locate::LookupFailure::Refused);
     assert!(
         !state.maps.pending_loot.contains_key(&key),
         "a released plan must leave pending_loot"
@@ -644,6 +819,36 @@ fn saved_maps_two_first_opens_one_map_and_wal_restart_never_regenerates() {
     assert_eq!(restarted.maps.next_id, 1);
     assert_eq!(restarted.block_entities[&(0, 80, 0)].slots, items);
 }
+#[test]
+fn saved_maps_hopper_deposit_waits_for_the_original_map_and_then_moves_one_item() {
+    let (mut state, gate) = explorer_fixture();
+    let hopper = mc_world::BlockPos { x: 1, y: 80, z: 0 };
+    let block = crate::crafter::tests::block(&state, "hopper", &[("facing", "west")]);
+    state.world.set_block(hopper.x, hopper.y, hopper.z, block);
+    state.world.fold_overlay();
+    crate::redstone::containers::register(&mut state, hopper);
+    let stone = crate::crafter::tests::stack(&state, "stone", 2);
+    state.block_entities.get_mut(&(1, 80, 0)).unwrap().slots[0] = stone.clone();
+    crate::tick::run_tick(&mut state, &[]);
+    assert_eq!(state.block_entities[&(1, 80, 0)].slots[0], stone);
+    assert!(!state.block_entities.contains_key(&(0, 80, 0)));
+    gate.send(()).unwrap();
+    finish_lookup(&mut state);
+    crate::tick::run_tick(&mut state, &[]);
+    let chest = &state.block_entities[&(0, 80, 0)].slots;
+    assert_eq!(chest.iter().filter_map(map_id).collect::<Vec<_>>(), [0]);
+    assert_eq!(
+        chest
+            .iter()
+            .filter(|s| s.item_id == stone.item_id)
+            .map(|s| s.count)
+            .sum::<i32>(),
+        1
+    );
+    assert_eq!(state.block_entities[&(1, 80, 0)].slots[0].count, 1);
+    assert_eq!(state.maps.next_id, 1);
+}
+
 #[test]
 fn saved_maps_broken_pending_chest_discards_lookup_without_allocating() {
     let (mut state, gate) = explorer_fixture();
@@ -927,5 +1132,161 @@ fn more_than_256_retained_frame_markers_checkpoint_and_recover() {
     assert_eq!(
         recovered[&id].frame_markers,
         state.maps.records[&id].frame_markers
+    );
+}
+
+#[test]
+fn map_tick_prunes_stale_loaded_frame_markers_and_keeps_live_and_unloaded() {
+    for locked in [false, true] {
+        let mut state = test_state();
+        let player = join(&mut state, 1, "mapper");
+        let slot = state.entities.slot_of(player).unwrap();
+        state.config_view_distance = 1;
+        state.entities.set_pos(slot, [6.5, 65.0, 8.5]);
+        state.world.set_block(8, 65, 8, state.registry.states.stone);
+        state.world.set_block(7, 65, 8, state.registry.states.air);
+        state.world.fold_overlay();
+
+        let mut map_a = SavedMap::new([0, 0], 0, Dimension::Overworld).unwrap();
+        map_a.locked = locked;
+        // One live marker, two stale markers in loaded chunk (0, 0), and one
+        // distant marker in an unloaded chunk.
+        map_a.frame_markers = vec![(7, 8, 90), (9, 8, 90), (7, 8, 180), (1000, 1000, 90)];
+        let id_a = state.maps.allocate(map_a).unwrap();
+        let id_b = state
+            .maps
+            .allocate(SavedMap::new([0, 0], 0, Dimension::Overworld).unwrap())
+            .unwrap();
+        let stack_a = crate::maps::filled_map(&state, id_a).unwrap();
+        let stack_b = crate::maps::filled_map(&state, id_b).unwrap();
+
+        let frame = crate::item_frame::spawn(
+            &mut state,
+            crate::boundary::BlockPos { x: 7, y: 65, z: 8 },
+            4,
+            false,
+            stack_a.clone(),
+        )
+        .expect("supported frame");
+        state.players.get_mut(&player).unwrap().inventory.slots[0] = stack_a;
+        state.maps.dirty.clear();
+        state.outbox.clear();
+        state.tick = 10;
+        crate::maps::tick(&mut state);
+
+        assert_eq!(
+            state.maps.records[&id_a].frame_markers,
+            vec![(7, 8, 90), (1000, 1000, 90)],
+            "locked={locked}: loaded stale markers must prune while live and unloaded survive"
+        );
+        assert!(state.maps.dirty.contains(&id_a));
+
+        // Direct display replacement to map_b (bypassing drop_display) must
+        // also reconcile on normal tick.
+        let frame_slot = state.entities.slot_of(frame).unwrap();
+        let appearance =
+            std::sync::Arc::make_mut(&mut state.entities.row_mut(frame_slot).appearance);
+        appearance.extra.retain(|(index, _)| *index != 9);
+        appearance.extra.push((
+            9,
+            mc_data::entity_data_value::EntityDataValue::Item(Some(stack_b)),
+        ));
+        state.maps.dirty.clear();
+        state.outbox.clear();
+        state.tick = 15;
+        crate::maps::tick(&mut state);
+
+        assert_eq!(
+            state.maps.records[&id_a].frame_markers,
+            vec![(1000, 1000, 90)],
+            "locked={locked}: switched frame must prune old map marker on normal tick"
+        );
+        assert_eq!(state.maps.records[&id_b].frame_markers, vec![(7, 8, 90)]);
+        assert!(state.maps.dirty.contains(&id_a));
+        assert!(state.maps.dirty.contains(&id_b));
+
+        // Client update for map_a only projects the surviving unloaded marker
+        // (clamped to border), not (7, 8).
+        let update = state.outbox[&ConnectionId(1)]
+            .iter()
+            .find_map(|change| match change {
+                PlayerChange::Map { update } if update.id == id_a => Some(update),
+                _ => None,
+            })
+            .unwrap();
+        let frame_pins: Vec<_> = update.markers.iter().filter(|m| m.kind == 1).collect();
+        assert_eq!(frame_pins.len(), 1);
+        assert_eq!(
+            [frame_pins[0].x, frame_pins[0].z],
+            state.maps.records[&id_a].project(1000.0, 1000.0)
+        );
+    }
+}
+
+#[test]
+fn teleporting_frame_evicts_old_marker_and_cross_dimension_frames_stay_isolated() {
+    let mut state = test_state();
+    let player = join(&mut state, 1, "mapper");
+    let player_slot = state.entities.slot_of(player).unwrap();
+    state.config_view_distance = 2;
+    state.entities.set_pos(player_slot, [6.5, 65.0, 8.5]);
+    state.world.set_block(8, 65, 8, state.registry.states.stone);
+    state.world.set_block(7, 65, 8, state.registry.states.air);
+    state.world.fold_overlay();
+
+    let id = state
+        .maps
+        .allocate(SavedMap::new([0, 0], 0, Dimension::Overworld).unwrap())
+        .unwrap();
+    let stack = crate::maps::filled_map(&state, id).unwrap();
+    let frame = crate::item_frame::spawn(
+        &mut state,
+        crate::boundary::BlockPos { x: 7, y: 65, z: 8 },
+        4,
+        false,
+        stack,
+    )
+    .expect("supported frame");
+    state.tick = 10;
+    crate::maps::tick(&mut state);
+    assert_eq!(state.maps.records[&id].frame_markers, vec![(7, 8, 90)]);
+
+    // Execute the real command path, not the eviction helper directly.
+    let frame_slot = state.entities.slot_of(frame).unwrap();
+    let uuid = state.entities.row(frame_slot).uuid;
+    run_tick(
+        &mut state,
+        &[crate::boundary::PlayerInput::Command {
+            connection: ConnectionId(1),
+            command: format!("tp {uuid} 20.5 65 8.5"),
+            permission_level: 4,
+        }],
+    );
+    assert_eq!(
+        state.entities.pos(state.entities.slot_of(frame).unwrap()),
+        [20.5, 65.0, 8.5]
+    );
+    assert!(state.maps.records[&id].frame_markers.is_empty());
+
+    // After the next tick in Overworld, only the new location is recorded.
+    state.tick = 15;
+    crate::maps::tick(&mut state);
+    assert_eq!(state.maps.records[&id].frame_markers, vec![(20, 8, 90)]);
+
+    // In the Nether, viewing or removing a frame carrying this Overworld map must neither add
+    // a Nether coordinate nor wipe the Overworld map's real marker.
+    state.dimension = Dimension::Nether;
+    let nether_slot = state.entities.slot_of(frame).unwrap();
+    state.entities.set_pos(nether_slot, [2.5, 65.0, 8.5]);
+    state.tick = 20;
+    crate::maps::tick(&mut state);
+    assert_eq!(state.maps.records[&id].frame_markers, vec![(20, 8, 90)]);
+
+    state.entities.set_pos(nether_slot, [20.5, 65.0, 8.5]);
+    state.remove_entity(nether_slot);
+    assert_eq!(
+        state.maps.records[&id].frame_markers,
+        vec![(20, 8, 90)],
+        "removing a cross-dimension frame must not clobber the map's home-dimension marker"
     );
 }

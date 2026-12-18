@@ -27,6 +27,7 @@ fn declaration(carrier: &str, drop_item: &str) -> CarrierBlockDeclaration {
         model: "computer:block/monitor".into(),
         carrier: carrier.into(),
         drop_item: drop_item.into(),
+        redstone_conductor: false,
     }
 }
 
@@ -68,7 +69,7 @@ fn monitor_stack(state: &TickState) -> ItemStack {
     .expect("monitor stack")
 }
 
-fn use_on(state: &mut TickState, x: i32, y: i32, z: i32, face: u8) {
+pub(crate) fn use_on(state: &mut TickState, x: i32, y: i32, z: i32, face: u8) {
     let _ = run_tick(
         state,
         &[PlayerInput::UseItemOn {
@@ -207,6 +208,7 @@ fn distinct_owners_keep_their_carrier_states_and_drops_separate() {
             model: item.into(),
             carrier: format!("minecraft:{carrier}"),
             drop_item: item.into(),
+            redstone_conductor: false,
         }));
         registry.carrier_blocks =
             CarrierBlocks::admit(&declarations, &registry.blocks, &registry.item_facts)

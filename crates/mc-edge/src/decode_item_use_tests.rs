@@ -460,6 +460,12 @@ fn item_use_decode_full_hunger_refuses_bread() {
 #[path = "decode_leash_tests.rs"]
 mod leash_tests;
 
+#[path = "decode_mount_saddle_tests.rs"]
+mod mount_saddle_tests;
+
+#[path = "decode_solid_contact_tests.rs"]
+mod solid_contact_tests;
+
 #[path = "decode_spawn_egg_tests.rs"]
 mod spawn_egg_tests;
 

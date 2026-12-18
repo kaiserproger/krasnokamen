@@ -130,6 +130,39 @@ fn everyday_equipment_attributes_use_the_correct_slots_and_reset_after_removal()
 }
 
 #[test]
+fn efficiency_pickaxe_publishes_mining_efficiency_attribute() {
+    let (mut state, actor, _) = flat_player_fixture();
+    let level5 = stack(&state, "diamond_pickaxe", &[("efficiency", 5)]);
+    let level2 = stack(&state, "diamond_pickaxe", &[("efficiency", 2)]);
+    let plain = stack(&state, "diamond_pickaxe", &[]);
+    let rules = state.registry.item_rules();
+    let player = state.players.get_mut(&actor).unwrap();
+    player.inventory.slots[0] = level5;
+    player.equipment_attributes(&rules, &[]).unwrap();
+    assert_eq!(player.effective_attribute("mining_efficiency"), Some(26.0));
+    let attribute = player
+        .sent_attributes
+        .iter()
+        .find(|entry| entry.kind == "mining_efficiency")
+        .unwrap();
+    assert_eq!(attribute.modifiers.len(), 1);
+    assert_eq!(
+        attribute.modifiers[0].id,
+        "minecraft:enchantment.efficiency"
+    );
+    assert_eq!(attribute.modifiers[0].amount, 26.0);
+    assert_eq!(attribute.modifiers[0].operation, "add_value");
+    // Levels-squared scaling and reset on removal / off-mainhand carriage.
+    player.inventory.slots[0] = level2;
+    player.equipment_attributes(&rules, &[]).unwrap();
+    assert_eq!(player.effective_attribute("mining_efficiency"), Some(5.0));
+    player.inventory.slots.swap(0, mc_inventory::OFF_HAND);
+    player.inventory.slots[0] = plain;
+    player.equipment_attributes(&rules, &[]).unwrap();
+    assert_eq!(player.effective_attribute("mining_efficiency"), Some(0.0));
+}
+
+#[test]
 fn direct_equipment_write_publishes_changed_attributes_next_tick() {
     let (mut state, player, _) = flat_player_fixture();
     run_tick(&mut state, &[]);
@@ -425,13 +458,26 @@ fn frost_walker_freezes_only_exposed_sources_and_retained_ticks_melt_them() {
         None,
     );
     state.players.get_mut(&actor).unwrap().inventory.slots[36] = ItemStack::EMPTY;
+    let water =
+        |state: &TickState, p| crate::fluids::hydro::free(state, p, crate::fluids::Fluid::Water);
+    let mut melted = false;
     for _ in 0..500 {
         run_tick(&mut state, &[]);
+        if !melted && let Some(q) = water(&state, cell) {
+            assert_eq!(
+                state.world.block_at(cell.x, cell.y, cell.z),
+                Some(state.registry.states.water)
+            );
+            assert_eq!(q, 48_000);
+            melted = true;
+        }
     }
-    assert_eq!(
-        state.world.block_at(cell.x, cell.y, cell.z),
-        Some(state.registry.states.water)
-    );
+    assert!(melted);
+    let exposed = water(&state, cell).unwrap();
+    let covered = water(&state, hidden).unwrap();
+    assert!(exposed >= 6_000 && covered >= 6_000);
+    let vapour = state.world.hydro.vapour.rows.values().sum::<u64>();
+    assert_eq!(u64::from(exposed) + u64::from(covered) + vapour, 96_000);
 }
 
 #[test]
@@ -639,6 +685,59 @@ fn impaling_applies_to_actual_thrown_trident_collision() {
 }
 
 #[test]
+fn thrown_pearl_publishes_its_own_damage_and_respects_feather_falling() {
+    use crate::boundary::EntityEvent;
+    for (enchants, enabled, health) in [
+        (&[][..], true, 15.0),
+        (&[("feather_falling", 4)][..], true, 17.4),
+        (&[][..], false, 20.0),
+    ] {
+        let (mut state, player, [x, _, _]) = flat_player_fixture();
+        let slot = state.entities.slot_of(player).unwrap();
+        state.entities.row_mut(slot).protected_until = 0;
+        if !enabled {
+            state.gamerules.insert("fall_damage".into(), "false".into());
+        }
+        let pearl = stack(&state, "ender_pearl", &[]);
+        let boots = stack(&state, "diamond_boots", enchants);
+        let inv = &mut state.players.get_mut(&player).unwrap().inventory;
+        inv.slots[0] = pearl;
+        inv.slots[36] = boots.clone();
+        run_tick(
+            &mut state,
+            &[PlayerInput::UseItem {
+                connection: ConnectionId(1),
+                hand: mc_domain::Hand::Main,
+                yaw: 90.0,
+                pitch: 45.0,
+                sequence: 1,
+            }],
+        );
+        assert!(state.players[&player].inventory.slots[0].is_empty());
+        assert_eq!(state.entities.pos(slot)[0], x);
+        let (out, _, _) = run_tick(&mut state, &[]);
+        assert!(state.entities.pos(slot)[0] < x - 0.5);
+        let actor = &state.players[&player];
+        assert_eq!(actor.inventory.slots[36], boots);
+        assert!((actor.vitals.health - health).abs() < 1e-5);
+        let mut hits = out.changes.entity_events.iter().filter(
+            |event| matches!(event, EntityEvent::Damage { entity, .. } if *entity == player),
+        );
+        assert_eq!(
+            hits.next().copied(),
+            enabled.then(|| EntityEvent::Damage {
+                entity: player,
+                source_type_id: mc_survival::damage_type_id("minecraft:ender_pearl"),
+                cause: None,
+                direct: None,
+                source_position: None,
+            })
+        );
+        assert!(hits.next().is_none());
+    }
+}
+
+#[test]
 fn existing_enchantment_protection_families_are_kind_specific_and_void_bypasses_all() {
     let (state, _, _) = flat_player_fixture();
     let rules = state.registry.item_rules();
@@ -737,8 +836,23 @@ fn existing_enchantment_fortune_silk_and_efficiency_change_real_loot_and_progres
     let base = crate::effects::mining_progress(&state, actor, ore);
     assert!(base > 0.0);
     let fast = stack(&state, "diamond_pickaxe", &[("efficiency", 5)]);
-    state.players.get_mut(&actor).unwrap().inventory.slots[0] = fast;
-    assert!(crate::effects::mining_progress(&state, actor, ore) > base * 3.0);
+    let player = state.players.get_mut(&actor).unwrap();
+    player.inventory.slots[1] = fast;
+    player.inventory.selected = 1;
+    let accelerated = crate::effects::mining_progress(&state, actor, ore);
+    assert!(accelerated > base * 3.0);
+    state
+        .players
+        .get_mut(&actor)
+        .unwrap()
+        .equipment_attributes(&state.registry.item_rules(), &[])
+        .unwrap();
+    assert_eq!(
+        crate::effects::mining_progress(&state, actor, ore),
+        accelerated
+    );
+    state.players.get_mut(&actor).unwrap().inventory.selected = 0;
+    assert_eq!(crate::effects::mining_progress(&state, actor, ore), base);
 }
 
 #[test]

@@ -28,6 +28,17 @@ pub(crate) fn consumes_air(head: &ItemStack, seed: &mut i32) -> bool {
     level == 0 || random(seed) >= f64::from(level) / (f64::from(level) + 1.0)
 }
 
+pub(crate) const EFFICIENCY_MODIFIER: &str = "minecraft:enchantment.efficiency";
+
+/// Java's main-hand `levels_squared` effect, with added value 1.
+pub(crate) fn mining_bonus(stack: &ItemStack) -> f64 {
+    let level = level(stack, "efficiency");
+    if level == 0 || stack.is_empty() {
+        return 0.0;
+    }
+    f64::from(level).powi(2) + 1.0
+}
+
 pub(crate) fn equipment_attributes(
     equipment: &[ItemStack; 6],
     soul_active: bool,
@@ -72,6 +83,23 @@ pub(crate) fn equipment_attributes(
                     slot: None,
                 });
         }
+    }
+    let bonus = mining_bonus(&equipment[0]);
+    if bonus > 0.0
+        && let Some(attribute) = attributes
+            .iter_mut()
+            .find(|a| a.kind == "mining_efficiency")
+    {
+        attribute.modifiers.retain(|m| m.id != EFFICIENCY_MODIFIER);
+        attribute
+            .modifiers
+            .push(mc_data::item_components::ItemAttributeModifier {
+                kind: "minecraft:mining_efficiency".into(),
+                id: EFFICIENCY_MODIFIER.into(),
+                amount: bonus,
+                operation: "add_value".into(),
+                slot: None,
+            });
     }
     let soul = level(&equipment[2], "soul_speed");
     if soul_active && soul > 0 {

@@ -1631,10 +1631,7 @@ impl Bot {
         }
         ground
     }
-    fn position_sync_reply(
-        &mut self,
-        packet: &SynchronizePlayerPosition,
-    ) -> ServerboundMovePlayerPosRot {
+    fn position_sync_reply(&mut self, packet: &SynchronizePlayerPosition) -> ConfirmTeleportation {
         self.x = packet.x
             + if packet.relative_flags & 1 != 0 {
                 self.x
@@ -1672,13 +1669,11 @@ impl Bot {
         }
         self.velocity_y = 0.0;
         self.last_on_ground = false;
-        ServerboundMovePlayerPosRot {
-            x: self.x,
-            y: self.y,
-            z: self.z,
+        ConfirmTeleportation {
+            teleport_id: packet.teleport_id,
+            position: [self.x, self.y, self.z],
             yaw: self.yaw,
             pitch: self.pitch,
-            flags: MovePlayerFlags::new(false, false),
         }
     }
     fn window_complete(&self, vd: i32) -> bool {
@@ -2151,28 +2146,18 @@ impl Bot {
                     // A real player who is stopped turns instead.
                     self.direction = (self.direction + 1) % 4;
                 }
-                client
-                    .write_packet(&ConfirmTeleportation::accepting(&packet))
-                    .await?;
+                // 26.3 carries the resolved pose in the confirmation itself.
+                client.write_packet(&position_reply).await?;
                 if self.wire_trace_sink.is_some() {
                     self.trace_wire(
                         "teleport_confirm_written",
                         json!({
-                        "packet_id":ConfirmTeleportation::ID,"teleport_id":packet.teleport_id}),
-                    )?;
-                }
-                // Vanilla confirms the teleport and reports its resolved pose.
-                // Without the pose report, a later rotation-only packet can
-                // carry the edge decoder's pre-teleport position back to core.
-                client.write_packet(&position_reply).await?;
-                if self.wire_trace_sink.is_some() {
-                    self.trace_wire(
-                        "teleport_pose_written",
-                        json!({
-                        "packet_id":ServerboundMovePlayerPosRot::ID,
-                        "teleport_id":packet.teleport_id,
-                        "position":[position_reply.x,position_reply.y,position_reply.z],
-                        "yaw":position_reply.yaw,"pitch":position_reply.pitch,"on_ground":false}),
+                            "packet_id": ConfirmTeleportation::ID,
+                            "teleport_id": position_reply.teleport_id,
+                            "position": position_reply.position,
+                            "yaw": position_reply.yaw,
+                            "pitch": position_reply.pitch,
+                        }),
                     )?;
                 }
                 self.metrics.teleports_confirmed += 1;

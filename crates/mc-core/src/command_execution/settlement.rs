@@ -4,8 +4,8 @@
 use super::*;
 
 /// Native `/settlement` execution. Create is open to any authenticated actor;
-/// every record mutation needs the owner or an operator. Transit commands,
-/// including their readback, are operator-only.
+/// ordinary management checks the live village grant on every request.
+/// Transit commands, including their readback, are operator-only.
 #[allow(clippy::too_many_lines)]
 pub(super) fn settlement(
     state: &mut TickState,
@@ -32,6 +32,11 @@ pub(super) fn settlement(
     // Other reads need no actor; ordinary mutations re-check identity below.
     let actor = actor_identity(state, connection);
     match command {
+        SettlementCommand::Charter(action) => {
+            let message =
+                crate::settlements::charter::execute(state, connection, executor, action, changes);
+            error(state, connection, message);
+        }
         SettlementCommand::Create { name, radius } => {
             let Some(actor) = actor else {
                 error(
@@ -106,6 +111,14 @@ pub(super) fn settlement(
                 Err(message) => error(state, connection, message),
             }
         }
+        SettlementCommand::Management { settlement, action } => {
+            let Some(id) = lookup(state, settlement).map(|record| record.id) else {
+                return error(state, connection, "Settlement not found.");
+            };
+            let message =
+                crate::settlements::management::apply(state, connection, id, action, None);
+            error(state, connection, message);
+        }
         SettlementCommand::Menu { page } => {
             crate::settlements::ui::open_menu(state, connection, page.as_deref());
         }
@@ -164,7 +177,7 @@ pub(super) fn settlement(
                 error(
                     state,
                     connection,
-                    "Only the owner or an operator renames a settlement.",
+                    "Only the owner, a manager or an operator can rename a settlement.",
                 );
                 return;
             }
@@ -187,7 +200,7 @@ pub(super) fn settlement(
                 error(state, connection, "Settlement not found.");
                 return;
             };
-            if !record.can_manage(&actor, operator) {
+            if !record.can_administer(&actor, operator) {
                 error(
                     state,
                     connection,
@@ -229,7 +242,7 @@ pub(super) fn settlement(
                 error(
                     state,
                     connection,
-                    "Only the owner of both settlements or an operator relocates a household.",
+                    "You need management rights in both settlements to relocate a household.",
                 );
                 return;
             }
@@ -294,7 +307,7 @@ pub(super) fn settlement(
                 error(
                     state,
                     connection,
-                    "Only the owner or an operator binds residents.",
+                    "Only the owner, a manager or an operator can bind residents.",
                 );
                 return;
             }
@@ -345,7 +358,7 @@ pub(super) fn settlement(
                 error(
                     state,
                     connection,
-                    "Only the owner or an operator unbinds residents.",
+                    "Only the owner, a manager or an operator can unbind residents.",
                 );
                 return;
             }
@@ -372,12 +385,21 @@ pub(super) fn settlement(
                 error(
                     state,
                     connection,
-                    "Only the owner or an operator changes settlement economics.",
+                    "Only the owner, a manager or an operator can change settlement economics.",
                 );
                 return;
             }
-            let id = record.id;
-            match crate::settlements::economy_commands::execute(state, id, *domain, arguments) {
+            use crate::settlements::economy_commands;
+            let execute = if status
+                || actor
+                    .as_deref()
+                    .is_some_and(|actor| record.can_administer(actor, operator))
+            {
+                economy_commands::execute
+            } else {
+                economy_commands::execute_delegated
+            };
+            match execute(state, record.id, *domain, arguments) {
                 Ok(message) => error(state, connection, message),
                 Err(failure) => error(
                     state,
@@ -509,7 +531,7 @@ fn build_target(
         .get(id)
         .is_none_or(|record| !record.can_manage(actor, operator))
     {
-        return Err("Only the owner or an operator orders construction.");
+        return Err("Only the owner, a manager or an operator can order construction.");
     }
     Ok(id)
 }
@@ -622,7 +644,7 @@ pub(super) fn army_command(
             return error(
                 state,
                 connection,
-                "Only the owner or an operator commands soldiers.",
+                "Only the owner, a manager or an operator can command soldiers.",
             );
         }
     }

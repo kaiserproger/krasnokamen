@@ -1,4 +1,4 @@
-use super::structure_starts::{insert, read};
+use super::structure_starts::{NativeStart, insert, read};
 use crate::{
     BlockPos, BlockRegistry, BlockStateId, Chunk, ChunkPos,
     chunk::GeneratedStructureSite,
@@ -52,6 +52,56 @@ fn structure_starts_preserve_anchor_separately_from_bounds() {
 }
 
 #[test]
+fn native_bounds_reject_ambiguous_imports_even_with_a_matching_top_level_box() {
+    use super::structure_starts::{NativeBounds, native_bounds};
+    let mut column = chunk();
+    let site = site();
+    let name = site.structure.as_str();
+    let min = BlockPos {
+        x: 100,
+        y: -30,
+        z: 120,
+    };
+    let max = BlockPos {
+        x: 150,
+        y: 0,
+        z: 160,
+    };
+    insert(&mut column, &site, min, max);
+    let bounds = |chunk: &Chunk| native_bounds(&chunk.extras, chunk.pos, name).unwrap();
+    assert_eq!(
+        bounds(&column),
+        NativeStart::Bounds(NativeBounds {
+            anchor: site.position,
+            min,
+            max
+        })
+    );
+    assert!(native_bounds(&column.extras, ChunkPos { x: 8, z: 8 }, name).is_err());
+    let Tag::Compound(structures) = &mut column.extras[0].1 else {
+        unreachable!()
+    };
+    let Tag::Compound(starts) = &mut structures[0].1 else {
+        unreachable!()
+    };
+    let Tag::Compound(fields) = &mut starts[0].1 else {
+        unreachable!()
+    };
+    fields.push((
+        "Children".into(),
+        Tag::List(ListTag {
+            element_type: 10,
+            elements: vec![Tag::Compound(vec![(
+                "BB".into(),
+                Tag::IntArray(vec![100, -30, 120, 150, 0, 160]),
+            )])],
+        }),
+    ));
+    assert_eq!(bounds(&column), NativeStart::Foreign);
+    assert_eq!(read(&column.extras, column.pos, false).unwrap(), vec![site]);
+}
+
+#[test]
 fn imported_structure_starts_use_child_bounds_without_native_anchor() {
     let site = site();
     let fields = vec![(
@@ -79,6 +129,15 @@ fn imported_structure_starts_use_child_bounds_without_native_anchor() {
         )]),
     )];
     assert_eq!(
+        super::structure_starts::native_bounds(
+            &fields,
+            ChunkPos { x: 7, z: 8 },
+            site.structure.as_str()
+        )
+        .unwrap(),
+        NativeStart::Foreign,
+    );
+    assert_eq!(
         read(&fields, ChunkPos { x: 7, z: 8 }, false).unwrap(),
         vec![site]
     );
@@ -99,6 +158,18 @@ fn structure_starts_native_query_keeps_imported_empty_coverage_and_metadata_over
     empty.pos = ChunkPos { x: 8, z: 8 };
     store.import_chunk(0, &empty, &blocks, &items).unwrap();
     let reader = store.checkpoint_reader().unwrap();
+    assert_eq!(
+        reader
+            .native_structure_bounds_at(0, empty.pos, site.structure.as_str())
+            .unwrap(),
+        NativeStart::CoveredEmpty
+    );
+    assert_eq!(
+        reader
+            .native_structure_bounds_at(0, ChunkPos { x: 9, z: 8 }, site.structure.as_str())
+            .unwrap(),
+        NativeStart::Uncovered
+    );
     assert_eq!(
         reader.structure_starts_at(0, base.pos, false).unwrap(),
         Some(vec![site])

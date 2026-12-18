@@ -16,10 +16,10 @@ fn full_scan_reference(
     let p = state.entities.pos(slot);
     let body = state.entities.body(slot);
     let (width, height) = (body.half_width, body.height);
-    let rider = crate::mounts::rider(state, slot);
+    let mount = &state.entities.row(slot).entity_life.mount;
     for i in 0..state.entities.len() {
         let other = EntitySlot(i as u32);
-        if other == slot || Some(other) == rider {
+        if other == slot || crate::mounts::live_riders(&state.entities, mount).any(|r| r == other) {
             continue;
         }
         let body = state.entities.body(other);

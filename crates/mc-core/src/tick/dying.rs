@@ -87,6 +87,7 @@ fn fall(state: &mut TickState, slot: EntitySlot) {
             },
             movement: body.movement,
             drive: [0.0; 3],
+            relative_walk: false,
             impulse: state.entities.horizontal_impulse(slot),
             rotation,
             look_target: None,

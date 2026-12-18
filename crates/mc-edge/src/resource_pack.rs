@@ -7,6 +7,19 @@ use mc_protocol::packets::resource_pack::ResourcePackPush;
 use mc_protocol::packets::{Packet, ResourcePackAction};
 
 pub(crate) fn validate(pack: &ResourcePackSection) -> anyhow::Result<()> {
+    if !pack.item_models.is_empty() {
+        anyhow::ensure!(
+            !pack.url.is_empty() && !pack.sha1.is_empty(),
+            "resource_pack.item_models requires a pack URL and SHA1"
+        );
+        for model in pack.item_models.iter() {
+            anyhow::ensure!(
+                model.namespace() != "minecraft"
+                    && model.as_str().len() <= mc_protocol::codec::DEFAULT_MAX_STRING_LEN,
+                "resource_pack.item_models: expected a custom model identifier, got {model}"
+            );
+        }
+    }
     if pack.url.is_empty() {
         anyhow::ensure!(
             !pack.required,
@@ -26,6 +39,37 @@ pub(crate) fn validate(pack: &ResourcePackSection) -> anyhow::Result<()> {
         "resource pack sha1 must be empty or 40 hexadecimal digits"
     );
     let _ = prompt(pack)?;
+    Ok(())
+}
+
+/// A server with the carriage package must not admit a player who would
+/// collide with an invisible wagon. Loader negotiation does not install this ZIP.
+pub(crate) fn validate_for_plugins(
+    pack: &ResourcePackSection,
+    packages: &[mc_script::PluginPackage],
+) -> anyhow::Result<()> {
+    // Library callers can construct EdgeConfig without passing through TOML.
+    validate(pack)?;
+    if !packages
+        .iter()
+        .any(|package| package.plugin_id() == "carriages")
+    {
+        return Ok(());
+    }
+    anyhow::ensure!(
+        pack.required,
+        "carriages requires resource_pack.required = true"
+    );
+    for name in [
+        "carriages:harness",
+        "carriages:wagon",
+        "carriages:wagon_body",
+    ] {
+        anyhow::ensure!(
+            pack.item_models.contains(name),
+            "carriages requires {name} in resource_pack.item_models"
+        );
+    }
     Ok(())
 }
 
@@ -81,13 +125,14 @@ fn component(value: serde_json::Value) -> anyhow::Result<mc_nbt::Tag> {
     })
 }
 
+/// True only for SuccessfullyLoaded on the push sent by this exchange.
 pub(crate) async fn negotiate(
     conn: &mut Connection,
     pack: &ResourcePackSection,
     prefs: &mut ClientPrefs,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     if pack.url.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     use md5::Digest;
     let id = pack.id.unwrap_or_else(|| {
@@ -132,16 +177,17 @@ pub(crate) async fn negotiate(
             if !status.action.is_terminal() {
                 continue;
             }
+            let loaded = status.action == ResourcePackAction::SuccessfullyLoaded;
             anyhow::ensure!(
-                !pack.required || status.action == ResourcePackAction::SuccessfullyLoaded,
+                !pack.required || loaded,
                 "required resource pack was declined or failed to load"
             );
-            return Ok::<_, anyhow::Error>(());
+            return Ok::<_, anyhow::Error>(loaded);
         }
     })
     .await;
     let error = match result {
-        Ok(Ok(())) => return Ok(()),
+        Ok(Ok(loaded)) => return Ok(loaded),
         Ok(Err(error)) => error,
         Err(_) => anyhow::anyhow!("resource pack negotiation timed out"),
     };

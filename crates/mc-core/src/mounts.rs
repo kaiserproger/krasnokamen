@@ -39,6 +39,9 @@ pub struct MountState {
     pub riders: Vec<Uuid>,
     #[serde(skip)]
     pub input: u8,
+    /// AbstractBoat.canAddPassenger reads the last baseTick sample, not the rider's eyes.
+    #[serde(skip)]
+    pub(crate) boat_eye_in_water: bool,
     /// Reverse link is restart-local; the retained vehicle owns its rider UUID.
     #[serde(skip)]
     pub vehicle: Option<EntityId>,
@@ -53,6 +56,7 @@ pub struct MountState {
 pub enum Action {
     Taming(crate::taming::Action),
     Leash(crate::leash::Action),
+    Carriage,
     Saddle,
     Armor,
     Repair,
@@ -213,15 +217,15 @@ fn dash(state: &mut TickState, actor: EntityId, slot: EntitySlot, power: i32) {
     state.entities.set_ground(slot, false);
 }
 
-/// Only the camel and the happy ghast have a seat per passenger; every other
-/// vehicle seats exactly one rider, whatever its contract says.
+/// Admission, checkpoint loading and replay share the same supported seat layouts.
 pub(crate) fn seat_capacity(type_id: u32) -> usize {
     mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(type_id).map_or(1, |kind| {
-        match kind.name {
-            "minecraft:camel" | "minecraft:happy_ghast" => {
-                usize::from(kind.behavior.vehicle_passenger.max_passengers).min(MAX_PASSENGERS)
-            }
-            _ => 1,
+        if kind.behavior.physical_simulation == mc_data::entity_types::PhysicalSimulationClass::Boat
+            || matches!(kind.name, "minecraft:camel" | "minecraft:happy_ghast")
+        {
+            usize::from(kind.behavior.vehicle_passenger.max_passengers).min(MAX_PASSENGERS)
+        } else {
+            1
         }
     })
 }
@@ -245,11 +249,20 @@ fn action(
     }
     let uuid = state.entities.row(state.entities.slot_of(actor)?).uuid;
     let kind = name(state, target);
+    if crate::vehicles::name(state, target)
+        .is_some_and(|name| crate::vehicles::carriage::handles(state, name, held))
+    {
+        return crate::plugin_player::allows_entity(state, actor, body.id)
+            .then_some(Action::Carriage);
+    }
     let item = if held.is_empty() {
         ""
     } else {
         state.registry.items.name_of(held.item_id)?.as_str()
     };
+    if !crate::vehicles::carriage::permits_interaction(state, actor, target, item) {
+        return None;
+    }
     let capabilities = type_id(body)
         .and_then(|id| state.registry.blueprint(id))
         .map(|blueprint| blueprint.capabilities)
@@ -355,7 +368,8 @@ fn action(
     {
         return Some(Action::Taming(action));
     }
-    // Stock 26.3: a saddle in hand on a wild zombie horse neither equips nor mounts.
+    // A wild horse refuses the saddle before AbstractHorse can start riding.
+    // A wild zombie horse also refuses the saddle without seating the player.
     if adult
         && !secondary
         && !food
@@ -368,7 +382,7 @@ fn action(
             RidingProfile::CarrotStick | RidingProfile::FungusStick
         ) || row.loot.saddle.is_some())
         && (kind != "minecraft:happy_ghast" || row.loot.body_armor.is_some())
-        && !(kind == "minecraft:zombie_horse"
+        && !(matches!(kind, "minecraft:horse" | "minecraft:zombie_horse")
             && item == "minecraft:saddle"
             && !row.entity_life.tamed)
     {
@@ -404,6 +418,11 @@ pub(crate) fn interact(
     let Some(action) = action(state, actor, slot, &held, secondary) else {
         return false;
     };
+    // Admission is at use time. Motion refreshes the sample before merge,
+    // where action() must recheck seat availability but not the next tick's water.
+    if action == Action::Ride && state.entities.row(slot).entity_life.mount.boat_eye_in_water {
+        return false;
+    }
     let (expect_item, expect_count) = (held.item_id, held.count);
     let plan = Plan {
         target,
@@ -486,6 +505,10 @@ pub(crate) fn apply(state: &mut TickState, actor: EntityId, plan: &Plan) {
     let mut consume = false;
     let mut wear = false;
     match &plan.action {
+        Action::Carriage => {
+            crate::vehicles::carriage::apply(state, actor, uuid, slot, plan.secondary);
+            return;
+        }
         Action::Inventory => {
             menus::open(state, actor, plan.target);
             return;
@@ -581,9 +604,14 @@ pub(crate) fn apply(state: &mut TickState, actor: EntityId, plan: &Plan) {
             // A new live admission releases absent recovery claims. Until
             // then they can still be restored by their passenger's reconnect.
             riders.retain(|rider| *rider != uuid && state.entities.slot_of_uuid(*rider).is_some());
+            // A passenger joining the driver must not brake a moving boat.
+            if riders.is_empty()
+                || crate::vehicles::kind(state, slot) != Some(crate::vehicles::VehicleKind::Boat)
+            {
+                state.entities.set_vel(slot, [0.0; 3]);
+            }
             riders.push(uuid);
             state.entities.set_riders(slot, riders);
-            state.entities.set_vel(slot, [0.0; 3]);
             sync_rider(state, slot);
             crate::advancements::trigger(
                 state,
@@ -666,6 +694,7 @@ pub(crate) fn eject(state: &mut TickState, slot: EntitySlot) {
 }
 
 pub(crate) fn death(state: &mut TickState, slot: EntitySlot) {
+    crate::vehicles::carriage::release_animal(state, slot);
     eject(state, slot);
     let position = state.entities.pos(slot);
     let mount = &mut state.entities.row_mut(slot).entity_life.mount;
@@ -694,19 +723,25 @@ pub(crate) fn status(state: &mut TickState, entity: EntityId, event: i8) {
         state.push_player(connection, PlayerChange::EntityStatus { entity, event });
     }
 }
-fn clear_rider(state: &mut TickState, slot: EntitySlot, uuid: Uuid) {
+pub(crate) fn clear_rider(state: &mut TickState, slot: EntitySlot, uuid: Uuid) {
     if let Some(rider) = state.entities.slot_of_uuid_any(uuid) {
         if let Some(player) = state.players.get_mut(&state.entities.body(rider).id) {
             player.vehicle_airtime_ticks = 0;
             player.vehicle_last_reported_y = None;
         }
-        let mount = &mut state.entities.row_mut(rider).entity_life.mount;
-        mount.vehicle = None;
-        mount.input = 0;
+        let row = state.entities.row_mut(rider);
+        row.entity_life.mount.vehicle = None;
+        row.entity_life.mount.input = 0;
+        if row.appearance.wagon_passenger {
+            Arc::make_mut(&mut row.appearance).wagon_passenger = false;
+        }
     }
     let mut riders = std::mem::take(&mut state.entities.row_mut(slot).entity_life.mount.riders);
     riders.retain(|id| *id != uuid);
     state.entities.set_riders(slot, riders);
+    if crate::vehicles::kind(state, slot) == Some(crate::vehicles::VehicleKind::Wagon) {
+        state.appearance_changed.push(state.entities.body(slot).id);
+    }
     sync_rider(state, slot);
 }
 
@@ -775,19 +810,29 @@ fn leave_vehicle(state: &mut TickState, slot: EntitySlot, actor: EntityId) {
     }
 }
 pub(crate) fn sync_rider(state: &mut TickState, slot: EntitySlot) {
+    let vehicle_kind = crate::vehicles::kind(state, slot);
+    if vehicle_kind == Some(crate::vehicles::VehicleKind::Wagon) {
+        crate::vehicles::carriage::sync_seat(state, slot);
+        return;
+    }
     let vehicle = state.entities.body(slot).id;
     let pos = state.entities.pos(slot);
+    // Both boat offsets depend on the published count, not on offline UUID claims.
+    let mut seats = [EntitySlot(0); MAX_PASSENGERS];
     let mut passengers = [EntityId(0); MAX_PASSENGERS];
     let mut passenger_count = 0;
-    for index in 0..state.entities.row(slot).entity_life.mount.riders.len() {
-        let uuid = state.entities.row(slot).entity_life.mount.riders[index];
-        let Some(rider) = state.entities.slot_of_uuid(uuid) else {
-            continue;
-        };
+    for rider in live_riders(&state.entities, &state.entities.row(slot).entity_life.mount) {
         let id = state.entities.body(rider).id;
         if state.entity_session_locked(id) {
             continue;
         }
+        seats[passenger_count] = rider;
+        passengers[passenger_count] = id;
+        passenger_count += 1;
+    }
+    let kind = name(state, slot);
+    for (index, &rider) in seats[..passenger_count].iter().enumerate() {
+        let id = passengers[index];
         let old = state.entities.pos(rider);
         let already_mounted = state.entities.row(slot).appearance.passengers.contains(&id);
         if state.entities.row(rider).entity_life.mount.vehicle != Some(vehicle) {
@@ -798,52 +843,52 @@ pub(crate) fn sync_rider(state: &mut TickState, slot: EntitySlot) {
         {
             state.entities.row_mut(rider).controls.fall_distance = 0.0;
         }
-        let kind = name(state, slot);
-        let (height, forward, side) =
-            if crate::vehicles::kind(state, slot) == Some(crate::vehicles::VehicleKind::Boat) {
-                let body_height = state.entities.body(slot).height as f32;
-                let attachment = if kind.ends_with("_raft") {
-                    body_height * 0.888_888_9_f32
-                } else {
-                    body_height / 3.0
-                };
-                (
-                    f64::from(attachment) - f64::from(0.6_f32),
-                    if kind.contains("_chest_") {
-                        f64::from(0.15_f32)
-                    } else {
-                        0.0
-                    },
-                    0.0,
-                )
-            } else if kind == "minecraft:happy_ghast" {
-                // EntityTypes.HAPPY_GHAST passengerAttachments (local javap): (x, 4.0, z) with
-                // x lateral and z forward, so index 0 is 1.7 ahead and index 1 is x = -1.7.
-                let (forward, side) =
-                    [(1.7, 0.0), (0.0, -1.7), (-1.7, 0.0), (0.0, 1.7)][passenger_count];
-                (state.entities.body(slot).height, forward, side)
-            } else if kind == "minecraft:camel" {
-                (
-                    state.entities.body(slot).height * 0.75,
-                    if passenger_count == 0 { 0.5 } else { -0.7 },
-                    0.0,
-                )
+        let (height, forward, side) = if vehicle_kind == Some(crate::vehicles::VehicleKind::Boat) {
+            let body_height = state.entities.body(slot).height as f32;
+            let attachment = if kind.ends_with("_raft") {
+                body_height * 0.888_888_9_f32
             } else {
-                let point = attachments(kind).passenger.unwrap_or([
-                    0.0,
-                    state.entities.body(slot).height as f32,
-                    0.0,
-                ]);
-                let rider_point = match state.entities.body(rider).kind {
-                    EntityKind::Player { .. } => attachments("minecraft:player").vehicle,
-                    _ => attachments(name(state, rider)).vehicle,
-                };
-                (
-                    f64::from(point[1]) - f64::from(rider_point[1]),
-                    f64::from(point[2]) - f64::from(rider_point[2]),
-                    f64::from(point[0]) - f64::from(rider_point[0]),
-                )
+                body_height / 3.0
             };
+            // 26.3 AbstractBoat.getPassengerAttachmentPoint: local Z before yaw.
+            let forward = match (passenger_count, index) {
+                (1, _) if crate::vehicles::container_size(kind) != 0 => 0.15_f32,
+                (1, _) => 0.0,
+                (_, 0) => 0.2,
+                _ => -0.6,
+            };
+            (
+                f64::from(attachment) - f64::from(0.6_f32),
+                f64::from(forward),
+                0.0,
+            )
+        } else if kind == "minecraft:happy_ghast" {
+            // EntityTypes.HAPPY_GHAST passengerAttachments (local javap): (x, 4.0, z) with
+            // x lateral and z forward, so index 0 is 1.7 ahead and index 1 is x = -1.7.
+            let (forward, side) = [(1.7, 0.0), (0.0, -1.7), (-1.7, 0.0), (0.0, 1.7)][index];
+            (state.entities.body(slot).height, forward, side)
+        } else if kind == "minecraft:camel" {
+            (
+                state.entities.body(slot).height * 0.75,
+                if index == 0 { 0.5 } else { -0.7 },
+                0.0,
+            )
+        } else {
+            let point = attachments(kind).passenger.unwrap_or([
+                0.0,
+                state.entities.body(slot).height as f32,
+                0.0,
+            ]);
+            let rider_point = match state.entities.body(rider).kind {
+                EntityKind::Player { .. } => attachments("minecraft:player").vehicle,
+                _ => attachments(name(state, rider)).vehicle,
+            };
+            (
+                f64::from(point[1]) - f64::from(rider_point[1]),
+                f64::from(point[2]) - f64::from(rider_point[2]),
+                f64::from(point[0]) - f64::from(rider_point[0]),
+            )
+        };
         let yaw = f64::from(state.entities.rot(slot)[0]).to_radians();
         let (sin, cos) = (
             f64::from(mc_physics::mth::sin(yaw)),
@@ -861,8 +906,6 @@ pub(crate) fn sync_rider(state: &mut TickState, slot: EntitySlot) {
         if already_mounted {
             crate::statistics::riding(state, id, slot, old, state.entities.pos(rider));
         }
-        passengers[passenger_count] = id;
-        passenger_count += 1;
     }
     if state.entities.row(slot).appearance.passengers != passengers[..passenger_count] {
         let (body, row) = state.entities.parts_mut(slot);
@@ -1031,13 +1074,41 @@ pub(crate) fn move_vehicle(
             mc_physics::Vec3::new(delta[0], delta[1], delta[2]),
             on_ground,
             mc_physics::STEP_HEIGHT,
+        ) && crate::vehicles::carriage::permits_move(
+            state,
+            slot,
+            actor,
+            [old[0] + r.delta.x, old[1] + r.delta.y, old[2] + r.delta.z],
         ) {
             state.entities.set_pos(
                 slot,
                 [old[0] + r.delta.x, old[1] + r.delta.y, old[2] + r.delta.z],
             );
+            let horse = name(state, slot) == mc_data::entity_types::HORSE;
+            let unclipped = r.delta.x == delta[0] && r.delta.y == delta[1] && r.delta.z == delta[2];
+            // A repeated airborne height isn't another jump step. Preserve the
+            // falling body, including any velocity accumulated since takeoff.
+            if horse
+                && unclipped
+                && !r.grounded
+                && state.players[&actor].vehicle_last_reported_y == Some(position[1])
+                && !crate::vehicles::motion::supported(state, slot)
+                && !crate::fluids::water_at_point(state, position)
+            {
+                state.entities.set_pos(slot, old);
+                correct_vehicle(state, slot, connection, false);
+                return;
+            }
             state.entities.set_rot(slot, yaw, pitch);
-            state.entities.set_ground(slot, r.grounded);
+            // A locally ridden horse can stop exactly on the floor without
+            // clipping the sweep. Its accepted motion skips airborne gravity,
+            // so confirm support here rather than waiting for another step.
+            let grounded = r.grounded
+                || (on_ground
+                    && delta[1] <= 0.0
+                    && horse
+                    && crate::vehicles::motion::supported(state, slot));
+            state.entities.set_ground(slot, grounded);
             // Airborne boats still run native gravity after client admission.
             // Retain its accumulated vertical momentum across accepted packets.
             let velocity_y =
@@ -1049,22 +1120,31 @@ pub(crate) fn move_vehicle(
             state.entities.set_vel(slot, [0.0, velocity_y, 0.0]);
             // Accepted client steering is not a correction. Echoing every
             // accepted boat packet resets prediction and generates an echo loop.
-            if r.delta.x == delta[0] && r.delta.y == delta[1] && r.delta.z == delta[2] {
+            if unclipped {
                 if excessive_boat_floating(state, actor, slot, old[1], position[1]) {
                     state.entities.set_pos(slot, old);
                     floating_too_long = true;
                 } else {
-                    state
-                        .players
-                        .get_mut(&actor)
-                        .expect("live rider")
-                        .last_vehicle_motion_tick = Some(state.tick);
+                    let player = state.players.get_mut(&actor).expect("live rider");
+                    if horse {
+                        player.vehicle_last_reported_y = Some(position[1]);
+                    }
+                    player.last_vehicle_motion_tick = Some(state.tick);
                     sync_rider(state, slot);
                     return;
                 }
             }
         }
     }
+    correct_vehicle(state, slot, connection, floating_too_long);
+}
+
+fn correct_vehicle(
+    state: &mut TickState,
+    slot: EntitySlot,
+    connection: ConnectionId,
+    floating_too_long: bool,
+) {
     sync_rider(state, slot);
     let position = state.entities.pos(slot);
     let rot = state.entities.rot(slot);
@@ -1175,7 +1255,12 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                         _ => false,
                     }
             });
-            if !state.entities.body(slot).alive || !live {
+            // Unlike an offline player, a missing wagon passenger is a
+            // removed animal. Never publish a dangling claim in the WAL.
+            let lost_animal = crate::vehicles::kind(state, slot)
+                == Some(crate::vehicles::VehicleKind::Wagon)
+                && state.entities.slot_of_uuid_any(uuid).is_none();
+            if !state.entities.body(slot).alive || !live || lost_animal {
                 clear_rider(state, slot, uuid);
             } else {
                 index += 1;
@@ -1245,3 +1330,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
 #[cfg(test)]
 #[path = "mounts_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "mount_saddle_use_tests.rs"]
+mod saddle_use_tests;

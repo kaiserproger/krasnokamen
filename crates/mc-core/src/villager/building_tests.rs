@@ -55,6 +55,8 @@ fn bound_farmer_keeps_raw_wheat_once_food_reserve_is_full() {
         crate::settlements::buildings::BuildingKind::Workshop(VillagerProfession::Farmer),
     );
     v.data.profession = VillagerProfession::Farmer;
+    // Stand beside the fixture's solid crafting table, not inside it.
+    state.entities.set_pos(slot, [3.5, 201.0, 4.5]);
     let bread = super::mining::item_id(&state, "bread").unwrap();
     let wheat = super::mining::item_id(&state, "wheat").unwrap();
     v.inventory[0] = Some(mc_data::ItemStack::new(bread, 3));
@@ -139,6 +141,7 @@ fn production_inputs_survive_farmer_work_and_deposit_until_completion_or_cancel(
     let table = super::mining_tests::block(&state, "crafting_table");
     state.world.set_block(3, 201, 3, composter);
     state.world.set_block(2, 201, 3, table);
+    state.entities.set_pos(slot, [3.5, 201.0, 4.5]);
     let settlement = villager.settlement.unwrap();
     let building = (settlement.0 << 32) | 1;
     super::mining_tests::storage(&mut state, &villager, [4, 201, 3]);
@@ -221,8 +224,8 @@ fn production_inputs_survive_farmer_work_and_deposit_until_completion_or_cancel(
         VillagerProfession::Farmer,
         "valid Farmer POI survives allocation"
     );
-    // A finished portion still owns its worker until the output is stored.
-    state.entities.set_pos(slot, [4.5, 201.0, 3.5]);
+    // Stand beside the output chest so the next job can walk back to its post.
+    state.entities.set_pos(slot, [4.5, 201.0, 4.5]);
     state.tick += 1000;
     state.tick_budget.reset(state.tick);
     crate::settlements::tick(&mut state, &mut changes);

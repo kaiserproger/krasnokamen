@@ -8,6 +8,17 @@ use super::latency::tps_of;
 use super::latency::unix_ns;
 use super::routing::joined;
 
+pub(super) fn token_matches(expected: &str, supplied: Option<&str>) -> bool {
+    supplied.is_some_and(|value| {
+        value.len() == expected.len()
+            && value
+                .bytes()
+                .zip(expected.bytes())
+                .fold(0u8, |diff, (a, b)| diff | (a ^ b))
+                == 0
+    })
+}
+
 impl DashboardState {
     /// Create state with fixed world facts; counters start at zero.
     pub fn new(world: DashboardWorld) -> Self {
@@ -44,6 +55,7 @@ impl DashboardState {
             plugin_source: OnceLock::new(),
             input_source: OnceLock::new(),
             metrics_bearer_token: OnceLock::new(),
+            profiler: None,
             coreperf_visibility_requested: AtomicU8::new(
                 if std::env::var_os("KRASNOKAMEN_COREPERF_REGIONS").is_some() {
                     0
@@ -84,16 +96,7 @@ impl DashboardState {
         let Some(expected) = self.metrics_bearer_token.get() else {
             return true;
         };
-        supplied.is_some_and(|supplied| {
-            let supplied = supplied.as_bytes();
-            let expected = expected.as_bytes();
-            supplied.len() == expected.len()
-                && supplied
-                    .iter()
-                    .zip(expected)
-                    .fold(0u8, |difference, (left, right)| difference | (left ^ right))
-                    == 0
-        })
+        token_matches(expected, supplied)
     }
 
     fn plugin_snapshot(&self) -> Option<PluginStats> {
@@ -334,13 +337,18 @@ impl DashboardState {
 
     /// Commit one published tick and its counters in one critical section.
     pub(crate) fn record_pump_tick(&self, sample: PumpTick) {
-        let now = Instant::now();
+        self.record_pump_tick_at(sample, Instant::now());
+    }
+
+    pub(super) fn record_pump_tick_at(&self, sample: PumpTick, now: Instant) {
+        // Keep the full window, including slow active ticks across a pause.
+        let active_at = now - sample.paused_for;
         let mut inner = self.inner.lock();
         inner.simulation_tick = inner.simulation_tick.max(sample.tick);
         if inner.arrivals.len() >= 1200 {
             inner.arrivals.pop_front();
         }
-        inner.arrivals.push_back((sample.tick, now));
+        inner.arrivals.push_back((sample.tick, active_at));
         push_window(&mut inner.tick_us, sample.core_us);
         push_window(&mut inner.publish_us, sample.publish_us);
         inner.network.bytes_written = sample.bytes_written;

@@ -5,6 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::preparation::liquid;
 use super::*;
 
+#[path = "construction_capacity.rs"]
+pub(in crate::settlements) mod capacity;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
 pub(super) enum Reason {
@@ -39,6 +42,8 @@ pub(super) enum Reason {
     /// The upgrade's placement cell holds neither air nor the previous build's
     /// own last committed block: the world there is someone else's.
     PreviousBuildDiverged,
+    /// A certificate needs existing ground where the upgrade places nothing.
+    MissingFloor,
     /// The lot's own trees have no walking route (`forestry::cells`: a tree on
     /// the lot and `construction_access` returns none), so the plan cannot
     /// prepare it. Its own reason, not `NoPathDetour`: that one is the owner's
@@ -46,7 +51,7 @@ pub(super) enum Reason {
     /// name what actually refused (HANDOFF-51, review round 2 R4).
     LotTreesWithoutRoute,
 }
-const REASONS: [Reason; 28] = [
+const REASONS: [Reason; 29] = [
     Reason::NoFrontage,
     Reason::LotGeometry,
     Reason::OutpostClaim,
@@ -74,6 +79,7 @@ const REASONS: [Reason; 28] = [
     Reason::MaterialBill,
     Reason::StorageFull,
     Reason::PreviousBuildDiverged,
+    Reason::MissingFloor,
     Reason::LotTreesWithoutRoute,
 ];
 
@@ -83,6 +89,8 @@ pub(super) struct Report {
     pub(super) examined: u32,
     pub(super) counts: [u32; REASONS.len()],
     pub(super) examples: [Option<[i32; 3]>; REASONS.len()],
+    /// First world revision of a conclusive empty sweep, never a batch count.
+    pub(super) empty_since: Option<u64>,
 }
 impl std::fmt::Debug for Report {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -169,7 +177,7 @@ pub(super) fn observe(state: &mut TickState, id: SettlementId, blueprint: &str, 
 
 /// Queue reason of a funded new-building order whose bounded site sweep is
 /// still running: later planning passes continue it.
-pub(super) const WAITING_FOR_SITE: &str = "waiting for a site";
+pub(in crate::settlements) const WAITING_FOR_SITE: &str = "waiting for a site";
 
 /// Admission refusal of a pass that found no site: a sweep that is still
 /// running waits for a site, a finished one has no free lot.
@@ -225,12 +233,18 @@ struct Sweep {
     start: u32,
     next: u32,
     best: Option<([i32; 3], u8, Cost)>,
+    since: Option<u64>,
 }
 
 /// Per-settlement live sweeps, keyed by blueprint id.
 #[derive(Debug, Default)]
 pub(crate) struct Sweeps {
     live: BTreeMap<String, Sweep>,
+    /// Last planner refusal for the head Farm's free clearing. A different
+    /// order must never inherit it, even when it asks for another Farm.
+    pub(super) meadow_blocker: Option<(u64, SourceReason)>,
+    /// Bounded by the blueprint catalog, discarded on restart or radius change.
+    capacity: BTreeMap<String, capacity::Notice>,
     /// The settlement's own admission pass ended with a kind's walk unfinished
     /// and already holding a legal candidate: only such a settlement is stepped
     /// off the four-tick admission clock, and only its site scan (review round 3
@@ -299,6 +313,10 @@ impl Sweeps {
             self.live
                 .get(kind)
                 .is_some_and(|sweep| sweep.best.is_some())
+                && !self
+                    .capacity
+                    .get(kind)
+                    .is_some_and(|notice| notice.scouting())
         })
     }
 
@@ -413,7 +431,7 @@ pub(super) fn materialize(
         record,
         winner.origin,
         size,
-        record.founding.as_ref(),
+        None,
         survey,
         Some(floors),
     );
@@ -511,17 +529,25 @@ pub(super) fn advance(
 ) -> Advance {
     let fronts = network.frontage();
     let count = u32::try_from(fronts.len()).unwrap_or(u32::MAX);
+    report.frontages = count;
+    report.empty_since = None;
     if count == 0 {
+        sweeps.live.remove(&blueprint.id);
         report.reject(Reason::NoFrontage, record.anchor);
+        report.empty_since = survey
+            .has_evidence(state)
+            .then(|| state.world.revision_now());
         return Advance::Empty;
     }
-    let topology = topology(&fronts);
+    // Even identical frontages do not make an outer forecast an inner sweep.
+    let topology = topology(&fronts) ^ u64::from(survey.preview.unwrap_or_default());
     sweeps.retain(&blueprint.id, count, topology);
     let start = start % count;
     let sweep = sweeps.live.entry(blueprint.id.clone()).or_insert(Sweep {
         frontages: count,
         topology,
         start,
+        since: Some(state.world.revision_now()),
         ..Sweep::default()
     });
     while sweep.next < sweep.frontages && *budget > 0 {
@@ -551,14 +577,19 @@ pub(super) fn advance(
             record,
             lot.origin,
             size,
-            record.founding.as_ref(),
+            None,
             survey,
             Some(&floors[usize::from(rotation) % 4]),
         );
         // The terrain plan's work, refusals included, is the site budget's too.
         *budget = budget.saturating_sub(std::mem::take(&mut survey.spent) / UNITS_PER_LOT);
         match checked {
-            Err(reason) => report.reject(reason, lot.origin),
+            Err(reason) => {
+                if matches!(reason, Reason::StorageFull | Reason::Unloaded) {
+                    sweep.since = None;
+                }
+                report.reject(reason, lot.origin);
+            }
             // `check` cannot model the tree plan, and `forestry::cells` refuses a
             // lot whose own trees have no walking route or whose tree work it
             // cannot prove: agree here, with the pass's own network and the very
@@ -588,6 +619,13 @@ pub(super) fn advance(
                 report.reject(Reason::LotTreesWithoutRoute, lot.origin);
             }
             Ok(cost) => {
+                // The forecast only needs a witness. Actual placement will
+                // still rank the entire enlarged village on a later turn.
+                if survey.preview.is_some() {
+                    sweep.best = Some((lot.origin, rotation, cost));
+                    sweep.next = sweep.frontages;
+                    break;
+                }
                 // Ties go to the lot nearest the settlement's anchor, then to
                 // its own block position: both are functions of the lot alone,
                 // so a restart cannot change the winner, and flat ground grows
@@ -611,12 +649,16 @@ pub(super) fn advance(
             }
         }
     }
+    if sweep.best.is_none() && !survey.has_evidence(state) {
+        sweep.since = None;
+    }
     if sweep.next < sweep.frontages {
         let next = (sweep.start + sweep.next) % sweep.frontages;
         return Advance::Incomplete(next);
     }
     let finished = sweeps.live.remove(&blueprint.id);
     let Some((origin, rotation, stored)) = finished.as_ref().and_then(|sweep| sweep.best) else {
+        report.empty_since = finished.and_then(|sweep| sweep.since);
         return Advance::Empty;
     };
     // The world may have moved since that candidate was ranked: re-check it
@@ -630,7 +672,7 @@ pub(super) fn advance(
         record,
         origin,
         size,
-        record.founding.as_ref(),
+        None,
         survey,
         Some(&floors[usize::from(rotation) % 4]),
     );
@@ -724,12 +766,60 @@ impl SitePass {
     }
 }
 
+/// An owner turn never arms off-clock stepping. The order has temporarily
+/// left the queue, so bind a possible offer to its sequence, not its index.
+pub(super) fn ordered_site(
+    state: &mut TickState,
+    id: SettlementId,
+    order: &OwnerOrder,
+    lots: u32,
+) -> Result<(FundedSite, u32), String> {
+    let blueprint =
+        blueprints::get(&state.registry, &order.blueprint).ok_or("Unknown blueprint.")?;
+    let images = executor::source_images(state, id);
+    let mut sweeps = state.settlements.site_sweep.remove(&id).unwrap_or_default();
+    let record = state.settlements.get(id).expect("claimed settlement");
+    let pass = scan_site_kinds(
+        state,
+        record,
+        std::iter::once(blueprint),
+        &mut sweeps,
+        record.construction_cursor,
+        SiteSlice {
+            lots,
+            admit: true,
+            order: Some(order.seq),
+        },
+        &images,
+    );
+    let offer = sweeps
+        .capacity
+        .get(&order.blueprint)
+        .filter(|notice| notice.order == Some(order.seq) && notice.phase == capacity::Phase::Offer)
+        .copied();
+    let expanded = capacity::publish(state, id, sweeps, pass.complete);
+    if let Some(site) = pass.site {
+        return Ok((site, pass.cursor));
+    }
+    let record = state.settlements.get_mut(id).expect("planned settlement");
+    record.construction_cursor = pass.cursor;
+    record.revision = record.revision.saturating_add(1);
+    observe(state, id, &blueprint.id, pass.report);
+    if let Some(notice) = offer {
+        return Err(format!(
+            "No room for {}. Review expansion to radius {} in /settlement menu settings.",
+            blueprint.id, notice.target
+        ));
+    }
+    Err(miss(pass.running || expanded))
+}
+
 /// Search the funded kinds in priority order over one shared street walk, for an
 /// admission: the winner is materialized and returned.
 pub(super) fn site_project<'a>(
     state: &TickState,
     record: &SettlementRecord,
-    kinds: impl ExactSizeIterator<Item = &'a blueprints::Blueprint>,
+    kinds: impl ExactSizeIterator<Item = &'a blueprints::Blueprint> + Clone,
     sweeps: &mut Sweeps,
     start: u32,
     attempts: u32,
@@ -744,6 +834,7 @@ pub(super) fn site_project<'a>(
         SiteSlice {
             lots: attempts,
             admit: true,
+            order: None,
         },
         images,
     )
@@ -755,6 +846,7 @@ pub(super) fn site_project<'a>(
 struct SiteSlice {
     lots: u32,
     admit: bool,
+    order: Option<u64>,
 }
 
 /// Search the funded kinds in priority order over one shared street walk.
@@ -769,33 +861,26 @@ struct SiteSlice {
 fn scan_site_kinds<'a>(
     state: &TickState,
     record: &SettlementRecord,
-    kinds: impl ExactSizeIterator<Item = &'a blueprints::Blueprint>,
+    kinds: impl ExactSizeIterator<Item = &'a blueprints::Blueprint> + Clone,
     sweeps: &mut Sweeps,
     start: u32,
     slice: SiteSlice,
     images: &[super::super::inventory::Image],
 ) -> SitePass {
-    let mut network = layout::Network::for_construction(state, record);
-    let count = u32::try_from(network.frontage().len()).unwrap_or(u32::MAX);
-    let mut report = Report {
-        frontages: count,
-        ..Default::default()
-    };
-    if count == 0 {
-        report.reject(Reason::NoFrontage, record.anchor);
-        return SitePass {
-            site: None,
-            cursor: 0,
-            report,
-            running: false,
-            waiting: false,
-            house_advanced: false,
-            complete: false,
-            materialization_failed: false,
-            house_outcome: Some("no_frontage"),
-        };
-    }
-    let mut cursor = start % count;
+    // One street walk per budget slice, including forecasts. A local hold
+    // always finishes first. Only the kinds in this slice can request a walk.
+    let forecast = slice.admit
+        && !sweeps.capacity.is_empty()
+        && kinds.clone().any(|blueprint| {
+            sweeps
+                .capacity
+                .get(&blueprint.id)
+                .is_some_and(|notice| notice.scouting() && notice.order == slice.order)
+        })
+        && !sweeps.holding(kinds.clone().map(|blueprint| blueprint.id.as_str()));
+    let mut network = None;
+    let mut report = Report::default();
+    let mut cursor = start;
     let kinds_count = kinds.len().max(1) as u32;
     // Every funded kind gets an equal share of the pass's lots, and the
     // remainder (at most `kinds - 1` lots) now goes to the first kinds instead
@@ -862,16 +947,38 @@ fn scan_site_kinds<'a>(
             budget += 1;
             leftover -= 1;
         }
-        // Any outcome below means this pass really walked the kind's sweep; the
-        // flag is about the visit, not about what the walk found.
-        if blueprint.kind == BuildingKind::House {
-            house_advanced = true;
+        let previous = sweeps.capacity.get(&blueprint.id).copied();
+        // A new owner order supersedes an autonomous forecast, not vice
+        // versa. Two orders of the same kind share a walk but never consent.
+        if let Some(notice) = previous
+            && (notice.phase == capacity::Phase::Grow
+                || (notice.order.is_some() && notice.order != slice.order)
+                || (notice.scouting() && !slice.admit))
+        {
+            running = true;
+            continue;
         }
+        let preview = previous
+            .filter(|notice| notice.scouting() && notice.order == slice.order)
+            .map(|notice| notice.target);
+        if preview.is_some() != forecast {
+            running = true;
+            continue;
+        }
+        house_advanced |= house;
+        let walk = network.get_or_insert_with(|| {
+            survey.misses = layout::forest_activity(state).1;
+            match preview {
+                Some(radius) => layout::Network::forecast(state, record, radius),
+                None => layout::Network::for_construction(state, record),
+            }
+        });
+        survey.preview = preview;
         advanced.push(blueprint.id.as_str());
-        match advance(
+        let result = advance(
             state,
             record,
-            &mut network,
+            walk,
             blueprint,
             &floors,
             &mut survey,
@@ -880,21 +987,50 @@ fn scan_site_kinds<'a>(
             &mut budget,
             &mut report,
             !slice.admit,
-        ) {
+        );
+        if preview.is_some() {
+            let notice = sweeps.capacity.get_mut(&blueprint.id).expect("forecast");
+            match result {
+                Advance::Incomplete(_) => running = true,
+                Advance::Empty => notice.finish(state, record, false),
+                Advance::Cheapest(..) => notice.finish(state, record, true),
+            }
+            continue;
+        }
+        match result {
             Advance::Incomplete(next) => {
                 cursor = next;
                 running = true;
+                if sweeps.holding(std::iter::once(blueprint.id.as_str())) {
+                    sweeps.capacity.remove(&blueprint.id);
+                }
                 if house {
                     house_outcome = Some("sweep_incomplete");
                 }
             }
             Advance::Empty => {
                 cursor = 0;
+                if slice.admit {
+                    let notice = capacity::Notice::exhausted(
+                        state,
+                        record,
+                        slice.order,
+                        report.empty_since,
+                        previous,
+                    );
+                    running |= notice.scouting();
+                    if let Some(old) = sweeps.capacity.get_mut(&blueprint.id) {
+                        *old = notice;
+                    } else {
+                        sweeps.capacity.insert(blueprint.id.clone(), notice);
+                    }
+                }
                 if house {
                     house_outcome = Some("sweep_empty");
                 }
             }
             Advance::Cheapest(origin, rotation) => {
+                sweeps.capacity.remove(&blueprint.id);
                 // A step that may not admit leaves nothing to materialize: the
                 // completed walk is parked in its sweep (see `advance`) and
                 // waits for the settlement's next `PLAN_CADENCE` admission pass.
@@ -964,8 +1100,11 @@ fn scan_site_kinds<'a>(
 /// the funded kinds over the same runtime sweeps. Its two passes are the ones
 /// the settlement's admission turns run; a step off the admission clock runs at
 /// most one of them with one slice and may not admit.
+#[derive(Default)]
 pub(super) struct SiteScan {
     pub(super) house: Option<FundedSite>,
+    /// A funded pass is waiting for its next global slice, not refusing a site.
+    pub(super) deferred: bool,
     pub(super) cursor: u32,
     pub(super) funded: Option<SitePass>,
     /// A kind's whole sweep still has candidates to examine.
@@ -1065,18 +1204,29 @@ pub(super) fn scan_sites(
     // unfinished; a finished (parked) one waits for the admission pass and
     // leaves the slice to the funded kinds.
     let house = match priority_house(state, record, images) {
-        Some(house) if admit || sweeps.unfinished(&house.id) => Some(scan_site_kinds(
-            state,
-            record,
-            std::iter::once(house),
-            sweeps,
-            record.construction_cursor,
-            SiteSlice {
-                lots: step.unwrap_or_else(|| budget.take()),
-                admit,
-            },
-            images,
-        )),
+        Some(house) if admit || sweeps.unfinished(&house.id) => {
+            let lots = step.unwrap_or_else(|| budget.take());
+            if lots == 0 {
+                return SiteScan {
+                    cursor: record.construction_cursor,
+                    deferred: true,
+                    ..SiteScan::default()
+                };
+            }
+            Some(scan_site_kinds(
+                state,
+                record,
+                std::iter::once(house),
+                sweeps,
+                record.construction_cursor,
+                SiteSlice {
+                    lots,
+                    admit,
+                    order: None,
+                },
+                images,
+            ))
+        }
         _ => None,
     };
     let house_ran = house.is_some();
@@ -1111,6 +1261,17 @@ pub(super) fn scan_sites(
             funded_memo(state, record, images, sweeps)
         };
         if count != 0 {
+            let lots = step.unwrap_or_else(|| budget.take());
+            if lots == 0 {
+                return SiteScan {
+                    cursor: house.cursor,
+                    deferred: true,
+                    running,
+                    waiting,
+                    complete,
+                    ..SiteScan::default()
+                };
+            }
             let funded_house = kinds[..count]
                 .iter()
                 .flatten()
@@ -1130,8 +1291,9 @@ pub(super) fn scan_sites(
                 sweeps,
                 house.cursor,
                 SiteSlice {
-                    lots: step.unwrap_or_else(|| budget.take()),
+                    lots,
                     admit,
+                    order: None,
                 },
                 images,
             );
@@ -1178,6 +1340,7 @@ pub(super) fn scan_sites(
     }
     SiteScan {
         house: house.site,
+        deferred: false,
         cursor: house.cursor,
         funded,
         running,
@@ -1331,6 +1494,15 @@ pub(super) struct Survey<'a> {
     /// Work units the last check spent in the terrain plan, refusals included;
     /// the sweep debits them from the shared site budget (`UNITS_PER_LOT`).
     pub(super) spent: u32,
+    pub(super) preview: Option<u32>,
+    /// Cold tree evidence can hide an approach or a whole frontage.
+    misses: u64,
+}
+
+impl Survey<'_> {
+    fn has_evidence(&self, state: &TickState) -> bool {
+        !self.clearance.lost_evidence() && layout::forest_activity(state).1 == self.misses
+    }
 }
 
 /// Terrain-plan work units one examined lot's worth of the site budget buys: a
@@ -1364,6 +1536,16 @@ pub(super) fn check(
     clearance.within(record);
     let max: [i32; 3] = std::array::from_fn(|axis| origin[axis] + i32::from(size[axis]) - 1);
     let lot = ScriptWorldBounds::new(origin, max).expect("blueprint bounds");
+    // A new civic site reserves the rotated maximum across all levels. The
+    // old roof-only check missed floors further below the anchor than the roof.
+    // Only an explicit outpost survey may use its own separate claim.
+    let radius = survey.preview.unwrap_or(record.radius);
+    if expedition.is_none()
+        && (!record.encloses(lot, radius)
+            || (survey.preview.is_some() && record.encloses(lot, record.radius)))
+    {
+        return Err(Reason::Territory);
+    }
     // Support discovery is centered on the candidate floor, and the whole
     // terrain window is bounded: fill at most SITE_BAND below that floor and
     // cut only inside the authored level. Anything else is a named refusal.
@@ -1378,13 +1560,7 @@ pub(super) fn check(
     // it cuts (the terrain plan orders them).
     let mut cut_top = i32::MIN;
     let mut cut_cells: Vec<[i32; 3]> = Vec::new();
-    if record.buildings.values().any(|building| {
-        !building.natural_zone
-            && [0, 2].into_iter().all(|axis| {
-                origin[axis] <= building.bounds.max[axis] + 1
-                    && building.bounds.min[axis] <= max[axis] + 1
-            })
-    }) {
+    if layout::building_buffer(record, [origin[0], origin[2]], [max[0], max[2]]) {
         return Err(Reason::BuildingBuffer);
     }
     if super::super::forestry::off_lot_sapling_overlaps(state, lot) {
@@ -1395,8 +1571,9 @@ pub(super) fn check(
     let relayout = super::relayout::plan(state, record, lot, walk)?;
     for x in origin[0]..=max[0] {
         for z in origin[2]..=max[2] {
-            if distance_sq([x, max[1], z], record.anchor) > i64::from(record.radius).pow(2)
-                && !expedition.is_some_and(|site| site.contains([x, max[1], z]))
+            if let Some(site) = expedition
+                && !record.contains([x, max[1], z])
+                && !site.contains([x, max[1], z])
             {
                 return Err(Reason::Territory);
             }
@@ -1427,8 +1604,6 @@ pub(super) fn check(
                             |y| tree_refusal(state, [x, y, z], record.contains([x, y, z])),
                         )
                 })?;
-            lowest = lowest.min(height);
-            columns.push(([x, z], height));
             let ground = state
                 .world
                 .physics_block_at(x, height, z)
@@ -1482,14 +1657,33 @@ pub(super) fn check(
             {
                 return Err(Reason::ProtectedObstruction);
             }
+            let support = liquid::foundation_y(state, lot, [x, z], height, clearance)
+                .ok_or(Reason::TerrainNoAccess)?;
+            // Retiring a village path or farmland restores its full soil
+            // block before the fill. Every other support must stand as-is.
+            if support < floor
+                && (state.block_entities.contains_key(&(x, support, z))
+                    || !((support == height && relayout_support)
+                        || super::preparation::terrain::supports(state, [x, support, z])))
+            {
+                return Err(Reason::ProtectedFloor);
+            }
+            lowest = lowest.min(support);
+            columns.push(([x, z], support));
             // A single fill column deeper than this is a retaining wall, not a
             // foundation, unless every one of its cells is inside the territory
             // (the sphere is convex, so its lowest fill cell and the floor decide):
             // there the builder fills it (owner D7/D45), as deep as a stand reaches.
-            if floor - height > MAX_FILL_DEPTH
-                && !(record.contains([x, height + 1, z]) && record.contains([x, floor, z]))
+            if floor - support > MAX_FILL_DEPTH
+                && !(record.contains([x, support + 1, z]) && record.contains([x, floor, z]))
             {
                 return Err(Reason::HeightVariance);
+            }
+            if expedition.is_none()
+                && support < floor
+                && !record.within_radius([x, support + 1, z], radius)
+            {
+                return Err(Reason::Territory);
             }
             // Fill: real blocks between the support and the floor. A fluid cell
             // there is a fill target (its supply is proved closed by
@@ -1500,7 +1694,7 @@ pub(super) fn check(
                 &mut liquids,
                 &mut cost,
                 [x, z],
-                height,
+                support,
                 floor,
                 authored_floor,
             )?;
@@ -1682,6 +1876,7 @@ mod sweep_restart_tests {
             frontages,
             topology,
             start: 0,
+            since: None,
             next,
             best: best.then_some((
                 [3, 201, 4],

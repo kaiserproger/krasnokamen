@@ -52,30 +52,34 @@ fn residents(state: &TickState) -> Vec<&crate::villager::VillagerState> {
 
 #[test]
 fn every_house_level_gives_each_resident_a_bed() {
-    let mut state = test_state();
-    state.day_time = 2000;
-    let blueprint = get(&state.registry.clone(), "house").unwrap();
-    for levels in 1..=blueprint.levels.len() {
-        let mut state = test_state();
-        state.day_time = 2000;
-        let (settlement, id) = build(&mut state, "house", blueprint, levels);
-        let bounds = state.settlements.get(settlement).unwrap().buildings[&id].bounds;
-        settle(&mut state, settlement, bounds, levels);
-        run(&mut state, 300);
-        let homes: std::collections::BTreeSet<[i32; 3]> = residents(&state)
-            .iter()
-            .filter_map(|v| v.home.map(|h| [h.x, h.y, h.z]))
-            .collect();
-        assert_eq!(
-            homes.len(),
-            levels,
-            "house level {levels}: one distinct bed each"
-        );
-        assert!(
-            homes
+    use crate::boundary::BlockPos;
+    use crate::settlements::allocator::{bed_has_baby_space, roofed};
+
+    for name in ["house", "spanish_house"] {
+        for levels in 1..=3 {
+            let mut state = test_state();
+            state.day_time = 2000;
+            let blueprint = get(&state.registry, name).unwrap();
+            let (settlement, id) = build(&mut state, name, blueprint, levels);
+            let bounds = state.settlements.get(settlement).unwrap().buildings[&id].bounds;
+            settle(&mut state, settlement, bounds, levels);
+            run(&mut state, 300);
+            let homes: std::collections::BTreeSet<[i32; 3]> = residents(&state)
                 .iter()
-                .all(|h| (0..3).all(|i| h[i] >= bounds.min[i] && h[i] <= bounds.max[i]))
-        );
+                .filter_map(|v| v.home.map(|h| [h.x, h.y, h.z]))
+                .collect();
+            assert_eq!(
+                homes.len(),
+                levels,
+                "{name} level {levels}: one distinct bed each"
+            );
+            for h @ [x, y, z] in homes {
+                assert!((0..3).all(|i| h[i] >= bounds.min[i] && h[i] <= bounds.max[i]));
+                let head = BlockPos { x, y, z };
+                assert!(roofed(&state.world, &state.registry, head));
+                assert!(bed_has_baby_space(&state, head), "{name} L{levels} {h:?}");
+            }
+        }
     }
 }
 

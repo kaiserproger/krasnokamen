@@ -14,6 +14,7 @@ use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
 use crate::species::AquaticControl;
+use mc_data::entity_types::{HORSE, HUSK, VILLAGER};
 
 /// Vanilla body dimensions of a registered entity type, widened from the f32
 /// contract (R6 G1). One source for every hand-written half width and height in
@@ -46,31 +47,42 @@ pub const PLAYER_CROUCHING_HEIGHT: f64 = 1.5_f32 as f64;
 /// Vanilla `Pose.SLEEPING` square body (`EntityDimensions.scalable(0.2F, 0.2F)`).
 pub const SLEEPING_POSE_SIZE: f64 = 0.2_f32 as f64;
 
-/// Vanilla `LivingEntity#getDefaultDimensions` for a mob blueprint: the sleeping
-/// pose's square body, otherwise the blueprint's own contract body halved for a
-/// baby (exact). The blueprint already carries the f32 contract width, so a live
-/// refresh (`sync_appearance`, `stand_up`, warden poses) cannot overwrite it with
-/// a hand-written table.
-pub fn blueprint_dimensions(blueprint: &MobBlueprint, baby: bool, sleeping: bool) -> (f64, f64) {
-    if sleeping {
-        return (SLEEPING_POSE_SIZE / 2.0, SLEEPING_POSE_SIZE);
+/// 26.3 `Hoglin.getDefaultDimensions` selects `BABY_DIMENSIONS` instead of
+/// applying `LivingEntity.getAgeScale` to the adult body.
+pub const BABY_HOGLIN_BODY: mc_data::entity_types::EntityDimensions =
+    mc_data::entity_types::EntityDimensions::new(0.75, 0.85_f32 as f64, Some(0.625));
+
+const SLEEPING_BODY: (f64, f64) = (SLEEPING_POSE_SIZE / 2.0, SLEEPING_POSE_SIZE);
+
+fn age_size(name: &str, adult: (f64, f64), baby: bool) -> (f64, f64) {
+    if !baby {
+        adult
+    } else if name == "minecraft:hoglin" {
+        (BABY_HOGLIN_BODY.half_width(), BABY_HOGLIN_BODY.height)
+    } else {
+        (adult.0 * 0.5, adult.1 * 0.5)
     }
-    let scale = if baby { 0.5 } else { 1.0 };
-    (blueprint.half_width * scale, blueprint.height * scale)
 }
 
-/// Vanilla `LivingEntity#getDefaultDimensions` (`javap -c` of server-26.1.2.jar):
-/// the sleeping pose's square body, otherwise the type's contract body scaled by
-/// age (a baby is exactly half). One source for every live body size, so a
-/// villager writing `sync_appearance` cannot overwrite the contract with a
-/// hand-written table entry.
+/// Live half width and height from the blueprint's exact contract body.
+pub fn blueprint_dimensions(blueprint: &MobBlueprint, baby: bool, sleeping: bool) -> (f64, f64) {
+    if sleeping {
+        return SLEEPING_BODY;
+    }
+    age_size(
+        &blueprint.name,
+        (blueprint.half_width, blueprint.height),
+        baby,
+    )
+}
+
+/// Live half width and height of a registered vanilla type.
 pub fn living_dimensions(name: &str, baby: bool, sleeping: bool) -> (f64, f64) {
     if sleeping {
-        return (SLEEPING_POSE_SIZE / 2.0, SLEEPING_POSE_SIZE);
+        return SLEEPING_BODY;
     }
     let dimensions = contract_dimensions(name);
-    let scale = if baby { 0.5 } else { 1.0 };
-    (dimensions.half_width() * scale, dimensions.height * scale)
+    age_size(name, (dimensions.half_width(), dimensions.height), baby)
 }
 
 pub static FALLING_BLOCK_BODY: LazyLock<mc_data::entity_types::EntityDimensions> =
@@ -166,7 +178,7 @@ pub struct Sensors {
 pub struct MobParams {
     /// Max health.
     pub max_health: f32,
-    /// Walk speed in blocks/second.
+    /// Walk speed in blocks/second, or movement attribute × 10 for `relative_walk`.
     pub speed: f32,
     /// Melee damage per hit.
     pub attack_damage: f32,
@@ -200,10 +212,16 @@ pub struct Capabilities {
     pub fall_damage_immune: bool,
     /// Climbs a horizontal obstacle at 0.2 blocks per tick (vanilla spiders).
     pub climbs_walls: bool,
+    /// Resolve melee reach against the target box and held item rather than a fixed radius.
+    pub melee_contact: bool,
+    /// Age-dependent recovery; adults roll melee damage, juveniles use a fixed base.
+    pub age_rolled_melee: Option<AgeRolledMelee>,
     /// Uses SpiderAttackGoal contact reach and a grounded LeapAtTargetGoal.
     pub spider_attack: bool,
     /// Uses the vanilla float goal in sufficiently deep fluid.
     pub floats_in_fluid: bool,
+    /// Walker steering supplies MoveControl input, not a standing velocity.
+    pub relative_walk: bool,
     /// Keeps the head on the body: the vanilla body controller of this mob
     /// overrides `BodyRotationControl` and never lags the head (Shulker's empty
     /// `clientTick`, `Phantom$PhantomBodyRotationControl`,
@@ -244,6 +262,9 @@ pub struct Capabilities {
     pub equipment: EquipmentLoadout,
     pub poison_melee: bool,
     pub poison_arrows: bool,
+    /// Longer recovery and a thirty-second Weakness I payload.
+    pub parched_bow: bool,
+    pub immune_to_weakness: bool,
     pub hurt_by_snowballs: bool,
     pub ignores_wind_charges: bool,
     pub splits_on_death: bool,
@@ -263,6 +284,15 @@ pub struct Capabilities {
     /// Vanilla target for a mob that converts after sustained eye immersion.
     #[serde(skip)]
     pub drowns_to: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgeRolledMelee {
+    /// Minimum number of simulated ticks between swings, not the brain memory TTL.
+    pub adult_interval: u8,
+    pub baby_interval: u8,
+    pub baby_damage: f32,
 }
 
 /// Shared eligibility for breeding, independent of client presentation.
@@ -307,6 +337,17 @@ pub enum SizeProfile {
     Armored,
 }
 
+impl SizeProfile {
+    /// Vanilla presentation layout. A custom blueprint still chooses its own behavior.
+    pub fn vanilla(name: &str) -> Self {
+        match name {
+            "minecraft:slime" => Self::Slime,
+            "minecraft:magma_cube" => Self::Armored,
+            _ => Self::None,
+        }
+    }
+}
+
 /// Native tame/feed families; wire metadata remains presentation-specific.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -323,6 +364,24 @@ pub enum TamingProfile {
 }
 
 impl TamingProfile {
+    /// Vanilla defaults and the wire family for a presented species.
+    pub fn vanilla(name: &str) -> Self {
+        match name {
+            "minecraft:wolf" => Self::BonePet,
+            "minecraft:cat" => Self::FishPet,
+            "minecraft:parrot" => Self::SeedPet,
+            "minecraft:ocelot" => Self::TrustFish,
+            HORSE | "minecraft:donkey" => Self::Equine,
+            "minecraft:mule" => Self::SterileEquine,
+            "minecraft:llama" | "minecraft:trader_llama" => Self::PackEquine,
+            _ => Self::None,
+        }
+    }
+
+    pub fn pet(self) -> bool {
+        self.collared() || self == Self::SeedPet
+    }
+
     pub fn equine(self) -> bool {
         matches!(self, Self::Equine | Self::PackEquine | Self::SterileEquine)
     }
@@ -599,10 +658,7 @@ impl MobBlueprintDef {
             ));
         }
         if self.capabilities.size_profile != SizeProfile::None
-            && !matches!(
-                self.presents_as.as_str(),
-                "minecraft:slime" | "minecraft:magma_cube"
-            )
+            && SizeProfile::vanilla(self.presents_as.as_str()) == SizeProfile::None
         {
             return Err("size_profile requires slime or magma_cube presentation".into());
         }
@@ -629,7 +685,7 @@ impl MobBlueprintDef {
         let living = mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(wire)
             .is_some_and(|contract| {
                 contract.behavior.archetype == mc_data::entity_types::EntityArchetype::Living
-                    && contract.name != "minecraft:player"
+                    && contract.name != PLAYER_TYPE_NAME
             });
         let Some(facts) = entity_types.facts_of(&self.presents_as).filter(|_| living) else {
             return Err(format!(
@@ -663,6 +719,14 @@ impl MobBlueprintDef {
         }
         bounded("max_health", self.max_health, &limits::MAX_HEALTH)?;
         bounded("speed", self.speed, &limits::SPEED)?;
+        if self.capabilities.relative_walk {
+            if self.movement != MovementClass::Walker || self.capabilities.hops {
+                return Err("relative_walk requires a non-hopping walker".into());
+            }
+            // At 0.6 input the steady ground step is 0.6² / (1 - 0.546),
+            // just under the same 0.8-block sweep budget as direct steering.
+            bounded("relative_walk speed", self.speed, &(0.0..=6.0))?;
+        }
         bounded("attack_damage", self.attack_damage, &limits::ATTACK_DAMAGE)?;
         bounded("sight_range", self.sight_range, &limits::SIGHT_RANGE)?;
         bounded("attack_reach", self.attack_reach, &limits::ATTACK_REACH)?;
@@ -874,6 +938,8 @@ const SKELETON_GOALS: &[Goal] = &[
     },
 ];
 
+const CREEPER: &str = "minecraft:creeper";
+
 /// Creeper: closes in (no melee damage) and swells next to its target.
 const CREEPER_GOALS: &[Goal] = &[
     Goal {
@@ -939,7 +1005,7 @@ pub fn vanilla_blueprints(
                     goals: &'static [Goal],
                     sensors: Sensors,
                     params: MobParams,
-                    offspring: Option<&'static str>,
+                    spawn_weight: u32,
                     breed_food: &[&str],
                     wool: bool| {
         let Ok(id) = mc_data::Identifier::parse(name) else {
@@ -950,11 +1016,8 @@ pub fn vanilla_blueprints(
         // contract does not carry instead of dropping the blueprint silently.
         let dimensions = contract_dimensions(name);
         let (half_width, height) = (dimensions.half_width(), dimensions.height);
-        let offspring = offspring.and_then(|offspring| {
-            mc_data::Identifier::parse(offspring)
-                .ok()
-                .and_then(|id| entity_types.id_of(&id))
-        });
+        // Base animals breed true even if this registry lacks their food items.
+        let breeds = !breed_food.is_empty();
         let breed_food = breed_food
             .iter()
             .filter_map(|food| {
@@ -985,19 +1048,19 @@ pub fn vanilla_blueprints(
                     params,
                     half_width,
                     height,
-                    offspring,
+                    offspring: breeds.then_some(type_id),
                     breed_food,
                     loot_table,
                     category,
                     wool,
-                    spawn_weight: 1,
+                    spawn_weight,
                     capabilities: Capabilities::default(),
                 },
             ));
         }
     };
     push(
-        "minecraft:villager",
+        VILLAGER,
         MobCategory::Misc,
         MovementClass::Walker,
         IDLE_GOALS,
@@ -1014,7 +1077,7 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        None,
+        1,
         &[],
         false,
     );
@@ -1036,7 +1099,7 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        None,
+        100,
         &[],
         false,
     );
@@ -1058,7 +1121,7 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        None,
+        1,
         &[],
         false,
     );
@@ -1081,7 +1144,7 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        None,
+        100,
         &[],
         false,
     );
@@ -1106,7 +1169,7 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        None,
+        100,
         &[],
         false,
     );
@@ -1130,13 +1193,13 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        None,
+        100,
         &[],
         false,
     );
     // The creeper's `attack_reach` is the distance that starts its fuse.
     push(
-        "minecraft:creeper",
+        CREEPER,
         MobCategory::Monster,
         MovementClass::Walker,
         CREEPER_GOALS,
@@ -1146,14 +1209,17 @@ pub fn vanilla_blueprints(
         },
         MobParams {
             max_health: 20.0,
-            speed: 4.7,
+            // Creeper.createAttributes and MeleeAttackGoal(1.0), Java 26.1.2/26.2.
+            speed: mc_data::entity_types::movement_speed_26_1_2(CREEPER)
+                .expect("creeper movement attribute") as f32
+                * 10.0,
             attack_damage: 0.0,
             pickup_delay: 0,
             breed_cooldown: 0,
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        None,
+        100,
         &[],
         false,
     );
@@ -1175,12 +1241,12 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        None,
+        1,
         &[],
         false,
     );
     push(
-        "minecraft:cow",
+        VARIANT_COW,
         MobCategory::Creature,
         MovementClass::Walker,
         ANIMAL_GOALS,
@@ -1197,12 +1263,12 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        Some("minecraft:cow"),
-        &["minecraft:wheat"],
+        8,
+        species::breeding_food(VARIANT_COW),
         false,
     );
     push(
-        "minecraft:pig",
+        VARIANT_PIG,
         MobCategory::Creature,
         MovementClass::Walker,
         ANIMAL_GOALS,
@@ -1219,8 +1285,8 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        Some("minecraft:pig"),
-        &["minecraft:carrot", "minecraft:potato", "minecraft:beetroot"],
+        10,
+        species::breeding_food(VARIANT_PIG),
         false,
     );
     push(
@@ -1241,12 +1307,12 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        Some("minecraft:sheep"),
-        &["minecraft:wheat"],
+        12,
+        species::breeding_food("minecraft:sheep"),
         true,
     );
     push(
-        "minecraft:chicken",
+        VARIANT_CHICKEN,
         MobCategory::Creature,
         MovementClass::Walker,
         ANIMAL_GOALS,
@@ -1263,7 +1329,7 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        Some("minecraft:chicken"),
+        10,
         &[
             "minecraft:wheat_seeds",
             "minecraft:melon_seeds",
@@ -1292,12 +1358,12 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        None,
+        1,
         &[],
         false,
     );
     push(
-        "minecraft:player",
+        PLAYER_TYPE_NAME,
         MobCategory::Misc,
         MovementClass::Player,
         IDLE_GOALS,
@@ -1314,24 +1380,10 @@ pub fn vanilla_blueprints(
             armor: 0.0,
             knockback_resistance: 0.0,
         },
-        None,
+        1,
         &[],
         false,
     );
-    // Natural spawn weights (vanilla `SpawnerData`).
-    for (_, blueprint) in &mut out {
-        blueprint.spawn_weight = match blueprint.name.as_str() {
-            "minecraft:zombie"
-            | "minecraft:zombie_villager"
-            | "minecraft:skeleton"
-            | "minecraft:spider"
-            | "minecraft:creeper" => 100,
-            "minecraft:sheep" => 12,
-            "minecraft:pig" | "minecraft:chicken" => 10,
-            "minecraft:cow" => 8,
-            _ => 1,
-        };
-    }
     out
 }
 
@@ -1349,7 +1401,7 @@ pub fn finish_blueprints(
         entity_types.id_of(&mc_data::Identifier::parse(name).expect("canonical entity name"))
     };
     let zombie = id("minecraft:zombie");
-    let husk = id("minecraft:husk");
+    let husk = id(HUSK);
     let drowned = id("minecraft:drowned");
     for (key, blueprint) in out.iter_mut() {
         blueprint.capabilities.drowns_to = if Some(*key) == zombie {
@@ -1360,11 +1412,9 @@ pub fn finish_blueprints(
             None
         };
     }
-    if let (Some(horse), Some(donkey), Some(mule)) = (
-        id("minecraft:horse"),
-        id("minecraft:donkey"),
-        id("minecraft:mule"),
-    ) {
+    if let (Some(horse), Some(donkey), Some(mule)) =
+        (id(HORSE), id("minecraft:donkey"), id("minecraft:mule"))
+    {
         for (key, blueprint) in out.iter_mut() {
             let partner = if *key == horse {
                 Some(donkey)
@@ -1409,7 +1459,7 @@ const FALL_DAMAGE_IMMUNE: [&str; 18] = [
     "minecraft:bee",
     "minecraft:blaze",
     "minecraft:cat",
-    "minecraft:chicken",
+    VARIANT_CHICKEN,
     "minecraft:ghast",
     "minecraft:happy_ghast",
     "minecraft:phantom",
@@ -1422,7 +1472,7 @@ const FALL_DAMAGE_IMMUNE: [&str; 18] = [
 
 const ZOMBIE_FAMILY: [&str; 4] = [
     "minecraft:zombie",
-    "minecraft:husk",
+    HUSK,
     "minecraft:drowned",
     "minecraft:zombie_villager",
 ];
@@ -1432,10 +1482,10 @@ pub fn ageable(name: &str) -> bool {
     matches!(
         name,
         "minecraft:sheep"
-            | "minecraft:cow"
+            | VARIANT_COW
             | "minecraft:mooshroom"
-            | "minecraft:chicken"
-            | "minecraft:pig"
+            | VARIANT_CHICKEN
+            | VARIANT_PIG
             | "minecraft:goat"
             | "minecraft:rabbit"
             | "minecraft:camel"
@@ -1445,7 +1495,7 @@ pub fn ageable(name: &str) -> bool {
             | "minecraft:bee"
             | "minecraft:cat"
             | "minecraft:wolf"
-            | "minecraft:horse"
+            | HORSE
             | "minecraft:donkey"
             | "minecraft:mule"
             | "minecraft:skeleton_horse"
@@ -1460,7 +1510,7 @@ pub fn ageable(name: &str) -> bool {
             | "minecraft:squid"
             | "minecraft:glow_squid"
             | "minecraft:nautilus"
-            | "minecraft:zombie_nautilus"
+            | VARIANT_ZOMBIE_NAUTILUS
             | "minecraft:happy_ghast"
             | "minecraft:sniffer"
             | "minecraft:panda"
@@ -1476,24 +1526,40 @@ pub fn ageable(name: &str) -> bool {
 fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
     let name = blueprint.name.as_str();
     let spider = matches!(name, "minecraft:spider" | "minecraft:cave_spider");
-    blueprint.capabilities = Capabilities {
-        burns_in_daylight: matches!(
+    let zombie = ZOMBIE_FAMILY.contains(&name);
+    let parched = name == "minecraft:parched";
+    let archer = parched
+        || matches!(
             name,
-            "minecraft:zombie"
-                | "minecraft:zombie_villager"
-                | "minecraft:skeleton"
-                | "minecraft:stray"
-                | "minecraft:bogged"
-                | "minecraft:parched"
-                | "minecraft:phantom"
-        ),
+            "minecraft:skeleton" | "minecraft:stray" | "minecraft:bogged"
+        );
+    let skeleton = archer || name == "minecraft:wither_skeleton";
+    let size_profile = SizeProfile::vanilla(name);
+    let slime = size_profile != SizeProfile::None;
+    let magma = size_profile == SizeProfile::Armored;
+    let taming = TamingProfile::vanilla(name);
+    blueprint.capabilities = Capabilities {
+        burns_in_daylight: archer
+            || matches!(
+                name,
+                "minecraft:zombie" | "minecraft:zombie_villager" | "minecraft:phantom"
+            ),
         dark_aggro_only: spider,
-        aggressive_arms: ZOMBIE_FAMILY.contains(&name),
+        aggressive_arms: zombie,
+        melee_contact: zombie || name == "minecraft:hoglin",
+        // Java 26.3 HoglinAi sets a 40/15-tick memory. MemorySlot clears it
+        // on the tick after it reaches zero; Hoglin's juvenile base is 0.5.
+        age_rolled_melee: (name == "minecraft:hoglin").then_some(AgeRolledMelee {
+            adult_interval: 41,
+            baby_interval: 16,
+            baby_damage: 0.5,
+        }),
         resists_magic: name == "minecraft:witch",
         hurt_by_water: matches!(name, "minecraft:enderman" | "minecraft:strider"),
         fall_damage_immune: FALL_DAMAGE_IMMUNE.contains(&name),
         climbs_walls: spider,
         spider_attack: spider,
+        relative_walk: name == CREEPER,
         floats_in_fluid: matches!(
             name.split_once(':'),
             Some((
@@ -1534,31 +1600,21 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
                     | "wandering_trader"
             ))
         ),
-        head_follows_body: matches!(
-            name,
-            "minecraft:shulker"
-                | "minecraft:phantom"
-                | "minecraft:happy_ghast"
-                | "minecraft:slime"
-                | "minecraft:magma_cube"
-        ),
-        hops: matches!(name, "minecraft:slime" | "minecraft:magma_cube"),
-        hop_delay_scale: if name == "minecraft:magma_cube" { 4 } else { 1 },
-        hop_lift_per_size: if name == "minecraft:magma_cube" {
-            0.1
-        } else {
-            0.0
-        },
+        head_follows_body: slime
+            || matches!(
+                name,
+                "minecraft:shulker" | "minecraft:phantom" | "minecraft:happy_ghast"
+            ),
+        hops: slime,
+        hop_delay_scale: if magma { 4 } else { 1 },
+        hop_lift_per_size: if magma { 0.1 } else { 0.0 },
         avoids_armadillos: spider,
-        inverted_healing: ZOMBIE_FAMILY.contains(&name)
+        inverted_healing: zombie
+            || skeleton
             || matches!(
                 name,
                 "minecraft:zombified_piglin"
                     | "minecraft:zoglin"
-                    | "minecraft:skeleton"
-                    | "minecraft:stray"
-                    | "minecraft:bogged"
-                    | "minecraft:wither_skeleton"
                     | "minecraft:wither"
                     | "minecraft:phantom"
                     | "minecraft:zombie_horse"
@@ -1574,7 +1630,7 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
             "minecraft:dolphin" => AquaticControl::Dolphin,
             _ => AquaticControl::Other,
         },
-        explodes: (name == "minecraft:creeper").then_some(Explosion {
+        explodes: (name == CREEPER).then_some(Explosion {
             power: CREEPER_POWER,
             fuse_ticks: FUSE_TICKS,
             griefing: true,
@@ -1590,22 +1646,22 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
                 | "minecraft:bee"
                 | "minecraft:camel"
                 | "minecraft:cat"
-                | "minecraft:chicken"
-                | "minecraft:cow"
+                | VARIANT_CHICKEN
+                | VARIANT_COW
                 | "minecraft:dolphin"
                 | "minecraft:donkey"
                 | "minecraft:fox"
                 | "minecraft:frog"
                 | "minecraft:goat"
                 | "minecraft:hoglin"
-                | "minecraft:horse"
+                | HORSE
                 | "minecraft:iron_golem"
                 | "minecraft:llama"
                 | "minecraft:mooshroom"
                 | "minecraft:mule"
                 | "minecraft:ocelot"
                 | "minecraft:parrot"
-                | "minecraft:pig"
+                | VARIANT_PIG
                 | "minecraft:polar_bear"
                 | "minecraft:rabbit"
                 | "minecraft:sheep"
@@ -1619,43 +1675,25 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
                 | "minecraft:zombie_horse"
         ),
         ageable: ageable(name),
-        milkable: matches!(
-            name,
-            "minecraft:cow" | "minecraft:goat" | "minecraft:mooshroom"
-        ),
-        equipment_pickup: matches!(
-            name,
-            "minecraft:zombie"
-                | "minecraft:zombie_villager"
-                | "minecraft:husk"
-                | "minecraft:drowned"
-                | "minecraft:zombified_piglin"
-                | "minecraft:skeleton"
-                | "minecraft:wither_skeleton"
-                | "minecraft:stray"
-                | "minecraft:bogged"
-                | "minecraft:parched"
-                | "minecraft:piglin"
-        ),
+        milkable: matches!(name, VARIANT_COW | "minecraft:goat" | "minecraft:mooshroom"),
+        equipment_pickup: zombie
+            || skeleton
+            || matches!(name, "minecraft:zombified_piglin" | "minecraft:piglin"),
         prefers_gold_equipment: name == "minecraft:piglin",
         prefers_trident: name == "minecraft:drowned",
-        breeding: match name {
-            "minecraft:wolf" => BreedingRule::TamedStanding,
-            "minecraft:cat" => BreedingRule::TamedOneStanding,
-            "minecraft:horse"
-            | "minecraft:donkey"
-            | "minecraft:llama"
-            | "minecraft:trader_llama" => BreedingRule::TamedHealthyUnmounted,
-            "minecraft:mule" | "minecraft:parrot" => BreedingRule::Sterile,
-            _ => BreedingRule::Unrestricted,
+        breeding: match taming {
+            TamingProfile::BonePet => BreedingRule::TamedStanding,
+            TamingProfile::FishPet => BreedingRule::TamedOneStanding,
+            TamingProfile::Equine | TamingProfile::PackEquine => {
+                BreedingRule::TamedHealthyUnmounted
+            }
+            TamingProfile::SterileEquine | TamingProfile::SeedPet => BreedingRule::Sterile,
+            TamingProfile::None | TamingProfile::TrustFish => BreedingRule::Unrestricted,
         },
         equipment: match name {
-            "minecraft:skeleton" | "minecraft:stray" | "minecraft:bogged" => {
-                EquipmentLoadout::BowArmor
-            }
-            "minecraft:zombie" | "minecraft:husk" | "minecraft:zombie_villager" => {
-                EquipmentLoadout::RareToolArmor
-            }
+            "minecraft:drowned" => EquipmentLoadout::Aquatic,
+            _ if zombie => EquipmentLoadout::RareToolArmor,
+            _ if archer => EquipmentLoadout::BowArmor,
             "minecraft:wither_skeleton" => EquipmentLoadout::StoneSword,
             "minecraft:piglin" => EquipmentLoadout::GoldSwordOrCrossbow,
             "minecraft:zombified_piglin" => EquipmentLoadout::GoldSword,
@@ -1663,106 +1701,76 @@ fn vanilla_capabilities(blueprint: &mut MobBlueprint) {
             "minecraft:vindicator" => EquipmentLoadout::IronAxe,
             "minecraft:pillager" => EquipmentLoadout::Crossbow,
             "minecraft:vex" => EquipmentLoadout::BoundIronSword,
-            "minecraft:drowned" => EquipmentLoadout::Aquatic,
             _ => EquipmentLoadout::None,
         },
         poison_melee: name == "minecraft:cave_spider",
         poison_arrows: name == "minecraft:bogged",
+        parched_bow: parched,
+        immune_to_weakness: parched,
         hurt_by_snowballs: name == "minecraft:blaze",
         ignores_wind_charges: name == "minecraft:breeze",
-        splits_on_death: matches!(name, "minecraft:slime" | "minecraft:magma_cube"),
-        slime_spawn_rules: name == "minecraft:slime",
-        ignores_nether_spawn_light: matches!(name, "minecraft:ghast" | "minecraft:magma_cube"),
-        size_profile: match name {
-            "minecraft:slime" => SizeProfile::Slime,
-            "minecraft:magma_cube" => SizeProfile::Armored,
-            _ => SizeProfile::None,
-        },
-        equine_body_armor: matches!(name, "minecraft:horse" | "minecraft:zombie_horse"),
-        hunts_villagers: matches!(
-            name,
-            "minecraft:zombie"
-                | "minecraft:zombie_villager"
-                | "minecraft:husk"
-                | "minecraft:drowned"
-        ),
+        splits_on_death: slime,
+        slime_spawn_rules: size_profile == SizeProfile::Slime,
+        ignores_nether_spawn_light: magma || name == "minecraft:ghast",
+        size_profile,
+        equine_body_armor: matches!(name, HORSE | "minecraft:zombie_horse"),
+        hunts_villagers: zombie,
         hunts_monsters: name == "minecraft:iron_golem",
         hunts_living: name == "minecraft:zoglin",
-        ignored_by_monster_hunters: name == "minecraft:creeper",
+        ignored_by_monster_hunters: name == CREEPER,
         ignored_by_living_hunters: matches!(
             name,
-            "minecraft:zoglin" | "minecraft:creeper" | "minecraft:armor_stand"
+            "minecraft:zoglin" | CREEPER | "minecraft:armor_stand"
         ),
-        guard_hostile: matches!(
-            name,
-            "minecraft:zombie"
-                | "minecraft:husk"
-                | "minecraft:drowned"
-                | "minecraft:zombie_villager"
-                | "minecraft:skeleton"
-                | "minecraft:stray"
-                | "minecraft:bogged"
-                | "minecraft:wither_skeleton"
-                | "minecraft:pillager"
-                | "minecraft:vindicator"
-                | "minecraft:evoker"
-                | "minecraft:ravager"
-                | "minecraft:vex"
-                | "minecraft:witch"
-                | "minecraft:spider"
-                | "minecraft:cave_spider"
-                | "minecraft:creeper"
-                | "minecraft:silverfish"
-                | "minecraft:endermite"
-                | "minecraft:slime"
-                | "minecraft:magma_cube"
-                | "minecraft:blaze"
-                | "minecraft:phantom"
-                | "minecraft:piglin_brute"
-        ),
-        taming: match name {
-            "minecraft:wolf" => TamingProfile::BonePet,
-            "minecraft:cat" => TamingProfile::FishPet,
-            "minecraft:parrot" => TamingProfile::SeedPet,
-            "minecraft:ocelot" => TamingProfile::TrustFish,
-            "minecraft:horse" | "minecraft:donkey" => TamingProfile::Equine,
-            "minecraft:mule" => TamingProfile::SterileEquine,
-            "minecraft:llama" | "minecraft:trader_llama" => TamingProfile::PackEquine,
-            _ => TamingProfile::None,
-        },
+        guard_hostile: zombie
+            || (skeleton && !parched)
+            || spider
+            || slime
+            || matches!(
+                name,
+                "minecraft:pillager"
+                    | "minecraft:vindicator"
+                    | "minecraft:evoker"
+                    | "minecraft:ravager"
+                    | "minecraft:vex"
+                    | "minecraft:witch"
+                    | CREEPER
+                    | "minecraft:silverfish"
+                    | "minecraft:endermite"
+                    | "minecraft:blaze"
+                    | "minecraft:phantom"
+                    | "minecraft:piglin_brute"
+            ),
+        taming,
         riding: match name {
-            "minecraft:horse"
-            | "minecraft:donkey"
-            | "minecraft:mule"
-            | "minecraft:zombie_horse"
-            | "minecraft:skeleton_horse" => RidingProfile::TamedSaddle,
-            "minecraft:llama" | "minecraft:trader_llama" => RidingProfile::Unsteered,
-            "minecraft:pig" => RidingProfile::CarrotStick,
+            _ if taming == TamingProfile::PackEquine => RidingProfile::Unsteered,
+            _ if taming.equine() => RidingProfile::TamedSaddle,
+            "minecraft:zombie_horse" | "minecraft:skeleton_horse" => RidingProfile::TamedSaddle,
+            VARIANT_PIG => RidingProfile::CarrotStick,
             "minecraft:strider" => RidingProfile::FungusStick,
             "minecraft:camel" => RidingProfile::Saddle,
             "minecraft:happy_ghast" => RidingProfile::Harness,
             _ => RidingProfile::None,
         },
-        food: match name {
-            "minecraft:wolf" => Some(MobFood::Wolf),
-            "minecraft:cat" => Some(MobFood::Cat),
-            "minecraft:parrot" => Some(MobFood::Parrot),
-            "minecraft:horse" | "minecraft:donkey" | "minecraft:mule" => Some(MobFood::Horse),
-            "minecraft:llama" | "minecraft:trader_llama" => Some(MobFood::Llama),
-            "minecraft:pig" => Some(MobFood::Pig),
-            "minecraft:strider" => Some(MobFood::Strider),
-            "minecraft:camel" => Some(MobFood::Camel),
-            _ => None,
+        food: match taming {
+            TamingProfile::BonePet => Some(MobFood::Wolf),
+            TamingProfile::FishPet => Some(MobFood::Cat),
+            TamingProfile::SeedPet => Some(MobFood::Parrot),
+            TamingProfile::Equine | TamingProfile::SterileEquine => Some(MobFood::Horse),
+            TamingProfile::PackEquine => Some(MobFood::Llama),
+            _ => match name {
+                VARIANT_PIG => Some(MobFood::Pig),
+                "minecraft:strider" => Some(MobFood::Strider),
+                "minecraft:camel" => Some(MobFood::Camel),
+                _ => None,
+            },
         },
         drowns_to: None,
     };
-    blueprint.params.armor = match name {
-        "minecraft:zombie"
-        | "minecraft:zombie_villager"
-        | "minecraft:husk"
-        | "minecraft:drowned"
-        | "minecraft:zombified_piglin" => 2.0,
-        _ => 0.0,
+    blueprint.params.armor = if zombie || name == "minecraft:zombified_piglin" {
+        2.0
+    } else {
+        0.0
     };
     blueprint.params.knockback_resistance = match name {
         "minecraft:iron_golem" => 1.0,

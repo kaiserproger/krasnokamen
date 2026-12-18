@@ -2,8 +2,9 @@ use super::*;
 use crate::settlements::allocator::tests::roofed_bed;
 use crate::settlements::allocator::{
     PICKUP_REACH, POI_REFRESH_CHUNKS_PER_TICK, Poi, PoiCache, PoiKind, PoiValidation,
-    bed_has_baby_space, distance, find_path, find_path_exact, standing, validate_pois,
+    bed_has_baby_space, find_path, validate_pois,
 };
+use crate::tick::navigation::{RouteScratch, find_path_exact};
 use mc_domain::EntityId;
 use mc_physics::BlockSampler;
 use rustc_hash::FxHashMap;
@@ -11,6 +12,9 @@ use std::sync::Arc;
 
 #[path = "door_tests.rs"]
 mod door_tests;
+
+#[path = "brain/crowd_tests.rs"]
+mod crowd_tests;
 
 #[path = "breeding_tests.rs"]
 mod breeding_tests;
@@ -912,7 +916,7 @@ fn navigation_routes_around_a_wall_instead_of_steering_through_it() {
         }
     }
     state.world.fold_overlay();
-    let mut cache = PoiCache::default();
+    let mut cache = RouteScratch::default();
     let mut path = Vec::new();
     state.tick_budget.reset(state.tick);
     assert!(find_path(
@@ -997,7 +1001,7 @@ fn embedded_resident_recovers_to_nearest_free_standing_position() {
     let slot = villager(&mut state, [8.5, 201.5, 8.25]);
     state.day_time = 2000;
     let body = state.entities.body(slot);
-    assert!(!allocator::clear_body(
+    assert!(!navigation::clear_body(
         &state.world,
         &state.registry,
         state.entities.pos(slot),
@@ -1007,7 +1011,7 @@ fn embedded_resident_recovers_to_nearest_free_standing_position() {
     step(&mut state);
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);
-    assert!(allocator::clear_body(
+    assert!(navigation::clear_body(
         &state.world,
         &state.registry,
         pos,
@@ -1037,7 +1041,7 @@ fn resting_villager_moves_onto_nearby_indoor_stair() {
     assert_eq!((position[0], position[2]), (9.5, 8.5));
     let body = state.entities.body(slot);
     assert!(
-        allocator::clear_body(
+        navigation::clear_body(
             &state.world,
             &state.registry,
             position,
@@ -1821,7 +1825,7 @@ fn villager_path_budget_scale_benchmark() {
         y: 201,
         z: 270,
     };
-    let mut cache = PoiCache::default();
+    let mut cache = RouteScratch::default();
     let mut path = Vec::new();
     for nodes in [512, 768, 1_024, 1_536] {
         let mut times = Vec::with_capacity(200);
@@ -2730,14 +2734,12 @@ fn route_chunk_revisions_cover_boundary_halo_and_unloaded_target() {
 
 #[test]
 fn standing_memo_preserves_paths_budgets_and_resets_between_searches() {
-    fn compare(state: &TickState, memo: &mut PoiCache, width: f64, height: f64) {
+    fn compare(state: &TickState, memo: &mut RouteScratch, width: f64, height: f64) {
         for exact in [false, true] {
             for nodes in [1, 12, 512, crate::tick_budget::PATH_NODES_PER_TICK] {
-                let mut plain = PoiCache {
-                    disable_standing_memo: true,
-                    ..PoiCache::default()
-                };
-                let search = |cache: &mut PoiCache, path: &mut Vec<BlockPos>| {
+                let mut plain = RouteScratch::default();
+                plain.disable_standing_memo = true;
+                let search = |cache: &mut RouteScratch, path: &mut Vec<BlockPos>| {
                     let mut budget = crate::tick_budget::Budget::default();
                     for dimension in crate::dimensions::Dimension::ALL {
                         for consumer in [Consumer::Allocator, Consumer::Brain] {
@@ -2750,7 +2752,7 @@ fn standing_memo_preserves_paths_budgets_and_resets_between_searches() {
                         Kind::PathNode,
                         crate::tick_budget::PATH_NODES_PER_TICK - nodes
                     ));
-                    let mut ctx = allocator::RouteCtx {
+                    let mut ctx = navigation::RouteCtx {
                         world: &state.world,
                         registry: &state.registry,
                         dimension: state.dimension,
@@ -2772,7 +2774,7 @@ fn standing_memo_preserves_paths_budgets_and_resets_between_searches() {
                         exact,
                         48,
                         16,
-                        true,
+                        usize::MAX,
                     );
                     (found, budget.remaining(Kind::PathNode))
                 };
@@ -2789,7 +2791,7 @@ fn standing_memo_preserves_paths_budgets_and_resets_between_searches() {
         }
     }
     let mut state = test_state();
-    let mut memo = PoiCache::default();
+    let mut memo = RouteScratch::default();
     let slab = block(&state, "minecraft:stone_slab", &[("type", "bottom")]);
     let stairs = block(&state, "minecraft:stone_stairs", &[("facing", "east")]);
     state.world.set_block(5, 200, 8, slab);
@@ -2842,7 +2844,7 @@ fn short_wander_ignores_astar_budget_and_blocked_stroll_retries_after_forty_tick
     );
     assert!(state.entities.pos(slot)[0] > start[0]);
     assert_eq!(state.tick_budget.remaining(Kind::PathNode), 0);
-    assert!(state.villager_pois.nodes.is_empty());
+    assert!(state.route_scratch.nodes.is_empty());
     assert_eq!(v.navigation_repath_at, 40);
 
     state.entities.set_pos(slot, start);
@@ -2968,7 +2970,7 @@ fn short_wander_matches_astar_step_drop_and_shaped_clearance() {
             y: 201 + dy,
             z: 8,
         };
-        let mut cache = PoiCache::default();
+        let mut cache = RouteScratch::default();
         let mut path = Vec::new();
         assert!(find_path_exact(
             &mut state, &mut cache, start, target, 0.3, 1.95, &mut path
@@ -3363,7 +3365,11 @@ fn threat_sensor_mob(state: &mut TickState, name: &str, pos: [f64; 3]) -> Entity
     state.entities.slot_of(id).unwrap()
 }
 
-fn threat_sensor_full_scan(cache: &PoiCache, pos: [f64; 3]) -> Option<[f64; 3]> {
+fn threat_sensor_full_scan(
+    cache: &PoiCache,
+    pos: [f64; 3],
+    visible: impl Fn([f64; 3]) -> bool,
+) -> Option<[f64; 3]> {
     cache
         .threats
         .iter()
@@ -3371,6 +3377,7 @@ fn threat_sensor_full_scan(cache: &PoiCache, pos: [f64; 3]) -> Option<[f64; 3]> 
             let d = distance(pos, at);
             (d <= range * range).then_some((d, at))
         })
+        .filter(|&(_, at)| visible(at))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, at)| at)
 }
@@ -3417,7 +3424,7 @@ fn threat_sensor_filters_distant_chunks_and_finds_nearest_across_boundaries() {
             let pos = [x, 201.0, z];
             assert_eq!(
                 nearest_threat(&cache, pos, |_| true),
-                threat_sensor_full_scan(&cache, pos)
+                threat_sensor_full_scan(&cache, pos, |_| true)
             );
         }
     }
@@ -3486,9 +3493,14 @@ fn threat_sensor_ties_follow_original_sensor_order_across_chunks() {
     }
     let mut cache = PoiCache::default();
     cache.refresh(&state);
-    let expected = threat_sensor_full_scan(&cache, origin);
+    let expected = threat_sensor_full_scan(&cache, origin, |_| true);
     assert_eq!(expected, Some(cache.threats[0].0));
     assert_eq!(nearest_threat(&cache, origin, |_| true), expected);
+    let lower_priority_visible = |at| Some(at) != expected;
+    assert_eq!(
+        nearest_threat(&cache, origin, lower_priority_visible),
+        threat_sensor_full_scan(&cache, origin, lower_priority_visible),
+    );
     // Reverse sensor indices without changing geometry or chunk traversal:
     // the tie must still follow the global sequence, not the first chunk.
     cache.threats.reverse();
@@ -3498,9 +3510,63 @@ fn threat_sensor_ties_follow_original_sensor_order_across_chunks() {
             *index = count - 1 - *index;
         }
     }
-    let reversed = threat_sensor_full_scan(&cache, origin);
+    let reversed = threat_sensor_full_scan(&cache, origin, |_| true);
     assert_ne!(expected, reversed);
     assert_eq!(nearest_threat(&cache, origin, |_| true), reversed);
+    let lower_priority_visible = |at| Some(at) != reversed;
+    assert_eq!(
+        nearest_threat(&cache, origin, lower_priority_visible),
+        threat_sensor_full_scan(&cache, origin, lower_priority_visible),
+    );
+}
+
+#[test]
+fn threat_sensor_prunes_rays_only_after_a_visible_winner() {
+    use std::cell::Cell;
+
+    let mut state = test_state();
+    let origin = [1.5, 201.0, 7.5];
+    let resident = villager(&mut state, origin);
+    let eye = [
+        origin[0],
+        origin[1] + state.entities.body(resident).height * 0.85,
+        origin[2],
+    ];
+    let close = [1.5, 201.0, 5.5];
+    let far = [11.5, 201.0, 7.5];
+    // Same chunk, so original sensor order is increasing spawn ID. The husk
+    // is closer than the pillager but beyond its own shorter sensor radius.
+    for (name, at) in [
+        ("minecraft:zombie", close),
+        ("minecraft:husk", [10.5, 201.0, 7.5]),
+        ("minecraft:pillager", far),
+        ("minecraft:ravager", [12.5, 201.0, 7.5]),
+    ] {
+        threat_sensor_mob(&mut state, name, at);
+    }
+    let mut cache = PoiCache::default();
+    cache.refresh(&state);
+
+    let stone = state.registry.states.stone;
+    let air = state.registry.states.air;
+    for (north, east, expected, expected_rays) in [
+        (stone, air, Some(far), 2),
+        (air, air, Some(close), 1),
+        (stone, stone, None, 3),
+    ] {
+        state.world.set_block(1, 202, 6, north);
+        state.world.set_block(2, 202, 7, east);
+        let rays = Cell::new(0);
+        let visible = |at: [f64; 3]| {
+            rays.set(rays.get() + 1);
+            crate::projectiles::flight::clear_segment(&state, eye, [at[0], at[1] + 1.62, at[2]])
+        };
+        let baseline = threat_sensor_full_scan(&cache, origin, visible);
+        let baseline_rays = rays.replace(0);
+        assert_eq!(baseline, expected);
+        assert_eq!(nearest_threat(&cache, origin, visible), baseline);
+        assert_eq!((baseline_rays, rays.get()), (3, expected_rays));
+    }
 }
 
 #[test]

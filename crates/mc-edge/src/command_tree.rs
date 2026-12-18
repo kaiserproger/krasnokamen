@@ -39,11 +39,13 @@ use subtrees::*;
 mod suggest;
 pub(crate) use suggest::*;
 
+const SETTLEMENT_ROLES: &[&str] = &["manager", "co-owner", "member"];
+
 const SETTLEMENT_HELP: &[(&str, &str)] = &[
     ("guide", "Step-by-step in-game settlement tutorial."),
     (
         "menu",
-        "Open the settlement dialogs (also: /settlement alone). Pages: main, buildings, map, storage, certify, residents, production, army, projects, settings.",
+        "Open the settlement dialogs (also: /settlement alone). Pages: main, mine, buildings, map, storage, certify, residents, production, army, projects, settings.",
     ),
     (
         "building",
@@ -51,11 +53,15 @@ const SETTLEMENT_HELP: &[(&str, &str)] = &[
     ),
     (
         "build",
-        "Start a fully funded blueprint building or native-built upgrade: <blueprint> | upgrade <buildingId>. Owner/operator of the claimed settlement here; one active project, real materials from storage.",
+        "Order a building or upgrade: <blueprint> | upgrade <buildingId>. Requires management rights here; builders use real materials from storage.",
     ),
     (
         "layout",
         "Show the settlement street plan here: roads, lamps, lots, blocked cells and the next street work.",
+    ),
+    (
+        "charter",
+        "Reserve land for 16 emeralds, build a house, then hire a local (8) or outside (16) colonist. The village starts on arrival.",
     ),
     (
         "create",
@@ -65,24 +71,36 @@ const SETTLEMENT_HELP: &[(&str, &str)] = &[
         "claim",
         "Claim the autonomous settlement you stand in (ownerless villages refuse other mutations).",
     ),
+    (
+        "invite",
+        "Invite an online player as manager (default), member (deposit only) or co-owner (founder only).",
+    ),
+    ("accept", "Accept your invitation to this settlement."),
+    ("decline", "Decline a pending invitation."),
+    ("leave", "Give up your role in this settlement."),
+    (
+        "revoke",
+        "Cancel an invitation or role by name or UUID. Only the founder can remove a co-owner.",
+    ),
+    ("demote", "Founder: make a manager or co-owner a member."),
     ("list", "List all settlements."),
     ("info", "Show owner, centre, radius and resident count."),
-    ("rename", "Rename a settlement (owner/operator)."),
+    ("rename", "Rename a settlement you manage."),
     (
         "remove",
         "Dissolve a settlement and release membership (owner/operator).",
     ),
     (
         "bind",
-        "Bind the nearest villager within 8 blocks, or supply a UUID (owner/operator).",
+        "Bind the nearest villager within 8 blocks, or supply a UUID (management rights required).",
     ),
     (
         "unbind",
-        "Release the nearest villager within 8 blocks, or supply a UUID (owner/operator).",
+        "Release the nearest villager within 8 blocks, or supply a UUID (management rights required).",
     ),
     (
         "relocate",
-        "Move a household; requires ownership of both towns or operator.",
+        "Move a household; requires management rights in both towns.",
     ),
     (
         "transit",
@@ -106,7 +124,7 @@ const SETTLEMENT_HELP: &[(&str, &str)] = &[
     ),
     (
         "army",
-        "Native soldiers: list | recruit | dismiss <uuid> | order <all|uuid> follow|guard|patrol|return (owner/operator for mutations).",
+        "Native soldiers: list | recruit | dismiss <uuid> | order <all|uuid> follow|guard|patrol|return (management rights required for changes).",
     ),
 ];
 
@@ -935,6 +953,9 @@ pub(crate) fn tree(op_level: u8, plugins: &[(String, u8)]) -> ClientboundCommand
             t.argument(kind, "duration", Parser::Time { min: 1 }, true);
         }
     }
+    if let Some(root) = t.root("hydro", true) {
+        t.argument(root, "pos", Parser::BlockPos, true);
+    }
     if let Some(root) = t.root("difficulty", true) {
         t.literals(root, &["peaceful", "easy", "normal", "hard"]);
     }
@@ -1093,8 +1114,15 @@ pub(crate) fn tree(op_level: u8, plugins: &[(String, u8)]) -> ClientboundCommand
         t.argument(root, "message", Parser::Message, true);
     }
     let _ = t.root("seed", true);
-    // MetricsMgmt: argument-less server pace reports (handled in server.rs).
-    let _ = t.root("tps", true);
+    if let Some(root) = t.root("tps", true)
+        && op_level >= 4
+    {
+        let profiler = t.literal(root, "profiler", true);
+        t.literals(profiler, &["status", "stop"]);
+        let start = t.literal(profiler, "start", true);
+        let seconds = t.argument(start, "seconds", integer(Some(1), Some(60)), true);
+        t.argument(seconds, "min_tick_ms", integer(Some(0), Some(60_000)), true);
+    }
     let _ = t.root("mspt", true);
     if let Some(root) = t.root("enchant", false) {
         let targets = t.argument(root, "targets", entities(false), false);

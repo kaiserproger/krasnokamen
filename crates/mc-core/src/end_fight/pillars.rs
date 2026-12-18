@@ -1,52 +1,57 @@
 use super::*;
-use mc_worldgen::vanilla_features::{LegacyRandom, RandomSource};
+use mc_worldgen::end::spikes;
+use mc_worldgen::vanilla_features::LegacyRandom;
+
+const REBUILD_RADIUS: i32 = 10;
 
 pub(super) fn shuffle<const N: usize>(seed: i64) -> [u8; N] {
     let mut order = std::array::from_fn(|i| i as u8);
-    let mut random = LegacyRandom::new(seed);
-    for i in (1..N).rev() {
-        let j = random.next_int_bounded((i + 1) as i32) as usize;
-        order.swap(i, j);
-    }
+    mc_worldgen::village::solver::shuffle(&mut order, &mut LegacyRandom::new(seed));
     order
 }
-fn rank(state: &TickState, index: u8) -> i32 {
-    let mut random = LegacyRandom::new(state.world.seed());
-    let seed = random.next_long() & 65535;
-    i32::from(shuffle::<10>(seed)[usize::from(index)])
+
+fn spike(state: &TickState, index: u8) -> spikes::Spike {
+    spikes::ring(state.world.seed())[usize::from(index)]
 }
-/// Vanilla `SpikeFeature` centers: `floor(42·cos/sin(2·(−π + π/10·i)))` in
-/// `java.lang.Math`. Pinned as constants because world layout must match
-/// imported vanilla Ends exactly (the `Mth` sine table puts spike 5 at z=0).
-const SPIKE_CENTERS: [(i8, i8); 10] = [
-    (42, 0),
-    (33, 24),
-    (12, 39),
-    (-13, 39),
-    (-34, 24),
-    (-42, -1),
-    (-34, -25),
-    (-13, -40),
-    (12, -40),
-    (33, -25),
-];
+
 pub(super) fn position(state: &TickState, index: u8) -> [f64; 3] {
-    let (x, z) = SPIKE_CENTERS[usize::from(index)];
-    [
-        f64::from(x) + 0.5,
-        f64::from(77 + rank(state, index) * 3),
-        f64::from(z) + 0.5,
-    ]
+    spike(state, index).crystal()
 }
+
+fn resident(state: &TickState, x: i32, z: i32, radius: i32) -> bool {
+    let chunks = |c: i32| (c - radius).div_euclid(16)..=(c + radius).div_euclid(16);
+    chunks(x).all(|cx| chunks(z).all(|cz| state.world.has_chunk(cx, cz)))
+}
+
 pub(super) fn ready(state: &TickState) -> bool {
-    (0..10).all(|index| {
-        let [x, _, z] = position(state, index);
-        let x = x.floor() as i32;
-        let z = z.floor() as i32;
-        state.world.block_at(x - 10, 64, z - 10).is_some()
-            && state.world.block_at(x + 10, 64, z + 10).is_some()
-    }) && state.world.block_at(0, 64, 0).is_some()
+    let exit = crate::end_portals::EXIT;
+    resident(state, exit.x, exit.z, 3)
+        && spikes::CENTERS
+            .iter()
+            .all(|&(x, z)| resident(state, x, z, REBUILD_RADIUS))
 }
+
+pub(super) enum Rebuild {
+    NotDue,
+    Waiting,
+    Ready(u8),
+}
+
+// Admission and eviction precede the two fight phases. Both use this
+// decision so a missing neighbour pauses the effects *and* the clock.
+pub(super) fn rebuild_step(state: &TickState, respawn: &Respawn) -> Rebuild {
+    if respawn.stage != 2 || respawn.time % 40 != 39 {
+        return Rebuild::NotDue;
+    }
+    let index = (respawn.time / 40) as u8;
+    let (x, z) = spikes::CENTERS[usize::from(index)];
+    if resident(state, x, z, REBUILD_RADIUS) {
+        Rebuild::Ready(index)
+    } else {
+        Rebuild::Waiting
+    }
+}
+
 pub(super) fn write_state(
     state: &mut TickState,
     changes: &mut ChangeSet,
@@ -79,38 +84,62 @@ pub(super) fn write_block(
         .0;
     write_state(state, changes, at, block);
 }
+
+fn bind_cap(crystals: &mut [Crystal], index: u8, spike: spikes::Spike) -> bool {
+    let mut occupied = false;
+    let position = spike.crystal();
+    for crystal in crystals {
+        if crystal.position == position {
+            crystal.pillar = Some(index);
+            occupied = true;
+        }
+    }
+    occupied
+}
+
+// Imported towers already exist. A fresh save made before the first fight
+// scan must leave new placements unbound until their cage is built.
+pub(super) fn restore_membership(state: &mut TickState) {
+    if !state.end_fight.crystals.is_empty() {
+        for (index, spike) in spikes::ring(state.world.seed()).into_iter().enumerate() {
+            bind_cap(&mut state.end_fight.crystals, index as u8, spike);
+        }
+    }
+}
+
 pub(super) fn build(state: &mut TickState, changes: &mut ChangeSet, index: u8) {
-    let [px, py, pz] = position(state, index);
-    let x = px.floor() as i32;
-    let z = pz.floor() as i32;
-    let height = py as i32 - 1;
-    let rank = rank(state, index);
-    let radius = 2 + rank / 3;
-    let air = state.registry.states.air;
-    let obsidian = state
-        .registry
-        .blocks
-        .block(&mc_data::Identifier::parse("minecraft:obsidian").unwrap())
-        .unwrap()
-        .default
-        .0;
-    for dx in -radius..=radius {
-        for dz in -radius..=radius {
-            for y in 0..=height + 10 {
-                if dx * dx + dz * dz <= radius * radius + 1 && y < height {
-                    write_state(state, changes, [x + dx, y, z + dz], obsidian);
-                } else if y > 65 {
-                    write_state(state, changes, [x + dx, y, z + dz], air);
-                }
+    if state
+        .end_fight
+        .crystals
+        .iter()
+        .any(|crystal| crystal.pillar == Some(index))
+    {
+        return;
+    }
+    let spike = spike(state, index);
+    let (x, height, z) = (spike.x, spike.cap_y, spike.z);
+    let respawning = state.end_fight.dragon_killed;
+    let placed = !respawning && bind_cap(&mut state.end_fight.crystals, index, spike);
+    if !placed {
+        let obsidian = crate::portals::state_id(state, "minecraft:obsidian", &[]);
+        for (wx, wz) in spike.columns() {
+            for y in spikes::FOOTING_Y..height {
+                write_state(state, changes, [wx, y, wz], obsidian);
             }
         }
     }
-    if rank == 1 || rank == 2 {
+    if spike.guarded {
         for dx in -2i32..=2 {
             for dz in -2i32..=2 {
                 for dy in 0..=3 {
                     let roof = dy == 3;
                     if dx.abs() != 2 && dz.abs() != 2 && !roof {
+                        continue;
+                    }
+                    if placed
+                        && state.world.block_at(x + dx, height + dy, z + dz)
+                            != Some(state.registry.states.air)
+                    {
                         continue;
                     }
                     let along_z = dx.abs() == 2 || roof;
@@ -138,15 +167,18 @@ pub(super) fn build(state: &mut TickState, changes: &mut ChangeSet, index: u8) {
             }
         }
     }
+    if placed {
+        return;
+    }
     write_block(state, changes, [x, height, z], "minecraft:bedrock");
     write_block(state, changes, [x, height + 1, z], "minecraft:fire");
-    let id = state.spawn_mob(type_id(state, "minecraft:end_crystal"), [px, py, pz], 1.0);
+    let position = spike.crystal();
+    let id = state.spawn_mob(type_id(state, "minecraft:end_crystal"), position, 1.0);
     let slot = state.entities.slot_of(id).expect("crystal spawned");
     let uuid = state.entities.row(slot).uuid;
-    let respawning = state.end_fight.dragon_killed;
     state.end_fight.crystals.push(Crystal {
         uuid,
-        position: [px, py, pz],
+        position,
         pillar: Some(index),
         beam: respawning.then_some([0, 128, 0]),
         invulnerable: respawning,
@@ -169,18 +201,18 @@ pub(super) fn rebuild(state: &mut TickState, changes: &mut ChangeSet, index: u8)
         }
     }
     state.end_fight.crystals.retain(|c| !old.contains(&c.uuid));
-    let [px, py, pz] = position(state, index);
-    let x = px.floor() as i32;
-    let z = pz.floor() as i32;
-    let y = py as i32 - 1;
+    let spike = spike(state, index);
     let air = state.registry.states.air;
-    for dx in -10..=10 {
-        for dz in -10..=10 {
-            for dy in -10..=10 {
-                write_state(state, changes, [x + dx, y + dy, z + dz], air);
+    let extent = -REBUILD_RADIUS..=REBUILD_RADIUS;
+    for dx in extent.clone() {
+        for dz in extent.clone() {
+            for dy in extent.clone() {
+                let pos = [spike.x + dx, spike.cap_y + dy, spike.z + dz];
+                write_state(state, changes, pos, air);
             }
         }
     }
-    crate::explosion::apply_no_blocks(state, [px, f64::from(y), pz], 5.0, &[]);
+    let [px, _, pz] = spike.crystal();
+    crate::explosion::apply_no_blocks(state, [px, f64::from(spike.cap_y), pz], 5.0, &[]);
     build(state, changes, index);
 }

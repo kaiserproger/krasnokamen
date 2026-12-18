@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 # Line numbers of `#[cfg(test)]` items need span locations outside a proc macro.
 proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
 serde_json = { workspace = true }
 syn = { version = "2", features = ["full", "visit"] }
 

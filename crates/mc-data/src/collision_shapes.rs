@@ -124,6 +124,27 @@ impl<'a> CollisionShape<'a> {
             })
     }
 
+    /// Geometric part of `BlockStateBase.calculateSolid` (Java 26.3).
+    /// Forced solidity and states without a shape cache are block rules.
+    #[must_use]
+    pub fn meets_solid_bounds(self) -> bool {
+        if self.is_empty() {
+            return false;
+        }
+        let mut min = [i16::MAX; 3];
+        let mut max = [i16::MIN; 3];
+        for bounds in self.iter().map(CollisionBox::coordinates) {
+            for axis in 0..3 {
+                min[axis] = min[axis].min(bounds[axis]);
+                max[axis] = max[axis].max(bounds[axis + 3]);
+            }
+        }
+        let size = |axis: usize| i32::from(max[axis]) - i32::from(min[axis]);
+        let unit = i32::from(COLLISION_UNITS_PER_BLOCK);
+        // AABB mean extent >= 0.729166... (35/48), or at least a block tall.
+        size(1) >= unit || size(0) + size(1) + size(2) >= 35 * unit / 16
+    }
+
     /// Covered half-block squares on a boundary face (axis X/Y/Z).
     /// Slab/stair boxes align with this grid; no allocation or raster scan.
     #[must_use]

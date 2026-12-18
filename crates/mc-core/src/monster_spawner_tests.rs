@@ -52,6 +52,96 @@ fn step(state: &mut TickState) -> ChangeSet {
     changes
 }
 #[test]
+fn explicit_spawner_position_collision_reset_and_motion() {
+    let (mut state, _, key) = fixture("silverfish");
+    let first = [key.0 as f64 + 3.5, key.1 as f64 + 3.0, key.2 as f64 + 3.5];
+    let second = [key.0 as f64 - 3.5, key.1 as f64 + 3.0, key.2 as f64 + 3.5];
+    let spawn_data = |pos: [f64; 3]| {
+        Tag::Compound(vec![(
+            "entity".into(),
+            Tag::Compound(vec![
+                ("id".into(), Tag::String("minecraft:silverfish".into())),
+                (
+                    "Pos".into(),
+                    Tag::List(mc_nbt::ListTag {
+                        element_type: 6,
+                        elements: pos.into_iter().map(Tag::Double).collect(),
+                    }),
+                ),
+            ]),
+        )])
+    };
+    let mut fields = entry(&state, key).fields.clone();
+    nbt::set(&mut fields, "SpawnData", spawn_data(first));
+    nbt::set(&mut fields, "SpawnCount", Tag::Short(1));
+    nbt::set(&mut fields, "MinSpawnDelay", Tag::Short(1));
+    nbt::set(&mut fields, "MaxSpawnDelay", Tag::Short(1));
+    nbt::set(
+        &mut fields,
+        "SpawnPotentials",
+        Tag::List(mc_nbt::ListTag {
+            element_type: 10,
+            elements: vec![Tag::Compound(vec![
+                ("weight".into(), Tag::Int(1)),
+                ("data".into(), spawn_data(second)),
+            ])],
+        }),
+    );
+    let spawner = Spawner::from_fields(fields, &state.registry).unwrap();
+    let pos = BlockPos {
+        x: key.0,
+        y: key.1,
+        z: key.2,
+    };
+    state.monster_spawners.replace_data(pos, spawner);
+
+    // An airborne spawner position does not become a natural spawn floor.
+    assert_ne!(
+        crate::natural_spawn::spawn_floor(
+            &state,
+            first[0] as i32,
+            first[2] as i32,
+            mc_data::entity_types::MobCategory::Monster,
+        ),
+        Some(first[1] as i32)
+    );
+    state.world.set_block(
+        first[0] as i32,
+        first[1] as i32,
+        first[2] as i32,
+        state.registry.states.stone,
+    );
+    assert!(step(&mut state).entities_spawned.is_empty());
+    state.world.set_block(
+        first[0] as i32,
+        first[1] as i32,
+        first[2] as i32,
+        state.registry.states.air,
+    );
+    let born = step(&mut state).entities_spawned;
+    assert_eq!(born.len(), 1);
+    let first_slot = state.entities.slot_of(born[0]).unwrap();
+    assert_eq!(state.entities.pos(first_slot), first);
+    assert_eq!(entry(&state, key).pos, Some(second));
+
+    let born_again = step(&mut state).entities_spawned;
+    assert_eq!(born_again.len(), 1);
+    let second_slot = state.entities.slot_of(born_again[0]).unwrap();
+    assert_eq!(state.entities.pos(second_slot), second);
+    crate::tick::run_tick(&mut state, &[]);
+    assert_ne!(
+        state.entities.pos(first_slot),
+        first,
+        "first mob moves after reset"
+    );
+    assert_ne!(
+        state.entities.pos(second_slot),
+        second,
+        "second mob moves after birth"
+    );
+}
+
+#[test]
 fn data_view_reports_the_live_spawner_deadline() {
     let (mut state, _, key) = fixture("silverfish");
     for _ in 0..30 {

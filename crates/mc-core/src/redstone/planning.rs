@@ -1,7 +1,7 @@
 //! Pure, bounded plans over the tick owner's retained world.
 use super::blocks::{HORIZONTAL, NEIGHBOURS, offset};
 use mc_world::{BlockPos, BlockRegistry, BlockState, BlockStateId};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy)]
 pub(super) struct BlockEdit {
@@ -11,6 +11,8 @@ pub(super) struct BlockEdit {
 pub(super) trait BlockPlanningRead {
     fn get_cached_block(&self, pos: BlockPos) -> Option<BlockStateId>;
     fn emission(&self, source: BlockPos, target: BlockPos) -> u8;
+    fn is_cable(&self, id: BlockStateId) -> bool;
+    fn cable_power(&self, pos: BlockPos) -> u8;
     fn protection_allows(&self, pos: BlockPos) -> bool;
 }
 pub(super) fn block_state_property<'a>(state: &'a BlockState, key: &str) -> Option<&'a str> {
@@ -76,16 +78,42 @@ impl<'a, R: BlockPlanningRead + ?Sized> Settle<'a, R> {
         self.state_at(pos)
             .is_some_and(|state| state.block.id.path() == "redstone_wire")
     }
+    fn cable(&self, pos: BlockPos) -> bool {
+        self.block_at(pos).is_some_and(|id| self.read.is_cable(id))
+    }
+    fn wire(&self, pos: BlockPos) -> bool {
+        self.state_at(pos).is_some_and(|block| {
+            self.read.is_cable(block.id) || matches!(block.block.id.path(), "redstone_wire")
+        })
+    }
+    fn stored_power(&self, pos: BlockPos) -> u8 {
+        if self.cable(pos) {
+            self.read.cable_power(pos)
+        } else {
+            self.state_at(pos)
+                .and_then(|s| super::prop(s, "power")?.parse().ok())
+                .unwrap_or(0)
+        }
+    }
     fn conductor(&self, pos: BlockPos) -> bool {
         self.state_at(pos).is_some_and(super::conducts)
     }
     fn neighbours(&self, pos: BlockPos) -> impl Iterator<Item = BlockPos> {
-        let mut out = [None; 8];
+        let mut out = [None; 10];
+        if self.cable(pos) {
+            for (slot, d) in out.iter_mut().zip(NEIGHBOURS) {
+                *slot = offset(pos, d).filter(|&p| self.wire(p));
+            }
+            return out.into_iter().flatten();
+        }
+        for (slot, dy) in out[8..].iter_mut().zip([-1, 1]) {
+            *slot = offset(pos, (0, dy, 0)).filter(|&p| self.cable(p));
+        }
         for (index, (_, d)) in HORIZONTAL.into_iter().enumerate() {
             let Some(side) = offset(pos, d) else {
                 continue;
             };
-            if self.dust(side) {
+            if self.wire(side) {
                 out[index * 2] = Some(side);
             }
             if self.conductor(side)
@@ -105,63 +133,50 @@ impl<'a, R: BlockPlanningRead + ?Sized> Settle<'a, R> {
         }
         out.into_iter().flatten()
     }
-    /// Return settled cells and a deferred frontier under the shared tick budget.
-    pub fn dust_component(
+    /// Dust and carrier wires share a budget and one solve. Only external
+    /// emitters and the deferred boundary seed it, never old interior power.
+    pub fn wire_component(
         &mut self,
         start: BlockPos,
-        limit: usize,
-        settled: &HashSet<BlockPos>,
-    ) -> (Vec<BlockPos>, Vec<BlockPos>) {
-        let mut seen = HashSet::new();
-        let mut queue = VecDeque::new();
-        for d in std::iter::once((0, 0, 0)).chain(NEIGHBOURS) {
-            if let Some(p) = offset(start, d)
-                && self.dust(p)
-                && !settled.contains(&p)
-                && seen.insert(p)
-            {
-                queue.push_back(p);
-            }
-        }
-        let mut cells = Vec::new();
-        while cells.len() < limit {
-            let Some(p) = queue.pop_front() else {
-                break;
-            };
-            cells.push(p);
-            for n in self.neighbours(p) {
-                if !settled.contains(&n) && seen.insert(n) {
-                    queue.push_back(n);
-                }
-            }
-        }
-        let mut levels: HashMap<BlockPos, u8> = cells.iter().map(|p| (*p, 0)).collect();
-        for _ in 0..15 {
-            let mut changed = false;
-            for p in &cells {
-                let mut best = 0;
-                for d in NEIGHBOURS {
-                    if let Some(n) = offset(*p, d)
-                        && !self.dust(n)
-                    {
-                        best = best.max(self.read.emission(n, *p));
+        pass: &mut super::WirePass,
+    ) -> (Vec<BlockPos>, Vec<(BlockPos, u8)>) {
+        let mut cells = vec![start];
+        let mut index = HashMap::from([(start, 0)]);
+        let mut levels = Vec::new();
+        let mut edges = Vec::new();
+        while levels.len() < cells.len() && levels.len() < pass.remaining {
+            let i = levels.len();
+            let pos = cells[i];
+            let mut level = NEIGHBOURS
+                .into_iter()
+                .filter_map(|d| offset(pos, d))
+                .filter(|&n| !self.wire(n))
+                .map(|n| self.read.emission(n, pos))
+                .max()
+                .unwrap_or(0);
+            for n in self.neighbours(pos) {
+                if !pass.settled.contains(&n) {
+                    let j = *index.entry(n).or_insert_with(|| {
+                        cells.push(n);
+                        cells.len() - 1
+                    });
+                    if j < pass.remaining {
+                        edges.push((i, j));
+                        continue;
                     }
                 }
-                for n in self.neighbours(*p) {
-                    best = best.max(
-                        levels
-                            .get(&n)
-                            .copied()
-                            .unwrap_or_else(|| {
-                                self.state_at(n)
-                                    .and_then(|s| super::prop(s, "power")?.parse().ok())
-                                    .unwrap_or(0)
-                            })
-                            .saturating_sub(1),
-                    );
-                }
-                if levels[p] != best {
-                    levels.insert(*p, best);
+                level = level.max(self.stored_power(n).saturating_sub(1));
+            }
+            levels.push(level);
+        }
+        // Each positive path has at most fourteen wire-to-wire hops. Resolve
+        // world lookups once above; relaxation touches only compact indices.
+        for _ in 1..15 {
+            let mut changed = false;
+            for &(i, j) in &edges {
+                let incoming = levels[j].saturating_sub(1);
+                if incoming > levels[i] {
+                    levels[i] = incoming;
                     changed = true;
                 }
             }
@@ -169,21 +184,30 @@ impl<'a, R: BlockPlanningRead + ?Sized> Settle<'a, R> {
                 break;
             }
         }
-        for &p in &cells {
+        let frontier = cells.split_off(levels.len());
+        pass.remaining -= cells.len();
+        let mut cables = Vec::new();
+        for (&p, level) in cells.iter().zip(levels) {
             let Some(state) = self.state_at(p) else {
                 continue;
             };
+            if self.read.is_cable(state.id) {
+                if self.read.cable_power(p) != level {
+                    cables.push((p, level));
+                }
+                continue;
+            }
             let mut props = state.properties.clone();
             for (key, value) in &mut props {
                 if key == "power" {
-                    *value = levels[&p].to_string();
+                    *value = level.to_string();
                     continue;
                 }
                 if let Some((_, d)) = HORIZONTAL.iter().find(|(name, _)| name == key) {
                     let Some(n) = offset(p, *d) else {
                         continue;
                     };
-                    let shape = if self.dust(n)
+                    let shape = if self.wire(n)
                         || self
                             .state_at(n)
                             .is_some_and(|s| super::signal::connects(s, *d))
@@ -224,6 +248,7 @@ impl<'a, R: BlockPlanningRead + ?Sized> Settle<'a, R> {
                 self.plan(p, new);
             }
         }
-        (cells, queue.into_iter().collect())
+        pass.settled.extend(cells);
+        (frontier, cables)
     }
 }

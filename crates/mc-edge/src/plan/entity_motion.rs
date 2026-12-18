@@ -27,7 +27,6 @@ pub(super) enum MovePacket {
     Sync(EntityPositionSync),
 }
 
-#[cfg(test)]
 impl MovePacket {
     pub(super) fn push(&self, out: &mut Vec<PlannedPacket>, conn: ConnectionId) {
         match self {
@@ -44,6 +43,14 @@ impl MovePacket {
 /// thresholds (a move under ~0.003 blocks or a turn within one packed angle
 /// step accumulates against the unchanged baseline until it is sent).
 pub(super) fn entity_movement(
+    entity: &EntityView,
+    baseline: MoveBaseline,
+) -> Option<(MovePacket, MoveBaseline)> {
+    movement_for(entity.id.0, entity, baseline)
+}
+
+pub(super) fn movement_for(
+    entity_id: i32,
     entity: &EntityView,
     baseline: MoveBaseline,
 ) -> Option<(MovePacket, MoveBaseline)> {
@@ -69,20 +76,20 @@ pub(super) fn entity_movement(
     let fits = rel.0.is_some() && rel.1.is_some() && rel.2.is_some();
     let packet = match (moved, rotated, fits) {
         (true, false, true) => MovePacket::Pos(MoveEntityPos {
-            entity_id: entity.id.0,
+            entity_id,
             delta_x: rel.0.unwrap_or(0),
             delta_y: rel.1.unwrap_or(0),
             delta_z: rel.2.unwrap_or(0),
             on_ground: entity.on_ground,
         }),
         (false, true, _) => MovePacket::Rot(MoveEntityRot {
-            entity_id: entity.id.0,
+            entity_id,
             yaw: pack_degrees(entity.yaw),
             pitch: pack_degrees(entity.pitch),
             on_ground: entity.on_ground,
         }),
         (true, true, true) => MovePacket::PosRot(MoveEntityPosRot {
-            entity_id: entity.id.0,
+            entity_id,
             delta_x: rel.0.unwrap_or(0),
             delta_y: rel.1.unwrap_or(0),
             delta_z: rel.2.unwrap_or(0),
@@ -91,7 +98,7 @@ pub(super) fn entity_movement(
             on_ground: entity.on_ground,
         }),
         _ => MovePacket::Sync(EntityPositionSync {
-            entity_id: entity.id.0,
+            entity_id,
             position: EntityVec3 {
                 x: entity.position[0],
                 y: entity.position[1],

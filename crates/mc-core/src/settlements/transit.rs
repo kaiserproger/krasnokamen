@@ -214,7 +214,7 @@ fn surface(state: &TickState, x: i32, z: i32) -> Option<BlockPos> {
             continue;
         }
         let cell = BlockPos { x, y, z };
-        if super::allocator::standing(
+        if crate::tick::navigation::standing(
             &state.world,
             &state.registry,
             cell,
@@ -250,7 +250,7 @@ fn anchor_entry(state: &TickState, anchor: [i32; 3]) -> Option<BlockPos> {
                 if state
                     .world
                     .is_active(pos.x.div_euclid(16), pos.z.div_euclid(16))
-                    && super::allocator::standing(
+                    && crate::tick::navigation::standing(
                         &state.world,
                         &state.registry,
                         pos,
@@ -795,7 +795,7 @@ pub(crate) fn command_depart(
         .get(destination)
         .ok_or("destination settlement not found")?
         .anchor;
-    let exit = super::allocator::at(lead.1);
+    let exit = crate::tick::navigation::at(lead.1);
     let id = depart(
         state,
         changes,

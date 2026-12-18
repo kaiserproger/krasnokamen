@@ -832,9 +832,9 @@ fn using_a_bed_a_villager_sleeps_in_only_wakes_the_villager() {
         !villager_sleeping(&rig, slot),
         "lay down again within 40 ticks"
     );
-    let at = crate::settlements::allocator::distance(
+    let at = crate::tick::navigation::distance(
         rig.state.entities.pos(slot),
-        crate::settlements::allocator::centre(head),
+        crate::tick::navigation::centre(head),
     );
     assert!(at <= 4.0, "the villager stays within bed reach: {at}");
     rig.use_bed(1);
@@ -911,6 +911,159 @@ fn breaking_the_bed_or_taking_a_hit_wakes_the_sleeper() {
     rig.state.entities.row_mut(slot).health -= 2.0;
     rig.run(1);
     assert!(rig.state.sleepers.is_empty());
+}
+
+fn give_absorption(rig: &mut Rig, amount: f32) {
+    let player = rig.state.players.get_mut(&rig.player).expect("player");
+    player.active_effects.add(crate::effects::ActiveEffect::new(
+        crate::effects::EffectId::Absorption,
+        10_000,
+        0,
+    ));
+    player.active_effects.absorption = amount;
+}
+
+fn stage_hit(rig: &mut Rig, amount: f32) {
+    let slot = rig.state.entities.slot_of(rig.player).expect("slot");
+    rig.state.entities.row_mut(slot).protected_until = 0;
+    rig.state.merge_damage.push((
+        slot,
+        crate::tick::DamagePiece {
+            amount,
+            kind: mc_survival::DamageKind::Generic,
+            source: None,
+            physical: None,
+            custom_armor: false,
+        },
+    ));
+}
+
+fn vitals(rig: &Rig) -> (f32, f32) {
+    let player = &rig.state.players[&rig.player];
+    (player.vitals.health, player.active_effects.absorption)
+}
+
+/// Vanilla 26.3 `LivingEntity.hurtServer` stops sleeping before
+/// `actuallyHurt` applies armor/magic/absorption, so a hit the absorption
+/// hearts eat whole still wakes the sleeper, frees the bed's `occupied`
+/// property, and leaves health untouched.
+#[test]
+fn damage_fully_absorbed_by_absorption_wakes_the_sleeper() {
+    let mut rig = Rig::new();
+    rig.state.day_time = NIGHT;
+    give_absorption(&mut rig, 4.0);
+    rig.use_bed(1);
+    assert!(rig.state.sleepers.contains_key(&rig.player));
+    assert!(bed_occupied(&rig.state, rig.head));
+    stage_hit(&mut rig, 2.0);
+    rig.run(1);
+    assert_eq!(vitals(&rig), (20.0, 2.0), "absorption ate the whole hit");
+    assert!(
+        rig.state.sleepers.is_empty(),
+        "a fully absorbed hit still wakes the sleeper"
+    );
+    assert_eq!(rig.pose(rig.player), 0);
+    assert_eq!(rig.lying_in(rig.player), Some(None));
+    // The occupied mirror runs before the commit phase, so a hit wake
+    // frees the bed on the next tick's mirror pass (the pre-existing
+    // cadence for every post-merge wake, plain hits included).
+    rig.run(1);
+    assert!(!bed_occupied(&rig.state, rig.head), "waking frees the bed");
+}
+
+/// Controls: a partly absorbed hit and a plain hit both wake (health drops)
+/// and free the bed.
+#[test]
+fn partially_absorbed_and_plain_hits_wake_the_sleeper() {
+    let mut rig = Rig::new();
+    rig.state.day_time = NIGHT;
+    give_absorption(&mut rig, 1.0);
+    rig.use_bed(1);
+    stage_hit(&mut rig, 3.0);
+    rig.run(1);
+    assert_eq!(vitals(&rig), (18.0, 0.0));
+    assert!(rig.state.sleepers.is_empty());
+    rig.run(1);
+    assert!(!bed_occupied(&rig.state, rig.head));
+
+    let mut rig = Rig::new();
+    rig.state.day_time = NIGHT;
+    rig.use_bed(1);
+    stage_hit(&mut rig, 2.0);
+    rig.run(1);
+    assert_eq!(vitals(&rig), (18.0, 0.0));
+    assert!(rig.state.sleepers.is_empty());
+    assert_eq!(rig.pose(rig.player), 0);
+    rig.run(1);
+    assert!(!bed_occupied(&rig.state, rig.head));
+}
+
+/// Negative control: damage a creative player is invulnerable to is rejected
+/// before vanilla's `stopSleeping`, so the sleeper stays down and the bed
+/// stays occupied.
+#[test]
+fn creative_rejected_damage_leaves_the_sleeper_asleep() {
+    let mut rig = Rig::new();
+    rig.state.day_time = NIGHT;
+    give_absorption(&mut rig, 4.0);
+    rig.use_bed(1);
+    rig.state
+        .players
+        .get_mut(&rig.player)
+        .expect("player")
+        .game_mode = GameMode::Creative;
+    stage_hit(&mut rig, 2.0);
+    rig.run(1);
+    assert_eq!(vitals(&rig), (20.0, 4.0));
+    assert!(
+        rig.state.sleepers.contains_key(&rig.player),
+        "invulnerable-rejected damage must not wake"
+    );
+    assert_eq!(rig.pose(rig.player), SLEEPING_POSE);
+    assert!(bed_occupied(&rig.state, rig.head));
+}
+
+/// Vanilla stops sleeping before the hurt-cooldown check, so a weaker hit
+/// inside the 10-tick window wakes the sleeper even though `land_hit`
+/// rejects it and health does not move.
+#[test]
+fn weaker_hit_inside_the_hurt_window_wakes_the_sleeper_without_damage() {
+    let mut rig = Rig::new();
+    rig.state.day_time = NIGHT;
+    stage_hit(&mut rig, 5.0);
+    rig.run(1);
+    assert_eq!(vitals(&rig).0, 15.0);
+    rig.use_bed(1);
+    assert!(rig.state.sleepers.contains_key(&rig.player));
+    stage_hit(&mut rig, 2.0);
+    rig.run(1);
+    assert_eq!(vitals(&rig).0, 15.0, "the weaker hit lands no damage");
+    assert!(
+        rig.state.sleepers.is_empty(),
+        "cooldown-rejected damage still wakes in vanilla"
+    );
+    assert_eq!(rig.pose(rig.player), 0);
+    rig.run(1);
+    assert!(!bed_occupied(&rig.state, rig.head));
+}
+
+/// Early sleep: a hit committed in the very tick the player lies down wakes
+/// them again that tick, even when absorption eats it whole.
+#[test]
+fn a_hit_the_tick_the_player_lies_down_wakes_them_even_when_absorbed() {
+    let mut rig = Rig::new();
+    rig.state.day_time = NIGHT;
+    give_absorption(&mut rig, 4.0);
+    stage_hit(&mut rig, 2.0);
+    rig.use_bed(1);
+    assert_eq!(vitals(&rig), (20.0, 2.0));
+    assert!(
+        rig.state.sleepers.is_empty(),
+        "the same-tick absorbed hit wakes the new sleeper"
+    );
+    assert_eq!(rig.pose(rig.player), 0);
+    rig.run(1);
+    assert!(!bed_occupied(&rig.state, rig.head));
 }
 
 #[test]
@@ -1280,6 +1433,152 @@ fn bed_occupied(state: &TickState, pos: BlockPos) -> bool {
         .properties
         .iter()
         .any(|(name, value)| name == "occupied" && value == "true")
+}
+
+#[test]
+fn sleeping_player_move_input_keeps_the_bed_position_and_corrects_only_outside_one_block() {
+    let mut rig = Rig::new();
+    let connection = ConnectionId(1);
+    let slot = rig
+        .state
+        .entities
+        .slot_of(rig.player)
+        .expect("joined player");
+    let move_to = |position| PlayerInput::Move {
+        connection,
+        position,
+        yaw: 0.0,
+        pitch: 0.0,
+        on_ground: false,
+    };
+    let confirm = |teleport_id| PlayerInput::ConfirmTeleport {
+        connection,
+        teleport_id,
+    };
+    let corrections = |drains: Vec<(ConnectionId, Vec<PlayerChange>)>| {
+        drains
+            .into_iter()
+            .filter(|(recipient, _)| *recipient == connection)
+            .flat_map(|(_, changes)| changes)
+            .filter_map(|change| match change {
+                PlayerChange::PositionCorrected {
+                    teleport_id,
+                    position,
+                    ..
+                } => Some((teleport_id, position)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let tick_moves = |rig: &mut Rig, inputs: &[PlayerInput]| {
+        let (_, drains, _) = run_tick(&mut rig.state, inputs);
+        (rig.state.entities.pos(slot), corrections(drains))
+    };
+
+    let join_id = rig.state.players[&rig.player]
+        .awaiting_teleport
+        .expect("join sync");
+    let [x, y, z] = rig.state.entities.pos(slot);
+    let awake = [x + 0.25, y, z];
+    assert_eq!(
+        tick_moves(&mut rig, &[confirm(join_id), move_to(awake)]),
+        (awake, vec![]),
+        "ordinary movement works after the join ACK"
+    );
+
+    rig.state.day_time = NIGHT;
+    let head = rig.head;
+    let lying = [
+        f64::from(head.x) + 0.5,
+        f64::from(head.y) + 0.6875,
+        f64::from(head.z) + 0.5,
+    ];
+    let entry = corrections(rig.use_bed(1));
+    let [(entry_id, entry_position)] = entry.as_slice() else {
+        panic!("bed entry must send exactly one position sync, got {entry:?}");
+    };
+    assert_eq!(*entry_position, lying);
+    assert_eq!(
+        tick_moves(&mut rig, &[confirm(*entry_id), move_to(lying)]),
+        (lying, vec![]),
+        "the entry ACK and its position echo must not cause another sync"
+    );
+    assert!(bed_occupied(&rig.state, head));
+
+    let [x, y, z] = lying;
+    for dx in [0.25, 1.0] {
+        assert_eq!(
+            tick_moves(&mut rig, &[move_to([x + dx, y, z])]),
+            (lying, vec![]),
+            "sleeping move +{dx} must change neither the server position nor the client sync"
+        );
+        assert!(bed_occupied(&rig.state, head));
+    }
+
+    let far = move_to([x + 1.25, y, z]);
+    let (position, correction) = tick_moves(&mut rig, std::slice::from_ref(&far));
+    assert_eq!(
+        position, lying,
+        "a large sleeping move must not move the player"
+    );
+    let [(correction_id, corrected_position)] = correction.as_slice() else {
+        panic!("sleeping move +1.25 needs one correction, got {correction:?}");
+    };
+    assert_eq!(*corrected_position, lying);
+    assert_ne!(correction_id, entry_id);
+    assert_eq!(
+        tick_moves(&mut rig, &[confirm(*entry_id), far]),
+        (lying, vec![]),
+        "a stale ACK must not clear the sleep correction fence"
+    );
+    assert_eq!(
+        tick_moves(&mut rig, &[confirm(*correction_id), move_to(lying)]),
+        (lying, vec![]),
+        "the matching correction ACK must not cause a second sync"
+    );
+    let (position, diagonal) = tick_moves(&mut rig, &[move_to([x + 0.75, y, z + 0.75])]);
+    assert_eq!(position, lying);
+    let [(diagonal_id, diagonal_position)] = diagonal.as_slice() else {
+        panic!("distance over one block on two axes needs a new correction, got {diagonal:?}");
+    };
+    assert_eq!(*diagonal_position, lying);
+    assert_ne!(diagonal_id, correction_id);
+    assert!(bed_occupied(&rig.state, head));
+
+    let (noon, _) = crate::command_console::ConsoleCommand::new("time set noon".into());
+    let (standing, wake) = tick_moves(&mut rig, &[PlayerInput::ConsoleCommand(noon)]);
+    let [(wake_id, wake_position)] = wake.as_slice() else {
+        panic!("morning must send one wake sync, got {wake:?}");
+    };
+    assert_eq!(*wake_position, standing);
+    assert_ne!(standing, lying);
+    assert_ne!(wake_id, diagonal_id);
+    // The stock probe queried game time before inspecting the morning bed.
+    let (clock, _) = crate::command_console::ConsoleCommand::new("time query gametime".into());
+    assert_eq!(
+        tick_moves(&mut rig, &[PlayerInput::ConsoleCommand(clock)]),
+        (standing, vec![]),
+        "the wake sync is not repeated on the following tick"
+    );
+    assert!(!bed_occupied(&rig.state, head));
+
+    let [x, y, z] = standing;
+    let walking = [x + 0.25, y, z];
+    assert_eq!(
+        tick_moves(&mut rig, &[confirm(*diagonal_id), move_to(walking)]),
+        (standing, vec![]),
+        "the old bed correction ACK must not clear the wake sync"
+    );
+    assert_eq!(
+        tick_moves(&mut rig, &[confirm(*wake_id), move_to(standing)]),
+        (standing, vec![]),
+        "the wake ACK and its echo must not cause another sync"
+    );
+    assert_eq!(
+        tick_moves(&mut rig, &[move_to(walking)]),
+        (walking, vec![]),
+        "ordinary movement resumes once the wake sync is confirmed"
+    );
 }
 
 /// Vanilla `LivingEntity.startSleeping` mirrors the bed block's `occupied`

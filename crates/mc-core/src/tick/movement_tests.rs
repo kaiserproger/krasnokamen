@@ -290,11 +290,114 @@ fn physics_swimming_charges_water_distance_not_land_sprint() {
         let before = state.players[&player].vitals.exhaustion;
         run_tick(&mut state, &[movement(target)]);
         let added = state.players[&player].vitals.exhaustion - before;
+        assert!((added - 0.002).abs() < 1e-5, "{sprinting}: {added}");
+    }
+}
+
+#[test]
+fn accepted_movement_exhaustion_matches_java() {
+    // Each case goes through the same packet input and collision path as play.
+    for (name, start_y, dx, dy, grounded, sprint, water_depth, mode, expected) in [
+        ("walk", 0.0, 0.6, 0.0, true, false, 0, "", 0.0),
+        ("sprint", 0.0, 0.6, 0.0, true, true, 0, "", 0.06),
+        ("round_cm", 0.0, 0.604, 0.0, true, true, 0, "", 0.06),
+        ("sub_half_cm", 0.0, 0.004, 0.0, true, true, 0, "", 0.0),
+        ("air_sprint", 2.0, 0.6, 0.0, false, true, 0, "", 0.0),
+        ("takeoff", 0.0, 0.2, 0.3, true, true, 0, "", 0.2),
+        ("walk_takeoff", 0.0, 0.2, 0.3, true, false, 0, "", 0.05),
+        ("landing", 0.3, 0.6, -0.3, false, true, 0, "", 0.06),
+        ("shallow", 0.0, 0.6, 0.25, false, true, 1, "", 0.006),
+        ("shallow_vertical", 0.0, 0.0, 0.25, false, false, 1, "", 0.0),
+        ("deep", 0.0, 0.6, 0.25, false, false, 3, "", 0.0065),
+        ("deep_sprint", 0.0, 0.6, 0.25, false, true, 3, "", 0.0065),
+        ("bottom_jump", 0.0, 0.6, 0.25, true, true, 1, "", 0.206),
+        (
+            "bottom_walk_jump",
+            0.0,
+            0.6,
+            0.25,
+            true,
+            false,
+            1,
+            "",
+            0.056,
+        ),
+        ("rejected", 0.0, 11.0, 0.0, true, true, 0, "", 0.0),
+        ("creative", 0.0, 0.6, 0.0, true, true, 0, "creative", 0.0),
+        ("spectator", 0.0, 0.6, 0.0, true, true, 0, "spectator", 0.0),
+    ] {
+        let (mut state, player, pos) = flat_player_fixture();
+        if !mode.is_empty() {
+            movement_command(&mut state, &format!("gamemode {mode}"));
+        }
+        let slot = state.entities.slot_of(player).unwrap();
+        let start = [pos[0], pos[1] + start_y, pos[2]];
+        state.entities.set_pos(slot, start);
+        state.entities.set_ground(slot, grounded);
+        state.players.get_mut(&player).unwrap().sprinting = sprint;
+        for x in 0..2 {
+            for y in 0..water_depth {
+                state.world.set_block(
+                    pos[0].floor() as i32 + x,
+                    pos[1].floor() as i32 + y,
+                    pos[2].floor() as i32,
+                    state.registry.states.water,
+                );
+            }
+        }
+        let target = [start[0] + dx, start[1] + dy, start[2]];
+        let before = state.players[&player].vitals.exhaustion;
+        let mut input = movement(target);
+        if let PlayerInput::Move { on_ground, .. } = &mut input {
+            *on_ground = grounded && dy == 0.0 || name == "landing";
+        }
+        run_tick(&mut state, &[input]);
+        let actual = state.players[&player].vitals.exhaustion - before;
+        let actual_pos = state.entities.pos(slot);
+        let expected_pos = if name == "rejected" { start } else { target };
         assert!(
-            (added - (0.08_f32).sqrt() * 0.01).abs() < 1e-5,
-            "{sprinting}: {added}"
+            actual_pos
+                .iter()
+                .zip(expected_pos)
+                .all(|(a, b)| (a - b).abs() < 1e-8),
+            "{name}: expected position {expected_pos:?}, got {actual_pos:?}"
+        );
+        assert!(
+            (actual - expected).abs() < 0.00001,
+            "{name}: expected {expected}, got {actual}"
         );
     }
+}
+
+#[test]
+fn accepted_movement_exhaustion_uses_collision_clipped_distance() {
+    let (mut state, player, pos) = flat_player_fixture();
+    let slot = state.entities.slot_of(player).unwrap();
+    state.entities.set_ground(slot, true);
+    state.players.get_mut(&player).unwrap().sprinting = true;
+    let stone = state
+        .registry
+        .blocks
+        .block(&Identifier::parse("minecraft:stone").unwrap())
+        .unwrap()
+        .default
+        .0;
+    state.world.set_block(
+        pos[0].floor() as i32 + 1,
+        pos[1].floor() as i32,
+        pos[2].floor() as i32,
+        stone,
+    );
+    let before = state.players[&player].vitals.exhaustion;
+    run_tick(
+        &mut state,
+        &[grounded_movement([pos[0] + 1.0, pos[1], pos[2]])],
+    );
+    let actual_pos = state.entities.pos(slot);
+    let actual = state.players[&player].vitals.exhaustion - before;
+    println!("clipped: exhaustion delta {actual}, position {actual_pos:?}");
+    assert!((actual_pos[0] - (pos[0] + 0.2)).abs() < 1e-6);
+    assert!((actual - 0.02).abs() < 1e-6);
 }
 
 #[test]
@@ -699,9 +802,20 @@ fn four_block_fall_landing_exactly_on_the_floor_still_damages() {
     state.entities.row_mut(slot).protected_until = 0;
     state.entities.set_pos(slot, [pos[0], pos[1] + 4.0, pos[2]]);
     state.entities.set_ground(slot, false);
-    run_tick(&mut state, &[grounded_movement(pos)]);
+    let (out, _, _) = run_tick(&mut state, &[grounded_movement(pos)]);
     assert_eq!(state.players[&player].vitals.health, 19.0);
     assert_eq!(state.players[&player].fall_distance, 0.0);
+    assert!(
+        out.changes
+            .entity_events
+            .contains(&crate::boundary::EntityEvent::Damage {
+                entity: player,
+                source_type_id: mc_survival::damage_type_id("minecraft:fall"),
+                cause: None,
+                direct: None,
+                source_position: None,
+            })
+    );
 }
 
 #[test]

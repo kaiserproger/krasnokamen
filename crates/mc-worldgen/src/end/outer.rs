@@ -97,23 +97,43 @@ impl EndGenerator {
     }
 
     pub(super) fn outer_height(&self, x: i32, z: i32) -> i32 {
-        if f64::from(x).mul_add(f64::from(x), f64::from(z) * f64::from(z)) < 1_000_000.0 {
-            return -1;
+        self.outer_column(x, z).map_or(-1, |(_, top)| top)
+    }
+
+    /// Coherent displacement scallops the shore, not just the heights. Merge
+    /// overlapping shelves as solid intervals. Thin lips and deep roots track
+    /// the distance inland, including along the edge of the central moat.
+    pub(super) fn outer_column(&self, x: i32, z: i32) -> Option<(i32, i32)> {
+        let (wx, wz) = (f64::from(x), f64::from(z));
+        let r2 = wx.mul_add(wx, wz * wz);
+        if r2 < 1_000_000.0 {
+            return None;
         }
+        let r = r2.sqrt();
+        let rock = crate::noise::fbm_2d(wx / 26.0, wz / 26.0, self.seed ^ 0x1c08_f135, 3, 0.55);
+        let warp = crate::noise::value_noise_2d(wx / 43.0, wz / 43.0, self.seed ^ 0x5e34_bc13);
         let mut top = -1;
+        let mut bottom = END_HEIGHT;
+        let mut merge = |inland: f64, base: f64| {
+            if inland > 0.0 {
+                let depth = inland.min((r - 999.0) / 24.0);
+                let y = base + 17.0 * depth + 2.0 * rock;
+                top = top.max(y.floor() as i32);
+                bottom = bottom.min((y - 4.0 - depth * (32.0 + 9.0 * warp)).floor() as i32);
+            }
+        };
+        merge(island::landing(wx, wz, r, rock), 47.0);
         for gx in x.div_euclid(160) - 1..=x.div_euclid(160) + 1 {
             for gz in z.div_euclid(160) - 1..=z.div_euclid(160) + 1 {
                 let (cx, cz, radius, h) = self.island(gx, gz);
-                let dx = f64::from(x - cx);
-                let dz = f64::from(z - cz);
-                let distance_squared = dx.mul_add(dx, dz * dz) / (radius * radius);
-                if distance_squared < 1.0 {
-                    let y = 47.0 + ((h >> 32) % 15) as f64 + 16.0 * (1.0 - distance_squared);
-                    top = top.max(y.floor() as i32);
-                }
+                let dx = f64::from(x - cx) + 9.0 * rock;
+                let dz = f64::from(z - cz) + 12.0 * warp;
+                let skew = ((h >> 24) % 61) as f64 * 0.01 - 0.3;
+                let d2 = dx * dx + dz * dz + skew * dx * dz;
+                merge(1.0 - d2 / (radius * radius), 46.0 + ((h >> 32) % 15) as f64);
             }
         }
-        top
+        (top >= 0).then_some((bottom, top))
     }
 
     pub(super) fn biome_at(&self, x: i32, z: i32) -> &Identifier {
@@ -138,39 +158,32 @@ impl EndGenerator {
         let (cx, cz) =
             placement.potential_chunk(self.seed, gx * placement.spacing, gz * placement.spacing);
         let (x, z) = (cx * 16 + 8, cz * 16 + 8);
-        let y = [(x, z), (x + 5, z), (x, z + 5), (x + 5, z + 5)]
-            .map(|(x, z)| self.outer_height(x, z))
-            .into_iter()
-            .min()?;
-        if y < 60 || self.biome_at(x, z) != &self.outer.biomes[0] {
+        if self.biome_at(x, z) != &self.outer.biomes[0] {
             return None;
         }
         let h = splitmix64(self.seed as u64 ^ (cx as u64).wrapping_mul(0x517C_C1B7) ^ cz as u64);
-        Some((x, y + 1, z, h))
+        let y = self.cities.as_ref()?.foundation(self, x, z, h)?;
+        Some((x, y, z, h))
+    }
+
+    pub(super) fn plant_chorus(&self, chunk: &mut Chunk, x: i32, y: i32, z: i32) {
+        let h = splitmix64(self.seed as u64 ^ (x as u64).wrapping_mul(0x517C_C1B7) ^ z as u64);
+        if h.is_multiple_of(53) {
+            let height = 2 + ((h >> 16) % 4) as i32;
+            for dy in 1..height {
+                put(chunk, x, y + dy, z, self.outer.plant);
+            }
+            put(chunk, x, y + height, z, self.outer.flower);
+        }
     }
 
     pub(super) fn decorate_outer(&self, chunk: &mut Chunk) {
+        let Some(cities) = &self.cities else { return };
         let bx = chunk.pos.x * 16;
         let bz = chunk.pos.z * 16;
-        if ((bx as f64).hypot(bz as f64)) < 960.0 {
+        if f64::from(bx).hypot(f64::from(bz)) < 880.0 {
             return;
         }
-        // Column-local stems do not depend on neighboring chunk generation order.
-        for x in bx..bx + 16 {
-            for z in bz..bz + 16 {
-                let y = self.outer_height(x, z);
-                let h =
-                    splitmix64(self.seed as u64 ^ (x as u64).wrapping_mul(0x517C_C1B7) ^ z as u64);
-                if y >= 60 && h.is_multiple_of(53) {
-                    let height = 2 + ((h >> 16) % 4) as i32;
-                    for dy in 1..height {
-                        put(chunk, x, y + dy, z, self.outer.plant);
-                    }
-                    put(chunk, x, y + height, z, self.outer.flower);
-                }
-            }
-        }
-        let Some(cities) = &self.cities else { return };
         let mut markers = Vec::new();
         let spacing = self.outer.placement.spacing * 16;
         for gx in (bx - 160).div_euclid(spacing)..=(bx + 160).div_euclid(spacing) {

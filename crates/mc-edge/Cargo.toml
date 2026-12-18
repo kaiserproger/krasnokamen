@@ -62,10 +62,15 @@ sha2 = { workspace = true }
 num-bigint = { workspace = true }
 rsa = { workspace = true }
 reqwest = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 zip = { workspace = true }
 zstd = { version = "0.13", default-features = false }
 tempfile = "3"
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))'.dependencies]
+# Use pprof's stock native unwinder, not frame pointers (not guaranteed in release).
+pprof = { version = "=0.15.0", default-features = false }
+backtrace = "0.3"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

@@ -198,6 +198,7 @@ pub(crate) fn open(
         .open_containers
         .insert(actor, (position.x, position.y, position.z));
     crate::statistics::opened(state, actor, position);
+    crate::piglin::anger::opened(state, actor);
     true
 }
 #[allow(clippy::too_many_arguments)]

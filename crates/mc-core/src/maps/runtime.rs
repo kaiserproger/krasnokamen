@@ -1,7 +1,6 @@
 use super::{SavedMap, decoration_id};
 use crate::boundary::PlayerChange;
 use crate::tick::TickState;
-use mc_data::entity_data_value::EntityDataValue;
 use mc_domain::ConnectionId;
 use mc_inventory::cartography::map_id;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,18 +28,6 @@ pub struct MapUpdate {
 }
 
 pub(super) fn difference(id: i32, map: &SavedMap, old: Option<&SavedMap>) -> MapUpdate {
-    let mut min = [128; 2];
-    let mut max = [0; 2];
-    for (i, &color) in map.colors.iter().enumerate() {
-        if old.is_some_and(|old| old.colors[i] == color) {
-            continue;
-        }
-        let p = [i % 128, i / 128];
-        for axis in 0..2 {
-            min[axis] = min[axis].min(p[axis]);
-            max[axis] = max[axis].max(p[axis]);
-        }
-    }
     let mut update = MapUpdate {
         id,
         scale: map.scale,
@@ -49,15 +36,30 @@ pub(super) fn difference(id: i32, map: &SavedMap, old: Option<&SavedMap>) -> Map
         rectangle: [0; 4],
         colors: Vec::new(),
     };
-    if min[0] != 128 {
-        let width = max[0] - min[0] + 1;
-        let height = max[1] - min[1] + 1;
-        update.rectangle = [min[0] as u8, min[1] as u8, width as u8, height as u8];
-        update.colors.reserve(width * height);
-        for z in min[1]..=max[1] {
-            update
-                .colors
-                .extend_from_slice(&map.colors[z * 128 + min[0]..=z * 128 + max[0]]);
+    // An unchanged snapshot can still have new viewer-specific markers.
+    if old.is_none_or(|old| !std::ptr::eq(map, old)) {
+        let mut min = [128; 2];
+        let mut max = [0; 2];
+        for (i, &color) in map.colors.iter().enumerate() {
+            if old.is_some_and(|old| old.colors[i] == color) {
+                continue;
+            }
+            let p = [i % 128, i / 128];
+            for axis in 0..2 {
+                min[axis] = min[axis].min(p[axis]);
+                max[axis] = max[axis].max(p[axis]);
+            }
+        }
+        if min[0] != 128 {
+            let width = max[0] - min[0] + 1;
+            let height = max[1] - min[1] + 1;
+            update.rectangle = [min[0] as u8, min[1] as u8, width as u8, height as u8];
+            update.colors.reserve(width * height);
+            for z in min[1]..=max[1] {
+                update
+                    .colors
+                    .extend_from_slice(&map.colors[z * 128 + min[0]..=z * 128 + max[0]]);
+            }
         }
     }
     for d in map.decorations.values() {
@@ -289,12 +291,7 @@ pub(crate) fn tick(state: &mut TickState) {
     // Marker: x, z, rotation, frame flag, carrier-hidden, owner connection.
     let mut markers: BTreeMap<i32, Vec<MarkerRow>> = BTreeMap::new();
     let mut explorers: BTreeMap<i32, Vec<(f64, f64)>> = BTreeMap::new();
-    let frame_types = ["minecraft:item_frame", "minecraft:glow_item_frame"].map(|name| {
-        state
-            .registry
-            .entity_types
-            .id_of(&mc_data::Identifier::parse(name).unwrap())
-    });
+    let frame_types = super::FRAME_TYPES.map(Some);
     for (&entity, player) in &state.players {
         if player.spectator() {
             continue;
@@ -347,15 +344,7 @@ pub(crate) fn tick(state: &mut TickState) {
             if (frame_pos[0] - pos[0]).abs() > radius || (frame_pos[2] - pos[2]).abs() > radius {
                 continue;
             }
-            let row = state.entities.row(frame);
-            let Some(stack) = row.appearance.extra.iter().find_map(|(index, value)| {
-                if *index == 9
-                    && let EntityDataValue::Item(stack) = value
-                {
-                    return stack.as_ref();
-                }
-                None
-            }) else {
+            let Some(stack) = crate::item_frame::displayed(&state.entities, frame) else {
                 continue;
             };
             let Some(id) = map_id(stack) else {
@@ -363,17 +352,12 @@ pub(crate) fn tick(state: &mut TickState) {
             };
             super::adopt_item_decorations(&mut state.maps, id, stack);
             views.entry(id).or_default().insert(player.connection);
-            let angle = match row.appearance.spawn_data {
-                2 => 180.0,
-                3 => 0.0,
-                4 => 90.0,
-                5 => 270.0,
-                _ => 0.0,
-            };
+            let retained =
+                super::frame_marker(frame_pos, state.entities.row(frame).appearance.spawn_data);
             let marker = (
-                frame_pos[0].floor(),
-                frame_pos[2].floor(),
-                angle,
+                f64::from(retained.0),
+                f64::from(retained.1),
+                retained.2 as f32,
                 true,
                 false,
                 player.connection,
@@ -384,20 +368,15 @@ pub(crate) fn tick(state: &mut TickState) {
             }
             // Retain the framed waypoint on the map itself so distant
             // held clones keep the green pointer after everyone leaves
-            // the frame-view radius (vanilla frameMarkers).
-            if let Some(map) = state.maps.records.get_mut(&id) {
-                let map = std::sync::Arc::make_mut(map);
-                let retained = (
-                    frame_pos[0].floor() as i32,
-                    frame_pos[2].floor() as i32,
-                    angle as i32,
-                );
-                if map.frame_markers.len() < super::MAX_FRAME_MARKERS
-                    && !map.frame_markers.contains(&retained)
-                {
-                    map.frame_markers.push(retained);
-                    state.maps.dirty.insert(id);
-                }
+            // the frame-view radius (vanilla frameMarkers). Only frames
+            // in the map's own dimension place pointers on it.
+            if let Some(map) = state.maps.records.get_mut(&id)
+                && map.dimension == state.dimension
+                && map.frame_markers.len() < super::MAX_FRAME_MARKERS
+                && !map.frame_markers.contains(&retained)
+            {
+                Arc::make_mut(map).frame_markers.push(retained);
+                state.maps.dirty.insert(id);
             }
         }
     }
@@ -441,6 +420,29 @@ pub(crate) fn tick(state: &mut TickState) {
                     kept.banners.remove(index);
                 }
                 state.maps.dirty.insert(id);
+            }
+        }
+        // Reconcile a bounded slice: imported saves may contain arbitrarily
+        // many retained markers. Unloaded chunks keep their waypoints.
+        if map.dimension == state.dimension && !map.frame_markers.is_empty() {
+            let count = map.frame_markers.len().min(64);
+            let cursor = state.maps.frame_cursors.entry(id).or_default();
+            for _ in 0..count {
+                if map.frame_markers.is_empty() {
+                    break;
+                }
+                *cursor %= map.frame_markers.len();
+                let marker = map.frame_markers[*cursor];
+                if state
+                    .world
+                    .has_chunk(marker.0.div_euclid(16), marker.1.div_euclid(16))
+                    && !super::has_frame_marker(&state.entities, id, marker, None)
+                {
+                    Arc::make_mut(&mut map).frame_markers.swap_remove(*cursor);
+                    state.maps.dirty.insert(id);
+                } else {
+                    *cursor += 1;
+                }
             }
         }
         // Vanilla mapping requires the map (or a clone) in a player's hand:

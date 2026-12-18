@@ -3,6 +3,7 @@
 //! Retained interest drives the work; the wire encoders live in
 //! `entity_motion`, `entity_appearance` and `entity_events`.
 use super::*;
+use viewer::EntityGroup;
 
 /// Recorded type of an entity whose frames were lost: no entity has it, so
 /// the identity check fails and the plan removes and respawns the entity.
@@ -24,6 +25,20 @@ pub(super) fn entity_trackable(
 ) -> bool {
     if entity.id == viewer.entity_id {
         return true;
+    }
+    // Configuration fixes model availability for this session. Do not
+    // expose an invisible target or a paper substitute without the pack.
+    if entity.appearance.wagon
+        && !crate::vanilla_items::can_present_model(viewer.connection, wagons::MODEL)
+    {
+        return false;
+    }
+    // Java discards a player AddEntity without a preceding matching PlayerInfo.
+    // Do not advance that player's appearance or movement baseline either.
+    if entity.type_id == player_entity_type_id()
+        && viewer.player_profiles.get(&entity.id) != Some(&entity.uuid)
+    {
+        return false;
     }
     let Some(range) =
         entity_interest::tracking_range(entity.type_id, view_distance, viewer.recorder)
@@ -66,14 +81,22 @@ pub(super) struct EntityUpdate {
     head: Option<u8>,
 }
 
+// Java does not mount the passenger on the interaction. Its position must
+// follow the same endpoints as the hitbox and display, not a cow's cadence.
+pub(super) fn wagon_motion(entity: &EntityView) -> bool {
+    entity.appearance.wagon || entity.appearance.wagon_passenger
+}
+
 pub(super) fn entity_movement_due(
     entity: &EntityView,
     tick: u64,
     previous_tick: Option<u64>,
 ) -> bool {
-    mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(entity.type_id).is_some_and(
-        |contract| movement_due_at(contract.update_interval, entity.id.0, tick, previous_tick),
-    )
+    wagon_motion(entity)
+        || mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(entity.type_id)
+            .is_some_and(|contract| {
+                movement_due_at(contract.update_interval, entity.id.0, tick, previous_tick)
+            })
 }
 
 /// Whether one entity is due for a movement update at `tick`.
@@ -158,20 +181,13 @@ pub(super) fn plan_entities(
         .removed
         .retain(|id| !interest.spawning(EntityId(*id)));
     let mut removals_deferred = scratch.removed.len();
-    if !scratch.removed.is_empty() && !credit.spent() {
-        let packet = RemoveEntities {
-            entity_ids: std::mem::take(&mut scratch.removed),
-        };
-        if try_push(out, credit, |out| push_best_effort(out, conn, &packet)) {
-            removals_deferred = 0;
-            for &id in &packet.entity_ids {
-                let id = EntityId(id);
-                viewer.untrack(id);
-                interest.removed(id);
-                viewer.world_removed.push(id);
-            }
+    if viewer.push_removals(&mut scratch.removed, out, credit) {
+        removals_deferred = 0;
+        for &id in &scratch.removed {
+            let id = EntityId(id);
+            viewer.untrack(id);
+            interest.removed(id);
         }
-        scratch.removed = packet.entity_ids;
     }
 
     // The client's own entity gets no AddEntity but still needs its
@@ -199,7 +215,7 @@ pub(super) fn plan_entities(
     {
         viewer.track(own);
         if out.len() > own_start {
-            viewer.world_entities.push(own.id);
+            viewer.world_entities.push(EntityGroup::new(own.id, out));
         }
     }
     interest.spawned(viewer.entity_id);
@@ -241,6 +257,22 @@ pub(super) fn plan_entities(
         // Replacing a tracked entity removes the client's old copy first and
         // seats a seated villager again (the removal drops its link).
         let repair = viewer.tracked_entities.contains_key(&id);
+        let old_display = viewer.wagon_displays.get(&id).copied();
+        let display = if entity.appearance.wagon {
+            // Both Adds + both metadata frames, optional leash and repair.
+            // Don't consume virtual ids while a full queue defers pairing.
+            let frames =
+                4 + usize::from(repair) + usize::from(entity.appearance.leash_holder.is_some());
+            if credit.spent() || credit.frames < frames {
+                continue;
+            }
+            let Some(display) = old_display.or_else(|| viewer.labels.alloc()) else {
+                continue;
+            };
+            Some(display)
+        } else {
+            None
+        };
         let seat = viewer
             .seats
             .get(&id)
@@ -249,13 +281,11 @@ pub(super) fn plan_entities(
         let introduced_from = out.len();
         let spawned = try_push(out, credit, |out| {
             if repair {
-                push_best_effort(
-                    out,
-                    conn,
-                    &RemoveEntities {
-                        entity_ids: vec![id.0],
-                    },
-                );
+                let entity_ids = match old_display {
+                    Some(body) => vec![id.0, body],
+                    None => vec![id.0],
+                };
+                push_best_effort(out, conn, &RemoveEntities { entity_ids });
             }
             push_best_effort(
                 out,
@@ -275,6 +305,9 @@ pub(super) fn plan_entities(
                 },
             );
             push_appearance(out, conn, entity, None);
+            if let Some(display) = display {
+                wagons::push_spawn(out, conn, display, entity);
+            }
             if let Some(link) = &vehicle {
                 push_best_effort(out, conn, link);
             }
@@ -298,7 +331,14 @@ pub(super) fn plan_entities(
             interest.removed(id);
         }
         viewer.track(entity);
-        viewer.world_entities.push(id);
+        if let Some(display) = display {
+            viewer.wagon_displays.insert(id, display);
+        } else if repair && old_display.is_some() {
+            // A replacement without a display retires the old one only
+            // after routing, just like an ordinary removal.
+            viewer.world_removed.push(EntityGroup::new(id, out));
+        }
+        viewer.world_entities.push(EntityGroup::new(id, out));
         interest.spawned(entity.id);
         spawns_sent += 1;
     }
@@ -390,6 +430,15 @@ pub(super) fn plan_entities(
                     chunk: None,
                     chunk_dimension: dimension,
                 });
+                if entity.appearance.wagon {
+                    // A viewer-local id cannot key the publish-wide shared
+                    // cache. Use exactly the same relative/sync codec and
+                    // old baseline, advancing neither half on credit refusal.
+                    let display = viewer.wagon_displays[&update.id];
+                    let (body, _) = entity_motion::movement_for(display, entity, tracked.baseline)
+                        .expect("paired movement shares the interaction baseline");
+                    body.push(out, conn);
+                }
             }
             if update.head.is_some() {
                 let (id, data) = index.moves.head(entity);
@@ -413,7 +462,7 @@ pub(super) fn plan_entities(
             );
         }
         if out.len() > update_start {
-            viewer.world_entities.push(update.id);
+            viewer.world_entities.push(EntityGroup::new(update.id, out));
         }
         if update.stale || update.resend {
             relink_passengers(

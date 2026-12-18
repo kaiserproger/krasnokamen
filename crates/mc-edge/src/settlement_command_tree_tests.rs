@@ -22,6 +22,19 @@ fn settlement_is_native_player_command_with_typed_arguments_and_help() {
         &packet.nodes[index as usize]
     };
     assert!(node(&["settlement", "guide"]).executable);
+    assert!(node(&["settlement", "charter"]).executable);
+    assert!(node(&["settlement", "charter", "buy", "name"]).executable);
+    assert!(node(&["settlement", "charter", "hire"]).executable);
+    assert!(node(&["settlement", "charter", "hire", "villager"]).executable);
+    for verb in ["accept", "decline", "leave"] {
+        assert!(node(&["settlement", verb, "settlement"]).executable);
+    }
+    for verb in ["invite", "demote", "revoke"] {
+        assert!(node(&["settlement", verb, "settlement", "player"]).executable);
+    }
+    for role in ["manager", "co-owner", "member"] {
+        assert!(node(&["settlement", "invite", "settlement", "player", role]).executable);
+    }
     assert!(node(&["settlement", "list"]).executable);
     assert!(node(&["settlement", "info"]).executable);
     assert!(node(&["settlement", "bind", "settlement"]).executable);
@@ -103,6 +116,13 @@ fn settlement_is_native_player_command_with_typed_arguments_and_help() {
         "building",
         "build",
         "layout",
+        "charter",
+        "invite",
+        "accept",
+        "decline",
+        "leave",
+        "revoke",
+        "demote",
         "create",
         "claim",
         "list",
@@ -139,6 +159,9 @@ fn settlement_completion_covers_subcommands_without_name_lookup() {
     assert!(complete("/settlement ").contains(&"create".to_owned()));
     assert!(complete("/settlement ").contains(&"build".to_owned()));
     assert_eq!(complete("/settlement gui"), ["guide"]);
+    assert_eq!(complete("/settlement invite Oak Alex co"), ["co-owner"]);
+    assert_eq!(complete("/settlement invite Oak Alex me"), ["member"]);
+    assert!(complete("/settlement invite Oak Al").is_empty());
     assert!(complete("/settlement info O").is_empty());
     assert!(complete("/settlement create O").is_empty());
     assert!(complete("/settlement rename Oak O").is_empty());

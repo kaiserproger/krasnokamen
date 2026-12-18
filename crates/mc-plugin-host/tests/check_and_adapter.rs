@@ -1,4 +1,4 @@
-//! `--check` and the WIT -> DTO adapter: the two places where a guest's answer
+//! `plugin check` and the WIT -> DTO adapter: the two places where a guest's answer
 //! either becomes a server command or is refused without touching a world.
 
 mod fixture;
@@ -6,23 +6,32 @@ mod fixture;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
 use fixture::component_bytes;
 use mc_plugin_host::bindings::krasnokamen::plugin::commands::{
     Command, MessageTarget, SendMessage,
 };
 use mc_plugin_host::{
-    AdapterError, CommandBatch, DeploymentConfig, DiscoveryMode, NoSessions, PlayerSessions,
-    PluginLimits, check_deployment, to_script_batch,
+    AdapterError, CommandBatch, DeploymentConfig, DiscoveryMode, HostQueues, NoSessions,
+    PlayerSessions, PluginLimits, check_deployment, discover_directory, start_deployment,
+    to_script_batch,
 };
-use mc_script::{CommandCapabilities, ScriptCommand};
+use mc_script::precommit::HookKind;
+use mc_script::{
+    CommandCapabilities, PlayerCommandAdmission, ScriptCommand, ScriptEvent, ScriptPlayerContext,
+    ScriptPlayerId,
+};
 
-fn write_package(root: &Path, id: &str, config: &str) {
+fn write_package(root: &Path, id: &str, declarations: &str, config: &str) {
     let directory = root.join(id);
     std::fs::create_dir_all(&directory).expect("package directory");
     std::fs::write(
         directory.join("plugin.toml"),
-        format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\napi = \"0.9.0\"\n"),
+        format!(
+            "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\napi = \"0.9.0\"\n{declarations}"
+        ),
     )
     .expect("manifest");
     std::fs::write(directory.join("plugin.wasm"), component_bytes()).expect("artifact");
@@ -45,7 +54,7 @@ fn deployment(root: &Path, expected: Vec<String>) -> DeploymentConfig {
 #[test]
 fn a_check_validates_the_real_component_without_touching_a_world() {
     let root = tempfile::tempdir().expect("deployment root");
-    write_package(root.path(), "hello", "");
+    write_package(root.path(), "hello", "", "");
     let report = check_deployment(
         &deployment(root.path(), vec!["hello".to_owned()]),
         &PluginLimits::default(),
@@ -69,7 +78,7 @@ fn a_check_refuses_a_package_that_cannot_finish_its_startup() {
     let root = tempfile::tempdir().expect("deployment root");
     // `mode = "spin"` makes the guest's init never return: a check must report
     // that as a refusal instead of hanging.
-    write_package(root.path(), "hello", "mode = \"spin\"\n");
+    write_package(root.path(), "hello", "", "mode = \"spin\"\n");
     let error = check_deployment(
         &deployment(root.path(), vec!["hello".to_owned()]),
         &PluginLimits::default(),
@@ -80,6 +89,113 @@ fn a_check_refuses_a_package_that_cannot_finish_its_startup() {
         format!("{error}").contains("budget"),
         "the refusal names the budget, saw {error}"
     );
+}
+
+#[test]
+fn check_rejects_an_init_storage_request_without_its_capability() {
+    let root = tempfile::tempdir().unwrap();
+    write_package(
+        root.path(),
+        "reader",
+        "",
+        "mode = 'storage-compat'\nstorage_phase = 'migrate'\n",
+    );
+    let limits = PluginLimits::default();
+    let discover =
+        || discover_directory(root.path().to_owned(), &limits, &[HookKind::Build]).unwrap();
+    let failure = discover().check_deployment(&limits).unwrap_err();
+    assert_eq!(failure.phase, "admission");
+    assert!(failure.to_string().contains("storage"), "{failure}");
+    let Err(error) = start_deployment(
+        discover().into_packages(),
+        limits,
+        HostQueues::default(),
+        Arc::new(NoSessions),
+    ) else {
+        panic!("startup admitted the unauthorized opening request");
+    };
+    assert!(error.to_string().contains("storage"), "{error}");
+}
+
+#[tokio::test]
+async fn checked_first_plugin_answers_while_a_neighbor_fails_only_at_callback() {
+    let root = tempfile::tempdir().unwrap();
+    let sdk = fixture::repo_root().join("sdk/rust");
+    let hello = root.path().join("hello");
+    std::fs::create_dir(&hello).unwrap();
+    std::fs::copy(
+        sdk.join("examples/first-plugin/plugin.toml"),
+        hello.join("plugin.toml"),
+    )
+    .unwrap();
+    std::fs::write(
+        hello.join("plugin.wasm"),
+        fixture::component_bytes_from_workspace(&sdk, "first-plugin", "first_plugin.wasm"),
+    )
+    .unwrap();
+    // Only on player.joined does this real guest try to use undeclared storage.
+    write_package(
+        root.path(),
+        "neighbor",
+        "events = ['player.joined']\nplayer_commands = ['account']\n",
+        "mode = 'storage'\n",
+    );
+
+    let limits = PluginLimits::default();
+    let discover =
+        || discover_directory(root.path().to_owned(), &limits, &[HookKind::Build]).unwrap();
+    let report = discover().check_deployment(&limits).unwrap();
+    assert_eq!(report.checked().len(), 2);
+    assert!(report.checked().iter().all(|p| p.admitted_commands == 0));
+
+    let host = start_deployment(
+        discover().into_packages(),
+        limits,
+        HostQueues::default(),
+        Arc::new(NoSessions),
+    )
+    .unwrap();
+    let boundary = host.boundary();
+    assert!(boundary.plugin_is_active("neighbor"));
+    let player = ScriptPlayerId::new(7);
+    let context = ScriptPlayerContext::try_new(
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "Ada",
+        false,
+        "minecraft:overworld",
+        0.0,
+        64.0,
+        0.0,
+    )
+    .unwrap();
+    boundary
+        .try_enqueue_event(ScriptEvent::player_joined_with_context(
+            player,
+            context.clone(),
+        ))
+        .unwrap();
+    // The real /hello answer fences the preceding join on the same FIFO.
+    assert_eq!(
+        boundary.try_enqueue_player_command_with_context(player, context, "hello"),
+        Ok(PlayerCommandAdmission::Enqueued)
+    );
+    let command = tokio::time::timeout(Duration::from_secs(10), boundary.recv_command())
+        .await
+        .unwrap()
+        .unwrap();
+    let answer = boundary.accept_host_command(command).unwrap();
+    assert!(matches!(
+        answer.request(),
+        ScriptCommand::SendChatMessage { player_id, message }
+            if *player_id == player && message == "Hello from a WASM plugin."
+    ));
+    assert!(!boundary.plugin_is_active("neighbor"));
+    assert_eq!(boundary.player_command_roots(), ["hello"]);
+    let counters = host.stop();
+    let (_, refused) = counters.iter().find(|(id, _)| id == "neighbor").unwrap();
+    assert_eq!(refused.calls, 1);
+    assert_eq!(refused.commands_refused, 1);
+    assert_eq!(refused.commands_submitted, 0);
 }
 
 #[test]

@@ -149,6 +149,7 @@ pub(crate) fn unlock_session(state: &mut TickState, connection: ConnectionId) {
             };
         state.entities.row_mut(slot).loot.attributes = attributes;
         let mut player = super::hydrate_player(connection, Some(&record), state.default_game_mode);
+        let selected_slot = player.inventory.selected;
         player.inventory_menu.carried = record.carried;
         player.inventory_menu.grid = record.grid;
         player.inventory_menu.grid.resize(
@@ -180,6 +181,12 @@ pub(crate) fn unlock_session(state: &mut TickState, connection: ConnectionId) {
         appearance.shared_flags = if record.fall_flying { 0x80 } else { 0 };
         crate::contact_hazards::ignite(state, entity, record.burn_ticks);
         state.correct_position(connection, record.pos, record.yaw, record.pitch);
+        state.push_player(
+            connection,
+            crate::boundary::PlayerChange::HeldSlot {
+                slot: selected_slot,
+            },
+        );
     }
     let effects = {
         let rules = state.registry.item_rules();

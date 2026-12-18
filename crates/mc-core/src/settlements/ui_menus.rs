@@ -6,8 +6,8 @@
 //! bottom navigation row are display copies that never enter custody; the
 //! player's own inventory sits below as in any chest. [`input`] consumes every
 //! packet for that window before vanilla menu handling. Each click re-resolves
-//! the settlement and permission (record owner or operator, as for the
-//! dialogs) and acts on live tick state, never on the icons:
+//! the settlement and live management rights, as for dialogs, and acts on
+//! tick state, never on the icons:
 //! - storage moves real stacks through the canonical fenced inventory commit
 //!   ([`inventory::commit`]) between the settlement's storage containers and
 //!   the clicking player's own inventory or cursor. Reservation floors
@@ -442,7 +442,7 @@ pub(crate) fn input(state: &mut TickState, input: &PlayerInput) -> bool {
 /// Render `view` and show it: the open window is re-imaged when the title is
 /// unchanged (paging, refresh), otherwise a new window opens.
 pub(super) fn show(state: &mut TickState, connection: ConnectionId, ctx: &Ctx, view: View) {
-    let (view, screen) = render(state, ctx, view);
+    let (view, screen) = render(state, connection, ctx, view);
     let Some(entity) = state.connections.entity_of(connection) else {
         return;
     };
@@ -671,15 +671,19 @@ fn click(
         if spectator {
             return show(state, connection, &ctx, view);
         }
-        if !ctx.manage {
-            return deny(state, connection, &ctx, view);
-        }
-        let carried = state.players[&entity]
+        let carried = &state.players[&entity]
             .open
             .as_ref()
-            .map_or(ItemStack::EMPTY, |menu| menu.carried.clone());
+            .expect("open menu")
+            .carried;
         if mode == ClickMode::Pickup && !carried.is_empty() {
-            deposit_cursor(state, connection, entity, &ctx, &carried, button == 1);
+            if !ctx.can_deposit(state, connection) {
+                return deny(state, connection, &ctx, view);
+            }
+            let carried = carried.clone();
+            deposit_cursor(state, connection, entity, &ctx, carried, button == 1);
+        } else if !ctx.manage {
+            return deny(state, connection, &ctx, view);
         } else if let Target::Stock(template) = target {
             withdraw(
                 state,
@@ -1168,7 +1172,7 @@ fn withdraw(
 
 /// Shift-click on one of the player's own slots stores that stack.
 fn deposit_slot(state: &mut TickState, connection: ConnectionId, ctx: &Ctx, index: usize) {
-    if !ctx.manage {
+    if !ctx.can_deposit(state, connection) {
         return super::say(state, connection, ctx.t(Key::Denied));
     }
     let Some(uuid) = state.connections.uuid_of(connection) else {
@@ -1177,19 +1181,14 @@ fn deposit_slot(state: &mut TickState, connection: ConnectionId, ctx: &Ctx, inde
     let Ok(before) = inventory::load(state, &inventory::Endpoint::Player { uuid }) else {
         return;
     };
-    let Some(stack) = before
-        .slots
-        .get(index)
-        .filter(|stack| !stack.is_empty())
-        .cloned()
-    else {
+    let Some(stack) = before.slots.get(index).filter(|stack| !stack.is_empty()) else {
         return;
     };
     let stores = stores(state, ctx.id);
     if stores.images.is_empty() {
         return super::say(state, connection, no_storage(ctx));
     }
-    let (stored, placed) = credit(state, &stores, &stack);
+    let (stored, placed) = credit(state, &stores, stack);
     if placed <= 0 {
         return super::say(state, connection, storage_full(ctx));
     }
@@ -1211,14 +1210,13 @@ fn deposit_cursor(
     connection: ConnectionId,
     entity: EntityId,
     ctx: &Ctx,
-    carried: &ItemStack,
+    mut stack: ItemStack,
     one: bool,
 ) {
     let stores = stores(state, ctx.id);
     if stores.images.is_empty() {
         return super::say(state, connection, no_storage(ctx));
     }
-    let mut stack = carried.clone();
     if one {
         stack.count = 1;
     }
@@ -1346,7 +1344,7 @@ fn free_point(
         .take(buildings::job_slots(building.kind, building.level))
         .map(|&[x, y, z]| BlockPos { x, y, z })
         .find(|&pos| {
-            live_station(state, building, pos)
+            building.live_station(state, pos)
                 && !state.villager_pois.claimed(
                     owner,
                     Poi {
@@ -1357,17 +1355,6 @@ fn free_point(
                 && !people
                     .iter()
                     .any(|other| other.entity != owner && other.job == Some(pos))
-        })
-}
-
-/// The allocator's own workstation test (natural zones have none).
-fn live_station(state: &TickState, building: &Building, pos: BlockPos) -> bool {
-    state
-        .world
-        .block_at(pos.x, pos.y, pos.z)
-        .is_some_and(|block| {
-            building.natural_zone
-                || buildings::workstation_matches(&state.registry, building.kind, block)
         })
 }
 
@@ -1535,7 +1522,7 @@ fn refusal_text(ctx: &Ctx, refusal: Refusal, profession: Profession) -> String {
 
 // ------------------------------------------------------------------- rendering
 
-fn render(state: &TickState, ctx: &Ctx, view: View) -> (View, Screen) {
+fn render(state: &TickState, connection: ConnectionId, ctx: &Ctx, view: View) -> (View, Screen) {
     let name = state
         .settlements
         .get(ctx.id)
@@ -1555,7 +1542,7 @@ fn render(state: &TickState, ctx: &Ctx, view: View) -> (View, Screen) {
         View::Recipes { building, at, page } => {
             (view, recipes_screen(state, ctx, building, at, page))
         }
-        View::Storage { page } => (view, storage_screen(state, ctx, &name, page)),
+        View::Storage { page } => (view, storage_screen(state, connection, ctx, &name, page)),
         View::Buildings { page } => (view, buildings_screen(state, ctx, &name, page)),
         View::FilteredBuildings { kind, page } => (
             view,
@@ -1804,6 +1791,7 @@ fn dashboard_screen(state: &TickState, ctx: &Ctx) -> Screen {
         (28, Icon::CraftingTable, Key::ProductionOrders, "orders"),
         (30, Icon::IronPickaxe, Key::Projects, "projects"),
         (32, Icon::IronHelmet, Key::Army, "army"),
+        (34, Icon::Bell, Key::Mine, "mine"),
         (52, Icon::LimeDye, Key::NextStep, "next"),
         (53, Icon::Book, Key::Help, "help"),
     ] {
@@ -2081,6 +2069,13 @@ fn projects_screen(state: &TickState, ctx: &Ctx, page: usize) -> Screen {
     screen
 }
 
+fn project_icon(state: &TickState, item: Icon, facts: &str) -> ItemStack {
+    let mut lines = facts.lines();
+    let name = text(lines.next().unwrap_or_default());
+    let lore = lines.map(str::to_owned).collect::<Vec<_>>();
+    icon(state, item, 1, name, &lore)
+}
+
 fn project_screen(state: &TickState, ctx: &Ctx, page: usize) -> Screen {
     let mut screen = Screen::new(ctx.t(Key::Projects).to_owned());
     let Some(record) = state.settlements.get(ctx.id) else {
@@ -2097,18 +2092,13 @@ fn project_screen(state: &TickState, ctx: &Ctx, page: usize) -> Screen {
     }
     for (slot, project) in crate::settlements::construction::projects(record).enumerate() {
         let facts = super::project_text(state, ctx, project).unwrap_or_else(|error| error);
-        let mut lines = facts.lines();
-        let name = lines.next().unwrap_or("").to_owned();
-        let lore = lines.map(str::to_owned).collect::<Vec<_>>();
         screen.put(
             slot,
-            icon(
+            project_icon(
                 state,
                 super::super::blueprints::get(&state.registry, &project.blueprint)
                     .map_or(Icon::IronPickaxe, |bp| kind_item(bp.kind)),
-                1,
-                text(name),
-                &lore,
+                &facts,
             ),
             Target::Project(project.structure.clone()),
         );
@@ -2131,7 +2121,7 @@ fn project_screen(state: &TickState, ctx: &Ctx, page: usize) -> Screen {
     }
     screen.put(
         10,
-        icon(state, Icon::Clock, 1, text(status), &[]),
+        project_icon(state, Icon::Clock, &status),
         Target::Dialog("project_status_details"),
     );
     screen.put(
@@ -2198,7 +2188,13 @@ fn project_screen(state: &TickState, ctx: &Ctx, page: usize) -> Screen {
     screen
 }
 
-fn storage_screen(state: &TickState, ctx: &Ctx, name: &str, page: usize) -> Screen {
+fn storage_screen(
+    state: &TickState,
+    connection: ConnectionId,
+    ctx: &Ctx,
+    name: &str,
+    page: usize,
+) -> Screen {
     let stores = stores(state, ctx.id);
     let stock = stock(&stores);
     let pages = pages(stock.len());
@@ -2314,6 +2310,8 @@ fn storage_screen(state: &TickState, ctx: &Ctx, name: &str, page: usize) -> Scre
                 )
                 .to_owned(),
             ]
+        } else if ctx.can_deposit(state, connection) {
+            vec![ctx.t(Key::Contribution).to_owned()]
         } else {
             vec![ctx.t(Key::ViewOnly).to_owned()]
         };
@@ -2963,7 +2961,7 @@ fn building_screen(state: &TickState, ctx: &Ctx, id: BuildingId) -> Option<Scree
                         })
                     },
                 );
-            } else if live_station(state, &building, pos) {
+            } else if building.live_station(state, pos) {
                 let mut lore = vec![format!("{x} {y} {z}")];
                 if ctx.manage {
                     lore.push(tr(ctx, "Click: hire a resident", "Клик — нанять жителя").to_owned());

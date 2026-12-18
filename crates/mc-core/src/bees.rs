@@ -3,11 +3,12 @@
 use crate::boundary::{BlockPos, ChangeSet};
 use crate::config::CoreError;
 use crate::entities::EntitySlot;
-use crate::tick::TickState;
+use crate::tick::{TickSampler, TickState};
 use mc_data::entity_data_value::EntityDataValue;
 use mc_data::{Identifier, ItemStack};
 use mc_domain::{EntityId, Hand};
 use mc_nbt::{ListTag, Tag};
+use mc_physics::{Aabb, BlockSampler, EntityBody, PhysicsConfig, Vec3, mth};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -294,6 +295,7 @@ fn occupants_from_tag(tag: Tag) -> Result<Vec<Occupant>, CoreError> {
         }
         from_fields(data)?;
         hive_image(data)?;
+        crate::golden_dandelion::from_fields(data)?;
         if let Some(tag) = field(data, "Health")?
             && !matches!(tag, Tag::Float(value) if value.is_finite() && *value > 0.0)
         {
@@ -467,8 +469,8 @@ pub(crate) fn break_custody(
             entities_spawned: std::mem::take(&mut state.hostile.spawned),
             ..Default::default()
         };
-        for occupant in hive.bees {
-            release(state, pos, occupant, None, false, &mut changes);
+        for occupant in &hive.bees {
+            release(state, pos, occupant, Release::Broken, &mut changes);
         }
         state.hostile.spawned = changes.entities_spawned;
     }
@@ -661,20 +663,180 @@ pub(crate) fn centre(p: BlockPos) -> [f64; 3] {
 pub(crate) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
 }
-pub(crate) fn fly(state: &mut TickState, slot: EntitySlot, target: [f64; 3]) {
-    let p = state.entities.pos(slot);
-    let length = distance(p, target).sqrt();
-    if length > 0.01 {
-        let next = std::array::from_fn(|i| p[i] + (target[i] - p[i]) * (0.15 / length).min(1.0));
-        let cell = BlockPos {
-            x: next[0].floor() as i32,
-            y: next[1].floor() as i32,
-            z: next[2].floor() as i32,
+
+struct Flight<'a> {
+    sampler: TickSampler<'a>,
+    bounds: Aabb,
+    goal: Option<BlockPos>,
+}
+
+impl BlockSampler for Flight<'_> {
+    fn material_at(&self, x: i32, y: i32, z: i32) -> mc_physics::BlockMaterial {
+        self.sampler.material_at(x, y, z)
+    }
+
+    fn max_collision_box_y(&self) -> u8 {
+        self.sampler.max_collision_box_y()
+    }
+
+    fn collision_boxes_at(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+        emit: &mut dyn FnMut(mc_physics::BlockCollisionBox),
+    ) {
+        if self.goal != Some(BlockPos { x, y, z }) {
+            self.sampler.collision_boxes_at(x, y, z, emit);
+        }
+    }
+}
+
+impl<'a> Flight<'a> {
+    fn new(state: &'a TickState, slot: EntitySlot) -> Self {
+        let body = state.entities.body(slot);
+        Self {
+            sampler: TickSampler {
+                world: &state.world,
+                registry: &state.registry,
+            },
+            bounds: Aabb {
+                half_width: body.half_width,
+                height: body.height,
+            },
+            goal: None,
+        }
+    }
+
+    // One linear segment, not three axis moves: two clear endpoints can still
+    // clip a corner. Use the physics kernel's first-impact sweep in blocks/tick.
+    fn sweep(&self, from: [f64; 3], to: [f64; 3]) -> [f64; 3] {
+        let body = EntityBody {
+            position: Vec3::new(from[0], from[1], from[2]),
+            velocity: Vec3::new(to[0] - from[0], to[1] - from[1], to[2] - from[2]),
+            aabb: self.bounds,
+            on_ground: false,
         };
-        if block(state, cell)
-            .is_some_and(|b| state.registry.collision_boxes[b.id.0 as usize].is_empty())
+        let config = PhysicsConfig {
+            tick_seconds: 1.0,
+            gravity: 0.0,
+            air_drag: 1.0,
+            water_drag: 1.0,
+            water_buoyancy: 0.0,
+            step_height: 0.0,
+            stop_on_solid: true,
+            ..PhysicsConfig::default()
+        };
+        let end = mc_physics::step_entity(body, self, config).body.position;
+        [end.x, end.y, end.z]
+    }
+
+    // Interaction only: a nest or flowering leaves are themselves solid.
+    // Ignore just that block, never either side of a sealed diagonal corner.
+    fn reaches(mut self, from: [f64; 3], cell: BlockPos) -> bool {
+        self.goal = Some(cell);
+        let end = centre(cell);
+        distance(self.sweep(from, end), end) <= 1e-14
+    }
+
+    // Only after impact, probe the current tangent and nearby parallel lanes.
+    // Both legs must fit. Fly just one leg this tick, never the diagonal
+    // shortcut through the obstacle. No volume search or retained path.
+    fn detour(&self, from: [f64; 3], target: [f64; 3]) -> Option<[f64; 3]> {
+        let ahead = toward(from, target, 2.0);
+        let min_progress = distance(from, ahead) * 0.25;
+        for offset in [0, 1, -1, 2, -2] {
+            for axis in [1, 0, 2] {
+                let mut across = ahead;
+                across[axis] = from[axis];
+                if distance(from, across) < min_progress {
+                    continue;
+                }
+                let mut side = from;
+                if offset != 0 {
+                    let half = if axis == 1 {
+                        self.bounds.height * 0.5
+                    } else {
+                        0.0
+                    };
+                    let lane = from[axis] + half - 0.5;
+                    let base = if offset > 0 {
+                        lane.floor()
+                    } else {
+                        lane.ceil()
+                    };
+                    side[axis] = base + 0.5 - half + f64::from(offset);
+                }
+                if offset != 0 && distance(self.sweep(from, side), side) > 1e-14 {
+                    continue;
+                }
+                across[axis] = side[axis];
+                if distance(self.sweep(side, across), across) <= 1e-14 {
+                    return Some(if offset == 0 { across } else { side });
+                }
+            }
+        }
+        None
+    }
+}
+
+fn toward(from: [f64; 3], to: [f64; 3], limit: f64) -> [f64; 3] {
+    let d = distance(from, to);
+    if d <= limit * limit {
+        return to;
+    }
+    let scale = limit / d.sqrt();
+    std::array::from_fn(|i| from[i] + (to[i] - from[i]) * scale)
+}
+
+pub(crate) fn fly(state: &mut TickState, slot: EntitySlot, target: [f64; 3]) {
+    const STEP: f64 = 0.15;
+    let p = state.entities.pos(slot);
+    if distance(p, target) > 0.0001 {
+        let flight = Flight::new(state, slot);
+        let wanted = toward(p, target, STEP);
+        let mut next = flight.sweep(p, wanted);
+        if distance(next, wanted) > 1e-14
+            && (distance(next, target) > 4.0
+                || !Flight::new(state, slot).reaches(
+                    next,
+                    BlockPos {
+                        x: target[0].floor() as i32,
+                        y: target[1].floor() as i32,
+                        z: target[2].floor() as i32,
+                    },
+                ))
+            && let Some(waypoint) = flight.detour(p, target)
         {
+            next = toward(p, waypoint, STEP);
+        }
+        let contact = |to| crate::tick::solid_contact::flight_step(state, slot, to, &flight);
+        let clipped = contact(next);
+        if clipped != next && distance(p, target) > 2.0 {
+            // Fly over a body that blocks the route. Hold the cleared height
+            // until the descending step fits; never rise through the ceiling.
+            let level = [next[0], p[1], next[2]];
+            next = if next[1] != p[1]
+                && level != p
+                && contact(level) == level
+                && distance(flight.sweep(p, level), level) <= 1e-14
+            {
+                level
+            } else {
+                contact(flight.sweep(p, [p[0], p[1] + STEP, p[2]]))
+            };
+        } else {
+            next = clipped;
+        }
+        if next != p {
             state.entities.set_pos(slot, next);
+            state.entities.set_ground(slot, false);
+            // Goal flight owns motion instead of wandering. Face the actual
+            // swept step, keeping the last heading while rising or hovering.
+            if next[0] != p[0] || next[2] != p[2] {
+                let yaw = mth::atan2(p[0] - next[0], next[2] - p[2]) as f32 * mth::RAD_TO_DEG;
+                state.entities.set_rot(slot, yaw, 0.0);
+            }
         }
     }
     state.entities.set_vel(slot, [0.0; 3]);
@@ -807,22 +969,72 @@ pub(crate) fn appearance(state: &mut TickState, slot: EntitySlot) {
         crate::special_mobs::metadata(state, slot, 19, EntityDataValue::VarLong(anger));
     }
 }
+#[derive(Clone, Copy)]
+enum Release {
+    Broken,
+    Delivery,
+    Harvest(Option<uuid::Uuid>),
+}
+
 fn release(
     state: &mut TickState,
     pos: BlockPos,
-    occupant: Occupant,
-    angry: Option<uuid::Uuid>,
-    delivered: bool,
+    occupant: &Occupant,
+    reason: Release,
     changes: &mut ChangeSet,
-) {
-    let type_id = state
-        .registry
-        .entity_types
-        .id_of(&Identifier::parse("minecraft:bee").unwrap())
-        .expect("bee type");
-    let exit = exit_position(state, pos);
+) -> bool {
+    let front = exit_cell(state, pos);
+    let open = block(state, front)
+        .is_some_and(|b| state.registry.collision_boxes[b.id.0 as usize].is_empty());
+    if !open && !matches!(reason, Release::Broken) {
+        return false;
+    }
+    let type_id = (*BEE_TYPE).expect("bee type");
     let image = hive_image(&occupant.data).expect("validated hive image");
-    let native = image.is_some();
+    let (lock, child, cooldown) = if let Some(image) = &image {
+        let life = &image.state.entity_life;
+        (life.age_lock, life.child_ticks, image.breed_cooldown)
+    } else {
+        let age = match field(&occupant.data, "Age") {
+            Ok(Some(Tag::Int(age))) => *age,
+            _ => 0,
+        };
+        (
+            crate::golden_dandelion::from_fields(&occupant.data).expect("validated hive age lock"),
+            age.min(0).unsigned_abs(),
+            age.max(0) as u32,
+        )
+    };
+    // BeehiveBlockEntity.Occupant.updateBeeAge runs before release geometry.
+    let elapsed = if lock.locked {
+        0
+    } else {
+        occupant.ticks as u32
+    };
+    let child = child.saturating_sub(elapsed);
+    let cooldown = cooldown.saturating_sub(elapsed);
+    let baby = child != 0;
+    let (width, height) = mc_blueprint::blueprint_dimensions(
+        state.registry.blueprint(type_id).expect("bee blueprint"),
+        baby,
+        false,
+    );
+    let mut exit = centre(pos);
+    exit[1] -= height * 0.5;
+    if open {
+        // 26.3 releaseOccupant: the inner face clears the hive by 0.05.
+        exit[0] += f64::from(front.x - pos.x) * (0.55 + width);
+        exit[2] += f64::from(front.z - pos.z) * (0.55 + width);
+    }
+    // The front cell may be air above a fence. A broken hive vacates
+    // its own cell; an intact one retains custody until the exit clears.
+    if !open || !crate::spawn_egg::clear_body(state, exit, width, height) {
+        if !matches!(reason, Release::Broken) {
+            return false;
+        }
+        exit[0] = f64::from(pos.x) + 0.5;
+        exit[2] = f64::from(pos.z) + 0.5;
+    }
     let id = if let Some(mut image) = image {
         let id = state.entities.alloc_id();
         // Vanilla strips occupant UUIDs. The old body may already have a durable
@@ -830,30 +1042,31 @@ fn release(
         image.uuid = state.entity_uuid(id).to_string();
         image.pos = exit;
         image.vel = [0.0; 3];
-        image.state.entity_life.child_ticks = image
-            .state
-            .entity_life
-            .child_ticks
-            .saturating_sub(occupant.ticks as u32);
-        image.breed_cooldown = image.breed_cooldown.saturating_sub(occupant.ticks as u32);
-        image.state.breed_cooldown = image.breed_cooldown;
+        image.state.entity_life.child_ticks = child;
+        image.appearance.baby = baby;
+        image.breed_cooldown = cooldown;
+        image.state.breed_cooldown = cooldown;
         image.state.love = image.state.love.saturating_sub(occupant.ticks as u32);
         crate::core::restore_entity(state, id.0, &image).expect("validated hive entity recovery");
         id
     } else {
-        state.spawn_mob(type_id, exit, 10.0)
+        let id = state.spawn_mob(type_id, exit, 10.0);
+        if baby {
+            crate::entity_life::make_child(state, id);
+        }
+        id
     };
     let slot = state.entities.slot_of(id).expect("bee spawned");
     let mut bee = from_fields(&occupant.data).expect("validated hive bee");
     bee.hive = Some(pos);
-    if delivered {
+    if matches!(reason, Release::Delivery) {
         bee.nectar = false;
     }
     bee.crops = 0;
     bee.pollination = 0;
     bee.ticks_since_pollination = 0;
     bee.cannot_enter = 200;
-    if let Some(target) = angry {
+    if let Release::Harvest(Some(target)) = reason {
         bee.angry_at = Some(target);
         bee.anger_end = state.tick.saturating_add(600) as i64;
     }
@@ -861,19 +1074,15 @@ fn release(
     if let Ok(Some(Tag::Float(health))) = field(&occupant.data, "Health") {
         row.health = *health;
     }
-    if !native && let Ok(Some(Tag::Int(age))) = field(&occupant.data, "Age") {
-        row.entity_life.child_ticks = age
-            .unsigned_abs()
-            .min(24000)
-            .saturating_sub(occupant.ticks as u32)
-            * u32::from(*age < 0);
-        row.breed_cooldown = ((*age).max(0) as u32).saturating_sub(occupant.ticks as u32);
-    }
+    row.entity_life.age_lock = lock;
+    row.entity_life.child_ticks = child;
+    row.breed_cooldown = cooldown;
     row.bee = Some(Box::new(bee));
     row.persistent = true;
     crate::entity_life::restore_appearance(body, row);
     appearance(state, slot);
     changes.entities_spawned.push(id);
+    true
 }
 fn hive_image(fields: &[(String, Tag)]) -> Result<Option<crate::journal::ReplayEntity>, CoreError> {
     let Some(tag) = field(fields, "krasnokamen:HiveEntity")? else {
@@ -930,9 +1139,6 @@ fn exit_cell(state: &TickState, pos: BlockPos) -> BlockPos {
         z: pos.z + dz,
     }
 }
-fn exit_position(state: &TickState, pos: BlockPos) -> [f64; 3] {
-    centre(exit_cell(state, pos))
-}
 
 fn grow(
     state: &mut TickState,
@@ -974,6 +1180,8 @@ fn grow(
         };
         if age < maximum
             && let Some(next) = property(state, cell, "age", &(age + 1).to_string())
+            && crate::farming::irrigation::Growth::plan(state, cell, &[(cell, next)])
+                .is_some_and(|growth| growth.pay(state, Some(writes)))
         {
             state.world.set_block(cell.x, cell.y, cell.z, next);
             writes.push((cell, next));
@@ -997,8 +1205,8 @@ pub(crate) fn run(
         }
         let level = honey(state, p);
         if level.is_none() {
-            for occupant in hive.bees.drain(..) {
-                release(state, p, occupant, None, false, changes);
+            for occupant in &hive.bees {
+                release(state, p, occupant, Release::Broken, changes);
             }
             state.world.set_opaque_block_entity(p, None);
             state.opaque_changes.push((p, None));
@@ -1012,15 +1220,13 @@ pub(crate) fn run(
         let mut index = 0;
         while index < hive.bees.len() {
             hive.bees[index].ticks = hive.bees[index].ticks.saturating_add(1);
-            let front = exit_cell(state, p);
             if hive.bees[index].ticks > hive.bees[index].minimum
                 && state.day_time % 24000 < 12000
                 && state.weather.0 == crate::commands::Weather::Clear
-                && block(state, front)
-                    .is_some_and(|b| state.registry.collision_boxes[b.id.0 as usize].is_empty())
+                && release(state, p, &hive.bees[index], Release::Delivery, changes)
             {
                 let occupant = hive.bees.remove(index);
-                if from_fields(&occupant.data).expect("validated bee").nectar {
+                if boolean(&occupant.data, "HasNectar").expect("validated bee") {
                     let level = honey(state, p).unwrap();
                     if level < 5
                         && let Some(next) =
@@ -1030,7 +1236,6 @@ pub(crate) fn run(
                         writes.push((p, next));
                     }
                 }
-                release(state, p, occupant, None, true, changes);
                 exited = true;
             } else {
                 index += 1;
@@ -1041,19 +1246,14 @@ pub(crate) fn run(
         }
         true
     });
-    let ids: Vec<_> = BEE_TYPE
-        .iter()
-        .flat_map(|&type_id| state.entities.mob_slots(type_id))
-        .filter_map(|slot| {
-            let body = state.entities.body(slot);
-            let row = state.entities.row(slot);
-            (body.alive && row.bee.is_some()).then_some(body.id)
-        })
-        .collect();
-    for id in ids {
-        let Some(slot) = state.entities.slot_of(id) else {
+    // All releases precede this pass; no dense slots move until commit.
+    let mut slots = bee_slots(state);
+    for &slot in &slots {
+        let body = state.entities.body(slot);
+        if !body.alive || state.entities.row(slot).bee.is_none() {
             continue;
-        };
+        }
+        let id = body.id;
         let p = state.entities.pos(slot);
         if !state.world.is_active(
             (p[0].floor() as i32).div_euclid(16),
@@ -1085,7 +1285,10 @@ pub(crate) fn run(
             {
                 let target_pos = state.entities.pos(target);
                 fly(state, slot, target_pos);
-                if distance(p, target_pos) < 2.0 {
+                let p = state.entities.pos(slot);
+                if distance(p, target_pos) < 2.0
+                    && distance(Flight::new(state, slot).sweep(p, target_pos), target_pos) <= 1e-14
+                {
                     state.merge_damage.push((
                         target,
                         crate::tick::DamagePiece {
@@ -1130,9 +1333,12 @@ pub(crate) fn run(
             }
             if !bee.nectar {
                 if let Some(pos) = bee.flower {
-                    let target = centre(pos);
-                    fly(state, slot, [target[0], target[1] + 0.4, target[2]]);
-                    if distance(p, target) < 2.0 {
+                    // BeePollinateGoal hovers 0.6 above the bottom of the flower.
+                    let mut target = centre(pos);
+                    target[1] = f64::from(pos.y) + f64::from(0.6_f32);
+                    fly(state, slot, target);
+                    let p = state.entities.pos(slot);
+                    if distance(p, target) <= 1.0 && Flight::new(state, slot).reaches(p, pos) {
                         if bee.pollination == 0 {
                             bee.ticks_since_pollination = 0;
                         }
@@ -1145,40 +1351,46 @@ pub(crate) fn run(
                         }
                     }
                 }
-            } else {
-                grow(state, slot, bee, writes);
-                if let Some(pos) = bee.hive {
-                    fly(state, slot, centre(pos));
+            } else if let Some(home) = bee.hive {
+                // The hive was validated or found above. Bee.isTooFarAway
+                // compares the two block positions, not their exact poses.
+                let target = centre(home);
+                if distance(p.map(|v| v.floor() + 0.5), target) < 48.0 * 48.0 {
+                    grow(state, slot, bee, writes);
                 }
+                fly(state, slot, target);
             }
         }
         state.entities.row_mut(slot).bee = Some(boxed);
         appearance(state, slot);
     }
+    slots.clear();
+    state.serial_entity_slots = slots;
     state.hives = hives;
 }
+
+fn bee_slots(state: &mut TickState) -> Vec<EntitySlot> {
+    let mut slots = std::mem::take(&mut state.serial_entity_slots);
+    slots.clear();
+    if let Some(type_id) = *BEE_TYPE {
+        slots.extend(state.entities.mob_slots(type_id));
+    }
+    slots
+}
+
 /// Transfer only after damage/pickup merge has consumed every dense-slot reference.
 pub(crate) fn commit(state: &mut TickState, changes: &mut ChangeSet) {
-    let ids: Vec<_> = BEE_TYPE
-        .iter()
-        .flat_map(|&type_id| state.entities.mob_slots(type_id))
-        .filter_map(|slot| {
-            let body = state.entities.body(slot);
-            let row = state.entities.row(slot);
-            // The lane retains dead rows, as the old scan did.
-            row.bee.is_some().then_some(body.id)
-        })
-        .collect();
+    let mut slots = bee_slots(state);
+    let first_removal = changes.entities_removed.len();
     let mut hives = std::mem::take(&mut state.hives);
-    for id in ids {
-        let Some(slot) = state.entities.slot_of_any(id) else {
+    for &slot in &slots {
+        let body = state.entities.body(slot);
+        let id = body.id;
+        let row = state.entities.row(slot);
+        let Some(bee) = row.bee.as_ref() else {
             continue;
         };
-        let body = state.entities.body(slot);
-        let row = state.entities.row(slot);
-        let bee = row.bee.as_ref().expect("bee owner");
         if bee.stung && bee.sting_ticks >= 1200 {
-            state.remove_entity(slot);
             changes.entities_removed.push(id);
             continue;
         }
@@ -1193,7 +1405,10 @@ pub(crate) fn commit(state: &mut TickState, changes: &mut ChangeSet) {
         let Some(pos) = bee.hive.filter(|p| honey(state, *p).is_some()) else {
             continue;
         };
-        if distance(state.entities.pos(slot), centre(pos)) >= 2.0 {
+        // BeeEnterHiveGoal accepts any side within two blocks. The transfer
+        // removes a live body; it never moves that body into the solid hive.
+        let feet = state.entities.pos(slot);
+        if distance(feet, centre(pos)) >= 4.0 || !Flight::new(state, slot).reaches(feet, pos) {
             continue;
         }
         let hive = hives.entry(key(pos)).or_default();
@@ -1275,8 +1490,14 @@ pub(crate) fn commit(state: &mut TickState, changes: &mut ChangeSet) {
             minimum: 2400,
         });
         persist(state, pos, hive);
-        state.remove_entity(slot);
         changes.entities_removed.push(id);
+    }
+    slots.clear();
+    state.serial_entity_slots = slots;
+    // Removal compacts the store. Preserve lane order for contested hive
+    // capacity and resolve only the accepted IDs after the last slot read.
+    for &id in &changes.entities_removed[first_removal..] {
+        state.remove_entity(state.entities.slot_of_any(id).expect("bee pending removal"));
     }
     state.hives = hives;
 }
@@ -1310,29 +1531,36 @@ pub(crate) fn release_for_dispenser(
     if state.day_time % 24000 >= 12000 || state.weather.0 != crate::commands::Weather::Clear {
         return;
     }
-    let front = exit_cell(state, pos);
-    if !block(state, front)
-        .is_some_and(|b| state.registry.collision_boxes[b.id.0 as usize].is_empty())
-    {
-        return;
-    }
     let Some(mut hive) = state.hives.remove(&key(pos)) else {
         return;
     };
-    if !hive.bees.is_empty() {
-        let mut changes = ChangeSet::default();
-        for occupant in hive.bees.drain(..) {
-            release(state, pos, occupant, None, false, &mut changes);
-        }
-        persist(state, pos, &hive);
-        spawned.extend(changes.entities_spawned);
-    }
+    let mut changes = ChangeSet {
+        entities_spawned: std::mem::take(spawned),
+        ..Default::default()
+    };
+    harvest_release(state, pos, &mut hive, None, &mut changes);
+    *spawned = changes.entities_spawned;
     state.hives.insert(key(pos), hive);
 }
+fn harvest_release(
+    state: &mut TickState,
+    pos: BlockPos,
+    hive: &mut Hive,
+    angry: Option<uuid::Uuid>,
+    changes: &mut ChangeSet,
+) {
+    let before = hive.bees.len();
+    hive.bees
+        .retain(|bee| !release(state, pos, bee, Release::Harvest(angry), changes));
+    if hive.bees.len() != before {
+        persist(state, pos, hive);
+    }
+}
+
 fn anger(state: &mut TickState, p: [f64; 3], target: uuid::Uuid) {
     let until = state.tick.saturating_add(600) as i64;
-    for slot in 0..state.entities.len() {
-        let slot = EntitySlot(slot as u32);
+    let mut slots = bee_slots(state);
+    for &slot in &slots {
         if distance(state.entities.pos(slot), p) <= 16.0 * 16.0
             && let Some(bee) = state.entities.row_mut(slot).bee.as_deref_mut()
             && !bee.stung
@@ -1341,6 +1569,8 @@ fn anger(state: &mut TickState, p: [f64; 3], target: uuid::Uuid) {
             bee.anger_end = until;
         }
     }
+    slots.clear();
+    state.serial_entity_slots = slots;
 }
 pub(crate) fn accepted_hit(
     state: &mut TickState,
@@ -1482,10 +1712,7 @@ pub(crate) fn use_on(
         anger(state, centre(pos), uuid);
         let mut hives = std::mem::take(&mut state.hives);
         if let Some(hive) = hives.get_mut(&key(pos)) {
-            for occupant in hive.bees.drain(..) {
-                release(state, pos, occupant, Some(uuid), false, changes);
-            }
-            persist(state, pos, hive);
+            harvest_release(state, pos, hive, Some(uuid), changes);
         }
         state.hives = hives;
     }

@@ -49,6 +49,118 @@ fn released(state: &TickState, actor: EntityId) {
             .all(|slot| state.entities.row(slot).projectile.is_none())
     );
 }
+fn crossbow_input() -> PlayerInput {
+    PlayerInput::UseItem {
+        connection: ConnectionId(1),
+        hand: Hand::Main,
+        yaw: 0.0,
+        pitch: 0.0,
+        sequence: 1,
+    }
+}
+
+#[test]
+fn crossbow_hold_load_release_reclick_and_slot_change() {
+    for (level, duration) in [(0, 25), (3, 10)] {
+        let (mut state, actor, _) = super::super::flight_tests::setup();
+        let mut weapon = stack(&state, "minecraft:crossbow");
+        if level > 0 {
+            weapon = weapon.with_enchantment(
+                mc_data::Identifier::parse("minecraft:quick_charge").unwrap(),
+                level,
+            );
+        }
+        let mut arrows = stack(&state, "minecraft:arrow");
+        arrows.count = 3;
+        state.players.get_mut(&actor).unwrap().inventory.slots[0] = weapon;
+        state.players.get_mut(&actor).unwrap().inventory.slots[9] = arrows;
+
+        run_tick(&mut state, &[crossbow_input()]);
+        for _ in 0..duration + 5 {
+            run_tick(&mut state, &[]);
+        }
+        assert_eq!(state.players[&actor].inventory.slots[9].count, 2);
+        assert_eq!(
+            state.players[&actor].inventory.slots[0]
+                .extended()
+                .charged_projectiles
+                .len(),
+            1
+        );
+        assert!(
+            state.projectiles.using.contains_key(&actor),
+            "holding must remain active after loading"
+        );
+        let entity = state.entities.slot_of(actor).unwrap();
+        assert!(
+            state
+                .entities
+                .row(entity)
+                .appearance
+                .extra
+                .iter()
+                .any(|(id, value)| *id == 8
+                    && matches!(value, EntityDataValue::Byte(flags) if flags & 1 != 0))
+        );
+        assert!(
+            state
+                .entities
+                .slots()
+                .all(|slot| state.entities.row(slot).projectile.is_none())
+        );
+
+        run_tick(
+            &mut state,
+            &[PlayerInput::ReleaseUseItem {
+                connection: ConnectionId(1),
+            }],
+        );
+        assert!(!state.projectiles.using.contains_key(&actor));
+        assert_eq!(state.players[&actor].inventory.slots[9].count, 2);
+        assert_eq!(
+            state.players[&actor].inventory.slots[0]
+                .extended()
+                .charged_projectiles
+                .len(),
+            1
+        );
+        run_tick(&mut state, &[crossbow_input()]);
+        assert!(
+            state.players[&actor].inventory.slots[0]
+                .extended()
+                .charged_projectiles
+                .is_empty()
+        );
+        assert_eq!(state.players[&actor].inventory.slots[9].count, 2);
+        assert!(
+            state
+                .entities
+                .slots()
+                .any(|slot| state.entities.row(slot).projectile.is_some())
+        );
+
+        run_tick(&mut state, &[crossbow_input()]);
+        run_tick(
+            &mut state,
+            &[PlayerInput::SelectSlot {
+                connection: ConnectionId(1),
+                slot: 1,
+            }],
+        );
+        for _ in 0..duration + 5 {
+            run_tick(&mut state, &[]);
+        }
+        assert!(!state.projectiles.using.contains_key(&actor));
+        assert_eq!(state.players[&actor].inventory.slots[9].count, 2);
+        assert!(
+            state.players[&actor].inventory.slots[0]
+                .extended()
+                .charged_projectiles
+                .is_empty()
+        );
+    }
+}
+
 fn shield_input() -> PlayerInput {
     PlayerInput::UseItem {
         connection: ConnectionId(1),

@@ -1,16 +1,20 @@
 //! Entity-phase worker snapshots, writes, scratch buffers and rest memo.
 
-use super::{AdmissionPart, EntityId, EntitySlot, HashMap, RawIntent};
+use super::{AdmissionPart, EntityId, EntitySlot, HashMap, RawIntent, land_route};
 
-/// Rare motion target of one row: a plugin route (villager) or a piglin's gold.
-/// A plugin target needs a villager and a gold target needs a piglin, so the two
-/// never co-occur; one 32-byte field replaces the two `Option<[f64; 3]>` (64 B).
+/// Mutually exclusive rare MOVE goals; keep one payload in the worker row.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(super) enum RareMotion {
     #[default]
     None,
     Plugin([f64; 3]),
     Gold([f64; 3]),
+    AvoidEntity([f64; 3], bool),
+    Ghast(crate::special_mobs::ghast::Drive),
+    CompanionWalk([f64; 3]),
+    CompanionJump([f64; 3]),
+    CompanionSnap([f64; 3]),
+    CompanionHold,
 }
 
 /// Hot worker snapshot; rare state is read by slot while the store is immutable.
@@ -37,28 +41,25 @@ pub(in crate::tick) struct ReadRow {
     pub(super) attack_reach: f32,
     pub(super) attack_damage: f32,
     pub(super) melee_bonus: f32,
+    pub(super) melee_interval: u8,
+    pub(super) ai_flags: u8,
     pub(super) attack_cooldown: u32,
     pub(super) love: u32,
     pub(super) is_enderman: bool,
     pub(super) is_iron_golem: bool,
     pub(super) hunts_villagers: bool,
     pub(super) hunts_living: bool,
-    pub(super) is_slime_size_one: bool,
     /// Blueprint locomotion capabilities read by the motion step.
     pub(super) climbs_walls: bool,
-    pub(super) spider: bool,
-    pub(super) spider_leaping: bool,
     pub(super) floats_in_fluid: bool,
+    pub(in crate::tick) relative_walk: bool,
     pub(super) head_follows_body: bool,
     pub(in crate::tick) hops: bool,
-    pub(super) hop_aggressive: bool,
-    pub(super) avoids_armadillos: bool,
     pub(super) aquatic_control: mc_blueprint::species::AquaticControl,
     /// Resolved from the blueprint's goal set (data, not type names).
     pub(super) chaser: bool,
     /// Breed goal, eligibility, adulthood, cooldown and love checked once.
     pub(super) breed_ready: bool,
-    pub(super) temptable: bool,
     /// Blueprint key used for pair compatibility and following.
     pub(in crate::tick) type_id: u32,
     /// Mature item snapshot (item kind, alive, zero pickup delay).
@@ -71,14 +72,35 @@ pub(in crate::tick) struct ReadRow {
     pub(super) slow_falling: bool,
     pub(super) no_gravity: bool,
     pub(super) special: Option<crate::hostile::Special>,
-    /// Target acquisition uses local light, except recent retaliation.
-    pub(super) dark_aggro: bool,
-    /// A lit fuse holds the mob still.
+    /// SwellGoal holds the mob still only while the fuse is growing.
     pub(super) standing: bool,
     pub(super) rare_motion: RareMotion,
     pub(super) leash_follow: bool,
     pub(super) has_retained_target: bool,
     pub(super) retain_target: bool,
+}
+
+impl ReadRow {
+    pub(super) const ROLL_MELEE_DAMAGE: u8 = 1 << 0;
+    pub(super) const SLIME_SIZE_ONE: u8 = 1 << 1;
+    pub(super) const SPIDER: u8 = 1 << 2;
+    pub(super) const MELEE_CONTACT: u8 = 1 << 3;
+    pub(super) const SPIDER_LEAPING: u8 = 1 << 4;
+    pub(super) const HOP_AGGRESSIVE: u8 = 1 << 5;
+    pub(super) const AVOIDS_ARMADILLOS: u8 = 1 << 6;
+    pub(super) const DARK_AGGRO: u8 = 1 << 7;
+
+    pub(in crate::tick) fn aabb(&self) -> mc_physics::Aabb {
+        mc_physics::Aabb {
+            half_width: self.half_width,
+            height: self.height,
+        }
+    }
+
+    #[inline]
+    pub(super) fn has_ai_flag(&self, flag: u8) -> bool {
+        self.ai_flags & flag != 0
+    }
 }
 
 /// Owned movement write from one worker.
@@ -90,11 +112,38 @@ pub(in crate::tick) struct MoveWrite {
     pub(super) air_supply: i32,
     pub(super) ground: bool,
     pub(super) wall_climbing: bool,
+    pub(super) snapped: bool,
     pub(super) horizontal_impulse: [f64; 2],
     /// `Some` starts or ends the transient launch; other motion leaves it alone.
     pub(super) spider_leap: Option<bool>,
+    pub(super) land_step: Option<land_route::Step>,
     /// Only a newly acquired target needs serial memory writeback.
     pub(super) chase_target: mc_target_grid::Nearest,
+}
+
+impl MoveWrite {
+    /// Commit the worker's transient MOVE decisions after its motion, in row order.
+    pub(super) fn commit_goal_state(
+        &self,
+        state: &mut crate::tick::TickState,
+        start: &ReadRow,
+        land_goals: &mut land_route::Goals,
+    ) {
+        if let Some(step) = &self.land_step {
+            land_goals.commit(state, start, self.pos, step);
+        }
+        if let Some(leaping) = self.spider_leap {
+            if leaping {
+                state.hostile.spider_leaps.insert(start.id);
+            } else {
+                state.hostile.spider_leaps.remove(&start.id);
+            }
+        }
+        if self.snapped {
+            crate::mob_fall::reset(state, self.slot);
+            state.companion_travel.snapped.push(start.id);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -106,11 +155,13 @@ pub(in crate::tick) struct EntityPhaseScratch {
     pub(super) activation: HashMap<(i32, i32), u64>,
     pub(super) periods: Vec<u8>,
     pub(super) resting: Vec<EntitySlot>,
+    pub(super) pushes: super::mob_push::Pushes,
     /// Per-chunk admission buffers of the parallel prepare pass, kept between
     /// ticks so a repeated tick allocates none of them.
     pub(super) parts: Vec<AdmissionPart>,
     pub(in crate::tick) coreperf: Option<std::sync::Arc<crate::boundary::CorePerfTick>>,
     pub(super) rest_proofs: RestProofs,
+    pub(super) land_goals: land_route::Goals,
     /// Zombie-arms decisions of the serial writeback (capacity reused tick to tick).
     pub(super) arms: Vec<Option<(EntityId, i8)>>,
 }

@@ -373,6 +373,131 @@ fn icon_names_are_text_components_never_literal_json() {
 }
 
 #[test]
+fn management_revocation_fences_an_already_open_storage_window() {
+    let mut state = joined();
+    let owner = ConnectionId(23);
+    let uuid = Uuid::from_u128(23);
+    let id = storage_town(&mut state, &uuid.to_string());
+    let command = |connection, line: &str| PlayerInput::Command {
+        connection,
+        command: format!("settlement {line}"),
+        permission_level: 0,
+    };
+    run(
+        &mut state,
+        &[PlayerInput::Join {
+            connection: owner,
+            uuid,
+            name: "Founder".into(),
+            permission_level: 0,
+        }],
+    );
+    run(&mut state, &[command(owner, "invite oak Mayor")]);
+    run(&mut state, &[command(CONN, "accept oak")]);
+    dialog(&mut state, id, "storage", &[]);
+    let bread = stock_slot(&state, "minecraft:bread");
+    press(&mut state, bread as i16, 0, ClickMode::QuickMove);
+    assert_eq!(stored(&state, "minecraft:bread"), 0);
+    assert_eq!(held(&state, "minecraft:bread"), 5);
+
+    // Revoke first in the very tick that delivers the old stock button.
+    let menu = state.players[&entity(&state)].open.as_ref().unwrap();
+    let click = PlayerInput::ContainerClick {
+        connection: CONN,
+        window: menu.window,
+        state_id: menu.state_id,
+        slot: stock_slot(&state, "minecraft:cobblestone") as i16,
+        button: 0,
+        mode: ClickMode::QuickMove,
+    };
+    let refused = run(&mut state, &[command(owner, "revoke oak Mayor"), click]);
+    assert!(said(&refused, "Only the owner, a manager or an operator"));
+    assert_eq!(stored(&state, "minecraft:cobblestone"), 70);
+    assert_eq!(held(&state, "minecraft:cobblestone"), 0);
+    let bread = state.players[&entity(&state)]
+        .inventory
+        .slots
+        .iter()
+        .position(|stack| stack.item_id == item(&state, "minecraft:bread"))
+        .unwrap();
+    press(&mut state, window_slot(bread), 0, ClickMode::QuickMove);
+    assert_eq!(held(&state, "minecraft:bread"), 5);
+    assert_eq!(stored(&state, "minecraft:bread"), 0);
+}
+
+#[test]
+fn management_member_deposits_only_own_unreserved_material_until_revoked() {
+    let mut state = joined();
+    let founder = ConnectionId(23);
+    let uuid = Uuid::from_u128(23);
+    let id = storage_town(&mut state, &uuid.to_string());
+    let command = |connection, words: &str| PlayerInput::Command {
+        connection,
+        permission_level: 0,
+        command: format!("settlement {words}"),
+    };
+    run(
+        &mut state,
+        &[PlayerInput::Join {
+            connection: founder,
+            uuid,
+            name: "Founder".into(),
+            permission_level: 0,
+        }],
+    );
+    let stone = "minecraft:cobblestone";
+    let stone_id = item(&state, stone);
+    let player = entity(&state);
+    let slots = &mut state.players.get_mut(&player).unwrap().inventory.slots;
+    slots[0] = ItemStack::new(stone_id, 8);
+    slots[1] = ItemStack::new(stone_id, 3);
+    run(&mut state, &[command(founder, "invite oak Mayor member")]);
+    dialog(&mut state, id, "storage", &[]);
+    let balances = |state: &TickState| (held(state, stone), stored(state, stone));
+    press(&mut state, window_slot(0), 0, ClickMode::QuickMove);
+    assert_eq!(balances(&state), (11, 70));
+    run(&mut state, &[command(CONN, "accept oak")]);
+    let image = press(&mut state, window_slot(0), 0, ClickMode::QuickMove);
+    assert!(resynced(&image));
+    assert_eq!(balances(&state), (3, 78));
+    let stock = stock_slot(&state, stone) as i16;
+    for mode in [ClickMode::QuickMove, ClickMode::Pickup] {
+        press(&mut state, stock, 0, mode);
+        assert_eq!(balances(&state), (3, 78));
+        assert!(cursor(&state).is_empty());
+    }
+    press(&mut state, window_slot(1), 0, ClickMode::Pickup);
+    press(&mut state, stock, 1, ClickMode::Pickup);
+    assert_eq!(balances(&state), (2, 79));
+    assert_eq!(cursor(&state).count, 2);
+
+    // The actor and the window are unchanged. The grant changes before
+    // the cursor click is consumed in this same tick.
+    let menu = state.players[&player].open.as_ref().unwrap();
+    let click = PlayerInput::ContainerClick {
+        connection: CONN,
+        window: menu.window,
+        state_id: menu.state_id,
+        slot: stock,
+        button: 0,
+        mode: ClickMode::Pickup,
+    };
+    let refused = run(&mut state, &[command(founder, "revoke oak Mayor"), click]);
+    assert!(resynced(&refused));
+    assert_eq!(cursor(&state).count, 2);
+    press(&mut state, window_slot(1), 0, ClickMode::Pickup);
+    press(&mut state, window_slot(1), 0, ClickMode::QuickMove);
+    assert_eq!(balances(&state), (2, 79));
+    run(&mut state, &[command(founder, "invite oak Mayor member")]);
+    run(&mut state, &[command(CONN, "accept oak")]);
+    reserve(&mut state, stone, 2);
+    press(&mut state, window_slot(1), 0, ClickMode::QuickMove);
+    assert_eq!(balances(&state), (2, 79));
+    assert_eq!(own(&state, 1), ItemStack::new(stone_id, 2));
+    assert_eq!(stored(&state, "minecraft:bread"), 5);
+}
+
+#[test]
 fn view_only_full_inventory_and_stale_clicks_move_nothing() {
     let mut state = joined();
     let id = storage_town(&mut state, "someone-else");
@@ -380,7 +505,7 @@ fn view_only_full_inventory_and_stale_clicks_move_nothing() {
     let cobble = stock_slot(&state, "minecraft:cobblestone");
     let refused = press(&mut state, cobble as i16, 0, ClickMode::QuickMove);
     assert!(
-        said(&refused, "Only the owner or an operator"),
+        said(&refused, "Only the owner, a manager or an operator"),
         "{:?}",
         chat(&refused)
     );
@@ -1075,6 +1200,49 @@ fn visitor_resident_and_building_cards_have_no_assignment_actuators() {
         target,
         Target::Pick { .. } | Target::Assign { .. } | Target::Show(View::Hire { .. })
     )));
+}
+
+#[test]
+fn queued_farm_card_points_to_the_unpaid_floor_in_both_languages() {
+    let (state, id, _, _) = crate::settlements::construction::floor_tests::queued_farm_over_water();
+    for (lang, expected) in [
+        (Lang::En, "Floor missing: 7 200 8"),
+        (Lang::Ru, "Нет пола: 7 200 8"),
+    ] {
+        let ctx = Ctx {
+            id,
+            manage: true,
+            lang,
+        };
+        let screen = project_screen(&state, &ctx, 0);
+        let card = super::super::tests::icon_text(&screen.icons[18]);
+        assert!(card.contains(expected), "{card}");
+    }
+}
+
+#[test]
+fn paid_farm_card_names_the_missing_floor_instead_of_announcing_completion() {
+    let (state, id, _, _) = crate::settlements::construction::floor_tests::paid_farm_over_water();
+    for (lang, expected, complete) in [
+        (Lang::En, "Floor missing: 7 200 8", "Complete"),
+        (Lang::Ru, "Нет пола: 7 200 8", "Завершено"),
+    ] {
+        let ctx = Ctx {
+            id,
+            manage: true,
+            lang,
+        };
+        let screen = project_screen(&state, &ctx, 0);
+        let card = super::super::tests::icon_text(&screen.icons[0]);
+        println!(
+            "paid farm: {}",
+            serde_json::json!([super::super::construction_summary(&state, &ctx), &card])
+        );
+        assert!(
+            card.contains(expected) && !card.contains(complete),
+            "{card}"
+        );
+    }
 }
 
 #[test]

@@ -147,7 +147,6 @@ impl ActiveEffects {
                     | DamageKind::OnFire
                     | DamageKind::Lava
                     | DamageKind::Fireball
-                    | DamageKind::Lightning
                     | DamageKind::HotFloor
                     | DamageKind::Campfire
             )
@@ -169,14 +168,10 @@ impl ActiveEffects {
                 * self
                     .level(EffectId::Haste)
                     .max(self.level(EffectId::ConduitPower));
-        let fatigue =
-            self.get(EffectId::MiningFatigue)
-                .map_or(1.0, |effect| match effect.amplifier {
-                    0 => 0.3,
-                    1 => 0.09,
-                    2 => 0.0027,
-                    _ => 0.00081,
-                });
+        // Vanilla 26.3 Player.getDestroySpeed: Math.pow(0.3, amplifier + 1).
+        let fatigue = self.get(EffectId::MiningFatigue).map_or(1.0, |effect| {
+            0.3_f64.powi(i32::from(effect.amplifier) + 1) as f32
+        });
         haste * fatigue
     }
     /// LivingEntity.travelInWater: Grace replaces horizontal drag 0.8 with 0.96.
@@ -691,7 +686,10 @@ pub(crate) fn accepts_effect(
     slot: crate::entities::EntitySlot,
     effect: EffectId,
 ) -> bool {
-    if !matches!(effect, EffectId::Regeneration | EffectId::Poison) {
+    if !matches!(
+        effect,
+        EffectId::Regeneration | EffectId::Poison | EffectId::Weakness
+    ) {
         return true;
     }
     let crate::entities::EntityKind::Mob { type_id } = state.entities.body(slot).kind else {
@@ -700,6 +698,9 @@ pub(crate) fn accepts_effect(
     let Some(blueprint) = state.registry.blueprint(type_id) else {
         return true;
     };
+    if effect == EffectId::Weakness {
+        return !blueprint.capabilities.immune_to_weakness;
+    }
     !blueprint.capabilities.inverted_healing
         && !(effect == EffectId::Poison
             && matches!(
@@ -946,15 +947,10 @@ pub(crate) fn run(state: &mut crate::tick::TickState, intents: &mut Vec<crate::i
             let mut vitals = Vitals::default();
             vitals.health = row.health;
             let out = row.active_effects.tick(&mut vitals, state.tick, max_health);
-            row.health = vitals.health;
             state.appearance_changed.push(entity);
             (out, vitals.health)
         };
-        state.entities.row_mut(slot).health = health;
-        if state.entities.row(slot).appearance.health != health {
-            std::sync::Arc::make_mut(&mut state.entities.row_mut(slot).appearance).health = health;
-            state.appearance_changed.push(entity);
-        }
+        state.sync_living_health(slot, health);
         let effects = state
             .players
             .get(&entity)
@@ -1097,30 +1093,15 @@ pub(crate) fn mining_progress(
             .unwrap_or(tool.default_mining_speed.unwrap_or(1.0))
     });
     if speed > 1.0 {
-        let efficiency = stack
-            .enchantments
-            .iter()
-            .find(|enchantment| enchantment.id.as_str() == "minecraft:efficiency")
-            .map_or(0, |entry| entry.level.max(0));
-        if efficiency > 0 {
-            speed += (efficiency.saturating_mul(efficiency).saturating_add(1)) as f32;
-        }
+        speed += player.mining_efficiency(stack) as f32;
     }
     speed *= player.active_effects.dig_multiplier();
     let aqua_affinity =
         mc_inventory::enchanting::level(&player.inventory.slots[39], "aqua_affinity");
-    let eye_in_water = state.entities.slot_of(entity).is_some_and(|slot| {
-        let pos = state.entities.pos(slot);
-        state
-            .world
-            .block_at(
-                pos[0].floor() as i32,
-                (pos[1] + 1.62).floor() as i32,
-                pos[2].floor() as i32,
-            )
-            .is_some_and(|id| {
-                state.registry.materials.classify(id) == mc_physics::BlockMaterial::Water
-            })
+    let eye_in_water = crate::tick::mining::eye_cell(state, entity).is_some_and(|[x, y, z]| {
+        state.world.block_at(x, y, z).is_some_and(|id| {
+            state.registry.materials.classify(id) == mc_physics::BlockMaterial::Water
+        })
     });
     let ground = state
         .entities

@@ -95,7 +95,8 @@ async fn extra_pre_play_socket_is_refused_while_a_player_plays() {
     }));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let serving = tokio::spawn(serve_with_pump(listener, Arc::clone(&server), false, None));
+    let incoming = listener::Incoming::new(listener, &server);
+    let serving = tokio::spawn(serve_with_pump(incoming, Arc::clone(&server), false, None));
     // The player is live once the join burst is routed.
     tokio::time::timeout(std::time::Duration::from_secs(60), reliable_rx.recv())
         .await
@@ -178,7 +179,8 @@ async fn cap_refusal_keeps_the_address_admissible() {
     let limiter = Arc::clone(&server.pre_play);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let serving = tokio::spawn(serve_with_pump(listener, Arc::clone(&server), false, None));
+    let incoming = listener::Incoming::new(listener, &server);
+    let serving = tokio::spawn(serve_with_pump(incoming, Arc::clone(&server), false, None));
 
     // Saturate the cap from another loopback address.
     let holder = connect_from("127.0.0.2", address).await;

@@ -18,6 +18,9 @@ use mc_world::BlockRegistry;
 use crate::config::CoreError;
 use mc_blueprint::{MobBlueprint, finish_blueprints, vanilla_blueprints};
 
+#[path = "registry_fortress.rs"]
+mod fortress;
+
 type LoadedVanillaData = (
     mc_data::item_components::ItemFactsTable,
     Arc<mc_data::tags::TagsData>,
@@ -182,6 +185,7 @@ pub struct RegistryTables {
     blueprint_index: Vec<u32>,
     /// Vanilla biome creature weights and herd sizes, resolved at startup.
     pub biome_spawns: mc_data::biomes::BiomeSpawnRules,
+    pub(crate) fortress: fortress::FortressSpawns,
     /// Item entity blueprint: protocol type id of `minecraft:item`.
     pub item_type_id: u32,
     /// Protocol type ids of the passive breeder pair.
@@ -727,6 +731,7 @@ impl CoreRegistry {
         let advancement_blocks = (0..blocks.len())
             .map(|_| std::sync::OnceLock::new())
             .collect();
+        let fortress = fortress::FortressSpawns::load(root, &blocks, &entity_types, &blueprints)?;
         let preferred_furnace_fuel = ["coal", "charcoal"]
             .map(|name| items.id_of(&Identifier::parse(name).expect("valid item id")));
         Ok(Self {
@@ -764,6 +769,7 @@ impl CoreRegistry {
                 blueprint_index: index_blueprints(&blueprints),
                 blueprints,
                 biome_spawns,
+                fortress,
                 item_type_id,
                 cow_type_id,
                 zombie_type_id,
@@ -922,15 +928,22 @@ impl CoreRegistry {
         let ordinal = self
             .blueprints
             .iter()
-            .filter(|(id, _)| id & mc_blueprint::CUSTOM_TYPE_FLAG != 0)
+            .filter(|(id, _)| {
+                id & mc_blueprint::CUSTOM_TYPE_FLAG != 0
+                    && *id != *crate::vehicles::carriage::TYPE_ID
+            })
             .count();
         let blueprint = definition
             .admit(ordinal, &self.entity_types, &self.entity_loot)
             .map_err(CoreError::Registry)?;
         let key = blueprint.type_id;
-        self.blueprints.push((key, blueprint));
-        self.blueprint_index = index_blueprints(&self.blueprints);
+        self.install_blueprint(blueprint);
         Ok(key)
+    }
+
+    pub(crate) fn install_blueprint(&mut self, blueprint: MobBlueprint) {
+        self.blueprints.push((blueprint.type_id, blueprint));
+        self.blueprint_index = index_blueprints(&self.blueprints);
     }
 
     /// Drop blueprints (fixtures that test a missing type).

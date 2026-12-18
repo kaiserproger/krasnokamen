@@ -544,7 +544,10 @@ pub(crate) fn release(state: &mut TickState, actor: EntityId) -> bool {
     let elapsed = state.tick.saturating_sub(using.started);
     let admitted = match super::item_name(state, &using.stack) {
         Some("minecraft:bow") => bow(state, actor, &using, elapsed),
-        Some("minecraft:crossbow") if elapsed >= crossbow_ticks(&using.stack) => {
+        Some("minecraft:crossbow")
+            if using.stack.extended().charged_projectiles.is_empty()
+                && elapsed >= crossbow_ticks(&using.stack) =>
+        {
             load_crossbow(state, actor, &using)
         }
         Some("minecraft:trident") if elapsed >= 10 => trident(state, actor, &using),
@@ -909,16 +912,15 @@ pub(crate) fn tick(state: &mut TickState, intents: &mut Vec<crate::intent::Inten
             return false;
         }
         if super::item_name(state, &using.stack) == Some("minecraft:crossbow")
+            && using.stack.extended().charged_projectiles.is_empty()
             && state.tick.saturating_sub(using.started) >= crossbow_ticks(&using.stack)
+            && load_crossbow(state, actor, using)
         {
-            if !load_crossbow(state, actor, using) {
-                return true;
-            }
-            use_flags(state, actor, 1, 0);
-            false
-        } else {
-            true
+            // Loading mutates the held stack but does not end the use. Vanilla
+            // keeps the hand raised until the client releases or changes slot.
+            using.stack = state.players[&actor].inventory.slots[using.slot].clone();
         }
+        true
     });
     state.projectiles.using = charges;
     let mut riptides = std::mem::take(&mut state.projectiles.riptides);

@@ -9,7 +9,7 @@ use mc_data::villager_trades_26_1_2::{
 use mc_domain::EntityId;
 use mc_inventory::ClickMode;
 use mc_inventory::{ItemRules, Menu, PlayerInventory};
-use mc_villager::{Gossip, VillagerProfession, VillagerTradeOffer, has_predicate};
+use mc_villager::{Gossip, VillagerProfession, VillagerTradeOffer, accepts_cost};
 use uuid::Uuid;
 
 /// Wire view in stored order. Its index travels only in the view: retained
@@ -352,6 +352,17 @@ pub(crate) fn work(state: &mut VillagerState, registry: &CoreRegistry, tick: u64
         return;
     }
     if day != state.last_restock_day {
+        if state.last_restock_day != i64::MIN {
+            let missed = (2 - state.restocks_today).max(0);
+            if missed > 0 {
+                for offer in &mut state.offers {
+                    offer.uses = 0;
+                    for _ in 0..missed {
+                        offer.demand = offer.demand.saturating_sub(offer.max_uses);
+                    }
+                }
+            }
+        }
         state.restocks_today = 0;
         state.last_restock_day = day;
     }
@@ -366,10 +377,9 @@ pub(crate) fn work(state: &mut VillagerState, registry: &CoreRegistry, tick: u64
     for offer in &mut state.offers {
         // Vanilla demand adjustment per offer on every work restock:
         // demand += 2*uses - maxUses (wiki Sale_prices). Unused offers
-        // (uses == 0) still recover demand — the gate above only requires
-        // SOME offer was used. i32 saturating ops match Java int arithmetic
-        // in the reachable range; negative demand is a valid discount and
-        // customer_price floors the final price at 1.
+        // (uses == 0) still recover demand when another offer triggers a
+        // restock. Negative demand is valid; the price formula clamps its
+        // demand contribution to zero.
         offer.demand = offer
             .demand
             .saturating_add(2 * offer.uses)
@@ -438,9 +448,7 @@ pub fn select(
         let max = rules.max_stack(cost);
         for slot in (9..36).chain(0..9).chain([mc_inventory::OFF_HAND]) {
             let stack = &mut inventory.slots[slot];
-            if stack.item_id != cost.item_id
-                || (has_predicate(cost) && !can_stack(stack, cost))
-                || (!input.is_empty() && !can_stack(input, stack))
+            if !accepts_cost(rules, stack, cost) || (!input.is_empty() && !can_stack(input, stack))
             {
                 continue;
             }

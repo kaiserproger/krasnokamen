@@ -1,11 +1,12 @@
 //! Settlement residents shear adult sheep with a real tool and carry wool to storage.
 //! Eligible adults share the same bounded sheep search after their own job.
 //! Shears are taken from settlement storage or crafted from two iron ingots.
-use super::VillagerState;
-use super::mining;
-use crate::boundary::{BlockPos, ChangeSet, ChunkPos};
+use super::{RouteOwner, VillagerState, mining};
+use crate::boundary::{BlockPos, ChunkPos};
 use crate::entities::{EntityKind, EntitySlot};
-use crate::settlements::{buildings, inventory};
+use crate::settlements::{
+    SettlementRecord, allocator::PoiCache, buildings, construction, inventory,
+};
 use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_villager::{Activity, VillagerProfession};
@@ -20,11 +21,15 @@ const REACH: f64 = 3.0;
 /// contribute to this work attempt.
 fn find_sheep(
     state: &TickState,
-    anchor: [i32; 3],
-    radius: u32,
+    record: &SettlementRecord,
     from: [f64; 3],
-    color: Option<u8>,
-) -> Option<EntitySlot> {
+    profession: VillagerProfession,
+    available: impl Fn(BlockPos) -> bool,
+) -> Option<(EntitySlot, BlockPos)> {
+    let (anchor, radius) = (record.anchor, record.radius);
+    // The bill walks storage and crafting recipes. Do not read it at all
+    // until an active, adult, unshorn sheep is within the settlement.
+    let mut requested_color = None;
     let sheep = state
         .registry
         .entity_types
@@ -39,7 +44,7 @@ fn find_sheep(
         anchor[2].saturating_sub(span).div_euclid(16),
         anchor[2].saturating_add(span).div_euclid(16),
     );
-    let mut best: Option<(EntitySlot, f64)> = None;
+    let mut best: Option<((EntitySlot, BlockPos), f64)> = None;
     let mut examined = 0;
     for cx in min_cx..=max_cx {
         for cz in min_cz..=max_cz {
@@ -68,11 +73,8 @@ fn find_sheep(
                     continue;
                 }
                 let row = state.entities.row(slot);
-                if !crate::entity_life::adult(row)
-                    || crate::tick::wool_of(&row.appearance) & 0x10 != 0
-                    || color
-                        .is_some_and(|color| crate::tick::wool_of(&row.appearance) & 15 != color)
-                {
+                let wool = crate::tick::wool_of(&row.appearance);
+                if !crate::entity_life::adult(row) || wool & 0x10 != 0 {
                     continue;
                 }
                 let p = state.entities.pos(slot);
@@ -82,10 +84,35 @@ fn find_sheep(
                 if inside > limit {
                     continue;
                 }
+                if requested_color.is_none() {
+                    let demand = construction::wool_demand(state, record.id);
+                    if demand.is_none()
+                        && !matches!(
+                            profession,
+                            VillagerProfession::Shepherd | VillagerProfession::None
+                        )
+                    {
+                        return None;
+                    }
+                    requested_color = Some(demand.and_then(|request| request.color));
+                }
+                if requested_color
+                    .flatten()
+                    .is_some_and(|color| wool & 15 != color)
+                {
+                    continue;
+                }
                 let distance =
                     (p[0] - from[0]).powi(2) + (p[1] - from[1]).powi(2) + (p[2] - from[2]).powi(2);
                 if best.is_none_or(|(_, kept)| distance < kept) {
-                    best = Some((slot, distance));
+                    let block = BlockPos {
+                        x: p[0].floor() as i32,
+                        y: p[1].floor() as i32,
+                        z: p[2].floor() as i32,
+                    };
+                    if available(block) {
+                        best = Some(((slot, block), distance));
+                    }
                 }
             }
         }
@@ -119,6 +146,7 @@ fn acquire_tool(
     v: &mut VillagerState,
     shears: u32,
     iron: u32,
+    available: impl Fn(BlockPos) -> bool,
 ) -> Option<BlockPos> {
     let iron_count: i32 = v
         .inventory
@@ -147,7 +175,26 @@ fn acquire_tool(
         return None;
     }
     let settlement = v.settlement?;
-    for position in buildings::storage_points(state, settlement) {
+    let empty = v.inventory.iter().position(Option::is_none)?;
+    let mut points = buildings::storage_points(state, settlement);
+    // Keep a live choice when a previous walker vacates an earlier source.
+    // Stock and its reservation floor are still checked on every attempt.
+    if v.route_owner == RouteOwner::Errand
+        && !v.navigation_path.is_empty()
+        && let Some(goal) = v.navigation_target
+        && let Ok(index) = points.binary_search(&[goal.x, goal.y, goal.z])
+    {
+        points.swap(0, index);
+    }
+    for position in points {
+        let pos = BlockPos {
+            x: position[0],
+            y: position[1],
+            z: position[2],
+        };
+        if !available(pos) {
+            continue;
+        }
         let endpoint = inventory::Endpoint::Container {
             dimension: state.dimension.name().into(),
             position,
@@ -169,34 +216,24 @@ fn acquire_tool(
         let Some((item, index, available)) = selected else {
             continue;
         };
-        let pos = BlockPos {
-            x: position[0],
-            y: position[1],
-            z: position[2],
-        };
-        if !mining::near(state, slot, pos, 2.5) {
+        if !mining::at_container(state, slot, pos) {
             return Some(pos);
         }
-        let mut carried = v.inventory.clone();
         let count = if item == shears {
             1
         } else {
             (2 - iron_count).min(before.slots[index].count)
         }
         .min(available.min(i32::MAX as u64) as i32);
-        let Some(empty) = carried.iter_mut().find(|stack| stack.is_none()) else {
-            return deposit(state, slot, v);
-        };
         let mut moving = before.slots[index].clone();
         moving.count = count;
-        *empty = Some(moving);
         let mut after = before.slots.clone();
         after[index].count -= count;
         if after[index].count == 0 {
             after[index] = ItemStack::EMPTY;
         }
         if inventory::commit(state, vec![inventory::Change { before, after }]).is_ok() {
-            v.inventory = carried;
+            v.inventory[empty] = Some(moving);
             return None;
         }
     }
@@ -221,39 +258,35 @@ pub(super) fn work(
     state: &mut TickState,
     slot: EntitySlot,
     v: &mut VillagerState,
-    _changes: &mut ChangeSet,
+    cache: &PoiCache,
 ) -> Option<Option<BlockPos>> {
     if !eligible(state, slot, v) || v.sleeping || v.activity == Activity::Panic {
         return None;
     }
     let settlement = v.settlement?;
     let record = state.settlements.get(settlement)?;
-    let (anchor, radius) = (record.anchor, record.radius);
-    let working = v.activity == Activity::Work
-        && (2_000..9_000).contains(&state.day_time.rem_euclid(24_000))
-        && crate::command_rules::boolean(state, crate::command_rules::BoolRule::MOB_GRIEFING);
-    let shears = mining::item_id(state, "shears")?;
-    let iron = mining::item_id(state, "iron_ingot")?;
     if v.inventory.iter().flatten().any(|stack| wool(state, stack)) {
         return Some(deposit(state, slot, v));
     }
-    if !working || state.tick < v.shepherd_at {
-        return None;
-    }
-    if !matches!(
-        v.data.profession,
-        VillagerProfession::Shepherd | VillagerProfession::None
-    ) && !crate::settlements::construction::wool_demand(state, settlement)
+    if state.tick < v.shepherd_at
+        || v.activity != Activity::Work
+        || !(2_000..9_000).contains(&state.day_time.rem_euclid(24_000))
+        || !crate::command_rules::boolean(state, crate::command_rules::BoolRule::MOB_GRIEFING)
     {
-        v.shepherd_at = state.tick + PERIOD;
         return None;
     }
     let from = state.entities.pos(slot);
-    let color = crate::settlements::construction::wool_color(state, settlement);
-    let Some(target) = find_sheep(state, anchor, radius, from, color) else {
+    // Filter during selection, not after choosing the first stock point or
+    // nearest sheep: another resident may already be walking to that one.
+    let owner = state.entities.body(slot).id;
+    let failed = v.navigation_target.filter(|_| v.navigation_search_failed);
+    let available = |pos| Some(pos) != failed && cache.errand_available(pos, owner);
+    let Some((target, block)) = find_sheep(state, record, from, v.data.profession, available)
+    else {
         v.shepherd_at = state.tick + PERIOD;
         return None;
     };
+    let shears = mining::item_id(state, "shears")?;
     if !v
         .inventory
         .iter()
@@ -261,7 +294,8 @@ pub(super) fn work(
         .any(|stack| stack.item_id == shears)
     {
         let before: i32 = v.inventory.iter().flatten().map(|stack| stack.count).sum();
-        let destination = acquire_tool(state, slot, v, shears, iron);
+        let iron = mining::item_id(state, "iron_ingot")?;
+        let destination = acquire_tool(state, slot, v, shears, iron, available);
         let after: i32 = v.inventory.iter().flatten().map(|stack| stack.count).sum();
         if destination.is_none() && before == after {
             v.shepherd_at = state.tick + PERIOD;
@@ -269,13 +303,14 @@ pub(super) fn work(
         }
         return Some(destination);
     }
-    let feet = state.entities.pos(target);
-    let block = BlockPos {
-        x: feet[0].floor() as i32,
-        y: feet[1].floor() as i32,
-        z: feet[2].floor() as i32,
-    };
-    if !mining::near(state, slot, block, REACH) {
+    if !mining::near(state, slot, block, REACH)
+        || !crate::tick::navigation::interaction_clear(
+            &state.world,
+            &state.registry,
+            state.entities.pos(slot),
+            block,
+        )
+    {
         // Walk without consuming the shear cooldown: the next attempt
         // re-scans and keeps navigating until within reach.
         return Some(Some(block));

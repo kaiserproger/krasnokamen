@@ -297,25 +297,26 @@ pub(crate) fn target(
     })
 }
 
-/// Derive the next production portion's carry inputs for a detached villager.
+/// Protect personal freight or the next production portion on a detached villager.
 pub(crate) fn protected_carry(
     world: &TickState,
     slot: crate::entities::EntitySlot,
     villager: &crate::villager::VillagerState,
 ) -> [u32; 8] {
-    villager.settlement.map_or([0; 8], |settlement| {
-        let Some(record) = world.settlements.get(settlement) else {
-            return [0; 8];
-        };
-        if record
-            .economy
-            .production_job(world.entities.row(slot).uuid)
-            .is_none()
-        {
-            return [0; 8];
-        }
-        production::protected_carry(world, settlement, slot, &villager.inventory)
-    })
+    let resident = world.entities.row(slot).uuid;
+    if let Some(freight) = world.settlements.charters.protected_carry(resident) {
+        return freight;
+    }
+    let Some(settlement) = villager.settlement else {
+        return [0; 8];
+    };
+    let Some(record) = world.settlements.get(settlement) else {
+        return [0; 8];
+    };
+    if record.economy.production_job(resident).is_none() {
+        return [0; 8];
+    }
+    production::protected_carry(world, settlement, slot, &villager.inventory)
 }
 
 /// Certificate identity comes from the live district, not a caller-supplied

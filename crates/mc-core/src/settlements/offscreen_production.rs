@@ -97,6 +97,7 @@ fn storage_resident(world: &TickState, settlement: SettlementId) -> bool {
 pub(super) fn visit(
     world: &mut TickState,
     settlement: SettlementId,
+    slot: EntitySlot,
     job: &mut Job,
     now: u64,
 ) -> bool {
@@ -139,7 +140,7 @@ pub(super) fn visit(
         // One reconciliation: successful portions are durable; all unaffordable
         // portions are dropped, never retried as deferred work.
         for _ in 0..portions {
-            if reconcile_portion(world, settlement, job).is_err() {
+            if reconcile_portion(world, settlement, slot, job).is_err() {
                 break;
             }
         }
@@ -147,7 +148,7 @@ pub(super) fn visit(
     if job.done < job.count || job.delivery_pending() {
         let portion_due = job.done < job.count && job.next_due <= now;
         let before = job.done;
-        changed |= match tick_job(world, settlement, job, portion_due) {
+        changed |= match tick_job(world, settlement, slot, job, portion_due) {
             Ok(changed) => changed,
             Err(reason) => park(job, pause_reason(reason), now.saturating_add(RETRY_TICKS)),
         };
@@ -167,11 +168,12 @@ pub(super) fn visit(
 fn reconcile_portion(
     world: &mut TickState,
     settlement: SettlementId,
+    slot: EntitySlot,
     job: &mut Job,
 ) -> Result<(), Failure> {
     let facts = building_facts(world, settlement, &job.building)?;
     let recipe = recipe_of(world, &job.recipe)?;
-    station_live(world, recipe, &facts, job.station, job.stand_at)?;
+    station_live(world, recipe, &facts, slot, job.station, job.stand_at)?;
     let sources = inventory::town_storage(world, settlement);
     let mut slots = Vec::new();
     let mut available = Vec::new();

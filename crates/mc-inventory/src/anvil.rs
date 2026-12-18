@@ -229,7 +229,9 @@ pub(crate) fn logical_item<'a>(
     rules.items.name_of(stack.item_id)
 }
 
-pub(super) fn same_identity(rules: &ItemRules<'_>, left: &ItemStack, right: &ItemStack) -> bool {
+/// Compare logical items, not their wire carriers. Invalid model/carrier pairs never match.
+#[must_use]
+pub fn same_identity(rules: &ItemRules<'_>, left: &ItemStack, right: &ItemStack) -> bool {
     let Some(left_id) = logical_item(rules, left) else {
         return false;
     };

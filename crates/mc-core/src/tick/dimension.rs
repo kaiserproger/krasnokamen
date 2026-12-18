@@ -20,6 +20,7 @@ pub(crate) fn run_dimension_tick<'a>(
     Vec<(ConnectionId, Vec<PlayerChange>)>,
     TickTimes,
 ) {
+    let _dimension = crate::profiling::Scope::new(state.dimension.name());
     let mut phase_log =
         std::env::var_os("MC_CORE_PHASE_LOG")
             .is_some()
@@ -60,7 +61,8 @@ fn run_dimension_tick_inner<'a>(
     TickTimes,
 ) {
     let input_start = std::time::Instant::now();
-    let mut input_laps = Laps::new(phase_log.is_some(), input_start);
+    let mut input_laps = Laps::phase(phase_log.is_some(), input_start, "input");
+    let pose_revision = state.world.revision_now();
     // Chunks already resident on entry must be validated before vibration and
     // input systems can hydrate or otherwise inspect their block entities.
     sync_chunk_block_entities(state);
@@ -77,12 +79,17 @@ fn run_dimension_tick_inner<'a>(
     }
     input_laps.lap("player_counters");
     crate::chunk_tickets::refresh(state);
+    input_laps.lap("refresh_tickets");
     state.refresh_active_chunks(state.tick + 1);
     input_laps.lap("tickets_active");
     // 1. Natural spawns/despawns, then inputs: player join/leave/move/dig/
     // attack/chat; intents staged.
     let mut intents: Vec<Intent> = Vec::new();
     let mut changes = ChangeSet::default();
+    // Commands settle immediately, but the owner sees health after food.
+    // Global commands run after the local phases, outside this window.
+    state.command_health = Some(HashSet::default());
+    crate::weather::rain::admit(state, &mut changes);
     if sim {
         crate::datapacks::tick(state, &mut changes);
         input_laps.lap("datapacks");
@@ -123,13 +130,16 @@ fn run_dimension_tick_inner<'a>(
     apply_inputs(state, inputs, &mut intents, &mut changes);
     input_laps.lap("inputs");
     state.refresh_active_chunks(state.tick + 1);
+    crate::weather::rain::admit(state, &mut changes);
+    input_laps.lap("refresh_active");
     crate::physical_attacks::advance(state, &mut intents);
     input_laps.lap("physical_attacks");
     if sim {
         crate::shrieker::run(state);
         input_laps.lap("shrieker");
     }
-    tick_players(state, &mut changes, &mut intents);
+    let changed = state.command_health.take().expect("local input phase");
+    let players = tick_players(state, &mut changes, &mut intents);
     input_laps.lap("tick_players");
     if sim {
         crate::raids::raid_omens(state);
@@ -138,6 +148,7 @@ fn run_dimension_tick_inner<'a>(
     crate::effects::run(state, &mut intents);
     input_laps.lap("effects");
     let contact_times = crate::contact_hazards::run(state, &mut intents);
+    let player_step = merge::PlayerStep::capture(state, players, &mut intents, changed);
     input_laps.lap("contact_hazards");
     crate::dimensions::rules::void_intents(state, &mut intents);
     input_laps.lap("void_intents");
@@ -147,19 +158,21 @@ fn run_dimension_tick_inner<'a>(
         crate::end_fight::prepare(state);
         input_laps.lap("end_fight_prepare");
     }
-    let input_time = input_start.elapsed();
+    let input_time = input_laps.finish(input_start);
 
     // Desired chunks from players + tickets; load/unload.
     let chunk_start = std::time::Instant::now();
-    let mut chunk_laps = Laps::new(phase_log.is_some(), chunk_start);
+    let mut chunk_laps = Laps::phase(phase_log.is_some(), chunk_start, "chunks");
     let want = state.desired_chunks();
+    chunk_laps.lap("desired_chunks");
     let loaded = state.world.ensure(&want);
     chunk_laps.lap("ensure");
+    state.refresh_active_chunks(state.tick + 1);
+    crate::weather::rain::admit(state, &mut changes);
     // A dragon egg's sampled target may have arrived with this admission; its
     // move is written through `merge_block_writes` for this tick's block phase.
     state.complete_pending_egg_teleports();
     chunk_laps.lap("egg_teleports");
-    state.refresh_active_chunks(state.tick + 1);
     state.accumulate_inhabited_time();
     chunk_laps.lap("active_inhabited");
     // Inputs can mutate a resident-inactive container immediately before it
@@ -172,7 +185,9 @@ fn run_dimension_tick_inner<'a>(
         });
     }
     chunk_laps.lap("cancel_external_writes");
-    let unloaded = state.world.evict_outside(&want);
+    let unloaded = state
+        .world
+        .evict_with_owners(&want, Some(&state.block_entities));
     chunk_laps.lap("evict_outside");
     state
         .block_ticks
@@ -181,14 +196,24 @@ fn run_dimension_tick_inner<'a>(
         .fluid_ticks
         .evict_flushed(|x, z| state.world.unloaded_clean(x, z));
     chunk_laps.lap("evict_ticks");
-    crate::fluids::hydrate(state, &loaded);
+    let (arrivals, ready) = state.world.gameplay_admissions(&want, &loaded);
+    let (admitted, clocks) = arrivals.split_at(ready);
+    crate::fluids::hydrate(state, admitted, &unloaded);
+    for &pos in clocks {
+        let chunk = state.world.chunk(pos).expect("pending resident");
+        let frame = state.tick_control.session_tick(state.tick);
+        state.fluid_ticks.hydrate_scheduled(chunk, frame);
+    }
     chunk_laps.lap("fluids_hydrate");
-    crate::villager::generated::load(state, &loaded, &mut changes);
+    crate::villager::generated::load(state, admitted, &mut changes);
     chunk_laps.lap("villager_generated");
-    changes.chunks_loaded.extend(loaded);
-    changes.chunks_unloaded.extend(unloaded);
-    // Block entities ride inside chunk regions: pull newly resident chunks'
-    // typed maps into live storage (journal folds apply over them).
+    if !unloaded.is_empty() {
+        state.autonomy_queue.retain_resident(&state.world);
+    }
+    // Freeze suspends planning but not receipt of generated inhabitants.
+    state.autonomy_queue.admit(admitted);
+    changes.chunks_loaded = loaded;
+    changes.chunks_unloaded = unloaded;
     sync_chunk_block_entities(state);
     chunk_laps.lap("sync_block_entities");
     if sim {
@@ -212,13 +237,13 @@ fn run_dimension_tick_inner<'a>(
                 respawn_player(state, connection, &mut changes);
             }
         }
+        chunk_laps.lap("immediate_respawn");
     }
-    chunk_laps.lap("immediate_respawn");
-    let chunk_time = chunk_start.elapsed();
+    let chunk_time = chunk_laps.finish(chunk_start);
 
     // 2. Entity phase (parallel by data over the fixed pool).
     let entity_start = std::time::Instant::now();
-    let mut entity_laps = Laps::new(phase_log.is_some(), entity_start);
+    let mut entity_laps = Laps::phase(phase_log.is_some(), entity_start, "entity");
     let mut entity_life_time = std::time::Duration::ZERO;
     if sim {
         dying::tick(state, &mut changes);
@@ -273,14 +298,16 @@ fn run_dimension_tick_inner<'a>(
         crate::villager::soldier::attacks(state, &mut intents, &mut changes);
         entity_laps.lap("soldier_attacks");
     }
-    let entity_tail_time = entity_tail_start.elapsed();
+    let entity_tail_time = entity_laps.finish(entity_tail_start);
 
     // 3. Merge (deterministic, fixed order, whole-intent rejection).
     let merge_start = std::time::Instant::now();
+    let mut merge = crate::profiling::Scope::at("merge", merge_start);
     state.merge(&mut intents);
     state.merge_damage.append(&mut state.plugin_damage);
     crate::end_fight::crystal_hits(state);
     let merge_time = merge_start.elapsed();
+    merge.next("block_prepare");
     // Beds follow their sleeper (vanilla `LivingEntity.startSleeping`): derived
     // after the merge, so an accepted write to a bed this tick wins over the
     // mirror (a broken bed is never re-occupied), and before the block phase,
@@ -293,8 +320,9 @@ fn run_dimension_tick_inner<'a>(
     block_writes.extend_from_slice(&state.merge_block_writes);
     let early_merge_writes = state.merge_block_writes.len();
     let block_prepare_time = block_prepare_start.elapsed();
+    drop(merge);
     let block_start = std::time::Instant::now();
-    let mut block_laps = Laps::new(phase_log.is_some(), block_start);
+    let mut block_laps = Laps::phase(phase_log.is_some(), block_start, "block");
     for (pos, write_state) in &block_writes {
         state.world.set_block(pos.x, pos.y, pos.z, *write_state);
     }
@@ -302,6 +330,7 @@ fn run_dimension_tick_inner<'a>(
     // Single merge owner: accepted writes win over old chunk time. Catch-up
     // writes are appended only after normal staged writes have been applied.
     crate::abstract_sim::cancel_external_writes(state);
+    block_laps.lap("cancel_external_writes");
     crate::abstract_sim::run(state, &mut block_writes);
     block_laps.lap("abstract_sim");
     // Attached blocks whose support went away pop off with their loot.
@@ -309,7 +338,9 @@ fn run_dimension_tick_inner<'a>(
     pop_unsupported(state, &mut block_writes, &mut popped_drops);
     block_laps.lap("pop_unsupported");
     containers::expire_native_openers(state);
+    block_laps.lap("expire_native_openers");
     if sim {
+        crate::weather::rain::step(state, &mut block_writes);
         crate::weather::settle(state, &mut block_writes);
         block_laps.lap("weather_settle");
         // Random ticks: crops, farmland, saplings, grass.
@@ -389,11 +420,11 @@ fn run_dimension_tick_inner<'a>(
     block_laps.lap("sponge");
     crate::fluids::schedule(state, &block_writes);
     block_laps.lap("fluid_schedule");
-    let block_time = block_start.elapsed();
+    let block_time = block_laps.finish(block_start);
 
     // 5. Commit: fold blocks, apply entity effects.
     let commit_start = std::time::Instant::now();
-    let mut commit_laps = Laps::new(phase_log.is_some(), commit_start);
+    let mut commit_laps = Laps::phase(phase_log.is_some(), commit_start, "commit");
     state.world.fold_overlay();
     commit_laps.lap("fold_overlay");
     crate::shrieker::after_blocks(state, &block_writes);
@@ -424,11 +455,14 @@ fn run_dimension_tick_inner<'a>(
         if let Some(sample) = &mut coreperf {
             let sample =
                 Arc::get_mut(sample).expect("coreperf sample is not shared before publication");
-            state.commit_merge_effects_observed(Some(&mut |state, slot, observation| {
-                entity_phase::coreperf_damage_observation(sample, state, slot, observation);
-            }))
+            state.commit_merge_effects_observed(
+                player_step,
+                Some(&mut |state, slot, observation| {
+                    entity_phase::coreperf_damage_observation(sample, state, slot, observation);
+                }),
+            )
         } else {
-            state.commit_merge_effects()
+            state.commit_merge_effects_observed(player_step, None)
         };
     commit_laps.lap("commit_merge_effects");
     #[cfg(test)]
@@ -444,6 +478,7 @@ fn run_dimension_tick_inner<'a>(
     crate::block_entity_defaults::after_blocks(state, &block_writes);
     crate::trial_spawner::after_blocks(state, &block_writes);
     crate::vault::after_blocks(state, &block_writes);
+    commit_laps.lap("block_entity_hooks");
     post_write_consequences(state, &block_writes, &mut popped_drops);
     crate::block_log::after_blocks(state);
     commit_laps.lap("post_write");
@@ -451,14 +486,15 @@ fn run_dimension_tick_inner<'a>(
         crate::trial_spawner::run(state, &mut block_writes, &mut changes);
         crate::monster_spawner::run(state, &mut changes);
         crate::vault::run(state, &mut block_writes, &mut changes);
+        commit_laps.lap("spawners_vault");
     }
-    commit_laps.lap("spawners_vault");
     changes.entities_spawned.extend(spawned_drops);
     changes.entities_spawned.extend(popped_drops);
     changes.entities_spawned.append(&mut state.hostile.spawned);
     changes
         .entities_spawned
         .append(&mut state.projectiles.spawned);
+    commit_laps.lap("collect_spawns");
     if sim {
         if let Some(sample) = &mut coreperf {
             crate::experience_orbs::run_counted(
@@ -470,8 +506,8 @@ fn run_dimension_tick_inner<'a>(
         } else {
             crate::experience_orbs::run(state, &mut changes, &mut events);
         }
+        commit_laps.lap("experience_orbs");
     }
-    commit_laps.lap("experience_orbs");
     changes.explosions.append(&mut state.hostile.explosions);
     events.append(&mut state.hostile.events);
     changes.entities_removed.append(&mut state.hostile.removed);
@@ -482,16 +518,18 @@ fn run_dimension_tick_inner<'a>(
     // tick (durable pickup: credit + tombstone share one batch).
     changes.entities_removed.extend(committed_removals);
     state.merge_block_writes.clear();
+    commit_laps.lap("collect_removals");
     if sim {
         crate::bees::commit(state, &mut changes);
         crate::villager::conversion::tick(state);
+        commit_laps.lap("bees_conversion");
     }
-    commit_laps.lap("bees_conversion");
     // Settlements allocator: sole POI authority, immediately before the brain,
     // sharing the global tick budget with its own telemetry phase.
     let allocator_us = if sim {
-        let allocator_us = crate::settlements::tick(state, &mut changes);
-        commit_laps.lap("settlements");
+        let allocator_us = commit_laps.measure("settlements", || {
+            crate::settlements::tick(state, &mut changes)
+        });
         let crop_start = coreperf.as_ref().map(|_| changes.blocks.len());
         crate::villager::brain::tick(state, &mut changes);
         commit_laps.lap("villager_brain");
@@ -522,8 +560,8 @@ fn run_dimension_tick_inner<'a>(
     if sim {
         crate::end_fight::commit(state, &mut changes);
         crate::raids::run(state, &mut changes);
+        commit_laps.lap("end_fight_raids");
     }
-    commit_laps.lap("end_fight_raids");
 
     // NOTE: Health(0) + Died emit inside commit_merge_effects (death-screen
     // order, same tick as the drops) — no second emission here; commit is
@@ -534,16 +572,16 @@ fn run_dimension_tick_inner<'a>(
                 respawn_player(state, connection, &mut changes);
             }
         }
+        commit_laps.lap("respawn");
     }
-    commit_laps.lap("respawn");
 
     state.tick += 1;
     crate::statistics::tick(state, state.tick);
     commit_laps.lap("statistics");
     if sim {
         crate::end_portals::tick(state);
+        commit_laps.lap("end_portals");
     }
-    commit_laps.lap("end_portals");
     if crate::tick_control::advances_day(state) {
         state.day_time = state.day_time.wrapping_add(1);
     }
@@ -583,29 +621,20 @@ fn run_dimension_tick_inner<'a>(
     block_writes.clear();
     state.block_phase_writes = block_writes;
     commit_laps.lap("changes_blocks");
+    // A trapdoor can close or open after player upkeep. Publish the new
+    // pose with the lid, before the next Move or UseItem.
     // Player inventory is the equipment authority. Project changes through
     // the same appearance path used by all living entities/SetEquipment.
     for (&entity, player) in &state.players {
         let Some(slot) = state.entities.slot_of(entity) else {
             continue;
         };
-        let slots = [
-            usize::from(player.inventory.selected.min(8)),
-            mc_inventory::OFF_HAND,
-            36,
-            37,
-            38,
-            39,
-        ];
-        let row = state.entities.row_mut(slot);
-        let mut changed = false;
-        for (index, inventory_slot) in slots.into_iter().enumerate() {
-            let stack = &player.inventory.slots[inventory_slot];
-            let expected = (!stack.is_empty()).then_some(stack);
-            if row.appearance.equipment[index].as_ref() != expected {
-                Arc::make_mut(&mut row.appearance).equipment[index] = expected.cloned();
-                changed = true;
-            }
+        let mut changed = player.project_equipment(&mut state.entities, slot);
+        if !state.session_locked(player.connection)
+            && let Some(change) = pose_after_blocks(state, slot, pose_revision)
+        {
+            change.apply(&mut state.entities, slot);
+            changed = true;
         }
         if changed {
             state.appearance_changed.push(entity);
@@ -632,10 +661,11 @@ fn run_dimension_tick_inner<'a>(
     spectator::tick(state);
     containers::animate_openers(state);
     commit_laps.lap("container_animations");
-    let commit_time = commit_start.elapsed();
+    let commit_time = commit_laps.finish(commit_start);
     // 6. Publish: chunk list + entity wire views + per-connection outbox
     // drain. Readers hold the snapshot `Arc`; unchanged chunks share theirs.
     let publish_start = std::time::Instant::now();
+    let mut publish = crate::profiling::Scope::at("snapshot", publish_start);
     // Native commit-tail owners (including villager work and doors) can write
     // after the main block fold. Publish their actual chunk afterimages, not
     // an older chunk beside newer block deltas.
@@ -656,10 +686,12 @@ fn run_dimension_tick_inner<'a>(
     state.world.fold_overlay();
     let chunks = state.world.snapshot();
     let snapshot_time = publish_start.elapsed();
+    publish.next("entity_views");
     let views_start = std::time::Instant::now();
-    crate::taming::reconcile_cat_sitting(state, &mut changes.entities_appearance_changed);
+    crate::taming::reconcile_companion_sitting(state, &mut changes.entities_appearance_changed);
     let views = crate::battle::drain_entity_views(state);
     let views_time = views_start.elapsed();
+    publish.next("publish_tail");
     let snapshot = Arc::new(WorldSnapshot {
         tick: state.tick,
         dimension: state.dimension,
@@ -667,19 +699,13 @@ fn run_dimension_tick_inner<'a>(
         player_knockback_ticks: Default::default(),
         game_time: state.tick_control.game_ticks(state.tick),
         day_time: state.day_time,
-        day_time_rate: if crate::command_rules::boolean(
-            state,
-            crate::command_rules::BoolRule::ADVANCE_TIME,
-        ) {
-            1.0
-        } else {
-            0.0
-        },
+        day_time_rate: crate::tick_control::day_time_rate(state),
         raining: state.weather.0 != crate::commands::Weather::Clear,
         rain_level: state.rain_level,
         thunder_level: state.thunder_level,
         border: state.border,
         chunks,
+        container_lids: Arc::clone(&state.container_lids),
         entities: views,
         raid_bars: crate::raids::bars(state),
         settlement_labels: crate::settlements::presentation::snapshot(state),
@@ -707,6 +733,7 @@ fn run_dimension_tick_inner<'a>(
         .elapsed()
         .saturating_sub(snapshot_time)
         .saturating_sub(views_time);
+    drop(publish);
     if let Some(log) = phase_log {
         log.before_return = log.start.elapsed();
         let measured = input_time

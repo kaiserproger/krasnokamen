@@ -90,6 +90,7 @@ pub enum DamageKind {
     HotFloor,
     Campfire,
     Fall,
+    EnderPearl,
     FallingAnvil,
     FallingStalactite,
     Drowning,
@@ -179,6 +180,7 @@ impl DamageKind {
             Self::HotFloor => "minecraft:hot_floor",
             Self::Campfire => "minecraft:campfire",
             Self::Fall => "minecraft:fall",
+            Self::EnderPearl => "minecraft:ender_pearl",
             Self::FallingAnvil => "minecraft:falling_anvil",
             Self::FallingStalactite => "minecraft:falling_stalactite",
             Self::Drowning => "minecraft:drown",
@@ -204,13 +206,20 @@ impl DamageKind {
         damage_type_id(self.type_name(player_attack))
     }
 
+    /// Vanilla `is_fall` includes pearl landings and pointed dripstone.
+    pub fn is_fall(self) -> bool {
+        matches!(self, Self::Fall | Self::EnderPearl | Self::Stalagmite)
+    }
+
     /// Vanilla `bypasses_armor` damage types among these kinds.
     pub fn bypasses_armor(self) -> bool {
+        if self.is_fall() {
+            return true;
+        }
         matches!(
             self,
             Self::Generic
                 | Self::OnFire
-                | Self::Fall
                 | Self::Drowning
                 | Self::Starvation
                 | Self::Void
@@ -220,7 +229,6 @@ impl DamageKind {
                 | Self::Cramming
                 | Self::SonicBoom
                 | Self::IndirectMagic
-                | Self::Stalagmite
                 | Self::DragonBreath
                 | Self::Poison
                 | Self::Wither
@@ -252,6 +260,7 @@ impl DamageKind {
             | Self::OnFire
             | Self::Lightning
             | Self::Fall
+            | Self::EnderPearl
             | Self::FallingAnvil
             | Self::FallingStalactite
             | Self::Drowning
@@ -319,7 +328,7 @@ impl Default for Vitals {
 /// What one survival tick did.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct VitalsTick {
-    /// Health, food or saturation changed: send `Health`.
+    /// Send `Health` on HP, food or saturation-empty transitions.
     pub health_changed: bool,
     /// Air supply changed: publish the air entity data.
     pub air_changed: bool,
@@ -342,33 +351,28 @@ impl Vitals {
         consume_air: bool,
         natural_regeneration: bool,
     ) -> VitalsTick {
-        self.tick_with_max_health(
-            difficulty,
-            eye_in_water,
-            can_drown,
-            consume_air,
-            natural_regeneration,
-            MAX_HEALTH,
-        )
+        let mut out = self.tick_food(difficulty, natural_regeneration, MAX_HEALTH);
+        self.tick_air(eye_in_water, can_drown, consume_air, &mut out);
+        out
     }
 
-    pub fn tick_with_max_health(
+    /// Advance the food clock once, after the player's own contact damage.
+    pub fn tick_food(
         &mut self,
         difficulty: Difficulty,
-        eye_in_water: bool,
-        can_drown: bool,
-        consume_air: bool,
         natural_regeneration: bool,
         max_health: f32,
     ) -> VitalsTick {
         let mut out = VitalsTick::default();
         if self.is_dead() {
+            // A lethal body contact ends the recovery window before healing.
+            self.regen_timer = 0;
             return out;
         }
-        let before = (self.health, self.food, self.saturation);
+        let before = (self.health, self.food, self.saturation == 0.0);
         // FoodData consumes exhaustion in the survival tick, where difficulty
         // is authoritative, rather than in individual movement/effect callers.
-        if self.exhaustion >= EXHAUSTION_STEP {
+        if self.exhaustion > EXHAUSTION_STEP {
             self.exhaustion -= EXHAUSTION_STEP;
             if self.saturation > 0.0 {
                 self.saturation = (self.saturation - 1.0).max(0.0);
@@ -390,8 +394,21 @@ impl Vitals {
         if let Some(amount) = self.tick_regen(difficulty, natural_regeneration, max_health) {
             out.damage.push((DamageKind::Starvation, amount));
         }
-        out.health_changed = before != (self.health, self.food, self.saturation);
+        out.health_changed = before != (self.health, self.food, self.saturation == 0.0);
+        out
+    }
 
+    /// Breathing belongs to the body step; its damage precedes food.
+    pub fn tick_air(
+        &mut self,
+        eye_in_water: bool,
+        can_drown: bool,
+        consume_air: bool,
+        out: &mut VitalsTick,
+    ) {
+        if self.is_dead() {
+            return;
+        }
         let air = self.air;
         if eye_in_water && can_drown {
             if consume_air {
@@ -405,7 +422,6 @@ impl Vitals {
             self.air = (self.air + AIR_RECOVERY_PER_TICK).min(MAX_AIR);
         }
         out.air_changed = air != self.air;
-        out
     }
 
     fn tick_regen(
@@ -680,12 +696,9 @@ fn reduce_damage_impl(
             DamageKind::InFire
             | DamageKind::OnFire
             | DamageKind::Lava
-            | DamageKind::Lightning
             | DamageKind::HotFloor
             | DamageKind::Campfire => 2 * enchantment_level(stack, "minecraft:fire_protection"),
-            DamageKind::Fall | DamageKind::Stalagmite => {
-                3 * enchantment_level(stack, "minecraft:feather_falling")
-            }
+            kind if kind.is_fall() => 3 * enchantment_level(stack, "minecraft:feather_falling"),
             DamageKind::Explosion => 2 * enchantment_level(stack, "minecraft:blast_protection"),
             DamageKind::Fireball => {
                 2 * (enchantment_level(stack, "minecraft:fire_protection")

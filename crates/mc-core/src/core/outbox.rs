@@ -34,7 +34,7 @@ use crate::boundary::PlayerChange;
 use mc_domain::ConnectionId;
 
 pub(crate) type OutboxBatch = Vec<(ConnectionId, Vec<PlayerChange>)>;
-pub(crate) type TimedOutboxBatch = (u64, OutboxBatch);
+pub(crate) type TimedOutboxBatch = (u64, usize, OutboxBatch);
 
 /// The bounds live in `config` so the defaults have one home and `config` never
 /// has to reference `core` (that edge pulled five modules into the largest
@@ -117,7 +117,7 @@ fn json_heap(value: &serde_json::Value) -> usize {
 
 /// One item stack with its components: stacks carry join-time menu contents and
 /// villager offers, so their nested text has to be counted.
-fn item_stack_heap(stack: &mc_data::ItemStack) -> usize {
+fn item_stack_heap(stack: &mc_data::ItemStack, seen: &mut Seen) -> usize {
     let mut heap = 0;
     heap += vec_heap(&stack.enchantments);
     heap += stack
@@ -126,7 +126,14 @@ fn item_stack_heap(stack: &mc_data::ItemStack) -> usize {
         .map(|enchantment| identifier_heap(&enchantment.id))
         .sum::<usize>();
     heap += stack.custom_name.as_ref().map_or(0, |name| name.len());
-    // `item_model` is a shared registry identifier, not a copy.
+    // Stack models can be created from NBT, not only from the registry.
+    if let Some(model) = &stack.item_model
+        && seen.insert(arc_key(model))
+    {
+        heap += std::mem::size_of::<mc_data::Identifier>()
+            + 2 * std::mem::size_of::<usize>()
+            + identifier_heap(model);
+    }
     heap += vec_heap(&stack.stew_effects);
     heap += stack
         .stew_effects
@@ -135,7 +142,7 @@ fn item_stack_heap(stack: &mc_data::ItemStack) -> usize {
         .sum::<usize>();
     if let Some(components) = &stack.components {
         heap += std::mem::size_of::<mc_data::item_stack::ExtendedItemComponents>()
-            + extended_components_heap(components);
+            + extended_components_heap(components, seen);
     }
     heap
 }
@@ -147,7 +154,10 @@ fn potion_effect_heap(effect: &mc_data::item_stack::PotionEffect) -> usize {
         })
 }
 
-fn extended_components_heap(components: &mc_data::item_stack::ExtendedItemComponents) -> usize {
+fn extended_components_heap(
+    components: &mc_data::item_stack::ExtendedItemComponents,
+    seen: &mut Seen,
+) -> usize {
     let mut heap = 0;
     heap += components.potion.as_ref().map_or(0, identifier_heap);
     heap += vec_heap(&components.potion_custom_effects)
@@ -179,7 +189,7 @@ fn extended_components_heap(components: &mc_data::item_stack::ExtendedItemCompon
         + components
             .charged_projectiles
             .iter()
-            .map(item_stack_heap)
+            .map(|stack| item_stack_heap(stack, seen))
             .sum::<usize>();
     if let Some(fireworks) = &components.fireworks {
         heap += vec_heap(&fireworks.explosions)
@@ -258,10 +268,13 @@ fn scoreboard_event_heap(event: &crate::scoreboard::ScoreboardEvent) -> usize {
     }
 }
 
-fn villager_offer_heap(offer: &mc_villager::VillagerTradeOffer) -> usize {
-    item_stack_heap(&offer.cost_a)
-        + offer.cost_b.as_ref().map_or(0, item_stack_heap)
-        + item_stack_heap(&offer.result)
+fn villager_offer_heap(offer: &mc_villager::VillagerTradeOffer, seen: &mut Seen) -> usize {
+    item_stack_heap(&offer.cost_a, seen)
+        + offer
+            .cost_b
+            .as_ref()
+            .map_or(0, |stack| item_stack_heap(stack, seen))
+        + item_stack_heap(&offer.result, seen)
 }
 
 fn attribute_heap(attribute: &crate::boundary::PlayerAttribute) -> usize {
@@ -304,7 +317,7 @@ fn boss_bar_heap(change: &crate::boundary::BossBarChange) -> usize {
 /// broadcast to every recipient is counted once per batch, not once per copy.
 type Seen = std::collections::HashSet<usize>;
 
-fn arc_key<T>(allocation: &Arc<[T]>) -> usize {
+fn arc_key<T: ?Sized>(allocation: &Arc<T>) -> usize {
     Arc::as_ptr(allocation) as *const () as usize
 }
 
@@ -326,8 +339,7 @@ impl PlayerChange {
     /// queued batch does not grow them:
     /// - `Advancements::definitions` and `RecipesUnlocked`/`RecipesReloaded`
     ///   registry handles live in the core registry and are replaced on a
-    ///   datapack reload (operator action), not per tick;
-    /// - `ItemStack::item_model` is an identifier owned by the item registry.
+    ///   datapack reload (operator action), not per tick.
     ///
     /// Everything else — roster snapshots, scoreboard event slices, NBT, JSON,
     /// stacks, text — is counted in full, including the capacity of its
@@ -383,16 +395,28 @@ impl PlayerChange {
             Self::MenuOpened { title, .. } => title.capacity(),
             Self::ShowDialog { dialog } => nbt_heap(dialog),
             Self::MerchantOffers { offers, .. } => {
-                vec_heap(offers) + offers.iter().map(villager_offer_heap).sum::<usize>()
+                vec_heap(offers)
+                    + offers
+                        .iter()
+                        .map(|offer| villager_offer_heap(offer, seen))
+                        .sum::<usize>()
             }
             Self::MenuContents { slots, cursor, .. } => {
                 vec_heap(slots)
-                    + slots.iter().flatten().map(item_stack_heap).sum::<usize>()
-                    + cursor.as_ref().map_or(0, item_stack_heap)
+                    + slots
+                        .iter()
+                        .flatten()
+                        .map(|stack| item_stack_heap(stack, seen))
+                        .sum::<usize>()
+                    + cursor
+                        .as_ref()
+                        .map_or(0, |stack| item_stack_heap(stack, seen))
             }
             Self::MenuSlot { item, .. }
             | Self::PlayerInventorySlot { item, .. }
-            | Self::Cursor { item } => item.as_ref().map_or(0, item_stack_heap),
+            | Self::Cursor { item } => item
+                .as_ref()
+                .map_or(0, |stack| item_stack_heap(stack, seen)),
             Self::PluginClientSound { plugin_id, sound } => {
                 plugin_id.capacity() + sound.heap_bytes()
             }
@@ -433,6 +457,7 @@ impl PlayerChange {
             | Self::DifficultyChanged { .. }
             | Self::TickingState { .. }
             | Self::TickingStep { .. }
+            | Self::Damage { .. }
             | Self::Health { .. }
             | Self::DimensionChanged { .. }
             | Self::Respawned { .. } => 0,
@@ -443,9 +468,8 @@ impl PlayerChange {
 /// Estimated resident bytes of one batch: a conservative over-count, never exact.
 ///
 /// The outer slots, the change array by capacity and each change's own heap
-/// ([`PlayerChange::heap_bytes`]), plus a flat merged-map allowance. The same
-/// batch is priced identically when the tick charges it and when the edge
-/// releases it, because nothing mutates a queued batch.
+/// ([`PlayerChange::heap_bytes`]), plus a flat merged-map allowance. The charge
+/// travels with the batch until the edge releases it.
 pub(crate) fn batch_bytes(batch: &OutboxBatch) -> usize {
     // One `seen` set for the whole batch: a snapshot every recipient receives is
     // charged once, while a batch that retains two generations pays for both.
@@ -618,7 +642,7 @@ impl OutboxSender {
                 cap: self.budget.cap(),
             });
         }
-        if self.tx.send((tick, batch)).is_err() {
+        if self.tx.send((tick, bytes, batch)).is_err() {
             self.budget.release(bytes);
             return Err(OutboxRefusal::Closed);
         }
@@ -633,7 +657,7 @@ impl OutboxSender {
         self.budget
             .peak
             .fetch_max(self.budget.queued_bytes(), Ordering::AcqRel);
-        if self.tx.send((tick, batch)).is_err() {
+        if self.tx.send((tick, bytes, batch)).is_err() {
             self.budget.release(bytes);
             return Err(OutboxRefusal::Closed);
         }
@@ -723,16 +747,15 @@ impl ReliableOutbox {
     pub(crate) fn drain(&self, through: u64) -> OutboxBatch {
         let mut receiver = self.inner.lock();
         let mut store: HashMap<ConnectionId, Vec<PlayerChange>> = HashMap::new();
-        while let Some((tick, batch)) = receiver
+        while let Some((tick, charged, batch)) = receiver
             .pending
             .take()
             .or_else(|| receiver.receiver.try_recv().ok())
         {
             if tick > through {
-                receiver.pending = Some((tick, batch));
+                receiver.pending = Some((tick, charged, batch));
                 break;
             }
-            let charged = batch_bytes(&batch);
             for (connection, queue) in batch {
                 let slot = store.entry(connection).or_default();
                 if !slot

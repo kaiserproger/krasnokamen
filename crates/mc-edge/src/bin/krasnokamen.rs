@@ -1,7 +1,7 @@
 //! `krasnokamen`: the v2 edge server binary.
 //!
 //! Serves with `--config PATH`, with stdin commands unless `--no-console`.
-//! Offline content, backup/restore and Anvil conversion commands run before
+//! Offline plugin, content, backup/restore and Anvil conversion commands run before
 //! starting core owners or a listener. Signals and console `stop` request a
 //! clean shutdown and final native checkpoint.
 
@@ -24,8 +24,9 @@ fn main() -> anyhow::Result<()> {
     // A halt shuts the runtime down in the background: a worker parked in a
     // synchronous section (the fanout pool, a held lock) must not keep the
     // process alive after every player has been disconnected.
+    let serving = cli.command.is_none();
     let result = mc_edge::run_on_edge_runtime(run(cli, cfg));
-    if let Err(error) = &result {
+    if serving && let Err(error) = &result {
         tracing::error!(error = %format_args!("{error:#}"), "server stopped with error");
     }
     result
@@ -62,14 +63,13 @@ async fn run(cli: Cli, mut cfg: mc_edge::config::EdgeConfig) -> anyhow::Result<(
         )
     });
 
+    // Subscribe before EdgeServer::new submits the operator snapshot. Even a
+    // world paused while empty wakes for this input; subscribing after bind
+    // could miss that tick and leave a healthy server permanently starting.
+    let first_tick = core.subscribe_tick_times();
     // Do not expose a listening socket until the edge and legacy profiles are ready.
-    let server = mc_edge::server::EdgeServer::new(core, data, tags, cfg)?;
+    let server = std::sync::Arc::new(mc_edge::server::EdgeServer::new(core, data, tags, cfg)?);
     let listener = tokio::net::TcpListener::bind(server.cfg.bind_addr()).await?;
-    info!(
-        addr = %listener.local_addr()?,
-        name = %server.cfg.server.name,
-        "Krasnokamen is listening (edge v2)"
-    );
     // Serve the state the tick pump updates (owned by the server).
     if let Some((addr, port, allowed)) = dashboard {
         if allowed {
@@ -83,35 +83,43 @@ async fn run(cli: Cli, mut cfg: mc_edge::config::EdgeConfig) -> anyhow::Result<(
             );
         }
     }
-    tokio::select! {
+    // Dropping serve drops its JoinSet and aborts the socket writers. Signal
+    // the same stop as the console and drive that *same future* to completion.
+    let serving = mc_edge::server::serve_with_console(
+        listener,
+        std::sync::Arc::clone(&server),
+        !cli.no_console,
+        first_tick,
+    );
+    tokio::pin!(serving);
+    let result = tokio::select! {
         biased;
-        result = mc_edge::server::serve_with_console(listener, server, !cli.no_console) => {
-            // Record the edge result before shutdown drops the tick broadcast.
-            match &result {
-                Ok(()) => info!(cause = "edge serve loop returned", "server stopping"),
-                Err(error) => tracing::error!(error = %format_args!("{error:#}"), "edge failed; server stopping"),
-            }
-            spawn_stop_escalation();
-            shutdown_core.shutdown();
-            result
-        }
         cause = shutdown => {
             info!(cause, "shutdown requested; stopping core");
-            // The final checkpoint can take minutes on a big dirty set; a
-            // second stop signal must not be swallowed now that the first
-            // listener is gone.
             spawn_stop_escalation();
-            shutdown_core.shutdown();
+            server.request_stop();
+            let result = serving.await;
             info!(cause, "shutdown requested; core stopped");
-            // A signal that arrives while `serve` handles a halt drops that
-            // future: keep the halt as the outcome, so the runtime is shut down
-            // in the background instead of joining a wedged pump.
-            if let Some(reason) = shutdown_core.halt_reason() {
-                anyhow::bail!("core halted: {reason}");
-            }
-            Ok(())
+            result
+        }
+        result = &mut serving => {
+            spawn_stop_escalation();
+            result
+        }
+    };
+    match &result {
+        Ok(()) => info!(cause = "edge serve loop returned", "server stopping"),
+        Err(error) => {
+            tracing::error!(error = %format_args!("{error:#}"), "edge failed; server stopping")
         }
     }
+    // Idempotent on a clean drain. Also join owners after failed startup,
+    // a pump failure or a halt, without losing the background-runtime exit.
+    shutdown_core.shutdown();
+    if let Some(reason) = shutdown_core.halt_reason() {
+        anyhow::bail!("core halted: {reason}");
+    }
+    result
 }
 
 /// Exit code for a second stop signal: 130 is the Ctrl-C convention, a
@@ -211,6 +219,10 @@ fn shutdown_signal() -> impl Future<Output = &'static str> {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "../server_stop_tests.rs"]
+mod stop_tests;
 
 #[cfg(all(test, unix))]
 mod tests {

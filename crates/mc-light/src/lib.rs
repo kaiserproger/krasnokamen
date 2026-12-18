@@ -22,7 +22,9 @@ pub struct LightEngine {
     admission_queue: VecDeque<usize>,
     admission_removal: VecDeque<(usize, u8, u8)>,
     admission_queued: Vec<u8>,
-    dirty_seams: FxHashSet<ChunkPos>,
+    /// Cached removal targets and their newly opened faces (-X,+X,-Z,+Z).
+    /// Diagonals have no direct face but may receive the propagation wave.
+    dirty_seams: FxHashMap<ChunkPos, u8>,
     #[cfg(test)]
     admission_seed_cells: usize,
     #[cfg(test)]
@@ -40,7 +42,7 @@ impl LightEngine {
             admission_queue: VecDeque::new(),
             admission_removal: VecDeque::new(),
             admission_queued: Vec::new(),
-            dirty_seams: FxHashSet::default(),
+            dirty_seams: FxHashMap::default(),
             #[cfg(test)]
             admission_seed_cells: 0,
             #[cfg(test)]
@@ -71,30 +73,44 @@ impl LightEngine {
                     z: pos.z + dz,
                 };
                 if self.cache.contains(neighbour) {
-                    self.dirty_seams.insert(neighbour);
+                    *self.dirty_seams.entry(neighbour).or_default() |= match (dx, dz) {
+                        (1, 0) => 1,
+                        (-1, 0) => 2,
+                        (0, 1) => 4,
+                        (0, -1) => 8,
+                        _ => 0,
+                    };
                 }
             }
         }
     }
 
     /// Reconcile each affected resident chunk once, regardless of batch order.
+    /// An empty batch closes pending removals without admitting any columns.
     pub fn admit(
         &mut self,
         chunks: &FxHashMap<ChunkPos, Arc<Chunk>>,
         loaded: &[ChunkPos],
     ) -> Vec<(ChunkPos, ChunkLight)> {
-        let targets = admission_targets(chunks, loaded);
-        let Some(first) = targets.iter().next() else {
+        let eviction = loaded.is_empty();
+        let mut targets = if eviction {
+            // remove() already collected exactly the surviving cached 3x3
+            // neighbours. Expanding *those* again would publish the halo.
+            std::mem::take(&mut self.dirty_seams)
+        } else {
+            admission_targets(chunks, loaded)
+        };
+        let Some(first) = targets.keys().next() else {
             return Vec::new();
         };
         let geometry = chunks[first].geometry();
-        let height = geometry.height() as usize;
-        let volume = height * 256;
+        let sky = if chunks[first].has_skylight { 15_u8 } else { 0 };
+        let layout = AdmissionLayout::new(geometry.height() as usize);
 
         // The 2026-10-15 profile attributed 9.46% of sampled cycles to full
         // admission recomputes: each target decoded and flooded another 3x3.
-        // Baked/cache interiors already satisfy the light equations. Only
-        // chunk seams change on admission. As in mc-world's incremental edit
+        // Seed changed seams and any interior faces with superseded light
+        // rules in saved layers. As in mc-world's incremental edit
         // solver, invalidate dependent light using its previous level, then
         // refill from surviving sources with strict improvements. Counting a
         // decrease down level by level repeatedly walks the same interior.
@@ -107,7 +123,7 @@ impl LightEngine {
         // cannot affect a channel capped at 15. Missing chunks must transmit
         // block light through air, including paths around a diagonal corner.
         let mut context = FxHashSet::default();
-        for centre in &targets {
+        for centre in targets.keys() {
             for dz in -1..=1 {
                 for dx in -1..=1 {
                     context.insert(ChunkPos {
@@ -129,12 +145,17 @@ impl LightEngine {
             let chunk = chunks.get(pos).map(Arc::as_ref);
             let seed = loaded.contains(pos)
                 || (chunk.is_some()
-                    && (!self.cache.contains(*pos) || self.dirty_seams.contains(pos)));
+                    && (!self.cache.contains(*pos) || self.dirty_seams.contains_key(pos)));
             let light = if let Some(chunk) = chunk {
                 assert_eq!(
                     chunk.geometry(),
                     geometry,
                     "lighting neighbourhood chunks must share geometry",
+                );
+                assert_eq!(
+                    chunk.has_skylight,
+                    sky != 0,
+                    "lighting neighbourhood chunks must share skylight policy"
                 );
                 if let Some(light) = self.cache.get(*pos) {
                     light.clone()
@@ -156,11 +177,17 @@ impl LightEngine {
                     )
                 }
             } else {
-                ChunkLight::filled_for_geometry(15, 0, geometry)
+                ChunkLight::filled_for_geometry(sky, 0, geometry)
             };
             slots.push(AdmissionSlot {
+                outside_sky: sky,
                 chunk,
                 seed,
+                exposed: if eviction {
+                    targets.get(pos).copied().unwrap_or_default()
+                } else {
+                    0
+                },
                 light,
                 adjacent: [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(dx, dz)| {
                     indices
@@ -173,9 +200,9 @@ impl LightEngine {
             });
         }
 
-        seed_admission_boundaries(
+        seed_admission(
             &slots,
-            volume,
+            layout,
             &self.table,
             &mut self.admission_queue,
             &mut self.admission_queued,
@@ -192,14 +219,15 @@ impl LightEngine {
         // original seeds and are not classified a second time.
         for _ in 0..self.admission_queue.len() {
             let cell = self.admission_queue.pop_front().unwrap();
-            self.admission_queued[cell] = 0;
-            enqueue_admission(&mut self.admission_queue, &mut self.admission_queued, cell);
-            let old = admission_light(&slots, cell, volume);
-            let peers = admission_neighbours(&slots, cell, volume);
-            let mut strongest = (0_u8, 0_u8);
+            self.admission_queue.push_back(cell); // Still marked for addition.
+            let old = admission_light(&slots, cell, layout);
+            let peers = admission_neighbours(&slots, cell, layout);
+            // A level of one never survives the receiving cost. Intrinsic
+            // sky already wins regardless of the incoming faces.
+            let mut strongest = (if old.0 == 15 { 15_u8 } else { 1 }, 1_u8);
             for (direction, peer) in peers.iter().enumerate() {
                 if let Some(peer) = peer {
-                    let light = admission_light(&slots, *peer, volume);
+                    let light = admission_light(&slots, *peer, layout);
                     // A dominated peer cannot change either maximum, whatever
                     // its material. Avoid its block and face-occlusion reads.
                     if light.0 <= strongest.0 && light.1 <= strongest.1 {
@@ -209,19 +237,24 @@ impl LightEngine {
                     {
                         self.admission_seed_face_checks += 1;
                     }
-                    if admission_face_blocked(&slots, cell, *peer, volume, direction, &self.table) {
+                    if admission_face_blocked(
+                        admission_block(&slots, cell, layout),
+                        admission_block(&slots, *peer, layout),
+                        direction,
+                        &self.table,
+                    ) {
                         continue;
                     }
                     strongest.0 = strongest.0.max(light.0);
                     strongest.1 = strongest.1.max(light.1);
-                } else if direction < 4 {
-                    strongest.0 = 15;
+                } else if direction < 4 && sky != 0 {
+                    strongest.0 = sky;
                 }
             }
             if old.1 == 0 && strongest.1 <= 1 && (old.0 == 15 || (old.0 == 0 && strongest.0 <= 1)) {
                 continue;
             }
-            let (cost, emission) = admission_material(&slots, cell, volume, &self.table);
+            let (cost, emission) = admission_material(&slots, cell, layout, &self.table);
             let desired = (
                 if old.0 == 15 {
                     15
@@ -236,7 +269,7 @@ impl LightEngine {
             let sky_source = if old.0 == 15 {
                 15
             } else if peers[..4].contains(&None) {
-                15_u8.saturating_sub(cost)
+                sky.saturating_sub(cost)
             } else {
                 0
             };
@@ -252,7 +285,7 @@ impl LightEngine {
                 },
                 if desired.1 != old.1 { emission } else { old.1 },
             );
-            set_admission_light(&mut slots, cell, volume, old, next);
+            set_admission_light(&mut slots, cell, layout, old, next);
             let removed = (
                 if next.0 < old.0 { old.0 } else { 0 },
                 if next.1 < old.1 { old.1 } else { 0 },
@@ -267,25 +300,25 @@ impl LightEngine {
         }
 
         while let Some((cell, sky_previous, block_previous)) = self.admission_removal.pop_front() {
-            for peer in admission_neighbours(&slots, cell, volume)
+            for peer in admission_neighbours(&slots, cell, layout)
                 .into_iter()
                 .flatten()
             {
-                let old = admission_light(&slots, peer, volume);
+                let old = admission_light(&slots, peer, layout);
                 // Values at least as strong cannot depend on this source:
                 // propagation always pays a positive receiving cost.
                 let sky_candidate = old.0 > 0 && old.0 < sky_previous;
                 let block_candidate = old.1 > 0 && old.1 < block_previous;
+                let mut next = old;
                 if sky_candidate || block_candidate {
-                    let (cost, emission) = admission_material(&slots, peer, volume, &self.table);
-                    let mut next = old;
+                    let (cost, emission) = admission_material(&slots, peer, layout, &self.table);
                     if sky_candidate && old.0 == sky_previous.saturating_sub(cost) {
                         // An omitted outer horizontal neighbour is still open
                         // sky. Preserve that boundary source during removal;
                         // virtual air inside the context has intrinsic sky=15.
-                        next.0 = if admission_neighbours(&slots, peer, volume)[..4].contains(&None)
+                        next.0 = if admission_neighbours(&slots, peer, layout)[..4].contains(&None)
                         {
-                            15_u8.saturating_sub(cost)
+                            sky.saturating_sub(cost)
                         } else {
                             0
                         };
@@ -293,7 +326,7 @@ impl LightEngine {
                     if block_candidate && old.1 == block_previous.saturating_sub(cost) {
                         next.1 = emission;
                     }
-                    set_admission_light(&mut slots, peer, volume, old, next);
+                    set_admission_light(&mut slots, peer, layout, old, next);
                     let removed = (
                         if next.0 < old.0 { old.0 } else { 0 },
                         if next.1 < old.1 { old.1 } else { 0 },
@@ -303,54 +336,100 @@ impl LightEngine {
                             .push_back((peer, removed.0, removed.1));
                     }
                 }
-                // Surviving emitters, direct sky and independent paths refill
-                // the cleared region only after the entire removal wave.
-                enqueue_admission(&mut self.admission_queue, &mut self.admission_queued, peer);
+                // Only surviving sources can refill a cleared cell. A later
+                // improvement will queue its receiver when it actually arrives.
+                if next.0 > 1 || next.1 > 1 {
+                    enqueue_admission(&mut self.admission_queue, &mut self.admission_queued, peer);
+                }
             }
         }
 
-        while let Some(cell) = self.admission_queue.pop_front() {
-            self.admission_queued[cell] = 0;
-            let current = admission_light(&slots, cell, volume);
-            if current.0 <= 1 && current.1 <= 1 {
-                continue;
-            }
-            let best = (current.0.saturating_sub(1), current.1.saturating_sub(1));
-            for (direction, peer) in admission_neighbours(&slots, cell, volume)
-                .into_iter()
-                .enumerate()
-                .filter_map(|(direction, peer)| peer.map(|peer| (direction, peer)))
-            {
-                let old = admission_light(&slots, peer, volume);
-                if best.0 <= old.0 && best.1 <= old.1 {
-                    continue;
+        // Addition only transports surviving light. Check the actual
+        // post-removal layers, including halo and virtual air, not just the
+        // loaded column: any nonzero block channel needs the two-channel FIFO.
+        if sky != 0
+            && !self.admission_queue.is_empty()
+            && slots.iter().all(|slot| {
+                (0..geometry.section_count()).all(|i| {
+                    slot.light
+                        .block
+                        .section(i)
+                        .is_some_and(|layer| layer.is_zero())
+                })
+            })
+        {
+            self.refill_sky(&mut slots, layout);
+        } else {
+            while let Some(cell) = self.admission_queue.pop_front() {
+                self.admission_queued[cell / 8] &= !(1 << (cell % 8));
+                let current = admission_light(&slots, cell, layout);
+                if current.0 > 1 || current.1 > 1 {
+                    spread_admission(&mut slots, cell, layout, current, &self.table, |peer, _| {
+                        enqueue_admission(
+                            &mut self.admission_queue,
+                            &mut self.admission_queued,
+                            peer,
+                        );
+                    });
                 }
-                if admission_face_blocked(&slots, cell, peer, volume, direction, &self.table) {
-                    continue;
-                }
-                let (cost, _) = admission_material(&slots, peer, volume, &self.table);
-                let next = (
-                    old.0.max(current.0.saturating_sub(cost)),
-                    old.1.max(current.1.saturating_sub(cost)),
-                );
-                if next == old {
-                    continue;
-                }
-                set_admission_light(&mut slots, peer, volume, old, next);
-                enqueue_admission(&mut self.admission_queue, &mut self.admission_queued, peer);
             }
         }
         // Halo corrections are scratch only. Preserve admission's original
         // resident-target boundary, including authoritative arrays/revisions.
-        let mut updates = Vec::with_capacity(targets.len());
+        let mut updates = Vec::with_capacity(if eviction { 0 } else { targets.len() });
         for (pos, slot) in positions.into_iter().zip(slots) {
-            if targets.contains(&pos) {
-                self.cache.insert(pos, slot.light.clone());
-                self.dirty_seams.remove(&pos);
-                updates.push((pos, slot.light));
+            if !targets.contains_key(&pos) {
+                continue;
             }
+            if eviction {
+                if self.cache.get(pos) == Some(&slot.light) {
+                    continue;
+                }
+            } else {
+                self.dirty_seams.remove(&pos);
+            }
+            self.cache.insert(pos, slot.light.clone());
+            updates.push((pos, slot.light));
+        }
+        if eviction {
+            targets.clear();
+            self.dirty_seams = targets;
         }
         updates
+    }
+
+    fn refill_sky(&mut self, slots: &mut [AdmissionSlot<'_>], layout: AdmissionLayout) {
+        // Every receiving cost is positive. Process levels 15..2 in order:
+        // improvements can only enter strictly lower, still-pending levels.
+        // Release this scratch at the fence rather than pinning a bulk peak.
+        let mut buckets: [Vec<usize>; 14] = std::array::from_fn(|_| Vec::new());
+        while let Some(cell) = self.admission_queue.pop_front() {
+            self.admission_queued[cell / 8] &= !(1 << (cell % 8));
+            let level = admission_channels(slots, cell, layout, (true, false)).0;
+            if level > 1 {
+                buckets[usize::from(level - 2)].push(cell);
+            }
+        }
+        for level in (2..=15_u8).rev() {
+            while let Some(cell) = buckets[usize::from(level - 2)].pop() {
+                if admission_channels(slots, cell, layout, (true, false)).0 != level {
+                    continue; // Already processed at a stronger level.
+                }
+                spread_admission(
+                    slots,
+                    cell,
+                    layout,
+                    (level, 0),
+                    &self.table,
+                    |peer, next| {
+                        // Do not deduplicate against a pending weaker entry.
+                        if next > 1 {
+                            buckets[usize::from(next - 2)].push(peer);
+                        }
+                    },
+                );
+            }
+        }
     }
 
     /// Solve a joined startup batch directly; never called by tick admission.
@@ -364,7 +443,7 @@ impl LightEngine {
         // instead reconciles cached seams with removal/addition waves.
         let targets = admission_targets(chunks, loaded);
         let mut updates = Vec::with_capacity(targets.len());
-        for pos in targets {
+        for pos in targets.into_keys() {
             let light =
                 compute_chunk_light_in(&mut self.workspace, neighbours(chunks, pos), &self.table);
             #[cfg(any(test, feature = "light-counters"))]
@@ -385,17 +464,30 @@ impl LightEngine {
         previous: BlockStateId,
         next: BlockStateId,
     ) -> Vec<(ChunkPos, ChunkLight)> {
+        let centre = ChunkPos {
+            x: pos.0.div_euclid(16),
+            z: pos.2.div_euclid(16),
+        };
+        let repair = !self.dirty_seams.is_empty()
+            && (-1..=1).any(|dz| {
+                (-1..=1).any(|dx| {
+                    self.dirty_seams.contains_key(&ChunkPos {
+                        x: centre.x + dx,
+                        z: centre.z + dz,
+                    })
+                })
+            });
         if self.table.emission(previous.0) == self.table.emission(next.0)
             && self.table.opacity(previous.0) == self.table.opacity(next.0)
             && self.table.propagates_sky(previous.0) == self.table.propagates_sky(next.0)
             && self.table.faces(previous.0) == self.table.faces(next.0)
         {
-            return Vec::new();
+            return if repair {
+                self.admit(chunks, &[centre])
+            } else {
+                Vec::new()
+            };
         }
-        let centre = ChunkPos {
-            x: pos.0.div_euclid(16),
-            z: pos.2.div_euclid(16),
-        };
         let refs = neighbours(chunks, centre);
         let touched = apply_block_change_to_light(
             &mut self.cache,
@@ -408,6 +500,11 @@ impl LightEngine {
             previous,
             next,
         );
+        if repair {
+            // No arrival is required between eviction and an edit. Reconcile
+            // the post-edit arrays before publishing that same 3×3 window.
+            return self.admit(chunks, &[centre]);
+        }
         touched
             .into_iter()
             .filter_map(|pos| self.cache.get(pos).cloned().map(|light| (pos, light)))
@@ -418,8 +515,8 @@ impl LightEngine {
 fn admission_targets(
     chunks: &FxHashMap<ChunkPos, Arc<Chunk>>,
     loaded: &[ChunkPos],
-) -> FxHashSet<ChunkPos> {
-    let mut targets = FxHashSet::default();
+) -> FxHashMap<ChunkPos, u8> {
+    let mut targets = FxHashMap::default();
     for centre in loaded {
         for dz in -1..=1 {
             for dx in -1..=1 {
@@ -428,7 +525,7 @@ fn admission_targets(
                     z: centre.z + dz,
                 };
                 if chunks.contains_key(&pos) {
-                    targets.insert(pos);
+                    targets.insert(pos, 0);
                 }
             }
         }
@@ -440,25 +537,78 @@ struct AdmissionSlot<'a> {
     chunk: Option<&'a Chunk>,
     light: ChunkLight,
     seed: bool,
+    exposed: u8,
+    outside_sky: u8,
     adjacent: [Option<usize>; 4],
 }
 
-fn admission_light(slots: &[AdmissionSlot<'_>], cell: usize, volume: usize) -> (u8, u8) {
-    let light = &slots[cell / volume].light;
-    let local = cell % volume;
+// Both waves repeatedly decode each neighbour. Pack the slot above the
+// local y/z/x bits instead of dividing by a variable (often 384*256).
+// Only queue marks use the padded stride; light arrays and bounds stay exact.
+#[derive(Clone, Copy)]
+struct AdmissionLayout {
+    height: usize,
+    shift: u32,
+}
+
+impl AdmissionLayout {
+    fn new(height: usize) -> Self {
+        Self {
+            height,
+            shift: (height * 256).next_power_of_two().trailing_zeros(),
+        }
+    }
+
+    fn slot(self, cell: usize) -> usize {
+        cell >> self.shift
+    }
+
+    fn local(self, cell: usize) -> usize {
+        cell & ((1 << self.shift) - 1)
+    }
+
+    fn base(self, slot: usize) -> usize {
+        slot << self.shift
+    }
+}
+
+fn admission_light(slots: &[AdmissionSlot<'_>], cell: usize, layout: AdmissionLayout) -> (u8, u8) {
+    admission_channels(slots, cell, layout, (true, true))
+}
+
+#[inline]
+fn admission_channels(
+    slots: &[AdmissionSlot<'_>],
+    cell: usize,
+    layout: AdmissionLayout,
+    (sky, block): (bool, bool),
+) -> (u8, u8) {
+    let slot = &slots[layout.slot(cell)];
+    let local = layout.local(cell);
     let (x, y, z) = (local % 16, local / 256, local / 16 % 16);
-    (light.sky.get(x, y, z), light.block.get(x, y, z))
+    (
+        if sky && slot.outside_sky != 0 {
+            slot.light.sky.get(x, y, z)
+        } else {
+            0
+        },
+        if block {
+            slot.light.block.get(x, y, z)
+        } else {
+            0
+        },
+    )
 }
 
 fn set_admission_light(
     slots: &mut [AdmissionSlot<'_>],
     cell: usize,
-    volume: usize,
+    layout: AdmissionLayout,
     old: (u8, u8),
     next: (u8, u8),
 ) {
-    let light = &mut slots[cell / volume].light;
-    let local = cell % volume;
+    let light = &mut slots[layout.slot(cell)].light;
+    let local = layout.local(cell);
     let (x, y, z) = (local % 16, local / 256, local / 16 % 16);
     if next.0 != old.0 {
         light.sky.set(x, y, z, next.0);
@@ -468,63 +618,96 @@ fn set_admission_light(
     }
 }
 
+fn admission_block(
+    slots: &[AdmissionSlot<'_>],
+    cell: usize,
+    layout: AdmissionLayout,
+) -> Option<BlockStateId> {
+    let chunk = slots[layout.slot(cell)].chunk?;
+    let local = layout.local(cell);
+    Some(chunk.sections[local / mc_world::SECTION_VOLUME].get(
+        (local % 16) as u8,
+        (local / 256 % 16) as u8,
+        (local / 16 % 16) as u8,
+    ))
+}
+
 fn admission_material(
     slots: &[AdmissionSlot<'_>],
     cell: usize,
-    volume: usize,
+    layout: AdmissionLayout,
     table: &BlockLightTable,
 ) -> (u8, u8) {
-    slots[cell / volume].chunk.map_or((1, 0), |chunk| {
-        let local = cell % volume;
-        let state = chunk
-            .get_block(
-                (local % 16) as u8,
-                chunk.geometry().min_y() + (local / 256) as i32,
-                (local / 16 % 16) as u8,
-            )
-            .unwrap_or(BlockStateId(0));
-        (
-            table.opacity(state.0).unwrap_or(0).max(1),
-            table.emission(state.0).unwrap_or(0),
-        )
-    })
+    let state = admission_block(slots, cell, layout);
+    let emission = state.and_then(|s| table.emission(s.0)).unwrap_or(0);
+    (admission_cost(state, table), emission)
+}
+
+fn admission_cost(state: Option<BlockStateId>, table: &BlockLightTable) -> u8 {
+    state.and_then(|s| table.opacity(s.0)).unwrap_or(0).max(1)
 }
 
 fn admission_face_blocked(
-    slots: &[AdmissionSlot<'_>],
-    cell: usize,
-    peer: usize,
-    volume: usize,
+    from: Option<BlockStateId>,
+    to: Option<BlockStateId>,
     direction: usize,
     table: &BlockLightTable,
 ) -> bool {
-    let block = |cell: usize| {
-        let local = cell % volume;
-        slots[cell / volume]
-            .chunk
-            .and_then(|chunk| {
-                chunk.get_block(
-                    (local % 16) as u8,
-                    chunk.geometry().min_y() + (local / 256) as i32,
-                    (local / 16 % 16) as u8,
-                )
-            })
-            .unwrap_or(BlockStateId(0))
-            .0
-    };
     let axis = [0, 0, 2, 2, 1, 1][direction];
-    table.face_occludes(block(cell), block(peer), axis, direction % 2 == 1)
+    table.face_occludes(
+        from.unwrap_or(BlockStateId(0)).0,
+        to.unwrap_or(BlockStateId(0)).0,
+        axis,
+        direction % 2 == 1,
+    )
 }
 
-fn seed_admission_boundaries(
+// Old saves can have a missing horizontal path into or out of a door. The
+// normal admission classifier checks incoming light, and its addition wave
+// also propagates from unchanged seeds. No second solver or whole-chunk bake.
+fn seed_saved_faces(
+    chunk: &Chunk,
+    light: &ChunkLight,
+    table: &BlockLightTable,
+    mut seed: impl FnMut(usize),
+) {
+    let affected = |state: BlockStateId| table.recheck_on_admission(state.0);
+    for (index, section) in chunk.sections.iter().enumerate() {
+        let packed = section.palette().zip(section.indices());
+        let candidate = match packed {
+            Some((palette, _)) => palette.iter().copied().any(affected),
+            None => affected(section.get(0, 0, 0)),
+        };
+        // A uniform dark or open section has no horizontal gradient inside
+        // it, and the boundary pass already checks its external neighbours.
+        if !candidate || admission_uniform_zero_block_section(light, index).is_some() {
+            continue;
+        }
+        for cell in 0..mc_world::SECTION_VOLUME {
+            if packed.is_none_or(|(palette, indices)| affected(palette[indices.get(cell) as usize]))
+            {
+                seed(index * mc_world::SECTION_VOLUME + cell);
+            }
+        }
+    }
+}
+
+fn seed_admission(
     slots: &[AdmissionSlot<'_>],
-    volume: usize,
+    layout: AdmissionLayout,
     table: &BlockLightTable,
     queue: &mut VecDeque<usize>,
     queued: &mut Vec<u8>,
 ) {
     queue.clear();
-    let mut scratch_ready = false;
+    // One bit per address, cleared on pop. Grow only for a real seed.
+    let bytes = layout.base(slots.len()) / 8;
+    let mut seed = |cell| {
+        if queued.len() < bytes {
+            queued.resize(bytes, 0);
+        }
+        enqueue_admission(queue, queued, cell);
+    };
     // Bulk recent returns sit inside the measured 107.17ms travel refresh:
     // .analysis/codex-logs/tick-perf/checkpoint-fixed-localization.json.
     // Certify whole section faces before expanding them into queued cells.
@@ -534,6 +717,13 @@ fn seed_admission_boundaries(
     // This skips INITIAL seeds only: the solver still propagates every actual
     // correction through all six neighbours, including these section faces.
     for (index, slot) in slots.iter().enumerate() {
+        if slot.seed
+            && let Some(chunk) = slot.chunk
+        {
+            seed_saved_faces(chunk, &slot.light, table, |local| {
+                seed(layout.base(index) + local)
+            });
+        }
         for (face, peer) in slot.adjacent.iter().copied().enumerate() {
             // Virtual air is rebuilt with block=0, not retained from the
             // resident cache. Existing emitters must seed its incoming faces
@@ -544,12 +734,17 @@ fn seed_admission_boundaries(
             if !slot.seed && !virtual_ingress {
                 continue;
             }
+            // Eviction only replaces real neighbours with virtual air. Their
+            // exposed faces need both channels, but retained real/real pairs
+            // and saved interiors have already been reconciled. Block ingress
+            // from the wider halo still supplies paths through missing corners.
+            let check_pair = slot.seed || slot.exposed & (1 << face) != 0;
             // Seed both sides once when a batch admits adjacent chunks.
             if peer.is_some_and(|peer| slots[peer].seed && peer < index) {
                 continue;
             }
-            for section in 0..volume / 4096 {
-                if !slot.seed
+            for section in 0..layout.height / 16 {
+                if !check_pair
                     && slot
                         .light
                         .block
@@ -558,7 +753,7 @@ fn seed_admission_boundaries(
                 {
                     continue;
                 }
-                if slot.seed
+                if check_pair
                     && admission_seam_equilibrated(
                         slot,
                         peer.map(|peer| &slots[peer]),
@@ -576,50 +771,63 @@ fn seed_admission_boundaries(
                             2 => (edge, 0, edge, 15),
                             _ => (edge, 15, edge, 0),
                         };
-                        if !slot.seed && slot.light.block.get(x, ly, z) <= 1 {
-                            continue;
-                        }
-                        if slot.seed && slot.light.block.get(x, ly, z) == 0 {
-                            let sky = slot.light.sky.get(x, ly, z);
-                            // Valid interiors can change initially only across
-                            // this seam. Equal dark/source sky cells and zero
-                            // block light already satisfy both sides, even in
-                            // a mixed section. Later real changes still enqueue
-                            // these cells through the normal six-neighbour walk.
-                            if (sky == 0 || sky == 15)
-                                && peer.map_or(sky == 15, |peer| {
-                                    slots[peer].light.block.get(peer_x, ly, peer_z) == 0
-                                        && slots[peer].light.sky.get(peer_x, ly, peer_z) == sky
-                                })
-                            {
+                        let level = slot.light.block.get(x, ly, z);
+                        if level == 0 {
+                            if !check_pair {
+                                continue;
+                            }
+                            if admission_cell_equilibrated(
+                                slot,
+                                peer.map(|p| &slots[p]),
+                                [x, ly, z],
+                                [peer_x, peer_z],
+                                table,
+                            ) {
                                 continue;
                             }
                         }
-                        if !scratch_ready {
-                            // Every queued cell clears its mark when popped.
-                            // Only newly grown storage needs initialization;
-                            // all-uniform bulk admission allocates no scratch.
-                            queued.resize(queued.len().max(slots.len() * volume), 0);
-                            scratch_ready = true;
-                        }
-                        if slot.seed {
-                            enqueue_admission(
-                                queue,
-                                queued,
-                                index * volume + ly * 256 + z * 16 + x,
-                            );
-                        }
-                        if let Some(peer) = peer {
-                            enqueue_admission(
-                                queue,
-                                queued,
-                                peer * volume + ly * 256 + peer_z * 16 + peer_x,
-                            );
+                        // A new chunk can close a path around a corner through
+                        // virtual air. Recheck the resident receiver even at
+                        // level one, which cannot illuminate its missing peer.
+                        seed(layout.base(index) + ly * 256 + z * 16 + x);
+                        if (check_pair || level > 1)
+                            && let Some(peer) = peer
+                        {
+                            seed(layout.base(peer) + ly * 256 + peer_z * 16 + peer_x);
                         }
                     }
                 }
             }
         }
+    }
+}
+
+// The section proof can fail for a single cave or an unused palette entry.
+// Apply it to individual zero-block-light pairs before seeding both sides.
+// A dark cell facing direct sky is fixed only if it cannot receive light;
+// a shaded tunnel entrance must still relight when its neighbour changes.
+fn admission_cell_equilibrated(
+    left: &AdmissionSlot<'_>,
+    right: Option<&AdmissionSlot<'_>>,
+    [x, y, z]: [usize; 3],
+    [px, pz]: [usize; 2],
+    table: &BlockLightTable,
+) -> bool {
+    let sky = left.light.sky.get(x, y, z);
+    if !matches!(sky, 0 | 15) || right.is_some_and(|p| p.light.block.get(px, y, pz) != 0) {
+        return false;
+    }
+    let across = right.map_or(left.outside_sky, |p| p.light.sky.get(px, y, pz));
+    let opaque = |slot: &AdmissionSlot<'_>, x: usize, z: usize| {
+        slot.chunk.is_some_and(|chunk| {
+            let state = chunk.sections[y / 16].get(x as u8, (y % 16) as u8, z as u8);
+            admission_opaque(state, table)
+        })
+    };
+    match (sky, across) {
+        (0, 15) => opaque(left, x, z),
+        (15, 0) => right.is_some_and(|p| opaque(p, px, pz)),
+        _ => sky == across,
     }
 }
 
@@ -632,7 +840,7 @@ fn admission_seam_equilibrated(
     let Some(left_sky) = admission_uniform_zero_block_section(&left.light, section) else {
         return false;
     };
-    let Some(right_sky) = right.map_or(Some(15), |slot| {
+    let Some(right_sky) = right.map_or(Some(left.outside_sky), |slot| {
         admission_uniform_zero_block_section(&slot.light, section)
     }) else {
         return false;
@@ -640,7 +848,7 @@ fn admission_seam_equilibrated(
     if left_sky == right_sky {
         return true;
     }
-    // The classifier returns only0/15. A dark cached section need not be
+    // The classifier returns only 0/15. A dark cached section need not be
     // opaque (e.g. previously enclosed water): zero light alone cannot prove
     // it stays dark when a missing-air neighbour starts supplying sky=15.
     if left_sky == 0 {
@@ -664,6 +872,10 @@ fn admission_uniform_zero_block_section(light: &ChunkLight, section: usize) -> O
     }
 }
 
+fn admission_opaque(state: BlockStateId, table: &BlockLightTable) -> bool {
+    table.opacity(state.0) == Some(15) && table.emission(state.0).unwrap_or(0) == 0
+}
+
 fn admission_section_is_opaque(
     slot: &AdmissionSlot<'_>,
     section: usize,
@@ -672,19 +884,73 @@ fn admission_section_is_opaque(
     let Some(section) = slot.chunk.and_then(|chunk| chunk.sections.get(section)) else {
         return false;
     };
-    let opaque = |state: BlockStateId| {
-        table.opacity(state.0) == Some(15) && table.emission(state.0).unwrap_or(0) == 0
-    };
     if let Some(palette) = section.palette() {
-        palette.iter().all(|state| opaque(*state))
+        palette.iter().all(|&state| admission_opaque(state, table))
     } else {
-        opaque(section.get(0, 0, 0))
+        admission_opaque(section.get(0, 0, 0), table)
+    }
+}
+
+#[inline]
+fn spread_admission(
+    slots: &mut [AdmissionSlot<'_>],
+    cell: usize,
+    layout: AdmissionLayout,
+    current: (u8, u8),
+    table: &BlockLightTable,
+    mut schedule: impl FnMut(usize, u8),
+) {
+    let best = (current.0.saturating_sub(1), current.1.saturating_sub(1));
+    for (direction, peer) in admission_neighbours(slots, cell, layout)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(direction, peer)| peer.map(|peer| (direction, peer)))
+    {
+        // A channel with a zero upper bound cannot improve any neighbour.
+        // Its masked old and next values stay equal, so the setter never
+        // touches the actual nibble even if the other channel changes.
+        let old = admission_channels(slots, peer, layout, (best.0 != 0, best.1 != 0));
+        if best.0 <= old.0 && best.1 <= old.1 {
+            continue;
+        }
+        // Missing chunks have constant sky and no block sources. A
+        // useful block path cannot cross opposite faces (15 steps
+        // already extinguish it). Between points on the same or
+        // adjacent faces a shortest air path stays on the perimeter,
+        // via the shared corner if needed. Keep that full perimeter
+        // at every height, including between two missing chunks.
+        if slots[layout.slot(peer)].chunk.is_none()
+            && !matches!(peer % 16, 0 | 15)
+            && !matches!(peer / 16 % 16, 0 | 15)
+        {
+            continue;
+        }
+        let receiver = admission_block(slots, peer, layout);
+        let cost = admission_cost(receiver, table);
+        let next = (
+            old.0.max(current.0.saturating_sub(cost)),
+            old.1.max(current.1.saturating_sub(cost)),
+        );
+        if next == old
+            || admission_face_blocked(
+                admission_block(slots, cell, layout),
+                receiver,
+                direction,
+                table,
+            )
+        {
+            continue;
+        }
+        set_admission_light(slots, peer, layout, old, next);
+        schedule(peer, next.0);
     }
 }
 
 fn enqueue_admission(queue: &mut VecDeque<usize>, queued: &mut [u8], cell: usize) {
-    if queued[cell] == 0 {
-        queued[cell] = 1;
+    let mark = &mut queued[cell / 8];
+    let bit = 1 << (cell % 8);
+    if *mark & bit == 0 {
+        *mark |= bit;
         queue.push_back(cell);
     }
 }
@@ -692,34 +958,34 @@ fn enqueue_admission(queue: &mut VecDeque<usize>, queued: &mut [u8], cell: usize
 fn admission_neighbours(
     slots: &[AdmissionSlot<'_>],
     cell: usize,
-    volume: usize,
+    layout: AdmissionLayout,
 ) -> [Option<usize>; 6] {
-    let slot = &slots[cell / volume];
-    let local = cell % volume;
+    let slot = &slots[layout.slot(cell)];
+    let local = layout.local(cell);
     let (x, ly, z) = (local % 16, local / 256, local / 16 % 16);
     [
         if x > 0 {
             Some(cell - 1)
         } else {
-            slot.adjacent[0].map(|index| index * volume + local + 15)
+            slot.adjacent[0].map(|index| layout.base(index) + local + 15)
         },
         if x < 15 {
             Some(cell + 1)
         } else {
-            slot.adjacent[1].map(|index| index * volume + local - 15)
+            slot.adjacent[1].map(|index| layout.base(index) + local - 15)
         },
         if z > 0 {
             Some(cell - 16)
         } else {
-            slot.adjacent[2].map(|index| index * volume + local + 240)
+            slot.adjacent[2].map(|index| layout.base(index) + local + 240)
         },
         if z < 15 {
             Some(cell + 16)
         } else {
-            slot.adjacent[3].map(|index| index * volume + local - 240)
+            slot.adjacent[3].map(|index| layout.base(index) + local - 240)
         },
         (ly > 0).then(|| cell - 256),
-        (ly + 1 < volume / 256).then(|| cell + 256),
+        (ly + 1 < layout.height).then(|| cell + 256),
     ]
 }
 

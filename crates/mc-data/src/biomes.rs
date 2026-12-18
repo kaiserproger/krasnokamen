@@ -190,6 +190,16 @@ impl BiomeSpawnRules {
         self.spawn_costs.get(biome)?.get(entity).copied()
     }
 
+    /// One name per positive charge, possibly repeated across biomes. The
+    /// exact biome still decides whether a particular body contributes.
+    pub fn charged_entities(&self) -> impl Iterator<Item = &str> {
+        self.spawn_costs.values().flat_map(|costs| {
+            costs
+                .iter()
+                .filter_map(|(entity, cost)| (cost.charge > 0.0).then_some(entity.as_str()))
+        })
+    }
+
     pub fn set_placement(&mut self, placement: SpawnPlacement) {
         self.placement = placement;
     }

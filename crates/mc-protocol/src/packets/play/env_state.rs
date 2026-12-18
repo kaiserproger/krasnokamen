@@ -111,7 +111,7 @@ impl Packet for ClientboundSound {
         })
     }
 }
-/// Parameterless particle with command-specified distribution (26.3).
+/// Parameterless level particles with symmetric speeds (26.3).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClientboundCommandParticle {
     pub particle_id: i32,
@@ -120,6 +120,7 @@ pub struct ClientboundCommandParticle {
     pub speed: f32,
     pub count: i32,
     pub force: bool,
+    pub alternative: bool,
 }
 
 impl Packet for ClientboundCommandParticle {
@@ -127,8 +128,9 @@ impl Packet for ClientboundCommandParticle {
 
     fn encode<B: BufMut>(&self, buf: &mut B) -> Result<(), CodecError> {
         buf.write_varint(self.particle_id);
+        // ParticleCommand overrides the limiter, never alwaysShow.
         buf.write_bool(self.force);
-        buf.write_bool(self.force);
+        buf.write_bool(false);
         for coordinate in self.position {
             buf.write_f64(coordinate);
         }
@@ -139,7 +141,7 @@ impl Packet for ClientboundCommandParticle {
             buf.write_f32(self.speed);
         }
         buf.write_varint(self.count);
-        buf.write_varint(0);
+        buf.write_varint(i32::from(self.alternative));
         Ok(())
     }
 
@@ -154,9 +156,11 @@ impl Packet for ClientboundCommandParticle {
             return Err(CodecError::NotSupported("asymmetric particle speed"));
         }
         let count = buf.read_varint()?;
-        if buf.read_varint()? != 0 {
-            return Err(CodecError::NotSupported("particle randomization"));
-        }
+        let alternative = match buf.read_varint()? {
+            0 => false,
+            1 => true,
+            _ => return Err(CodecError::NotSupported("particle randomization")),
+        };
         Ok(Self {
             particle_id,
             position,
@@ -164,6 +168,7 @@ impl Packet for ClientboundCommandParticle {
             speed,
             count,
             force,
+            alternative,
         })
     }
 }

@@ -67,7 +67,7 @@ fn is_bed(state: &TickState, pos: BlockPos) -> bool {
 /// A monster whose box meets the box around `bed` that keeps sleepers up.
 /// Vanilla exempts slimes/magma cubes entirely and zombified piglins unless
 /// angered by a player; endermen still block sleep.
-fn monster_near(state: &TickState, bed: BlockPos) -> bool {
+fn monster_near(state: &TickState, bed: BlockPos, sleeper: EntityId) -> bool {
     let centre = [f64::from(bed.x) + 0.5, f64::from(bed.z) + 0.5];
     let floor = f64::from(bed.y);
     state.entities.slots().any(|slot| {
@@ -75,7 +75,7 @@ fn monster_near(state: &TickState, bed: BlockPos) -> bool {
         if !row.alive || crate::natural_spawn::category_of(state, slot) != MobCategory::Monster {
             return false;
         }
-        if mob_exempt_from_bed_check(state, slot) {
+        if mob_exempt_from_bed_check(state, slot, sleeper) {
             return false;
         }
         let at = state.entities.pos(slot);
@@ -88,7 +88,11 @@ fn monster_near(state: &TickState, bed: BlockPos) -> bool {
 
 /// Vanilla BedBlock monster exceptions: slimes and magma cubes never block
 /// sleep; zombified piglins block only while hostile to a player.
-fn mob_exempt_from_bed_check(state: &TickState, slot: crate::entities::EntitySlot) -> bool {
+fn mob_exempt_from_bed_check(
+    state: &TickState,
+    slot: crate::entities::EntitySlot,
+    sleeper: EntityId,
+) -> bool {
     let crate::entities::EntityKind::Mob { type_id } = state.entities.body(slot).kind else {
         return false;
     };
@@ -97,20 +101,9 @@ fn mob_exempt_from_bed_check(state: &TickState, slot: crate::entities::EntitySlo
     };
     match blueprint.name.as_str() {
         "minecraft:slime" | "minecraft:magma_cube" => true,
-        "minecraft:zombified_piglin" => !mob_hostile_to_players(state, slot),
+        "minecraft:zombified_piglin" => !crate::piglin::anger::angry_at(state, slot, sleeper),
         _ => false,
     }
-}
-
-/// Whether the mob is currently hostile to a player (its combat credit or
-/// recent player damage). Neutral mobs at peace do not block sleep.
-fn mob_hostile_to_players(state: &TickState, slot: crate::entities::EntitySlot) -> bool {
-    let row = state.entities.row(slot);
-    // Vanilla player-kill credit persists 100 ticks after a player hit: a
-    // piglin hurt by a player in that window counts as angered.
-    // (last_hurt is a damage magnitude, not recency — not used here.)
-    row.last_player_hit
-        .is_some_and(|(_, at)| state.tick.saturating_sub(at) <= 100)
 }
 
 /// Publish the sleeping position (and pose) of `entity`.
@@ -218,7 +211,7 @@ pub(crate) fn use_bed(
         say(state, connection, "You can sleep only at night");
         return true;
     }
-    if !creative && monster_near(state, head) {
+    if !creative && monster_near(state, head, entity) {
         say(
             state,
             connection,
@@ -689,20 +682,48 @@ pub(crate) fn respawn_rotation(state: &TickState, entity: EntityId) -> [f32; 2] 
     }
 }
 
+/// The same 3x3 areas drive residency and admission, even before a player
+/// belongs to the destination world.
+pub(crate) fn respawn_centers(
+    spawn: [i32; 3],
+    personal: Option<[i32; 3]>,
+) -> impl Iterator<Item = mc_world::ChunkPos> {
+    let chunk = |[x, _, z]: [i32; 3]| mc_world::ChunkPos {
+        x: x.div_euclid(16),
+        z: z.div_euclid(16),
+    };
+    let center = chunk(spawn);
+    std::iter::once(center).chain(personal.map(chunk).filter(move |pos| *pos != center))
+}
+
+pub(crate) fn respawn_area_loaded(state: &TickState, personal: Option<[i32; 3]>) -> bool {
+    respawn_centers(state.world.world_spawn(), personal).all(|pos| {
+        (-1..=1).all(|dx| (-1..=1).all(|dz| state.world.has_chunk(pos.x + dx, pos.z + dz)))
+    })
+}
+
 /// Respawn waits for its off-tick loads rather than treating an unloaded
 /// personal point as an invalid bed and silently falling back.
 pub(crate) fn respawn_chunks_loaded(state: &TickState, entity: EntityId) -> bool {
-    let loaded = |spawn: [i32; 3]| {
-        let x = spawn[0].div_euclid(16);
-        let z = spawn[2].div_euclid(16);
-        (-1..=1).all(|dx| (-1..=1).all(|dz| state.world.has_chunk(x + dx, z + dz)))
-    };
-    loaded(state.world.world_spawn())
-        && state
-            .players
-            .get(&entity)
-            .and_then(|player| player.respawn_point)
-            .is_none_or(loaded)
+    respawn_area_loaded(
+        state,
+        state.players.get(&entity).and_then(|p| p.respawn_point),
+    )
+}
+
+pub(crate) fn clear_invalid_spawn(state: &mut TickState, entity: EntityId) {
+    let player = state.players.get_mut(&entity).expect("respawning player");
+    player.respawn_dimension = crate::dimensions::Dimension::Overworld;
+    if player.respawn_point.take().is_some() {
+        let connection = player.connection;
+        state.push_player(
+            connection,
+            PlayerChange::Chat {
+                message: "You have no home bed or charged respawn anchor, or it was obstructed"
+                    .to_owned(),
+            },
+        );
+    }
 }
 
 #[cfg(test)]

@@ -122,10 +122,7 @@ pub(crate) fn teleport(state: &mut TickState, slot: EntitySlot) -> bool {
                     (y..=floor_i32(at[1] + height - 1.0e-6)).all(|by| {
                         state.world.block_at(bx, by, bz).is_some_and(|block| {
                             state.registry.collision_boxes[block as usize].is_empty()
-                                && !crate::conduit::water(
-                                    state,
-                                    [f64::from(bx), f64::from(by), f64::from(bz)],
-                                )
+                                && crate::fluids::contained(state, block).is_none()
                         })
                     })
                 })

@@ -3,6 +3,9 @@
 
 use super::*;
 
+mod player_step;
+pub(super) use player_step::PlayerStep;
+
 impl TickState {
     pub(super) fn can_pickup_item(&self, player: EntityId, item: EntityId) -> bool {
         let Some(player) = self.players.get(&player) else {
@@ -41,6 +44,7 @@ impl TickState {
             return false;
         }
         match &intent.kind {
+            IntentKind::Bucket { exchange, .. } => exchange.valid(self, intent),
             IntentKind::Cultivate { hand, held, .. } => {
                 self.players.get(&intent.actor).is_some_and(|player| {
                     let slot = held_slot_index(player, *hand);
@@ -74,6 +78,14 @@ impl TickState {
 
     /// Validate one footprint against current merge state.
     pub(crate) fn footprint_valid(&self, footprint: &Footprint) -> bool {
+        self.footprint_valid_after(footprint, None)
+    }
+
+    fn footprint_valid_after(
+        &self,
+        footprint: &Footprint,
+        build: Option<(&IntentKind, &[BlockPos])>,
+    ) -> bool {
         for id in &footprint.entity_reads {
             if self
                 .entities
@@ -110,13 +122,37 @@ impl TickState {
             if self.world.block_at(pos.x, pos.y, pos.z) != Some(*expect) {
                 return false;
             }
-            // A previously accepted intent already rewrote this position.
             if self
                 .merge_block_writes
                 .iter()
                 .any(|(other, _)| other == pos)
             {
-                return false;
+                let Some((kind, supports)) = build else {
+                    return false;
+                };
+                if !supports.contains(pos) {
+                    return false;
+                }
+                // A hand use (toggle, waterlog, etc.) targets the accepted
+                // cell itself. Another placement may only update its shape;
+                // the placement planner puts its primary target first.
+                if matches!(kind, IntentKind::PlaceBlock { .. })
+                    && let Some((index, (_, next))) = footprint
+                        .block_write
+                        .iter()
+                        .enumerate()
+                        .find(|(_, (at, _))| at == pos)
+                {
+                    let block_kind = |id| {
+                        self.registry
+                            .blocks
+                            .by_id(mc_world::BlockStateId(id))
+                            .map(|entry| entry.block.raw_id)
+                    };
+                    if index == 0 || block_kind(*expect) != block_kind(*next) {
+                        return false;
+                    }
+                }
             }
         }
         for claim in &footprint.inv {
@@ -230,6 +266,15 @@ impl TickState {
                     let Some(drops) = crate::block_drop_context::admit(self, *pos, rolled) else {
                         return false;
                     };
+                    if !carriers::admit_break(
+                        self,
+                        *pos,
+                        broken,
+                        &intent.footprint.block_write,
+                        &drops,
+                    ) {
+                        return false;
+                    }
                     if let Ok(Some(bees)) = crate::bees::inhabited_bees(self, *pos) {
                         let block = self
                             .registry
@@ -254,6 +299,7 @@ impl TickState {
                         );
                     }
                     self.record_block_mined(intent.actor, broken);
+                    crate::piglin::anger::broken(self, intent.actor, broken);
                     self.apply_player_tool_wear(intent.actor, wear);
                     self.stage_container_removal(
                         *pos,
@@ -296,44 +342,64 @@ impl TickState {
                     );
                 }
             }
-            IntentKind::Bucket { pos, give } => {
-                // Emptying into a washable block (grass, flowers) drops it.
-                if let Some(old) = self.world.block_at(pos.x, pos.y, pos.z)
-                    && old != self.registry.states.air
-                    && crate::fluids::fluid_at(&self.registry.states, old).is_none()
-                    && intent.footprint.block_write.iter().any(|(cell, new)| {
-                        *cell == *pos
-                            && crate::fluids::fluid_at(&self.registry.states, *new).is_some()
-                    })
+            IntentKind::Bucket {
+                pos,
+                trigger_pos,
+                action,
+                exchange,
+            } => {
+                if let Some(old) = exchange.washed(*action)
+                    && !self.stage_command_break(*pos, old)
                 {
-                    let Some(drops) = self.prepare_pop_block_loot(*pos, old) else {
-                        return false;
-                    };
-                    self.merge_command_broken.push((*pos, old, drops));
+                    return false;
                 }
-                for (write_pos, write_state) in &intent.footprint.block_write {
-                    self.merge_block_writes.push((*write_pos, *write_state));
-                }
-                if let Some(item) = give {
-                    self.merge_gives.push((intent.actor, *item));
-                }
-                if let Some(item) =
-                    give.or_else(|| intent.footprint.inv.iter().find_map(|claim| claim.put_item))
-                    && self
-                        .registry
-                        .items
-                        .name_of(item)
-                        .is_some_and(|id| id.path() != "bucket")
-                {
-                    let evidence =
-                        crate::advancements::item_snapshot(self, &mc_data::ItemStack::new(item, 1));
+                let claim = &intent.footprint.inv[0];
+                if *action == crate::intent::BucketAction::Pickup {
+                    let evidence = crate::advancements::item_snapshot(
+                        self,
+                        &mc_data::ItemStack::new(exchange.result(), 1),
+                    );
                     crate::advancements::trigger(
                         self,
                         intent.actor,
                         "minecraft:filled_bucket",
                         serde_json::json!({"item":evidence}),
                     );
+                } else if !matches!(
+                    action,
+                    crate::intent::BucketAction::FillBottle { .. }
+                        | crate::intent::BucketAction::EmptyBottle
+                ) {
+                    let trigger = if action.cauldron() {
+                        "minecraft:item_used_on_block"
+                    } else {
+                        "minecraft:placed_block"
+                    };
+                    let after = intent
+                        .footprint
+                        .block_write
+                        .iter()
+                        .find_map(|&(at, id)| (at == *trigger_pos).then_some(id));
+                    let held =
+                        self.players[&intent.actor].inventory.slots[claim.slot as usize].clone();
+                    crate::advancements::accepted_block(
+                        self,
+                        intent.actor,
+                        trigger,
+                        *trigger_pos,
+                        after,
+                        Some(held),
+                    );
+                    // CONSUME counts as a block interaction but performs no
+                    // exchange, sound, game event or statistic increment.
+                    if action.consumed_only() {
+                        return true;
+                    }
                 }
+                crate::block_log::note_writes(self, intent.actor, &intent.footprint.block_write);
+                exchange.commit(self, intent.actor, *action);
+                crate::vibration::intent(self, intent);
+                return true;
             }
             IntentKind::Cultivate {
                 pos, hand, wear, ..
@@ -341,6 +407,16 @@ impl TickState {
                 let Ok(plan) = self.player_tool_wear_plan(intent.actor, *hand, *wear) else {
                     return false;
                 };
+                if !crate::tick::carriers::plants_paid(self, &intent.footprint.block_write)
+                    || !crate::farming::irrigation::Growth::plan(
+                        self,
+                        *pos,
+                        &intent.footprint.block_write,
+                    )
+                    .is_some_and(|growth| growth.pay(self, None))
+                {
+                    return false;
+                }
                 crate::farming::accepted_use(self, intent, *pos);
                 self.apply_player_tool_wear(intent.actor, plan);
                 for (write_pos, write_state) in &intent.footprint.block_write {
@@ -369,6 +445,9 @@ impl TickState {
                 crate::composter::schedule_fill(self, *pos, *maturing);
             }
             IntentKind::PlaceBlock { pos, state } => {
+                let Some(receivers) = carriers::admit_placement(self, intent) else {
+                    return false;
+                };
                 let staged = self.merge_block_writes.len();
                 for (write_pos, write_state) in &intent.footprint.block_write {
                     self.merge_block_writes.push((*write_pos, *write_state));
@@ -380,6 +459,7 @@ impl TickState {
                     self.merge_block_writes.truncate(staged);
                     return false;
                 }
+                carriers::settle(self, intent.actor, staged, receivers);
                 crate::block_entity_defaults::accepted_placement(self, *pos, *state);
                 let held = intent
                     .footprint
@@ -546,7 +626,6 @@ impl TickState {
                 if matches!(
                     intent.kind,
                     IntentKind::PlaceBlock { .. }
-                        | IntentKind::Bucket { .. }
                         | IntentKind::Cultivate { .. }
                         | IntentKind::BlockTool { .. }
                         | IntentKind::UseBlock { .. }
@@ -581,7 +660,6 @@ impl TickState {
             IntentKind::PlaceBlock { .. }
                 | IntentKind::FeedAnimal { .. }
                 | IntentKind::DolphinFeed { .. }
-                | IntentKind::Bucket { .. }
                 | IntentKind::Cultivate { .. }
                 | IntentKind::ComposterFill { .. }
         ) {
@@ -598,9 +676,126 @@ impl TickState {
         true
     }
 
+    /// Resolve earlier claims in merge order before making a placement or
+    /// dependent block use visible to the next input. Keep accepted writes
+    /// in the normal block phase for consequences and the WAL.
+    pub(super) fn merge_input_build(
+        &mut self,
+        intents: &mut Vec<Intent>,
+        plan: &mut Intent,
+        supports: &[BlockPos],
+    ) -> bool {
+        let mut earlier: Vec<_> = intents
+            .extract_if(.., |intent| {
+                intent.order_key() < plan.order_key()
+                    && (!intent.footprint.block_write.is_empty()
+                        || !intent.footprint.inv.is_empty()
+                        || matches!(intent.kind, IntentKind::AuthorizedBuild { .. }))
+            })
+            .collect();
+        if !earlier.is_empty() {
+            self.merge_ordered(&mut earlier);
+        }
+        let start = self.merge_block_writes.len();
+        crate::intent::BucketAction::resolve_cauldron(self, plan);
+        if !self.footprint_valid_after(&plan.footprint, Some((&plan.kind, supports)))
+            || !self.kind_valid(plan)
+            || !self.apply_logged_intent(plan)
+        {
+            return false;
+        }
+        if matches!(plan.kind, IntentKind::Bucket { .. }) {
+            // hydro::write has already published the admitted postimage. A
+            // continuation may have changed this very cell twice; replaying
+            // its earlier id in the block phase would erase the last fraction.
+            if start != 0 && !supports.is_empty() {
+                let mut index = 0;
+                self.merge_block_writes.retain(|(pos, _)| {
+                    index += 1;
+                    index > start || !plan.footprint.block_write.iter().any(|(at, _)| at == pos)
+                });
+            }
+        } else {
+            for &(pos, block) in &self.merge_block_writes[start..] {
+                self.world.set_block(pos.x, pos.y, pos.z, block);
+            }
+        }
+        true
+    }
+
+    fn apply_logged_intent(&mut self, intent: &Intent) -> bool {
+        let start = self.merge_block_writes.len();
+        if !self.apply_intent(intent) {
+            return false;
+        }
+        if !matches!(intent.kind, IntentKind::Bucket { .. }) {
+            crate::block_log::note_merge(self, intent.actor, start);
+        }
+        true
+    }
+
+    /// Leave (also duplicate login) freezes custody during input. Resolve
+    /// only this player's accepted movement effects before that snapshot.
+    /// Do not drain other actors' staged hits or their plugin notifications.
+    pub(super) fn commit_departing_movement(
+        &mut self,
+        entity: EntityId,
+        inputs: &mut Vec<Intent>,
+        changes: &mut ChangeSet,
+    ) {
+        let Some(slot) = self.entities.slot_of(entity) else {
+            return;
+        };
+        let mut contact: Vec<_> = inputs.extract_if(.., |intent| {
+            intent.actor == entity && matches!(intent.kind, IntentKind::DamageEntity {
+                target, source: None, kind: mc_survival::DamageKind::Fall | mc_survival::DamageKind::Stalagmite, ..
+            } if target == entity)
+        }).collect();
+        if self
+            .contact_hazards_scratch
+            .end_motion
+            .accepted_heat(entity)
+            .flags
+            != 0
+        {
+            crate::contact_hazards::departing_contact(self, slot, &mut contact);
+        }
+        if contact.is_empty() {
+            return;
+        }
+        // A click or effect change in this same batch can invalidate the
+        // cached armor or maximum HP. Only the leaver is committing now.
+        if let Some(player) = self.players.get_mut(&entity)
+            && let Some((_, Some(health))) = player.refresh_attributes(
+                &self.registry.item_rules(),
+                &self.entities.row(slot).loot.attributes,
+            )
+        {
+            self.sync_living_health(slot, health);
+        }
+        let (deaths, mut events, mut spawned) = self.commit_isolated(&mut contact, None, None);
+        // Resolve the owner's UUID before Leave drops it, but keep dense slots
+        // stable until the ordinary removal phase consumes the staged IDs.
+        let mut pearls = Vec::new();
+        crate::projectiles::queue_owned_pearls_on_deaths(self, &deaths, &mut pearls);
+        for pearl in pearls {
+            let body = self.entities.body_mut(pearl);
+            body.alive = false;
+            self.pending_removals.push(body.id);
+        }
+        changes.entity_events.append(&mut events);
+        changes.entities_spawned.append(&mut spawned);
+    }
+
     /// Merge: sort intents, validate each footprint whole, apply or reject.
     /// Returns accepted count.
     pub fn merge(&mut self, intents: &mut Vec<Intent>) -> usize {
+        let accepted = self.merge_ordered(intents);
+        self.plugin_interactions.clear();
+        accepted
+    }
+
+    fn merge_ordered(&mut self, intents: &mut Vec<Intent>) -> usize {
         #[cfg(test)]
         let sort_start = crate::horde_bench::merge_cost_tests::start();
         sort_intents(intents);
@@ -609,11 +804,9 @@ impl TickState {
             probe.sort_ns += ns;
             probe.intents += intents.len();
         });
-        let staged = std::mem::take(intents);
+        let mut staged = std::mem::take(intents);
         let mut accepted = 0;
-        let mut interactions = std::mem::take(&mut self.plugin_interactions);
-        for intent in &staged {
-            let writes = self.merge_block_writes.len();
+        for intent in &mut staged {
             if let IntentKind::AuthorizedBuild { authorization } = &intent.kind {
                 if crate::build_precommit::commit_authorized(
                     self,
@@ -622,31 +815,39 @@ impl TickState {
                     |state, native| {
                         state.footprint_valid(&native.footprint) && state.kind_valid(native)
                     },
-                    Self::apply_intent,
+                    Self::apply_logged_intent,
                 ) {
                     accepted += 1;
-                    crate::block_log::note_merge(self, intent.actor, writes);
-                    crate::plugin::enqueue_result(
-                        self,
-                        interactions.remove(&(intent.actor, intent.seq)),
-                    );
+                    let event = self.plugin_interactions.remove(&intent.order_key());
+                    crate::plugin::enqueue_result(self, event);
                 }
                 continue;
             }
             #[cfg(test)]
             let validation_start = crate::horde_bench::merge_cost_tests::start();
+            crate::intent::BucketAction::resolve_cauldron(self, intent);
             let valid = self.footprint_valid(&intent.footprint) && self.kind_valid(intent);
             #[cfg(test)]
             crate::horde_bench::merge_cost_tests::record(validation_start, |probe, ns| {
                 probe.validation_ns += ns;
             });
-            if valid && self.apply_intent(intent) {
+            if valid && self.apply_logged_intent(intent) {
                 accepted += 1;
-                crate::block_log::note_merge(self, intent.actor, writes);
-                crate::plugin::enqueue_result(
-                    self,
-                    interactions.remove(&(intent.actor, intent.seq)),
-                );
+                let event = self.plugin_interactions.remove(&intent.order_key());
+                crate::plugin::enqueue_result(self, event);
+            } else if matches!(intent.kind, IntentKind::Bucket { .. }) {
+                if let Some(connection) = self.connections.entity_connection(intent.actor) {
+                    crate::build_precommit::repair(
+                        self,
+                        connection,
+                        intent
+                            .footprint
+                            .block_expect
+                            .iter()
+                            .map(|(pos, _)| *pos)
+                            .collect(),
+                    );
+                }
             } else if matches!(
                 intent.kind,
                 IntentKind::PlaceBlock { .. }
@@ -701,11 +902,12 @@ impl TickState {
         Vec<EntityId>,
         Vec<EntityId>,
     ) {
-        self.commit_merge_effects_observed(None)
+        self.commit_merge_effects_observed(PlayerStep::default(), None)
     }
 
     pub(super) fn commit_merge_effects_observed(
         &mut self,
+        players: PlayerStep,
         observer: Option<super::damage::DamageObserver<'_>>,
     ) -> (
         Vec<EntityId>,
@@ -714,7 +916,7 @@ impl TickState {
         Vec<EntityId>,
     ) {
         super::refresh_player_attributes(self, false);
-        let (deaths, mut events, mut spawned) = self.commit_damage(observer);
+        let (deaths, mut events, mut spawned) = players.settle(self, observer);
         crate::entity_life::commit_drops(self, &mut spawned);
         // Pickups: move item counts into the collector's inventory. Only a
         // fully-consumed ground stack is queued for removal; a partial or
@@ -898,8 +1100,9 @@ impl TickState {
                 crate::advancements::trigger(self, player, "minecraft:bred_animals", evidence);
             }
             spawned.push(id);
-            let xp = 1 + ((self.tick ^ id.0 as u64) % 7) as i32;
-            crate::experience_orbs::award(self, spawn.pos, xp, &mut spawned);
+        }
+        for pos in std::mem::take(&mut self.merge_breed_xp) {
+            crate::experience_orbs::award_breeding(self, pos, &mut spawned);
         }
         // Block drops: survival breaks spawn loot at the block centre;
         // Accepted breaks retain pre-wear loot and experience; wear was paid at admission.
@@ -935,18 +1138,9 @@ impl TickState {
             self.crafters.remove(&(x, y, z));
             self.lecterns.remove(&(x, y, z));
             let pos = BlockPos { x, y, z };
-            if self
-                .world
-                .chunk(ChunkPos {
-                    x: x.div_euclid(16),
-                    z: z.div_euclid(16),
-                })
-                .is_some_and(|chunk| chunk.block_entities.contains_key(&pos))
-            {
-                self.world.set_opaque_block_entity(pos, None);
+            if self.world.remove_container_storage(pos) {
                 self.opaque_changes.push((pos, None));
             }
-            self.world.mark_block_entity_dirty(BlockPos { x, y, z });
             self.block_entity_removed.push((x, y, z));
         }
         for (pos, image) in std::mem::take(&mut self.merge_command_block_entities) {
@@ -1261,14 +1455,24 @@ impl TickState {
         block: u32,
         spawned: &mut Vec<EntityId>,
     ) -> bool {
-        let Some(drops) = self.prepare_pop_block_loot(pos, block) else {
+        let Some(drops) = self.admit_pop_block_loot(pos, block) else {
             return false;
         };
-        self.spawn_block_loot(pos, drops, pos.x as u64 ^ pos.z as u64, spawned);
+        self.finish_pop_block_loot(pos, drops, spawned);
         true
     }
 
-    fn prepare_pop_block_loot(
+    pub(crate) fn finish_pop_block_loot(
+        &mut self,
+        pos: BlockPos,
+        drops: Vec<mc_data::ItemStack>,
+        spawned: &mut Vec<EntityId>,
+    ) {
+        self.stage_container_removal(pos, !crate::block_drop_context::retains_contents(&drops));
+        self.spawn_block_loot(pos, drops, pos.x as u64 ^ pos.z as u64, spawned);
+    }
+
+    pub(crate) fn admit_pop_block_loot(
         &mut self,
         pos: BlockPos,
         block: u32,
@@ -1286,8 +1490,6 @@ impl TickState {
             } else {
                 Ok(Vec::new())
             };
-        let drops = crate::block_drop_context::admit(self, pos, drops)?;
-        self.stage_container_removal(pos, !crate::block_drop_context::retains_contents(&drops));
-        Some(drops)
+        crate::block_drop_context::admit(self, pos, drops)
     }
 }

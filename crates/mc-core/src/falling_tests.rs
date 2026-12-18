@@ -52,6 +52,118 @@ fn setup() -> (TickState, BlockPos) {
 }
 
 #[test]
+fn dripstone_losing_its_ceiling_falls_as_a_column_and_releases_the_other_tip() {
+    use crate::crafter::tests::block;
+
+    let (mut state, ceiling) = setup();
+    let at = |y| BlockPos { y, ..ceiling };
+    let pointed = |direction: &str, thickness: &str, wet: &str| {
+        block(
+            &state,
+            "pointed_dripstone",
+            &[
+                ("vertical_direction", direction),
+                ("thickness", thickness),
+                ("waterlogged", wet),
+            ],
+        )
+    };
+    let base = pointed("down", "base", "false");
+    let frustum = pointed("down", "frustum", "false");
+    let wet = pointed("down", "tip_merge", "true");
+    let dry = pointed("down", "tip_merge", "false");
+    let joined = pointed("up", "tip_merge", "false");
+    let standing = pointed("up", "tip", "false");
+    let slab = block(&state, "oak_slab", &[("type", "top")]);
+    let air = state.registry.states.air;
+    let water = state.registry.states.water;
+    let stone = state.registry.states.stone;
+    for (y, id) in [
+        (201, joined),
+        (202, wet),
+        (203, frustum),
+        (204, base),
+        (205, stone),
+    ] {
+        state.world.set_block(ceiling.x, y, ceiling.z, id);
+    }
+    let mut spawned = Vec::new();
+    let mut writes = vec![(ceiling, stone), (at(202), wet)];
+    crate::tick::blocks::run(&mut state, &mut writes, &mut spawned, &mut Vec::new());
+    assert!(spawned.is_empty());
+    assert_eq!(state.world.block_at(ceiling.x, 202, ceiling.z), Some(wet));
+    // Both ends were touched. The bottom-up scan sees the suspended tip
+    // before the non-sturdy new ceiling dislodges the root.
+    state.world.set_block(ceiling.x, ceiling.y, ceiling.z, slab);
+    let mut writes = vec![(ceiling, slab), (at(202), wet)];
+    crate::tick::blocks::run(&mut state, &mut writes, &mut spawned, &mut Vec::new());
+    let falling: Vec<_> = spawned
+        .iter()
+        .filter_map(|id| state.entities.slot_of(*id))
+        .filter_map(|slot| {
+            let image = state.entities.row(slot).falling?;
+            Some((state.entities.pos(slot)[1] as i32, image.block_state))
+        })
+        .collect();
+    assert_eq!(falling, [(204, base), (203, frustum), (202, dry)]);
+    for (y, id) in [(201, standing), (202, water), (203, air), (204, air)] {
+        assert_eq!(state.world.block_at(ceiling.x, y, ceiling.z), Some(id));
+        assert!(writes.contains(&(at(y), id)));
+    }
+}
+
+#[test]
+fn dripstone_losing_its_floor_drops_items_and_preserves_the_hanging_tip() {
+    use crate::crafter::tests::block;
+
+    let (mut state, ceiling) = setup();
+    let at = |y| BlockPos { y, ..ceiling };
+    let pointed = |direction: &str, thickness: &str| {
+        block(
+            &state,
+            "pointed_dripstone",
+            &[("vertical_direction", direction), ("thickness", thickness)],
+        )
+    };
+    let base = pointed("up", "base");
+    let frustum = pointed("up", "frustum");
+    let joined = pointed("up", "tip_merge");
+    let hanging = pointed("down", "tip_merge");
+    let single = pointed("down", "tip");
+    let air = state.registry.states.air;
+    for (y, id) in [
+        (200, air),
+        (201, base),
+        (202, frustum),
+        (203, joined),
+        (204, hanging),
+        (205, state.registry.states.stone),
+    ] {
+        state.world.set_block(ceiling.x, y, ceiling.z, id);
+    }
+    let mut writes = vec![(at(200), air)];
+    let mut spawned = Vec::new();
+    crate::tick::blocks::run(&mut state, &mut writes, &mut spawned, &mut Vec::new());
+    for y in 201..=203 {
+        assert_eq!(state.world.block_at(ceiling.x, y, ceiling.z), Some(air));
+        assert!(writes.contains(&(at(y), air)));
+    }
+    assert_eq!(
+        state.world.block_at(ceiling.x, 204, ceiling.z),
+        Some(single)
+    );
+    assert!(writes.contains(&(at(204), single)));
+    let item = crate::crafter::tests::stack(&state, "pointed_dripstone", 1).item_id;
+    let drops: Vec<_> = spawned
+        .iter()
+        .filter_map(|id| state.entities.slot_of(*id))
+        .filter_map(|slot| state.entities.row(slot).item.as_ref())
+        .map(|stack| (stack.item_id, stack.count))
+        .collect();
+    assert_eq!(drops, [(item, 1); 3]);
+}
+
+#[test]
 fn physics_torch_does_not_support_sand() {
     let (mut state, pos) = setup();
     let torch = state
@@ -94,6 +206,120 @@ fn physics_powder_hardens_at_water_entry_not_pool_bottom() {
         state.world.block_at(pos.x, pos.y - 1, pos.z),
         concrete(&state.registry.blocks, powder)
     );
+}
+
+#[test]
+fn falling_sand_respects_intact_kelp_then_displaces_only_the_released_fraction() {
+    let (mut state, source) = setup();
+    let pos = BlockPos { y: 201, ..source };
+    let sink = BlockPos {
+        x: pos.x + 1,
+        ..pos
+    };
+    let kelp = crate::farming_tests::block(&state, "kelp", &[("age", "1")]);
+    let stone = state.registry.states.stone;
+    for (dx, dy, dz) in [(-1, 0, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)] {
+        state
+            .world
+            .set_block(pos.x + dx, pos.y + dy, pos.z + dz, stone);
+    }
+    let mut writes = Vec::new();
+    hydro::write(&mut state, pos, Fluid::Water, 12_001, &mut writes);
+    state.world.set_block(pos.x, pos.y, pos.z, kelp);
+    let falling = FallingState {
+        block_state: state.registry.states.sand,
+        age: 5,
+        touched_water: true,
+    };
+    // Kelp is not replaceable, even when there is exactly enough room.
+    hydro::write(&mut state, sink, Fluid::Water, 35_999, &mut writes);
+    assert!(!crate::tick::replaceable(&state, kelp));
+    assert!(land(&mut state, &mut writes, pos, kelp, falling).is_none());
+    assert_eq!(state.world.block_at(pos.x, pos.y, pos.z), Some(kelp));
+    assert_eq!(hydro::carried_water(&state, pos, kelp), Some(12_001));
+    assert_eq!(hydro::free(&state, sink, Fluid::Water), Some(35_999));
+
+    let floor = BlockPos {
+        y: pos.y - 1,
+        ..pos
+    };
+    let air = state.registry.states.air;
+    state.world.set_block(floor.x, floor.y, floor.z, air);
+    crate::tick::pop_unsupported(&mut state, &mut vec![(floor, air)], &mut Vec::new());
+    state.world.set_block(floor.x, floor.y, floor.z, stone);
+    let released = state.world.block_at(pos.x, pos.y, pos.z).unwrap();
+    assert_eq!(hydro::free(&state, pos, Fluid::Water), Some(12_001));
+    hydro::write(&mut state, sink, Fluid::Water, 36_000, &mut writes);
+    assert!(land(&mut state, &mut writes, pos, released, falling).is_none());
+    assert_eq!(hydro::free(&state, pos, Fluid::Water), Some(12_001));
+    assert_eq!(hydro::free(&state, sink, Fluid::Water), Some(36_000));
+    hydro::write(&mut state, sink, Fluid::Water, 35_999, &mut writes);
+    land(&mut state, &mut writes, pos, released, falling).unwrap();
+    assert_eq!(
+        state.world.block_at(pos.x, pos.y, pos.z),
+        Some(falling.block_state)
+    );
+    assert_eq!(state.world.hydro.cells.get(pos), None);
+    assert_eq!(hydro::free(&state, sink, Fluid::Water), Some(48_000));
+}
+
+#[test]
+fn falling_sand_displaces_exact_stock_or_drops_once_if_one_quantum_short() {
+    let (mut state, source) = setup();
+    let sand = state.registry.states.sand;
+    let stone = state.registry.states.stone;
+    let landing = BlockPos { y: 201, ..source };
+    let sink = BlockPos {
+        x: source.x + 1,
+        ..landing
+    };
+    for (dx, dz) in [(-1, 0), (0, -1), (0, 1)] {
+        state
+            .world
+            .set_block(source.x + dx, 201, source.z + dz, stone);
+    }
+    for (kind, q, room) in [
+        (Fluid::Water, 1, 8000),
+        (Fluid::Lava, 11999, 11999),
+        (Fluid::Water, 13001, 13000),
+    ] {
+        let mut writes = Vec::new();
+        let mut spawned = Vec::new();
+        let mut removed = Vec::new();
+        let above = BlockPos { y: 202, ..source };
+        hydro::write(&mut state, above, kind, hydro::BUCKET, &mut writes);
+        hydro::write(&mut state, landing, kind, q, &mut writes);
+        hydro::write(&mut state, sink, kind, hydro::BUCKET - room, &mut writes);
+        state.world.set_block(source.x, source.y, source.z, sand);
+        scheduled(&mut state, source, &mut writes, &mut spawned);
+        let falling = spawned[0];
+        for _ in 0..24 {
+            run(&mut state, &mut writes, &mut spawned, &mut removed);
+        }
+        assert_eq!(removed, [falling]);
+        assert_eq!(hydro::free(&state, above, kind), Some(hydro::BUCKET));
+        if q <= room {
+            assert_eq!(
+                state.world.block_at(landing.x, landing.y, landing.z),
+                Some(sand)
+            );
+            assert_eq!(hydro::free(&state, landing, kind), None);
+            assert_eq!(
+                hydro::free(&state, sink, kind),
+                Some(hydro::BUCKET - room + q)
+            );
+            assert_eq!(spawned, [falling]);
+        } else {
+            assert_eq!(hydro::free(&state, landing, kind), Some(q));
+            assert_eq!(hydro::free(&state, sink, kind), Some(hydro::BUCKET - room));
+            assert_eq!(spawned.len(), 2);
+            let drop = state.entities.slot_of(spawned[1]).unwrap();
+            assert_eq!(
+                state.entities.row(drop).item.as_ref().unwrap().full_stack(),
+                crate::crafter::tests::stack(&state, "sand", 1)
+            );
+        }
+    }
 }
 
 #[test]

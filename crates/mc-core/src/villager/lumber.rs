@@ -430,7 +430,16 @@ fn plant_zone(
         {
             continue;
         }
-        mining::replace(state, changes, BlockPos { x, y: y + 1, z }, planted);
+        if !plant(
+            state,
+            changes,
+            v,
+            BlockPos { x, y: y + 1, z },
+            planted,
+            Some(bounds),
+        ) {
+            continue;
+        }
         if let Some(record) = v.settlement.and_then(|id| state.settlements.get_mut(id))
             && record.planted_trees.insert(root)
         {
@@ -445,6 +454,34 @@ fn plant_zone(
         v.lumber_progress.plant_cursor = 0;
         return;
     }
+}
+
+/// Both sowing and stump replacement require air, which can still hold a film.
+fn plant(
+    state: &mut TickState,
+    changes: &mut ChangeSet,
+    v: &VillagerState,
+    pos: BlockPos,
+    sapling: u32,
+    zone: Option<ScriptWorldBounds>,
+) -> bool {
+    use crate::tick::displacement::{apply_displacement, displacement_with};
+    let Some(receivers) = displacement_with(state, None, &[(pos, sapling)], |p| {
+        let at = [p.x, p.y, p.z];
+        within_radius(state, v, p)
+            && zone.is_none_or(|b| (0..3).all(|i| (b.min[i]..=b.max[i]).contains(&at[i])))
+    }) else {
+        return false;
+    };
+    mining::replace(state, changes, pos, sapling);
+    let mut writes = Vec::new();
+    apply_displacement(state, receivers, &mut writes);
+    changes.blocks.extend(
+        writes
+            .into_iter()
+            .map(|(position, state)| crate::boundary::BlockChange { position, state }),
+    );
+    true
 }
 
 /// The bound settlement still owns the tree after radius/edit churn.
@@ -484,7 +521,10 @@ fn replant(state: &mut TickState, changes: &mut ChangeSet, v: &mut VillagerState
                 return;
             }
             Replant::Plant => {
-                mining::replace(state, changes, BlockPos { x, y, z }, sapling);
+                if !plant(state, changes, v, BlockPos { x, y, z }, sapling, None) {
+                    v.harvest_at = state.tick + 1;
+                    return;
+                }
                 if let Some(record) = v.settlement.and_then(|id| state.settlements.get_mut(id))
                     && record.planted_trees.insert([x, y, z])
                 {
@@ -592,7 +632,8 @@ pub(super) fn work(
     v.lumber_progress.revision = revision;
     let working =
         v.activity == Activity::Work && (2_000..9_000).contains(&state.day_time.rem_euclid(24_000));
-    if !working
+    if v.lumber_progress.returning
+        || !working
         || mining::heavy_load(v)
         || (state.tick.is_multiple_of(PERIOD)
             && v.settlement.is_some_and(|id| {
@@ -675,10 +716,21 @@ pub(super) fn work(
             drop_target(v);
             return None;
         }
+        // On the walk back after one cut, the overhanging log occludes the
+        // empty base. Aim at the log, but never reroute a worker already
+        // within reach or raise the goal once the base has headroom.
+        let mut target = base;
+        if v.lumber_progress.layer == 1 && v.lumber_progress.height > 1 {
+            target.y += 1;
+            if !block_path(state, target.x, target.y, target.z).is_some_and(is_log) {
+                drop_target(v);
+                return None;
+            }
+        }
         // The brain has exhausted its approach and reached a retry deadline
         // without getting into harvesting reach. Keep the sweep cursor, not
         // an inaccessible tree that would pin this worker for every workday.
-        if v.navigation_target == Some(base)
+        if v.navigation_target == Some(target)
             && v.navigation_search_failed
             && v.navigation_path.is_empty()
             && state.tick >= v.navigation_repath_at
@@ -686,7 +738,7 @@ pub(super) fn work(
             drop_target(v);
             return None;
         }
-        return Some(base);
+        return Some(target);
     }
     v.lumber_progress.stalled_since = 0;
     if state.tick < v.harvest_at {
@@ -755,3 +807,109 @@ pub(super) fn work(
 #[cfg(test)]
 #[path = "lumber_replant_tests.rs"]
 mod replant_tests;
+
+#[cfg(test)]
+mod approach_tests {
+    use super::*;
+    use crate::settlements::{allocator, bind};
+    use crate::villager::mining_tests::{block, fixture};
+
+    #[test]
+    fn a_missing_or_unreachable_overhang_releases_the_worker_to_cut_another_tree() {
+        for blocked in [false, true] {
+            let (mut state, slot, mut worker) = fixture(buildings::BuildingKind::LumberCamp);
+            let log = block(&state, "oak_log");
+            let leaves =
+                allocator::tests::block(&state, "minecraft:oak_leaves", &[("distance", "1")]);
+            // Start with a saved one-cut cursor. While the worker was away,
+            // either the next log disappeared or a wall cut off the tree.
+            for x in [6, 12] {
+                state.world.set_block(x, 200, x, state.registry.states.dirt);
+                for y in 201..205 {
+                    if x == 6 || y > 202 || (blocked && y == 202) {
+                        state.world.set_block(x, y, x, log);
+                    }
+                }
+                state.world.set_block(x, 205, x, leaves);
+            }
+            if blocked {
+                for z in 0..16 {
+                    for y in 201..205 {
+                        state.world.set_block(8, y, z, state.registry.states.stone);
+                    }
+                }
+            }
+            state.world.fold_overlay();
+            let camp = buildings::building_for_job(&state, &worker).unwrap();
+            worker.lumber_progress = Progress {
+                building: camp.id.0,
+                revision: camp.revision,
+                base: [12, 201, 12],
+                sapling: block(&state, "oak_sapling"),
+                height: 4,
+                layer: 1,
+                has_target: true,
+                ..Progress::default()
+            };
+            let town = worker.settlement.take().unwrap();
+            state.entities.set_pos(slot, [2.5, 201.0, 3.5]);
+            state.entities.row_mut(slot).villager = Some(worker);
+            let entity = state.entities.body(slot).id;
+            bind(&mut state, town, entity).unwrap();
+
+            let mut failed_due = None;
+            let mut released = false;
+            let mut cuts = 0;
+            for _ in 0..500 {
+                let tick = state.tick;
+                crate::tick::run_tick(&mut state, &[]);
+                let v = state.entities.row(slot).villager.as_ref().unwrap();
+                let p = &v.lumber_progress;
+                if !released && p.has_target {
+                    assert!(blocked, "do not walk to a vanished log");
+                    if v.navigation_search_failed {
+                        assert_eq!(
+                            v.navigation_target,
+                            Some(BlockPos {
+                                x: 12,
+                                y: 202,
+                                z: 12
+                            })
+                        );
+                        failed_due.get_or_insert(v.navigation_repath_at);
+                    }
+                } else if !released {
+                    if blocked {
+                        assert_eq!(
+                            Some(tick),
+                            failed_due,
+                            "release on the real failed approach"
+                        );
+                    }
+                    eprintln!("RELEASE blocked={blocked} tick={tick} failed_due={failed_due:?}");
+                    released = true;
+                }
+                if p.base == [6, 201, 6] && p.layer > cuts {
+                    cuts += 1;
+                    assert_eq!(p.layer, cuts);
+                    assert_eq!(v.navigation_target, Some(BlockPos { x: 6, y: 201, z: 6 }));
+                    assert_eq!(
+                        state.world.block_at(6, 200 + i32::from(cuts), 6),
+                        Some(state.registry.states.air)
+                    );
+                    eprintln!(
+                        "RECUT blocked={blocked} tick={tick} layer={cuts} target={:?}",
+                        v.navigation_target
+                    );
+                    if cuts == 2 {
+                        break;
+                    }
+                }
+            }
+            assert!(
+                released && cuts == 2,
+                "blocked={blocked}: failed to resume harvesting"
+            );
+        }
+    }
+}

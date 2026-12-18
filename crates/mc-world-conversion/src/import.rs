@@ -618,6 +618,7 @@ pub(super) fn convert(
     let mut uuids = BTreeSet::new();
     let mut claims = Vec::new();
     for dimension in DIMENSIONS {
+        let mut fluids = mc_core::fluids::FluidTicksImage::default();
         let root = &roots[&dimension];
         let canonical_root = dimension.directory(Path::new(""));
         let region = root.join("region");
@@ -1002,7 +1003,12 @@ pub(super) fn convert(
                         pos.z
                     ))
                 })?;
-                ticks(&mut chunk, image(&mut manifest, dimension), &registry)?;
+                ticks(
+                    &mut chunk,
+                    image(&mut manifest, dimension),
+                    &mut fluids,
+                    &registry,
+                )?;
                 store
                     .import_staged_chunk(
                         bridge::dimension_id(dimension),
@@ -1128,6 +1134,12 @@ pub(super) fn convert(
             })?;
             consumed.insert(relative.clone());
         }
+        fluids.covered.sort_unstable();
+        fluids
+            .due
+            .sort_unstable_by_key(|row| (row.deadline, row.priority, row.sequence));
+        image(&mut manifest, dimension).fluid_ticks =
+            fluids.store(dimension, tick, 0, &mut globals)?;
         entity_chunks.insert(dimension, decoded_entities);
         for (name, fight) in [("raids.dat", false), ("ender_dragon_fight.dat", true)] {
             let canonical = dimension
@@ -1534,11 +1546,6 @@ pub(super) fn convert(
     for dimension in DIMENSIONS {
         let image = image(&mut manifest, dimension);
         image.block_ticks.chunks.sort_by_key(|chunk| chunk.chunk);
-        image.fluid_ticks.covered.sort_unstable();
-        image
-            .fluid_ticks
-            .due
-            .sort_by_key(|tick| (tick.deadline, tick.priority, tick.sequence));
     }
     bridge::validate_manifest(&manifest)?;
     for record in globals.values_mut() {

@@ -21,6 +21,8 @@ pub(crate) use reservations::NativeToolWearPlan;
 const DEFAULT_EAT_TICKS: u32 = 32;
 /// Vanilla `containerCounter` wraps back to 1 after 100.
 const MAX_WINDOW: u8 = 100;
+/// Consecutive open-fire contacts before a player starts burning.
+pub(crate) const FIRE_IGNITION_TICKS: u8 = 20;
 pub(crate) const PLAYER_ATTRIBUTES: &[(&str, f64)] = &[
     ("attack_speed", 4.0),
     ("attack_damage", 1.0),
@@ -30,6 +32,7 @@ pub(crate) const PLAYER_ATTRIBUTES: &[(&str, f64)] = &[
     ("movement_speed", 0.1),
     ("oxygen_bonus", 0.0),
     ("submerged_mining_speed", 0.2),
+    ("mining_efficiency", 0.0),
     ("water_movement_efficiency", 0.0),
     ("sneaking_speed", 0.3),
     ("movement_efficiency", 0.0),
@@ -39,6 +42,14 @@ pub(crate) const PLAYER_ATTRIBUTES: &[(&str, f64)] = &[
     ("block_interaction_range", 4.5),
     ("entity_interaction_range", 3.0),
 ];
+
+/// A contact sync fences old input. Subsequent small predictions into the
+/// same obstruction may wait for key release, never for a timer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ContactPrediction {
+    Synced([f64; 3]),
+    Deferred,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerState {
@@ -70,6 +81,7 @@ pub struct PlayerState {
     /// Blocks fallen since the player last stood on ground (vanilla
     /// `fallDistance`); not persisted, like a rejoin in vanilla mid-fall.
     pub fall_distance: f64,
+    pub(crate) travel: travel::Travel,
     /// Vanilla FallFlying; player motion itself remains client-authoritative.
     pub(crate) fall_flying: bool,
     /// Runtime-only flight age; equipment loses durability every 20 ticks.
@@ -96,7 +108,7 @@ pub struct PlayerState {
     pub(crate) last_vehicle_motion_tick: Option<u64>,
     /// Consecutive unsupported boat hover samples; connection-local, never saved.
     pub(crate) vehicle_airtime_ticks: u32,
-    /// Last admitted client boat height, before the native gravity step.
+    /// Last admitted boat or horse height, before the native gravity step.
     pub(crate) vehicle_last_reported_y: Option<f64>,
     /// Connection-local chat/communication budget; never persisted.
     pub(crate) chat_spam_ticks: u16,
@@ -104,16 +116,19 @@ pub struct PlayerState {
     /// and dimension transfers, never persisted across reconnects.
     pub(crate) teleport_id: i32,
     pub(crate) awaiting_teleport: Option<i32>,
+    pub(crate) direction_held: bool,
+    pub(crate) contact_prediction: Option<ContactPrediction>,
     /// Connection-local authoritative mining progress; never persisted.
     pub(crate) dig_progress: Option<crate::tick::mining::DigProgress>,
     pub(crate) delayed_dig: Option<crate::tick::mining::DelayedDig>,
-    /// Start and earliest restart ticks of a predicted main-hand swing.
-    pub(crate) punch_animation: Option<(u64, u64)>,
+    /// Start and earliest restart ticks of the client-predicted swing animation.
+    pub(crate) predicted_swing: Option<(u64, u64)>,
     using: Option<ItemUse>,
     shield_cooldown: u32,
     /// Vanilla item cooldowns are connection-local and reset on rejoin.
     pub(crate) item_cooldowns: std::collections::BTreeMap<u32, u32>,
     pub(crate) last_contact_position: Option<[f64; 3]>,
+    pub(crate) fire_contact_ticks: u8,
     /// Bed head or command-selected cell. Forced command points do not
     /// require a surviving bed; sleeping replaces them with a bed point.
     pub respawn_point: Option<[i32; 3]>,
@@ -122,7 +137,7 @@ pub struct PlayerState {
     pub respawn_yaw: f32,
     pub respawn_pitch: f32,
     last_window: u8,
-    pub(crate) attribute_equipment: Option<[ItemStack; 6]>,
+    pub(crate) attribute_equipment: Option<(bool, [ItemStack; 6])>,
     pub(crate) sent_attributes: Vec<crate::boundary::PlayerAttribute>,
     pub(crate) soul_speed_active: bool,
     /// Held main-hand stack as of the previous tick's end (MC-28289): the
@@ -238,6 +253,7 @@ impl PlayerState {
             current_impulse_impact_pos: None,
             sprinting: false,
             known_horizontal_movement_squared: 0.0,
+            travel: Default::default(),
             statistics_grounded: true,
             airtime_ticks: 0,
             airtime_sample_tick: None,
@@ -249,13 +265,16 @@ impl PlayerState {
             chat_spam_ticks: 0,
             teleport_id: 0,
             awaiting_teleport: None,
+            direction_held: false,
+            contact_prediction: None,
             dig_progress: None,
             delayed_dig: None,
-            punch_animation: None,
+            predicted_swing: None,
             using: None,
             shield_cooldown: 0,
             item_cooldowns: std::collections::BTreeMap::new(),
             last_contact_position: None,
+            fire_contact_ticks: 0,
             last_window: 0,
             respawn_point: None,
             respawn_dimension: crate::dimensions::Dimension::Overworld,
@@ -270,6 +289,8 @@ impl PlayerState {
     }
 
     pub(crate) fn begin_teleport(&mut self) -> i32 {
+        self.travel = Default::default();
+        self.contact_prediction = None;
         self.dig_progress = None;
         self.delayed_dig = None;
         // ServerGamePacketListenerImpl.teleport wraps before MAX_VALUE.
@@ -282,25 +303,84 @@ impl PlayerState {
         self.teleport_id
     }
 
-    /// Diff equipment after all inventory mutations (including durability breaks).
-    pub(crate) fn equipment_attributes(
+    /// A new client player has no reliable attribute baseline, even when
+    /// equipment and effects are unchanged on the server.
+    pub(crate) fn reset_attributes(
         &mut self,
         rules: &ItemRules<'_>,
         retained: &[crate::entity_loot::EntityAttribute],
-    ) -> Option<PlayerChange> {
-        let slots = [
+    ) -> (PlayerChange, Option<f32>) {
+        self.attribute_equipment = None;
+        self.sent_attributes.clear();
+        self.refresh_attributes(rules, retained)
+            .expect("an empty view always gains the base attributes")
+    }
+
+    /// Refresh the equipment view and report a new health value only if
+    /// the effective maximum forced it down.
+    pub(crate) fn refresh_attributes(
+        &mut self,
+        rules: &ItemRules<'_>,
+        retained: &[crate::entity_loot::EntityAttribute],
+    ) -> Option<(PlayerChange, Option<f32>)> {
+        let change = self.equipment_attributes(rules, retained)?;
+        let max_health = self.effective_attribute("max_health").unwrap_or(20.0) as f32;
+        let clamped = (self.vitals.health > max_health).then(|| {
+            self.vitals.health = max_health;
+            max_health
+        });
+        Some((change, clamped))
+    }
+
+    fn equipment_slots(&self) -> [usize; 6] {
+        [
             usize::from(self.inventory.selected.min(8)),
             OFF_HAND,
             36,
             37,
             38,
             39,
-        ];
-        if self.attribute_equipment.as_ref().is_some_and(|old| {
-            old.iter()
-                .zip(slots)
-                .all(|(stack, slot)| stack == &self.inventory.slots[slot])
-        }) {
+        ]
+    }
+
+    /// Trackers read the same six inventory slots as the attribute owner.
+    pub(crate) fn project_equipment(
+        &self,
+        entities: &mut crate::entities::EntityStore,
+        slot: crate::entities::EntitySlot,
+    ) -> bool {
+        let mut changed = false;
+        for (index, inventory_slot) in self.equipment_slots().into_iter().enumerate() {
+            let stack = &self.inventory.slots[inventory_slot];
+            let expected = (!stack.is_empty()).then_some(stack);
+            if entities.row(slot).appearance.equipment[index].as_ref() != expected {
+                std::sync::Arc::make_mut(&mut entities.row_mut(slot).appearance).equipment[index] =
+                    expected.cloned();
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Diff attributes after equipment, effect or game mode changes.
+    pub(crate) fn equipment_attributes(
+        &mut self,
+        rules: &ItemRules<'_>,
+        retained: &[crate::entity_loot::EntityAttribute],
+    ) -> Option<PlayerChange> {
+        let slots = self.equipment_slots();
+        let creative = self.creative();
+        if self
+            .attribute_equipment
+            .as_ref()
+            .is_some_and(|(was_creative, old)| {
+                *was_creative == creative
+                    && old
+                        .iter()
+                        .zip(slots)
+                        .all(|(stack, slot)| stack == &self.inventory.slots[slot])
+            })
+        {
             return None;
         }
         let equipment = slots.map(|slot| self.inventory.slots[slot].clone());
@@ -313,25 +393,7 @@ impl PlayerState {
                 modifiers: Vec::new(),
             })
             .collect();
-        for saved in retained {
-            if let Some(attribute) = attributes
-                .iter_mut()
-                .find(|attribute| saved.id.strip_prefix("minecraft:") == Some(attribute.kind))
-            {
-                attribute.base = saved.base;
-                attribute
-                    .modifiers
-                    .extend(saved.modifiers.iter().map(|modifier| {
-                        mc_data::item_components::ItemAttributeModifier {
-                            kind: saved.id.clone(),
-                            id: modifier.id.clone(),
-                            amount: modifier.amount,
-                            operation: modifier.operation.clone(),
-                            slot: None,
-                        }
-                    }));
-            }
-        }
+        crate::entity_loot::apply_retained(&mut attributes, retained);
         for (slot, stack) in equipment.iter().enumerate() {
             if stack.is_empty() {
                 continue;
@@ -393,12 +455,42 @@ impl PlayerState {
                     slot: None,
                 });
         }
+        if creative {
+            for (kind, id, amount) in [
+                (
+                    "block_interaction_range",
+                    "minecraft:creative_mode_block_range",
+                    0.5,
+                ),
+                (
+                    "entity_interaction_range",
+                    "minecraft:creative_mode_entity_range",
+                    2.0,
+                ),
+            ] {
+                if let Some(attribute) = attributes
+                    .iter_mut()
+                    .find(|attribute| attribute.kind == kind)
+                {
+                    attribute.modifiers.retain(|modifier| modifier.id != id);
+                    attribute
+                        .modifiers
+                        .push(mc_data::item_components::ItemAttributeModifier {
+                            kind: format!("minecraft:{kind}"),
+                            id: id.into(),
+                            amount,
+                            operation: "add_value".into(),
+                            slot: None,
+                        });
+                }
+            }
+        }
         let changed = attributes
             .iter()
             .filter(|attribute| !self.sent_attributes.contains(attribute))
             .cloned()
             .collect::<Vec<_>>();
-        self.attribute_equipment = Some(equipment);
+        self.attribute_equipment = Some((creative, equipment));
         self.sent_attributes = attributes;
         (!changed.is_empty()).then_some(PlayerChange::Attributes {
             attributes: changed,
@@ -410,10 +502,30 @@ impl PlayerState {
             .sent_attributes
             .iter()
             .find(|attribute| attribute.kind == kind)?;
-        let mut add = 0.0;
+        Some(Self::attribute_value(attribute, None))
+    }
+
+    /// A hotbar change can precede Start or Finish in the same input batch.
+    /// Keep retained modifiers, replacing only the last published tool bonus.
+    pub(crate) fn mining_efficiency(&self, held: &ItemStack) -> f64 {
+        let bonus = crate::enchantments::mining_bonus(held);
+        self.sent_attributes
+            .iter()
+            .find(|a| a.kind == "mining_efficiency")
+            .map_or(bonus.min(1024.0), |a| Self::attribute_value(a, Some(bonus)))
+    }
+
+    fn attribute_value(
+        attribute: &crate::boundary::PlayerAttribute,
+        mining_bonus: Option<f64>,
+    ) -> f64 {
+        let mut add = mining_bonus.unwrap_or(0.0);
         let mut multiplied_base = 0.0;
         let mut multiplied_total = 1.0;
         for modifier in &attribute.modifiers {
+            if mining_bonus.is_some() && modifier.id == crate::enchantments::EFFICIENCY_MODIFIER {
+                continue;
+            }
             match modifier.operation.as_str() {
                 "add_value" => add += modifier.amount,
                 "add_multiplied_base" => multiplied_base += modifier.amount,
@@ -421,19 +533,18 @@ impl PlayerState {
                 _ => {}
             }
         }
-        let (minimum, maximum) = match kind {
+        let (minimum, maximum) = match attribute.kind {
             "max_health" => (1.0, 1024.0),
             "movement_speed" | "attack_speed" => (0.0, 1024.0),
             "attack_damage" => (0.0, 2048.0),
             "armor" => (0.0, 30.0),
             "armor_toughness" => (0.0, 20.0),
             "scale" => (0.0625, 16.0),
+            "mining_efficiency" => (0.0, 1024.0),
             _ => (0.0, f64::MAX),
         };
-        Some(
-            ((attribute.base + add) * (1.0 + multiplied_base) * multiplied_total)
-                .clamp(minimum, maximum),
-        )
+        ((attribute.base + add) * (1.0 + multiplied_base) * multiplied_total)
+            .clamp(minimum, maximum)
     }
 
     /// Track accepted vertical travel. A rise starts a new fall; landing
@@ -513,10 +624,16 @@ impl PlayerState {
         self.open.as_ref().unwrap_or(&self.inventory_menu).window
     }
 
-    fn held_slot(&self, hand: Hand) -> usize {
+    pub(crate) fn held_slot(&self, hand: Hand) -> usize {
         match hand {
             Hand::Main => usize::from(self.inventory.selected.min(8)),
             Hand::Off => OFF_HAND,
+        }
+    }
+
+    pub(crate) fn held_slot_change(&self) -> PlayerChange {
+        PlayerChange::HeldSlot {
+            slot: self.inventory.selected,
         }
     }
 
@@ -630,9 +747,7 @@ impl PlayerState {
         }
         self.select_slot(plan.selected);
         let mut changes = self.sync(&before);
-        changes.push(PlayerChange::HeldSlot {
-            slot: self.inventory.selected,
-        });
+        changes.push(self.held_slot_change());
         PlayerEffects {
             changes,
             ..PlayerEffects::default()
@@ -1388,21 +1503,21 @@ impl PlayerState {
 
     /// Respawn: fresh vitals and the post-death inventory and experience.
     /// Emit `Respawned` first so the inventory image reaches the new menu.
-    /// The caller moves the entity to the respawn position first and passes
-    /// it here (the menu state cannot know the world spawn).
+    /// Resolve the new life against retained modifiers before publishing health.
     pub fn respawn(
         &mut self,
         position: [f64; 3],
         yaw: f32,
         pitch: f32,
         dimension: crate::dimensions::Dimension,
+        rules: &ItemRules<'_>,
+        retained: &[crate::entity_loot::EntityAttribute],
     ) -> PlayerEffects {
         let experience = self.vitals.experience;
         self.vitals.respawn();
+        self.fire_contact_ticks = 0;
         self.active_effects = crate::effects::ActiveEffects::default();
         self.vitals.experience = experience;
-        self.attribute_equipment = None;
-        self.sent_attributes.clear();
         self.using = None;
         self.sprinting = false;
         self.fall_distance = 0.0;
@@ -1410,6 +1525,7 @@ impl PlayerState {
         self.fall_flying_ticks = 0;
         self.creative_flying = false;
         self.current_impulse_impact_pos = None;
+        let (attributes, _) = self.reset_attributes(rules, retained);
         let game_mode = self.game_mode as u8;
         PlayerEffects {
             changes: vec![
@@ -1421,6 +1537,8 @@ impl PlayerState {
                     pitch,
                     game_mode,
                 },
+                self.held_slot_change(),
+                attributes,
                 self.health_change(),
                 self.air_change(),
                 self.experience_change(),
@@ -1614,8 +1732,8 @@ fn contents_change(
         state_id: menu.state_id,
         slots: menu
             .contents(inventory, container)
-            .iter()
-            .map(wire)
+            .into_iter()
+            .map(|stack| (!stack.is_empty()).then_some(stack))
             .collect(),
         cursor: wire(&menu.carried),
     }
@@ -1653,6 +1771,8 @@ mod stations;
 
 #[path = "player_reservations.rs"]
 mod reservations;
+#[path = "player_travel.rs"]
+mod travel;
 
 #[cfg(test)]
 #[path = "player_reservations_tests.rs"]

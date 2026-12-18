@@ -480,7 +480,9 @@ fn lava_source_and_flow_after_one_settlement_write() -> (TickState, [i32; 3], [i
 
 #[test]
 fn executor_write_over_a_lava_source_schedules_the_flow_it_fed() {
-    let (mut state, at, flow) = lava_source_and_flow_after_one_settlement_write();
+    use crate::boundary::BlockPos;
+    use crate::fluids::{Fluid, hydro};
+    let (state, at, flow) = lava_source_and_flow_after_one_settlement_write();
     // The write really happened and replaced the source, so the flow beside it
     // is the one the source used to feed.
     assert!(
@@ -495,22 +497,23 @@ fn executor_write_over_a_lava_source_schedules_the_flow_it_fed() {
         Some(state.registry.states.lava_levels[0]),
         "the planned write replaces the lava source"
     );
-    let air = state.registry.states.air;
-    assert_ne!(
-        state.world.block_at(flow[0], flow[1], flow[2]),
-        Some(air),
-        "the flow still holds lava right after the source write"
-    );
-    let (mut writes, mut spawned) = (Vec::new(), Vec::new());
-    for _ in 0..40 {
-        state.tick += 1;
-        crate::fluids::run(&mut state, &mut writes, &mut spawned);
-    }
+    let [x, y, z] = flow;
+    let neighbour = BlockPos { x, y, z };
+    let above = BlockPos {
+        x: at[0],
+        y: at[1] + 1,
+        z: at[2],
+    };
     assert_eq!(
-        state.world.block_at(flow[0], flow[1], flow[2]),
-        Some(air),
-        "the flow the replaced source fed must recede on its due fluid tick"
+        hydro::free(&state, neighbour, Fluid::Lava),
+        Some(hydro::BUCKET)
     );
+    assert_eq!(
+        hydro::free(&state, above, Fluid::Lava),
+        Some(7 * hydro::LAYER)
+    );
+    assert!(state.fluid_ticks.queued_around(neighbour));
+    assert!(state.fluid_ticks.queued_around(above));
 }
 
 /// Replace the whole footprint at `y` with one fluid state (no authored floor
@@ -871,6 +874,95 @@ fn water_is_written_without_a_gate() {
         Some(dirt),
         "water has no drain gate and is filled immediately"
     );
+    assert_eq!(state.world.block_at(at[0], at[1] + 1, at[2]), Some(water));
+}
+
+#[test]
+fn paid_fill_replans_hidden_stock_before_fetch_and_again_before_placement() {
+    use crate::boundary::BlockPos;
+    use crate::fluids::{Fluid, hydro};
+    use mc_script::ScriptOperationFailure::Blocked;
+
+    let (mut state, id, slot) = fixture();
+    let at = [3, 201, 3];
+    let from = BlockPos { x: 3, y: 201, z: 3 };
+    let to = BlockPos { y: 202, ..from };
+    enclose_bowl(&mut state, at, at);
+    let dirt = state.registry.states.dirt;
+    let item = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:dirt").unwrap())
+        .unwrap();
+    state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots[0] = mc_data::ItemStack::new(item, 1);
+    let handle = begin_plan(&mut state, id, vec![(at, dirt, Some("minecraft:dirt"))]);
+    super::tests::bind_project(&mut state, id, &handle, slot);
+    let builder = state.entities.row(slot).uuid;
+    let fetch = |state: &mut TickState| {
+        executor::fetch(
+            state,
+            builder,
+            &handle,
+            executor::Pickup::bank([1, 201, 1]),
+            item,
+        )
+    };
+    let carry = |state: &TickState| {
+        state
+            .entities
+            .row(slot)
+            .villager
+            .as_ref()
+            .unwrap()
+            .inventory
+            .iter()
+            .flatten()
+            .filter(|stack| stack.item_id == item)
+            .map(|stack| stack.count)
+            .sum::<i32>()
+    };
+    let before = executor::status(&state, id, &handle).unwrap();
+    let stock = state.block_entities[&(1, 201, 1)].slots.clone();
+    hydro::write(&mut state, from, Fluid::Water, 5999, &mut Vec::new());
+    hydro::write(&mut state, to, Fluid::Water, 42002, &mut Vec::new());
+    assert_eq!(fetch(&mut state), Err(Blocked));
+    assert_eq!(state.block_entities[&(1, 201, 1)].slots, stock);
+    assert_eq!(carry(&state), 0);
+    assert_eq!(executor::status(&state, id, &handle).unwrap(), before);
+    assert_eq!(hydro::free(&state, to, Fluid::Water), Some(42002));
+
+    // One unit makes room for the entire film, then arrives again on the
+    // walk from storage. None of these capacity changes alters a block ID.
+    hydro::write(&mut state, to, Fluid::Water, 42001, &mut Vec::new());
+    fetch(&mut state).unwrap();
+    assert_eq!(carry(&state), 1);
+    assert!(state.block_entities[&(1, 201, 1)].slots[0].is_empty());
+    hydro::write(&mut state, to, Fluid::Water, 42002, &mut Vec::new());
+    assert_eq!(
+        executor::advance(&mut state, id, &handle, builder),
+        Err(Blocked)
+    );
+    assert_eq!(carry(&state), 1);
+    assert_eq!(executor::status(&state, id, &handle).unwrap(), before);
+    assert!(state.plugin_block_writes.is_empty());
+    assert_eq!(hydro::free(&state, from, Fluid::Water), Some(5999));
+    assert_eq!(hydro::free(&state, to, Fluid::Water), Some(42002));
+
+    hydro::write(&mut state, to, Fluid::Water, 42001, &mut Vec::new());
+    assert!(executor::advance(&mut state, id, &handle, builder).unwrap());
+    assert_eq!(carry(&state), 0);
+    assert_eq!(state.world.block_at(from.x, from.y, from.z), Some(dirt));
+    assert_eq!(state.world.hydro.cells.get(from), None);
+    assert_eq!(hydro::free(&state, to, Fluid::Water), Some(hydro::BUCKET));
+    assert!(
+        state
+            .plugin_block_writes
+            .contains(&(to, state.registry.states.water_levels[0]))
+    );
+    let done = executor::status(&state, id, &handle).unwrap();
+    assert_eq!(done.state, mc_script::ScriptStructureState::Committed);
+    assert_eq!(done.watermark, 1);
+    assert_eq!(done.consumed[0].quantity, 1);
 }
 
 #[test]
@@ -1201,7 +1293,10 @@ fn a_repeated_wait_schedules_once() {
     begin_plan(&mut state, id, vec![(at, dirt, None)]);
     let image = |state: &mut TickState| {
         let mut entries = Vec::new();
-        state.fluid_ticks.journal(&mut entries);
+        state
+            .fluid_ticks
+            .journal(&mut entries, state.tick, 0)
+            .unwrap();
         entries.len()
     };
     super::tests::attempt(&mut state, id, slot);

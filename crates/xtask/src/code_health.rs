@@ -3,11 +3,29 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod baseline;
 mod core_ast;
+mod cost;
 mod domain_boundary;
 mod module_graph;
 mod ownership_rules;
 mod ratchet;
+mod report;
+mod structure;
+
+#[derive(Default)]
+struct Input {
+    tree: Option<baseline::Tree>,
+    structure: bool,
+    text: bool,
+}
+
+#[derive(Default)]
+struct Analysis {
+    complete: bool,
+    diagnostics: Vec<serde_json::Value>,
+    architecture: serde_json::Value,
+}
 
 #[cfg(test)]
 #[path = "code_health/ownership_tests.rs"]
@@ -41,7 +59,7 @@ const FORBIDDEN_API_DEPENDENCIES: &[&str] = &[
     "mc-worldgen",
 ];
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Finding {
     path: PathBuf,
     line: usize,
@@ -59,8 +77,12 @@ const BLOCK_PLACEMENT_SEMANTICS: &[&str] = &[
 
 /// Runs every check on the workspace at `root`, or on the workspace that
 /// contains the current directory.
-pub(super) fn run_code_health(root: Option<PathBuf>) -> Result<(), i32> {
-    let root = match root {
+pub(super) fn run_code_health(args: impl Iterator<Item = String>) -> Result<(), i32> {
+    let mut options = report::Options::parse(args).map_err(|err| {
+        eprintln!("code-health: {err}");
+        2
+    })?;
+    let root = match options.root.take() {
         Some(root) => root,
         None => workspace_root().map_err(|err| {
             eprintln!("code-health: {err}");
@@ -74,29 +96,7 @@ pub(super) fn run_code_health(root: Option<PathBuf>) -> Result<(), i32> {
     scan_harness_catalog_ownership(&root, &mut findings);
     scan_api_manifests(&root, &mut findings);
 
-    println!("Krasnokamen code-health report ({})", root.display());
-    println!();
-    ratchet::check(&root, &ratchet::CEILINGS, &mut findings);
-
-    if findings.is_empty() {
-        println!("summary: 0 fail");
-        println!("verdict: KEEP");
-        return Ok(());
-    }
-
-    for finding in &findings {
-        let path = display_path(&root, &finding.path);
-        if finding.line == 0 {
-            println!("FAIL: {path}: {}", finding.message);
-        } else {
-            println!("FAIL: {path}:{}: {}", finding.line, finding.message);
-        }
-    }
-
-    println!();
-    println!("summary: {} fail", findings.len());
-    println!("verdict: CLEANUP_REQUIRED");
-    Err(1)
+    options.analyze(&root, findings)
 }
 
 fn workspace_root() -> Result<PathBuf, String> {

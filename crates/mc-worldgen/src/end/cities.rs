@@ -149,6 +149,30 @@ impl Cities {
         }
         Ok(Self { pieces })
     }
+    /// Reject overhangs and steep breaks under the rotated base, not just
+    /// the unrotated start corner. Cut and fill at most three blocks.
+    pub(super) fn foundation(
+        &self,
+        generator: &EndGenerator,
+        x: i32,
+        z: i32,
+        hash: u64,
+    ) -> Option<i32> {
+        let base = &self.pieces[0][(hash % 4) as usize];
+        let (mut low, mut high) = (END_HEIGHT, END_MIN_Y);
+        for dx in base.min[0]..=base.max[0] {
+            for dz in base.min[2]..=base.max[2] {
+                let y = generator.outer_height(x + dx, z + dz);
+                low = low.min(y);
+                high = high.max(y);
+                if low < 60 || high - low > 6 {
+                    return None;
+                }
+            }
+        }
+        Some((low + high) / 2 + 1)
+    }
+
     pub(super) fn paste(
         &self,
         generator: &EndGenerator,
@@ -193,6 +217,20 @@ impl Cities {
                 || at[2] + piece.min[2] >= bz + 16
             {
                 return;
+            }
+            if kind == 0 {
+                // The same foundation plane applies in every receiving chunk.
+                // Clear any chorus right up to its flower above the high side.
+                for x in (at[0] + piece.min[0]).max(bx)..=(at[0] + piece.max[0]).min(bx + 15) {
+                    for z in (at[2] + piece.min[2]).max(bz)..=(at[2] + piece.max[2]).min(bz + 15) {
+                        for y in at[1] - 3..at[1] {
+                            super::outer::put(chunk, x, y, z, generator.end_stone);
+                        }
+                        for y in at[1]..=at[1] + 7 {
+                            super::outer::put(chunk, x, y, z, generator.air);
+                        }
+                    }
+                }
             }
             // Only the standalone ship clears authored air. Stacked city floors
             // overlap stair wells; their air must not erase the preceding floor.

@@ -91,6 +91,16 @@ impl mc_world::ChunkGenerator for VillageGenerator {
                 if [wx, wz] == [5, -7] {
                     chunk.set_block(x, 201, z, self.block("composter", &[]));
                 }
+                // Replanted trees draw from a real, finite source within
+                // four soil cells. Keep the sparse extraction case dry.
+                if !self.sparse && [-12, -6].contains(&wx) && [4, 10].contains(&wz) {
+                    chunk.set_block(
+                        x,
+                        200,
+                        z,
+                        mc_world::BlockStateId(self.registry.states.water),
+                    );
+                }
                 if [wx, wz] == [0, 0] {
                     chunk.set_block(x, 201, z, self.block("bell", &[]));
                 }
@@ -210,7 +220,7 @@ fn village_with(sparse: bool) -> TickState {
     state.refresh_active_chunks(0);
     let mut changes = ChangeSet::default();
     generated::load(&mut state, &chunks, &mut changes);
-    changes.chunks_loaded.extend(chunks);
+    state.autonomy_queue.admit(&chunks);
     crate::settlements::autonomy::tick(&mut state, &mut changes);
     let sheep = state
         .registry
@@ -264,7 +274,7 @@ fn seed_100_village() -> TickState {
     state.refresh_active_chunks(0);
     let mut changes = ChangeSet::default();
     generated::load(&mut state, &chunks, &mut changes);
-    changes.chunks_loaded.extend(chunks);
+    state.autonomy_queue.admit(&chunks);
     crate::settlements::autonomy::tick(&mut state, &mut changes);
     state
 }
@@ -273,7 +283,8 @@ fn seed_100_village() -> TickState {
 #[ignore = "requires the local vanilla 26.1.2 content cache"]
 fn seed_100_west_residents_can_route_to_founding_storage() {
     use crate::boundary::BlockPos;
-    use crate::settlements::allocator::{PoiCache, RouteCtx, find_path_ctx};
+    use crate::settlements::allocator::find_path_ctx;
+    use crate::tick::navigation::{RouteCtx, RouteScratch};
     use crate::tick_budget::{Budget, Consumer};
 
     let state = seed_100_village();
@@ -286,7 +297,7 @@ fn seed_100_west_residents_can_route_to_founding_storage() {
             consumer: Consumer::Allocator,
             budget: &mut budget,
         };
-        let mut cache = PoiCache::default();
+        let mut cache = RouteScratch::default();
         let mut path = Vec::new();
         assert!(ctx.admit());
         assert!(
@@ -305,7 +316,7 @@ fn seed_100_west_residents_can_route_to_founding_storage() {
                 false,
                 48,
                 16,
-                true,
+                usize::MAX,
             ),
             "west resident at {start:?} cannot reach storage; partial path: {path:?}"
         );
@@ -362,6 +373,7 @@ fn seed_100_west_unemployed_resident_is_assigned_to_funded_storage() {
     state.day_time = 3000;
     for tick in (0..4000).step_by(20) {
         state.tick = tick;
+        state.tick_budget.reset(state.tick);
         crate::settlements::construction::tick(&mut state);
         let assigned = state
             .entities
@@ -650,8 +662,7 @@ fn empty_village_gathers_and_starts_storage_through_native_ticks() {
     );
 }
 
-#[test]
-fn adopted_village_with_resident_shears_produces_stock_and_builds() {
+fn adopted_village_with_shears() -> (TickState, crate::settlements::SettlementId) {
     let mut state = village();
     let id = state
         .settlements
@@ -703,6 +714,92 @@ fn adopted_village_with_resident_shears_produces_stock_and_builds() {
             "adoption queues natural {kind:?} until a later resident route proof"
         );
     }
+    (state, id)
+}
+
+fn follow_admitted_paths(state: &mut TickState, residents: &[crate::entities::EntitySlot]) {
+    for &slot in residents {
+        let next = state
+            .entities
+            .row(slot)
+            .villager
+            .as_ref()
+            .and_then(|v| v.navigation_path.last().copied());
+        if let Some(next) = next {
+            let body = state.entities.body(slot);
+            if let Some(spot) = crate::tick::navigation::standing(
+                &state.world,
+                &state.registry,
+                next,
+                body.half_width,
+                body.height,
+            ) {
+                state.entities.set_pos(slot, spot);
+            }
+        }
+    }
+}
+
+/// The original slow interval, not a substitute for the stock-and-build closure.
+#[test]
+fn adopted_village_banks_wool_without_rescanning_the_recipe_catalog() {
+    use crate::settlements::{construction, construction_crafting};
+
+    let (mut state, id) = adopted_village_with_shears();
+    let [x, y, z] = state
+        .settlements
+        .get(id)
+        .unwrap()
+        .bootstrap_storage
+        .unwrap();
+    let wool = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:white_wool").unwrap())
+        .unwrap();
+    let mut residents = Vec::new();
+    let mut banked = 0;
+    state.day_time = 3000;
+    construction_crafting::reset_scan_stats();
+    crate::plugin_structures::reset_ledger_stats();
+    for step in 1..=800 {
+        crate::tick::run_tick(&mut state, &[]);
+        residents.clear();
+        residents.extend(construction::residents(&state, id));
+        follow_admitted_paths(&mut state, &residents);
+        let slots = &state.block_entities[&(x, y, z)].slots;
+        let total = slots
+            .iter()
+            .filter(|s| s.item_id == wool)
+            .map(|s| s.count)
+            .sum::<i32>();
+        if step % 200 == 0 || total > banked {
+            let town = state.settlements.get(id).unwrap();
+            eprintln!(
+                "root step={step} tick={} white_wool={total} residents={} buildings={} projects={} {:?} {:?}",
+                state.tick,
+                residents.len(),
+                town.buildings.len(),
+                town.projects.len(),
+                construction_crafting::scan_stats(),
+                crate::plugin_structures::ledger_stats()
+            );
+        }
+        banked = banked.max(total);
+    }
+    assert!(banked > 0, "no harvested wool arrived at founding storage");
+    let work = construction_crafting::scan_stats();
+    assert!(work.funding_calls > 0 && work.index_queries > 0, "{work:?}");
+    assert_eq!(
+        (work.index_builds, work.result_resolutions),
+        (0, 0),
+        "{work:?}"
+    );
+}
+
+#[test]
+fn adopted_village_with_resident_shears_produces_stock_and_builds() {
+    let (mut state, id) = adopted_village_with_shears();
     let items = ["oak_log", "coal", "wheat", "white_wool"].map(|name| {
         state
             .registry
@@ -764,26 +861,7 @@ fn adopted_village_with_resident_shears_produces_stock_and_builds() {
                 .as_ref()
                 .is_some_and(|v| v.data.profession == VillagerProfession::Builder)
         });
-        for &slot in &residents {
-            let next = state
-                .entities
-                .row(slot)
-                .villager
-                .as_ref()
-                .and_then(|v| v.navigation_path.last().copied());
-            if let Some(next) = next {
-                let body = state.entities.body(slot);
-                if let Some(spot) = crate::settlements::allocator::standing(
-                    &state.world,
-                    &state.registry,
-                    next,
-                    body.half_width,
-                    body.height,
-                ) {
-                    state.entities.set_pos(slot, spot);
-                }
-            }
-        }
+        follow_admitted_paths(&mut state, &residents);
         for (index, item) in items.iter().enumerate() {
             observed[index] |= state.block_entities.values().any(|container| {
                 container

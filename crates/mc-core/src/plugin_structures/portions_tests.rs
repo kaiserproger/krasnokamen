@@ -514,6 +514,25 @@ fn a_water_source_placed_beside_an_admitted_log_refuses_the_cut() {
     assert_eq!(state.world.block_at(5, 201, 5), Some(source));
     assert_eq!(certificate(&state, &handle), before);
     assert_eq!(stock(&state, "minecraft:oak_log"), logs);
+    // The last fraction still makes this a wet cut even under the air ID.
+    use crate::fluids::{Fluid, hydro};
+    let beside = BlockPos { x: 5, y: 201, z: 5 };
+    hydro::write(&mut state, beside, Fluid::Water, 1, &mut Vec::new());
+    assert_eq!(
+        builds::advance(&mut state, id, &handle, builder),
+        Err(Failure::Blocked)
+    );
+    assert_eq!(state.world.block_at(5, 201, 4), Some(log));
+    assert_eq!(hydro::free(&state, beside, Fluid::Water), Some(1));
+    assert_eq!(certificate(&state, &handle), before);
+    assert_eq!(stock(&state, "minecraft:oak_log"), logs);
+    hydro::write(&mut state, beside, Fluid::Water, 0, &mut Vec::new());
+    builds::advance(&mut state, id, &handle, builder).unwrap();
+    assert_eq!(
+        state.world.block_at(5, 201, 4),
+        Some(state.registry.states.air)
+    );
+    assert_eq!(stock(&state, "minecraft:oak_log"), logs + 1);
 }
 
 #[test]

@@ -254,9 +254,12 @@ mod coreperf_counter_tests {
             ));
         }
         let mut sample = crate::boundary::CorePerfTick::default();
-        state.commit_merge_effects_observed(Some(&mut |state, slot, observation| {
-            record_damage_observation(&index, &mut sample, state, slot, observation);
-        }));
+        state.commit_merge_effects_observed(
+            Default::default(),
+            Some(&mut |state, slot, observation| {
+                record_damage_observation(&index, &mut sample, state, slot, observation);
+            }),
+        );
         assert_eq!(sample.damage_victims_by_region.len(), 2);
         assert_eq!(sample.damage_victims_by_region[&7], 1);
         assert_eq!(sample.damage_victims_by_region[&19], 1);
@@ -267,9 +270,12 @@ mod coreperf_counter_tests {
         assert!(state.entities.row(slots[1]).health < 99.75);
         assert!(state.entities.row(slots[3]).health < 100.0);
         assert!(state.entities.row(slots[4]).health < 100.0);
-        state.commit_merge_effects_observed(Some(&mut |_, _, _| {
-            panic!("empty merge produced a damage observation");
-        }));
+        state.commit_merge_effects_observed(
+            Default::default(),
+            Some(&mut |_, _, _| {
+                panic!("empty merge produced a damage observation");
+            }),
+        );
     }
 
     #[test]

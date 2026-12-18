@@ -26,6 +26,9 @@ const CHEST: (i32, i32, i32) = (1, 201, 1);
 const SHIFT_DAY_TIME: i64 = 3_000;
 const OWNER: uuid::Uuid = uuid::Uuid::from_u128(0x0000_d80e_57a1);
 
+#[path = "construction_camp_slot_tests.rs"]
+mod camp_slot;
+
 fn chest_slots(state: &mut TickState) -> &mut Vec<ItemStack> {
     &mut state
         .block_entities

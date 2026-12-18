@@ -1,12 +1,48 @@
 use std::collections::VecDeque;
 
-use super::{N_X, N_Z, bfs, grid_idx, grid_volume, seed_sky_from_open_columns};
+use super::{
+    BLOCKS_SKY, HAS_FACES, N_X, N_Z, WCoord, bfs, grid_idx, grid_volume, seed_sky_from_open_columns,
+};
+
+#[test]
+fn directional_faces_cast_shadows_across_both_ends_of_a_row() {
+    let height = 32;
+    let mut opacity = vec![0; grid_volume(height)];
+    // At the same edge one blocker belongs to the cell above and the
+    // other to the cell below. The third shape has no vertical occlusion.
+    opacity[grid_idx(15, 16, 7)] = HAS_FACES;
+    opacity[grid_idx(16, 15, 7)] = HAS_FACES;
+    opacity[grid_idx(17, 15, 7)] = HAS_FACES;
+    let occludes = |(x, y, z): WCoord, (nx, ny, nz): WCoord| {
+        x == nx && (15..=16).contains(&x) && z == 7 && z == nz && y.max(ny) == 16
+    };
+    let mut sky = vec![0; grid_volume(height)];
+    let mut queue = VecDeque::new();
+    seed_sky_from_open_columns(
+        &opacity,
+        &mut sky,
+        &mut queue,
+        height,
+        [[height; 3]; 3],
+        occludes,
+    );
+    bfs(&opacity, &mut sky, &mut queue, height, occludes);
+
+    // Both shadowed columns receive one step of lateral light throughout.
+    let mut expected = vec![15; grid_volume(height)];
+    for y in 0..16 {
+        expected[grid_idx(15, y, 7)] = 14;
+        expected[grid_idx(16, y, 7)] = 14;
+    }
+    for (index, (actual, expected)) in sky.iter().zip(&expected).enumerate() {
+        assert_eq!(actual, expected, "light at grid index {index}");
+    }
+}
 
 #[test]
 fn irregular_sky_boundaries_match_full_source_propagation() {
     let height = 32;
     let mut opacity = vec![0; grid_volume(height)];
-    let mut propagates_sky = vec![true; grid_volume(height)];
     let mut expected = vec![0; grid_volume(height)];
     let mut full_sources = VecDeque::new();
     for gz in 0..N_Z {
@@ -15,8 +51,7 @@ fn irregular_sky_boundaries_match_full_source_propagation() {
             let bottom = (gx * 17 + gz * 31) % (height + 1);
             if bottom > 0 {
                 let roof = grid_idx(gx, bottom - 1, gz);
-                propagates_sky[roof] = false;
-                opacity[roof] = if (gx + gz).is_multiple_of(2) { 15 } else { 1 };
+                opacity[roof] = BLOCKS_SKY | if (gx + gz).is_multiple_of(2) { 15 } else { 1 };
             }
             for y in bottom..height {
                 let index = grid_idx(gx, y, gz);
@@ -36,11 +71,11 @@ fn irregular_sky_boundaries_match_full_source_propagation() {
     let mut actual = vec![0; grid_volume(height)];
     let mut boundary_sources = VecDeque::new();
     seed_sky_from_open_columns(
-        &propagates_sky,
+        &opacity,
         &mut actual,
         &mut boundary_sources,
         height,
-        [[false; 3]; 3],
+        [[height; 3]; 3],
         |_, _| false,
     );
     bfs(

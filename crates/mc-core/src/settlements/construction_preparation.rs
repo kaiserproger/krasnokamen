@@ -103,6 +103,14 @@ fn cell_plan(
         .level(project.level)
         .ok_or_else(|| stage("level"))?;
     let rotated = level.rotated(Rotation::from_quarter_turns(project.rotation));
+    // A new lot can buy a fill. An upgrade cannot spend that bill or replace
+    // the site owner's ground in an otherwise untouched column.
+    if fence
+        && project.building.is_some()
+        && let Some(gap) = floor_gap(state, rotated, project.origin)
+    {
+        return Err(gap.reason);
+    }
     let mut quota = level.materials.clone();
     let mut cells: Vec<_> = rotated
         .removals
@@ -140,18 +148,25 @@ fn cell_plan(
     };
     let mut bottom = project.origin[1];
     let mut corridor = None;
-    // Each lot column's discovered ground: a hillside column rises above the roof.
-    let mut tops: Vec<([i32; 2], i32)> = Vec::new();
+    // A column can require both a cut above the roof and paid support below
+    // the floor. Keep the cut height separate from the ramp's ground.
+    let mut supports = Vec::new();
+    let mut hills = Vec::new();
     if project.building.is_none() {
         let dirt = state.registry.states.dirt;
         let mut fill = Vec::new();
         for x in project.origin[0]..project.origin[0] + i32::from(size[0]) {
             for z in project.origin[2]..project.origin[2] + i32::from(size[2]) {
-                let ground =
+                let top =
                     liquid::ground_y_for_lot(state, project.origin[1], x, z, Some(lot), clearance)
                         .or_else(|| village.as_ref().and_then(|plan| plan.height(x, z)))
                         .ok_or_else(|| stage("ground_column"))?;
-                tops.push(([x, z], ground));
+                let ground = liquid::foundation_y(state, lot, [x, z], top, clearance)
+                    .ok_or_else(|| stage("foundation_support"))?;
+                supports.push(([x, z], ground));
+                if top > lot.max[1] {
+                    hills.push(([x, z], top));
+                }
                 for y in ground + 1..=project.origin[1] {
                     // The authored floor already pays for its own cells.
                     if y == project.origin[1]
@@ -207,7 +222,7 @@ fn cell_plan(
     // levelled too. Acceptance admitted exactly these cells (excavatable, inside
     // the sphere, served by a stand), and they leave through the same excavation
     // path as the cuts inside the authored volume.
-    for &([x, z], top) in &tops {
+    for ([x, z], top) in hills {
         for y in project.origin[1] + i32::from(size[1])..=top {
             if !record.contains([x, y, z]) {
                 continue;
@@ -244,7 +259,7 @@ fn cell_plan(
                 size,
             },
             layout::door_outside(blueprint, project.origin, project.rotation),
-            &tops,
+            &supports,
             &cells
                 .iter()
                 .filter(|cell| cell.portion == executor::PortionKind::Cut)
@@ -509,11 +524,61 @@ pub(super) struct Divergence {
     pub(super) live: Option<u32>,
 }
 
+impl Divergence {
+    pub(super) fn queued_reason(self) -> String {
+        let [x, y, z] = self.at;
+        let reason = match self.reason {
+            site_refusals::Reason::Unloaded => "unloaded_worksite",
+            site_refusals::Reason::MissingFloor => "missing_floor",
+            _ => "previous_build_diverged",
+        };
+        format!("{reason} at {x},{y},{z}")
+    }
+}
+
+/// Only read the precomputed site columns. Inherited authored cells belong
+/// to the executor's paid repair chain, not this admission check.
+pub(super) fn floor_gap(
+    state: &TickState,
+    rotated: &blueprints::RotatedLevel,
+    origin: [i32; 3],
+) -> Option<Divergence> {
+    rotated.ground.iter().find_map(|&offset| {
+        let at = rotated.world(origin, offset);
+        let [x, y, z] = at;
+        let live = state.world.block_at(x, y, z);
+        let reason = match live {
+            Some(block) if buildings::solid(state, block) => return None,
+            Some(_) => site_refusals::Reason::MissingFloor,
+            None => site_refusals::Reason::Unloaded,
+        };
+        Some(Divergence { reason, at, live })
+    })
+}
+
+fn project_gap(state: &TickState, project: &Project) -> Option<Divergence> {
+    let level = blueprints::get(&state.registry, &project.blueprint)?.level(project.level)?;
+    let rotated = level.rotated(Rotation::from_quarter_turns(project.rotation));
+    floor_gap(state, rotated, project.origin)
+}
+
+pub(in crate::settlements) fn missing_floor(
+    state: &TickState,
+    project: &Project,
+) -> Option<[i32; 3]> {
+    project_gap(state, project)
+        .filter(|gap| gap.live.is_some())
+        .map(|gap| gap.at)
+}
+
 /// The concrete admission refusal of an upgrade, planned again without the
 /// fence so it names the cell. Read-only, and only called once a refusal has
 /// already happened: an admitted pass pays nothing for it.
 pub(super) fn refusal(state: &TickState, project: &Project, species: &str) -> Option<Divergence> {
     project.building?;
+    if let Some(gap) = project_gap(state, project) {
+        return Some(gap);
+    }
     let evidence = executor::previous_committed(
         state,
         project.settlement,
@@ -554,16 +619,15 @@ pub(super) fn refusal_text(
     species: &str,
     reason: site_refusals::Reason,
 ) -> String {
-    match reason {
-        site_refusals::Reason::PreviousBuildDiverged => match refusal(state, project, species) {
-            Some(divergence) => format!(
-                "Construction admission refused: PreviousBuildDiverged at {},{},{}.",
-                divergence.at[0], divergence.at[1], divergence.at[2]
-            ),
-            None => "Construction admission refused: PreviousBuildDiverged.".into(),
-        },
-        reason => format!("Construction admission refused: {reason:?}."),
+    if matches!(
+        reason,
+        site_refusals::Reason::PreviousBuildDiverged | site_refusals::Reason::MissingFloor
+    ) && let Some(divergence) = refusal(state, project, species)
+    {
+        let [x, y, z] = divergence.at;
+        return format!("Construction admission refused: {reason:?} at {x},{y},{z}.");
     }
+    format!("Construction admission refused: {reason:?}.")
 }
 
 /// The queued upgrade's concrete admission refusal, naming the cell the owner
@@ -592,12 +656,7 @@ pub(super) fn upgrade_refusal(
         builder: None,
         order_seq: None,
     };
-    let divergence = refusal(state, &project, species)?;
-    let [x, y, z] = divergence.at;
-    Some(match divergence.reason {
-        site_refusals::Reason::Unloaded => format!("unloaded_worksite at {x},{y},{z}"),
-        _ => format!("previous_build_diverged at {x},{y},{z}"),
-    })
+    refusal(state, &project, species).map(Divergence::queued_reason)
 }
 
 /// Report a queued request's admission refusal once per distinct reason: the
@@ -959,7 +1018,7 @@ pub(super) fn upgrade_project_observed(
 pub(super) fn fence_admits(state: &TickState, project: &Project, species: &str) -> bool {
     !matches!(
         planned_cells(state, project, species, &mut Default::default()),
-        Err(site_refusals::Reason::PreviousBuildDiverged)
+        Err(site_refusals::Reason::PreviousBuildDiverged | site_refusals::Reason::MissingFloor)
     )
 }
 

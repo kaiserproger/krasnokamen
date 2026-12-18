@@ -6,6 +6,9 @@ use mc_nbt::Tag;
 use mc_world::native::{NativeCheckpoint, NativeStore};
 use std::collections::BTreeMap;
 
+#[path = "roundtrip_fluid_export_tests.rs"]
+mod fluid_export_tests;
+
 /// Driven by tools/harness/vanilla_world_roundtrip.py: real Java creation, offline
 /// native import/mutation/export, Java save, then fresh native import/re-export.
 #[test]
@@ -817,6 +820,9 @@ fn modern_all_domains_three_dimension_borders_roundtrip_and_unknown_entity_check
             "checkpoint",
             "conversion_extras",
             "dimensions",
+            "fluid_ticks/minecraft:overworld/0",
+            "fluid_ticks/minecraft:the_end/0",
+            "fluid_ticks/minecraft:the_nether/0",
             "generation",
             "level_metadata",
             "map_sequence",
@@ -842,7 +848,14 @@ fn modern_all_domains_three_dimension_borders_roundtrip_and_unknown_entity_check
         assert_eq!(child.border, falcons_border(dimension));
         assert_eq!(child.tick, 79);
         assert_eq!(child.block_ticks.chunks[0].ticks[0].trigger_tick, 87);
-        assert_eq!(child.fluid_ticks.due[0].deadline, 91);
+        let fluids = mc_core::fluids::FluidTicksImage::load(
+            child.fluid_ticks,
+            dimension,
+            checkpoint.tick,
+            &checkpoint.globals,
+        )
+        .unwrap();
+        assert_eq!(fluids.due[0].deadline, 91);
         assert!(child.raids.is_some());
         assert_eq!(child.tickets["minecraft:forced:0:0"], ([0, 0], (79, 0)));
     }
@@ -1242,7 +1255,7 @@ fn overdue_tick_deadlines_and_reversed_priorities_survive_native_conversion() {
         vec![(70, 1), (75, -1)]
     );
     assert_eq!(
-        manifest
+        recovered.dimensions[&Dimension::Overworld]
             .fluid_ticks
             .due
             .iter()
@@ -1391,10 +1404,22 @@ fn flowing_fluid_ids_survive_conversion_and_export_uses_authoritative_queue() {
     let before = hashes(&source).unwrap();
     import_anvil(&config, &source, &native, &dir.path().join("import.json")).unwrap();
     let store = crate::test_support::fixture_store(&config).unwrap();
-    let mut manifest = crate::test_support::read_manifest(&store).unwrap();
+    let checkpoint = store
+        .checkpoint_reader()
+        .unwrap()
+        .read_checkpoint_metadata()
+        .unwrap();
+    let manifest: CheckpointManifest =
+        serde_json::from_slice(&checkpoint.globals["checkpoint"].payload).unwrap();
+    let mut fluids = mc_core::fluids::FluidTicksImage::load(
+        manifest.fluid_ticks,
+        Dimension::Overworld,
+        checkpoint.tick,
+        &checkpoint.globals,
+    )
+    .unwrap();
     assert_eq!(
-        manifest
-            .fluid_ticks
+        fluids
             .due
             .iter()
             .map(|tick| tick.fluid.as_str())
@@ -1413,12 +1438,13 @@ fn flowing_fluid_ids_survive_conversion_and_export_uses_authoritative_queue() {
     );
     assert_eq!(hashes(&source).unwrap(), before);
 
-    // The immutable imported chunk still holds flowing IDs; only the
-    // authoritative queue changes. Export must not recover IDs from that copy.
-    manifest.fluid_ticks.due[0].fluid = mc_data::Identifier::parse("minecraft:water").unwrap();
-    manifest.fluid_ticks.due[1].fluid = mc_data::Identifier::parse("minecraft:lava").unwrap();
+    // Change only the scheduler identity. Export must not infer it from
+    // the unchanged flowing blocks in the imported terrain.
+    fluids.due[0].fluid = mc_data::Identifier::parse("minecraft:water").unwrap();
+    fluids.due[1].fluid = mc_data::Identifier::parse("minecraft:lava").unwrap();
     let store = crate::test_support::fixture_store(&config).unwrap();
-    crate::test_support::write_manifest(&config, &store, &manifest).unwrap();
+    crate::test_support::write_manifest_with_fluids(&config, &store, &manifest, Some(&fluids))
+        .unwrap();
     drop(store);
     let changed = dir.path().join("changed");
     export_anvil(
@@ -1680,6 +1706,7 @@ fn advancements_survive_native_checkpoint_wal_and_lossless_anvil_interchange() {
         current_impulse_impact_pos: record.current_impulse_impact_pos,
         fall_flying: record.fall_flying,
         burn_ticks: record.burn_ticks,
+        fire_contact_ticks: record.fire_contact_ticks,
         portal: record.portal,
         tick: 80,
     };

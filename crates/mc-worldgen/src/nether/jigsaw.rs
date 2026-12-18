@@ -1,13 +1,10 @@
 //! Nether attachment for the same validated jigsaw plans used by the overworld.
-use super::moog_jigsaw::NetherMoogQuery;
 use super::*;
 use crate::vanilla_features::{BlockSemantics, CacheTags};
 use crate::village::VillageDecor;
 use crate::village::closure::load_jigsaw_closure;
-use crate::village::height_query::HeightQuery;
 use crate::village::plan_source::VillagePlanSource;
 use mc_data::village_data::VillageDataLoader;
-use mc_world::chunk::GeneratedStructureSite;
 use std::path::Path;
 
 impl NetherGenerator {
@@ -70,33 +67,5 @@ impl NetherGenerator {
     pub fn with_jigsaw_source(mut self, source: Arc<VillagePlanSource>) -> Self {
         self.jigsaw_sources.push(source);
         self
-    }
-
-    pub(super) fn jigsaw_sites(
-        &self,
-        min: (i32, i32),
-        max: (i32, i32),
-    ) -> Vec<GeneratedStructureSite> {
-        let query = NetherMoogQuery { generator: self };
-        let biome = |x, y, z| query.biome_at(x, y, z);
-        let mut sites = Vec::new();
-        for source in &self.jigsaw_sources {
-            sites.extend(source.structure_sites_in_region(min, max, &query, &biome));
-        }
-        sites
-    }
-
-    pub(super) fn write_jigsaws(&self, chunk: &mut Chunk) {
-        let query = NetherMoogQuery { generator: self };
-        let biome = |x, y, z| query.biome_at(x, y, z);
-        let surface = |x, z| query.world_surface(x, z);
-        let mut touched = [false; 256];
-        for source in &self.jigsaw_sources {
-            if let Some(plans) = source.plans_for_chunk(chunk.pos.x, chunk.pos.z, &query, &biome) {
-                source
-                    .write_plans(chunk, &plans, &mut touched, &surface, self.air)
-                    .expect("Nether jigsaw source validated at construction");
-            }
-        }
     }
 }

@@ -160,6 +160,33 @@ fn generated_biomes_are_noise_biomes_at_their_cells() {
     }
 }
 
+/// A worker can receive an arbitrary subset of the ring, in particular
+/// disjoint rows when another worker already owns the middle. Compare the
+/// mask for every Y, before surface fill can hide a wrong sign in a cave.
+#[test]
+fn sparse_solid_claims_match_full_density_across_seams_and_seeds() {
+    let Some(root) = content_cache() else { return };
+    let origins = [(-16, 0), (16, -16), (-16, -16), (16, 16), (0, 16)];
+    for seed in [712816, 42] {
+        let density = crate::vanilla_density::VanillaDensity::new(seed, &root).unwrap();
+        let mut full = vec![0.0; density.height() as usize * 256];
+        for claim in [&origins[..], &[(0, 0)], &origins[1..3]] {
+            let solids = density.solid_batch(claim.iter().copied());
+            assert_eq!(solids.len(), claim.len());
+            for (&(x, z), mask) in claim.iter().zip(solids) {
+                density.fill_density_chunk(x, z, &mut full);
+                for (i, &value) in full.iter().enumerate() {
+                    assert_eq!(
+                        mask.solid(i % 256, i / 256),
+                        value > 0.0,
+                        "seed={seed} origin=({x},{z}) voxel={i}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Chunks generated through the shared solids cache, several at once as chunk
 /// workers do, are the chunks generated on their own.
 #[test]

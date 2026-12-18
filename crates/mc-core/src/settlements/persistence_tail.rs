@@ -17,6 +17,7 @@ pub struct Tail {
     pub(in crate::settlements) removed: BTreeSet<u64>,
     pub(in crate::settlements) high_water: u64,
     pub(in crate::settlements) transits: BTreeMap<uuid::Uuid, Option<Arc<String>>>,
+    pub(in crate::settlements) charters: BTreeMap<uuid::Uuid, Option<Arc<String>>>,
     pub(in crate::settlements) starter_chest_grants: BTreeMap<uuid::Uuid, u64>,
     /// Outpost survey positions, a durable side row per settlement.
     pub(in crate::settlements) founding_surveys: BTreeMap<u64, u32>,
@@ -39,6 +40,10 @@ impl Tail {
 
     pub(crate) fn fold_transit(&mut self, id: uuid::Uuid, record: &Option<Arc<String>>) {
         self.transits.insert(id, record.clone());
+    }
+
+    pub(crate) fn fold_charter(&mut self, owner: uuid::Uuid, record: &Option<Arc<String>>) {
+        self.charters.insert(owner, record.clone());
     }
 
     pub(crate) fn fold_starter_chest_grant(&mut self, player: uuid::Uuid, count: u64) {
@@ -103,6 +108,7 @@ pub(crate) fn fold_checkpoint(
         }
     }
     let root = &dimensions[&Dimension::Overworld];
+    crate::settlements::charter::store::fold(globals, &root.settlement_tail, tick)?;
     for (&player, &count) in &root.settlement_tail.starter_chest_grants {
         let (key, row) = crate::settlements::starter_chest::checkpoint_row(player, count, tick)?;
         globals.insert(key, row);
@@ -128,7 +134,8 @@ pub(crate) fn stale_rows(
         .filter(|key| {
             (key.starts_with("settlement/")
                 || key.starts_with("transit/")
-                || key.starts_with("founding/"))
+                || key.starts_with("founding/")
+                || key.starts_with(crate::settlements::charter::store::PREFIX))
                 && !captured.contains_key(key.as_str())
         })
         .cloned()

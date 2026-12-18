@@ -659,6 +659,148 @@ fn plains_creature_herds_attempt_four_members_and_respect_remaining_cap() {
     assert!(count(&state, MobCategory::Creature) <= 10);
 }
 
+pub(crate) fn horse_spawns() -> mc_data::biomes::BiomeSpawnRules {
+    use mc_data::biomes::{BiomeSpawnEntry, BiomeSpawnRules};
+    use std::collections::BTreeMap;
+    BiomeSpawnRules::from_entries(BTreeMap::from([(
+        mc_data::Identifier::parse("minecraft:plains").unwrap(),
+        BTreeMap::from([(
+            "creature".to_owned(),
+            vec![BiomeSpawnEntry {
+                entity_type: mc_data::Identifier::parse("minecraft:horse").unwrap(),
+                min_count: 6,
+                max_count: 6,
+                weight: 1,
+            }],
+        )]),
+    )]))
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct HorseTraits {
+    pub coat: i32,
+    pub markings: i32,
+    pub health: f32,
+    pub speed: f64,
+    pub jump: f64,
+    pub baby: bool,
+}
+
+pub(crate) fn horse_traits(state: &TickState, id: EntityId) -> HorseTraits {
+    let slot = state.entities.slot_of(id).unwrap();
+    let row = state.entities.row(slot);
+    let native = crate::core::entity_data_record(state, slot).unwrap();
+    assert_eq!(native.id, "minecraft:horse");
+    let Some(mc_nbt::Tag::Int(variant)) = mc_data::item_nbt::field(&native.extra_fields, "Variant")
+    else {
+        panic!("{id:?} has no vanilla horse Variant")
+    };
+    assert!(row.appearance.extra.contains(&(
+        19,
+        mc_data::entity_data_value::EntityDataValue::VarInt(*variant),
+    )));
+    let base = |name: &str| {
+        row.loot
+            .attributes
+            .iter()
+            .find(|a| a.id == name)
+            .unwrap()
+            .base
+    };
+    let traits = HorseTraits {
+        coat: *variant & 255,
+        markings: *variant >> 8,
+        health: base("minecraft:max_health") as f32,
+        speed: base("minecraft:movement_speed"),
+        jump: base("minecraft:jump_strength"),
+        baby: row.appearance.baby,
+    };
+    assert!((0..7).contains(&traits.coat) && (0..5).contains(&traits.markings));
+    assert!((15.0..=30.0).contains(&traits.health) && traits.health.fract() == 0.0);
+    assert_eq!(row.health, traits.health);
+    assert_eq!(row.appearance.health, traits.health);
+    assert!((0.112_499_99..0.3375).contains(&traits.speed));
+    assert!((0.4..1.000_000_01).contains(&traits.jump));
+    assert_eq!(row.speed, (traits.speed * 10.0) as f32);
+    assert_eq!(row.entity_life.child_ticks != 0, traits.baby);
+    traits
+}
+
+fn spawn_horses(state: &mut TickState, seed: u64) -> Vec<HorseTraits> {
+    clear_mobs(state);
+    crate::natural_spawn::census(state, &[]);
+    let mut changes = crate::boundary::ChangeSet::default();
+    crate::natural_spawn::spawn_group(
+        state,
+        &[],
+        [0.5, 65.0, 0.5],
+        MobCategory::Creature,
+        6,
+        &mut crate::natural_spawn::Rng(seed),
+        &mut changes,
+    );
+    let group: Vec<_> = changes
+        .entities_spawned
+        .into_iter()
+        .map(|id| horse_traits(state, id))
+        .collect();
+    assert!(!group.is_empty() && !group[0].baby, "seed {seed}");
+    assert!(group.iter().all(|member| member.coat == group[0].coat));
+    group
+}
+
+#[test]
+fn natural_horse_packs_share_only_the_coat_and_repeat_by_seed() {
+    let mut state = grass_state("minecraft:plains", "minecraft:plains");
+    Arc::get_mut(&mut state.registry).unwrap().biome_spawns = horse_spawns();
+    let mut coats = std::collections::BTreeSet::new();
+    let mut varied = [false; 4];
+    for seed in 0..12 {
+        let group = spawn_horses(&mut state, seed);
+        assert_eq!(group, spawn_horses(&mut state, seed));
+        let first = &group[0];
+        coats.insert(first.coat);
+        for horse in &group[1..] {
+            varied[0] |= horse.markings != first.markings;
+            varied[1] |= horse.health != first.health;
+            varied[2] |= horse.speed != first.speed;
+            varied[3] |= horse.jump != first.jump;
+        }
+    }
+    assert!(coats.len() > 1);
+    assert_eq!(varied, [true; 4], "within-herd variation");
+}
+
+#[test]
+fn horse_feed_and_breeding_use_the_individual_health_cap() {
+    let mut state = grass_state("minecraft:plains", "minecraft:plains");
+    Arc::get_mut(&mut state.registry).unwrap().biome_spawns = horse_spawns();
+    let group = spawn_horses(&mut state, 42);
+    let slot = state.entities.slots().next().unwrap();
+    let max = group[0].health;
+    let row = state.entities.row_mut(slot);
+    row.entity_life.tamed = true;
+    row.health = max - 1.0;
+    let eligible = |state: &TickState| {
+        crate::entity_life::can_breed(state, state.entities.body(slot), state.entities.row(slot))
+    };
+    assert!(!eligible(&state));
+    let actor = uuid::Uuid::from_u128(1);
+    let wheat = crate::taming::action(
+        &state,
+        actor,
+        state.entities.body(slot),
+        state.entities.row(slot),
+        mc_blueprint::TamingProfile::Equine,
+        "minecraft:wheat",
+        true,
+    )
+    .expect("injured horse takes wheat");
+    crate::taming::apply(&mut state, slot, actor, &wheat);
+    assert_eq!(state.entities.row(slot).health, max);
+    assert!(eligible(&state));
+}
+
 #[test]
 fn creature_selection_and_group_range_use_biome_data_not_blueprint_weight() {
     let mut state = grass_state("minecraft:plains", "minecraft:plains");
@@ -1314,7 +1456,13 @@ fn despawn_prefilter_never_skips_a_row_the_full_decision_acts_on() {
                                 Some(crate::special_mobs::Retained::Warden(_))
                             ))
                             && row.no_action_time == 0);
-                if crate::natural_spawn::no_work_before_category(row, peaceful, no_players) {
+                if !crate::natural_spawn::despawn_candidate(
+                    &state.registry,
+                    state.entities.body(slot),
+                    row,
+                    peaceful,
+                    no_players,
+                ) {
                     assert!(!acts_on, "prefilter skipped an acting row");
                 }
             }

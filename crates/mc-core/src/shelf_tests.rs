@@ -457,6 +457,194 @@ fn powered_shelf_exchange_is_atomic_with_real_player_reservations() {
     );
 }
 
+fn click_book(state: &mut TickState, actor: EntityId, hand: Hand, cursor: [f32; 3]) {
+    assert!(crate::chiseled_shelf::use_on(
+        state,
+        actor,
+        hand,
+        POS,
+        3,
+        cursor,
+        &mut crate::boundary::ChangeSet::default()
+    ));
+}
+
+#[test]
+fn chiseled_bookshelf_uses_one_book_in_the_selected_hand() {
+    let (mut state, actor) = fixture(None);
+    let id = block(&state, "chiseled_bookshelf", &[("facing", "south")]);
+    state.world.set_block(8, 201, 8, id);
+    state.world.fold_overlay();
+    let mut books = stack(&state, "book", 6);
+    books.custom_name = Some("Atlas".into());
+    let other = stack(&state, "stick", 2);
+    let player = state.players.get_mut(&actor).unwrap();
+    player.inventory.slots[0] = other.clone();
+    player.inventory.slots[mc_inventory::OFF_HAND] = books.clone();
+    let cursor = [0.1, 0.8, 1.0];
+    click_book(&mut state, actor, Hand::Off, cursor);
+    let slots = &state.players[&actor].inventory.slots;
+    assert_eq!(slots[0], other);
+    assert_eq!(slots[mc_inventory::OFF_HAND].count, 5);
+    let mut single = books.clone();
+    single.count = 1;
+    assert_eq!(state.block_entities[&key(POS)].slots[0], single);
+    assert!(!crate::chiseled_shelf::use_on(
+        &mut state,
+        actor,
+        Hand::Off,
+        POS,
+        3,
+        cursor,
+        &mut crate::boundary::ChangeSet::default()
+    ));
+    assert_eq!(state.block_entities[&key(POS)].slots[0], single);
+    click_book(&mut state, actor, Hand::Main, cursor);
+    assert_eq!(state.players[&actor].inventory.slots[0], other);
+    assert_eq!(
+        state.players[&actor].inventory.slots[mc_inventory::OFF_HAND],
+        books
+    );
+    assert!(state.block_entities[&key(POS)].slots[0].is_empty());
+    state.players.get_mut(&actor).unwrap().game_mode = crate::commands::GameMode::Creative;
+    click_book(&mut state, actor, Hand::Off, cursor);
+    assert_eq!(
+        state.players[&actor].inventory.slots[mc_inventory::OFF_HAND],
+        books
+    );
+    assert_eq!(state.block_entities[&key(POS)].slots[0], single);
+}
+
+#[test]
+fn chiseled_bookshelf_front_consumes_use_but_sneaking_places_against_it() {
+    use crate::boundary::PlayerInput;
+    let (mut state, actor) = fixture(None);
+    let id = block(&state, "chiseled_bookshelf", &[("facing", "south")]);
+    state.world.set_block(POS.x, POS.y, POS.z, id);
+    state.world.fold_overlay();
+    let stone = stack(&state, "stone", 2);
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = stone.clone();
+    let connection = state.players[&actor].connection;
+    let cursor = [0.15, 0.75, 1.0];
+    let click = |face, sequence| PlayerInput::UseItemOn {
+        connection,
+        position: POS,
+        hand: Hand::Main,
+        face,
+        cursor,
+        sequence,
+    };
+    let front = || click(3, 1);
+    assert!(crate::tick::plan_client_build(&state, actor, &front()).is_none());
+    assert!(crate::tick::plan_client_build(&state, actor, &click(1, 2)).is_some());
+    crate::tick::run_tick(&mut state, &[front()]);
+    assert_eq!(
+        state.world.block_at(8, 201, 9),
+        Some(state.registry.states.air)
+    );
+    assert_eq!(state.players[&actor].inventory.slots[0], stone);
+    let book = stack(&state, "book", 1);
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = book.clone();
+    click_book(&mut state, actor, Hand::Main, cursor);
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = stone;
+    crate::tick::run_tick(
+        &mut state,
+        &[PlayerInput::Sneak {
+            connection,
+            sneaking: true,
+        }],
+    );
+    let place = click(3, 3);
+    assert!(crate::tick::plan_client_build(&state, actor, &place).is_some());
+    crate::tick::run_tick(&mut state, &[place]);
+    assert_eq!(
+        state.world.block_at(8, 201, 9),
+        Some(state.registry.states.stone)
+    );
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
+    assert_eq!(state.block_entities[&key(POS)].slots[0], book);
+}
+
+#[test]
+fn chiseled_bookshelf_keeps_held_floor_and_drops_one_when_full() {
+    let (mut state, actor) = fixture(None);
+    let id = block(&state, "chiseled_bookshelf", &[("facing", "south")]);
+    state.world.set_block(POS.x, POS.y, POS.z, id);
+    state.world.fold_overlay();
+    let book = stack(&state, "book", 1);
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = book.clone();
+    let player_id = state.players[&actor].connection.0;
+    crate::crafter::tests::hold(
+        &mut state,
+        mc_script::ScriptInventoryEndpoint::PlayerInventory { player_id },
+        "book",
+        1,
+    );
+    let cursor = [0.15, 0.75, 1.0];
+    click_book(&mut state, actor, Hand::Main, cursor);
+    assert_eq!(state.players[&actor].inventory.slots[0], book);
+    assert!(
+        state
+            .block_entities
+            .get(&key(POS))
+            .is_none_or(|be| be.slots[0].is_empty())
+    );
+    state.players.get_mut(&actor).unwrap().inventory.slots[0].count = 2;
+    click_book(&mut state, actor, Hand::Main, cursor);
+    assert_eq!(state.players[&actor].inventory.slots[0], book);
+    assert_eq!(state.block_entities[&key(POS)].slots[0], book);
+    let stone = stack(&state, "stone", 64);
+    let player = state.players.get_mut(&actor).unwrap();
+    player.inventory.slots[0].count = 64;
+    player.inventory.slots[1..36].fill(stone);
+    let mut changes = crate::boundary::ChangeSet::default();
+    assert!(crate::chiseled_shelf::use_on(
+        &mut state,
+        actor,
+        Hand::Main,
+        POS,
+        3,
+        cursor,
+        &mut changes
+    ));
+    assert_eq!(changes.entities_spawned.len(), 1);
+    let drop = state.entities.slot_of(changes.entities_spawned[0]).unwrap();
+    assert_eq!(
+        state.entities.row(drop).item.as_ref().unwrap().full_stack(),
+        book
+    );
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 64);
+    assert!(state.block_entities[&key(POS)].slots[0].is_empty());
+}
+
+#[test]
+fn chiseled_bookshelf_does_not_take_books_from_spectators_or_dead_players() {
+    let (mut state, actor) = fixture(None);
+    let id = block(&state, "chiseled_bookshelf", &[("facing", "south")]);
+    state.world.set_block(POS.x, POS.y, POS.z, id);
+    state.world.fold_overlay();
+    let book = stack(&state, "book", 1);
+    for mode in [
+        crate::commands::GameMode::Spectator,
+        crate::commands::GameMode::Survival,
+    ] {
+        let player = state.players.get_mut(&actor).unwrap();
+        player.inventory.slots[0] = book.clone();
+        player.game_mode = mode;
+        if mode == crate::commands::GameMode::Survival {
+            player.vitals.health = 0.0;
+        }
+        click_book(&mut state, actor, Hand::Main, [0.15, 0.75, 1.0]);
+        assert_eq!(state.players[&actor].inventory.slots[0], book);
+        assert!(
+            state
+                .block_entities
+                .get(&key(POS))
+                .is_none_or(|be| be.slots[0].is_empty())
+        );
+    }
+}
+
 #[test]
 fn chiseled_bookshelf_stores_and_returns_books() {
     // CHISELED-BOOKSHELF through the block-use path (ChiseledBookShelfBlock,
@@ -470,7 +658,7 @@ fn chiseled_bookshelf_stores_and_returns_books() {
     state.world.fold_overlay();
     let book = stack(&state, "book", 1);
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = book.clone();
-    assert!(use_on(&mut state, actor, Hand::Main, POS, 3, [0.5; 3]));
+    click_book(&mut state, actor, Hand::Main, [0.5; 3]);
     assert!(state.players[&actor].inventory.slots[0].is_empty());
     let stored = state
         .world
@@ -485,7 +673,7 @@ fn chiseled_bookshelf_stores_and_returns_books() {
         "stored book must mark its slot occupied"
     );
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = ItemStack::EMPTY;
-    assert!(use_on(&mut state, actor, Hand::Main, POS, 3, [0.5; 3]));
+    click_book(&mut state, actor, Hand::Main, [0.5; 3]);
     assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
 }
 
@@ -500,7 +688,7 @@ fn chiseled_bookshelf_updates_hide_items_without_losing_custody() {
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = book.clone();
     state.outbox.clear();
 
-    assert!(use_on(&mut state, actor, Hand::Main, POS, 3, [0.5; 3]));
+    click_book(&mut state, actor, Hand::Main, [0.5; 3]);
     assert_eq!(state.block_entities[&key(POS)].slots[4], book);
     let stored = &state
         .world
@@ -545,7 +733,7 @@ fn chiseled_bookshelf_comparator_reads_last_interacted_slot() {
     state.world.fold_overlay();
     let book = stack(&state, "book", 1);
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = book.clone();
-    assert!(use_on(&mut state, actor, Hand::Main, POS, 3, [0.5; 3]));
+    click_book(&mut state, actor, Hand::Main, [0.5; 3]);
     assert_eq!(crate::chiseled_shelf::comparator(&state, POS), 5);
 }
 
@@ -554,21 +742,12 @@ fn chiseled_bookshelf_front_face_cursor_selects_top_left_slot() {
     // Integrated from VanillaC-2 parity (interact_parity_chiseled_bookshelf_front_slot):
     // facing=south front face (3), cursor [0.1, 0.8, 1.0] -> col 0, row 0,
     // index 0. Covers the slot-0 cursor mapping the existing tests skip.
-    // Single-book flow (passes under both whole-stack swap and vanilla
-    // split-one semantics; stack-size behavior is triage's call, not this test's).
     let (mut state, actor) = fixture(None);
     let id = block(&state, "chiseled_bookshelf", &[("facing", "south")]);
     state.world.set_block(8, 201, 8, id);
     state.world.fold_overlay();
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = stack(&state, "book", 1);
-    assert!(use_on(
-        &mut state,
-        actor,
-        Hand::Main,
-        POS,
-        3,
-        [0.1, 0.8, 1.0]
-    ));
+    click_book(&mut state, actor, Hand::Main, [0.1, 0.8, 1.0]);
     assert!(state.players[&actor].inventory.slots[0].is_empty());
     assert_eq!(state.block_entities[&key(POS)].slots[0].count, 1);
 }
@@ -584,14 +763,19 @@ fn chiseled_bookshelf_fill_all_slots_comparator_and_extract() {
     let id = block(&state, "chiseled_bookshelf", &[("facing", "south")]);
     state.world.set_block(8, 201, 8, id);
     state.world.fold_overlay();
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = stack(&state, "book", 6);
     for slot in 0..6 {
-        state.players.get_mut(&actor).unwrap().inventory.slots[0] = stack(&state, "book", 1);
         let cursor = [
             [0.1, 0.5, 0.9][slot % 3],
             if slot < 3 { 0.8 } else { 0.2 },
             1.0,
         ];
-        assert!(use_on(&mut state, actor, Hand::Main, POS, 3, cursor));
+        click_book(&mut state, actor, Hand::Main, cursor);
+        assert_eq!(
+            state.players[&actor].inventory.slots[0].count,
+            5 - slot as i32
+        );
+        assert_eq!(state.block_entities[&key(POS)].slots[slot].count, 1);
         assert_eq!(
             crate::chiseled_shelf::comparator(&state, POS),
             slot as u8 + 1
@@ -599,14 +783,7 @@ fn chiseled_bookshelf_fill_all_slots_comparator_and_extract() {
     }
     assert!(state.players[&actor].inventory.slots[0].is_empty());
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = ItemStack::EMPTY;
-    assert!(use_on(
-        &mut state,
-        actor,
-        Hand::Main,
-        POS,
-        3,
-        [0.9, 0.2, 1.0]
-    ));
+    click_book(&mut state, actor, Hand::Main, [0.9, 0.2, 1.0]);
     assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
     assert!(state.block_entities[&key(POS)].slots[5].is_empty());
 }

@@ -159,7 +159,7 @@ fn adjacent_spawn(state: &TickState, points: &[[i32; 3]]) -> [f64; 3] {
                 y: cell.y,
                 z: cell.z + dz,
             };
-            if let Some(spot) = crate::settlements::allocator::standing(
+            if let Some(spot) = crate::tick::navigation::standing(
                 &state.world,
                 &state.registry,
                 neighbour,
@@ -175,7 +175,7 @@ fn adjacent_spawn(state: &TickState, points: &[[i32; 3]]) -> [f64; 3] {
             z: point[2],
         };
         if let Some(spot) =
-            crate::settlements::allocator::standing(&state.world, &state.registry, pos, 0.3, 1.95)
+            crate::tick::navigation::standing(&state.world, &state.registry, pos, 0.3, 1.95)
         {
             return spot;
         }
@@ -198,13 +198,8 @@ fn follow_admitted_route(state: &mut TickState, slot: EntitySlot) {
     let body = state.entities.body(slot);
     let (width, height) = (body.half_width, body.height);
     if let Some(cell) = next
-        && let Some(spot) = crate::settlements::allocator::standing(
-            &state.world,
-            &state.registry,
-            cell,
-            width,
-            height,
-        )
+        && let Some(spot) =
+            crate::tick::navigation::standing(&state.world, &state.registry, cell, width, height)
     {
         state.entities.set_pos(slot, spot);
     }

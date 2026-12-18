@@ -51,6 +51,7 @@ pub(in crate::tick) fn prepare_rows(
     );
     let mut view = PrepView::of(state);
     view.rest_proofs = env.rest_proofs;
+    view.passive = env.passive;
     laps.lap("view");
     if parallel {
         use rayon::prelude::*;
@@ -148,7 +149,6 @@ pub(in crate::tick) fn prepare_rows(
         let mut summary = PrepSummary::default();
         for part in parts {
             summary.has_dolphin |= part.has_dolphin;
-            summary.temptation_consumers += part.temptation_consumers;
             for (total, count) in summary.consumers.iter_mut().zip(part.consumers) {
                 *total += count;
             }
@@ -171,6 +171,7 @@ pub(in crate::tick) const PREP_CHUNK: usize = 2048;
 /// Read-only components row preparation needs. `TickState` owns channel
 /// endpoints and is not `Sync`, so workers borrow only these.
 pub(in crate::tick) struct PrepView<'a> {
+    players: &'a rustc_hash::FxHashMap<EntityId, crate::player::PlayerState>,
     pub(in crate::tick) entities: &'a EntityStore,
     pub(in crate::tick) bodies: &'a [Body],
     pub(in crate::tick) positions: &'a [[f64; 3]],
@@ -181,14 +182,17 @@ pub(in crate::tick) struct PrepView<'a> {
     pub(in crate::tick) registry: &'a crate::registry::CoreRegistry,
     pub(in crate::tick) world: &'a crate::world::ChunkWorld,
     pub(in crate::tick) hostile: &'a crate::hostile::HostileState,
+    companions: &'a companion_travel::Travel,
     pub(in crate::tick) tick: u64,
     pub(in crate::tick) has_tempting_items: bool,
+    pub(super) passive: Option<&'a passive_follow::Context<'a>>,
     pub(in crate::tick) rest_proofs: Option<&'a RestProofs>,
 }
 
 impl<'a> PrepView<'a> {
     pub(in crate::tick) fn of(state: &'a TickState) -> Self {
         Self {
+            players: &state.players,
             entities: &state.entities,
             bodies: state.entities.bodies(),
             positions: state.entities.positions(),
@@ -199,8 +203,10 @@ impl<'a> PrepView<'a> {
             registry: &state.registry,
             world: &state.world,
             hostile: &state.hostile,
+            companions: &state.companion_travel,
             tick: state.tick,
             rest_proofs: None,
+            passive: None,
             has_tempting_items: state.players.values().any(|player| {
                 !player.spectator()
                     && [Hand::Main, Hand::Off].into_iter().any(|hand| {
@@ -212,6 +218,16 @@ impl<'a> PrepView<'a> {
                             })
                     })
             }),
+        }
+    }
+
+    pub(super) fn companion_drive(&self, body: &Body) -> Option<companion_travel::Drive> {
+        if !self.companions.is_empty()
+            && matches!(body.kind, EntityKind::Mob { type_id } if companion_travel::is_companion(type_id))
+        {
+            self.companions.drive(body.id)
+        } else {
+            None
         }
     }
 }
@@ -289,7 +305,6 @@ impl Default for AdmissionPart {
 pub(in crate::tick) struct PrepSummary {
     pub(in crate::tick) has_dolphin: bool,
     pub(in crate::tick) consumers: [usize; 5],
-    pub(in crate::tick) temptation_consumers: usize,
     pub(in crate::tick) cow_cells: HashMap<(i32, i32), Vec<usize>>,
 }
 
@@ -297,7 +312,6 @@ impl PrepSummary {
     pub(in crate::tick) fn of(rows: &[ReadRow], base: usize) -> Self {
         let mut summary = Self::default();
         for (offset, row) in rows.iter().enumerate() {
-            summary.temptation_consumers += usize::from(row.temptable && row.alive && row.think);
             summary.has_dolphin |= row.movement == mc_blueprint::MovementClass::Swimmer
                 && crate::dolphin::is_dolphin(row.type_id);
             if row.chaser && row.alive {
@@ -332,6 +346,8 @@ impl PrepSummary {
 }
 
 pub(in crate::tick) struct PrepEnv<'a> {
+    /// Without a live grid the reference path defers glances to full steps.
+    pub(super) passive: Option<&'a passive_follow::Context<'a>>,
     pub(in crate::tick) targets_empty: bool,
     pub(in crate::tick) villagers_empty: bool,
     pub(in crate::tick) unchanged_since: u64,
@@ -354,7 +370,7 @@ pub(in crate::tick) fn admit_slot(
         targets_empty,
         villagers_empty,
         unchanged_since,
-        rest_proofs: _,
+        ..
     } = *env;
     let slot = EntitySlot(index as u32);
     let flags = view.entities.motion_flags(slot);
@@ -378,7 +394,8 @@ pub(in crate::tick) fn admit_slot(
         slot,
         period,
         unchanged_since,
-        special_idle,
+        // Avoidance wakes MOVE independently of a player or a weapon goal.
+        special_idle && !view.hostile.escaping(view.bodies[index].id),
         targets_empty
             && (villagers_empty
                 || !matches!(
@@ -543,6 +560,9 @@ fn read_row_with(
     // the full delay.
     let retained_target = view.hostile.targets.get(&body.id);
     let has_retained_target = retained_target.is_some();
+    // Only an explicitly selected wolf target enables melee; a passive wolf
+    // never enters the generic nearest-player sensor.
+    let pursuing = retained_target.is_some_and(crate::hostile::ChaseTarget::wolf_pursuit);
     let aggressive = hops
         && has_retained_target
         && blueprint.is_some_and(|blueprint| {
@@ -552,14 +572,19 @@ fn read_row_with(
         && !fields.no_ai()
         && mc_entity_motion::hop_due(body.id.0, view.tick, hop_delay_scale, aggressive);
     let spider = blueprint.is_some_and(|blueprint| blueprint.capabilities.spider_attack);
+    // Relative walking consumes input every tick; its stored velocity is
+    // the remainder after friction, not a drive that can be held for a ring.
+    let relative_walk = blueprint.is_some_and(|bp| bp.capabilities.relative_walk);
     let think = battle
+        || pursuing
+        || relative_walk
         || motion_thinks(view.tick, flags, period)
         || hop_tick
         // An activation ring can have the opposite parity from simulated time
         // after a freeze. Don't suppress a retained target's leap opportunity.
         || (spider
             && view.ground[slot.0 as usize]
-            && retained_target.is_some_and(|(_, distance)| (2.0..=4.0).contains(distance))
+            && retained_target.is_some_and(|memory| memory.visible() && (2.0..=4.0).contains(&memory.distance))
             && crate::hostile::spider_leap_phase(body.id, view.world.game_tick()));
     let needs_rare = match cold {
         Some(row) => {
@@ -612,18 +637,26 @@ fn read_row_with(
             .is_some_and(|bp| bp.capabilities.size_profile == mc_blueprint::SizeProfile::Slime);
     let has_effects = flags & MOTION_EFFECTS != 0;
     let chaser = !battle
-        && chaser
+        && (chaser || pursuing)
         && !fields.no_ai()
         && (!matches!(body.kind, EntityKind::Mob { type_id } if crate::piglin::is_piglin_type(type_id))
-            || cold.is_some_and(crate::entity_life::adult))
+            || cold.is_some_and(crate::piglin::anger::can_hunt))
+        && (has_retained_target || !crate::piglin::anger::zombified(type_id))
         && (battle || !is_enderman || rare.enderman_target.is_some());
     let breeder = !battle && breeder && !fields.no_ai();
     let special = crate::battle::special(body.faction, special).filter(|_| !fields.no_ai());
+    let escape = if chaser {
+        view.hostile.escape_step(body.id)
+    } else {
+        None
+    };
     let panic_multiplier = if !battle
         && (body.burn_ticks > 0
-            || body
-                .hurt_at()
-                .is_some_and(|at| view.tick.saturating_sub(at) < 100))
+            || (!(pursuing
+                || chaser && has_retained_target && crate::piglin::is_piglin_type(type_id))
+                && body
+                    .hurt_at()
+                    .is_some_and(|at| view.tick.saturating_sub(at) < 100)))
         && blueprint.is_some_and(|blueprint| blueprint.has_goal(mc_blueprint::GoalKind::FleeFire))
     {
         if body.burn_ticks > 0 { 2.0 } else { 1.25 }
@@ -652,19 +685,55 @@ fn read_row_with(
         }
         _ => (fields.speed(), 0.0, 0.0, false),
     };
+    let (melee_interval, attack_damage, roll_melee_damage) =
+        match blueprint.and_then(|bp| bp.capabilities.age_rolled_melee) {
+            Some(profile) if fields.child_ticks() > 0 => {
+                (profile.baby_interval, profile.baby_damage, false)
+            }
+            Some(profile) => (profile.adult_interval, fields.attack_damage(), true),
+            // Vanilla MeleeAttackGoal.
+            None => (20, fields.attack_damage(), false),
+        };
+    let companion = view.companion_drive(body);
     // Panic source stays a rare-branch worker read (see `step_entity`).
+    let flag = |enabled: bool, bit| if enabled { bit } else { 0 };
     let read = ReadRow {
-        think,
+        think: think || escape.is_some(),
         battle,
-        spider,
-        spider_leaping: spider && view.hostile.spider_leaps.contains(&body.id),
+        ai_flags: flag(roll_melee_damage, ReadRow::ROLL_MELEE_DAMAGE)
+            | flag(is_slime_size_one, ReadRow::SLIME_SIZE_ONE)
+            | flag(spider, ReadRow::SPIDER)
+            | flag(spider || blueprint.is_some_and(|bp| bp.capabilities.melee_contact), ReadRow::MELEE_CONTACT)
+            | flag(spider && view.hostile.spider_leaps.contains(&body.id), ReadRow::SPIDER_LEAPING)
+            | flag(aggressive, ReadRow::HOP_AGGRESSIVE)
+            | flag(blueprint.is_some_and(|bp| bp.capabilities.avoids_armadillos), ReadRow::AVOIDS_ARMADILLOS)
+            | flag(!battle && dark_aggro, ReadRow::DARK_AGGRO),
         has_retained_target,
         retain_target: !battle && blueprint.is_some_and(crate::hostile::retains_target),
         enderman_target: rare.enderman_target,
-        rare_motion: match (rare.plugin_target, rare.gold_target) {
-            (Some(target), _) => RareMotion::Plugin(target),
-            (None, Some(target)) => RareMotion::Gold(target),
-            (None, None) => RareMotion::None,
+        rare_motion: match (rare.plugin_target, rare.gold_target, escape) {
+            (Some(target), _, _) => RareMotion::Plugin(target),
+            (None, Some(target), _) => RareMotion::Gold(target),
+            (None, None, Some((at, sprint))) => RareMotion::AvoidEntity(at, sprint),
+            (None, None, None)
+                if special
+                    == Some(crate::hostile::Special::Native(
+                        mc_blueprint::GoalKind::SiegeShot,
+                    )) =>
+            {
+                view.hostile
+                    .native
+                    .ghast_flights
+                    .get(&body.id)
+                    .map_or(RareMotion::None, |flight| RareMotion::Ghast(flight.drive))
+            }
+            (None, None, None) => match companion {
+                Some(companion_travel::Drive::Walk(at)) => RareMotion::CompanionWalk(at),
+                Some(companion_travel::Drive::Jump(at)) => RareMotion::CompanionJump(at),
+                Some(companion_travel::Drive::Snap(at)) => RareMotion::CompanionSnap(at),
+                Some(companion_travel::Drive::Hold) => RareMotion::CompanionHold,
+                Some(companion_travel::Drive::Sit) | None => RareMotion::None,
+            },
         },
         panic_multiplier,
         slot,
@@ -681,29 +750,28 @@ fn read_row_with(
         height: body.height,
         sight_range: fields.sight_range(),
         attack_reach: fields.attack_reach(),
-        attack_damage: fields.attack_damage(),
+        attack_damage,
         melee_bonus,
+        melee_interval,
         attack_cooldown: body.attack_cooldown,
         love: fields.love(),
         is_enderman,
         is_iron_golem,
         hunts_villagers: blueprint.is_some_and(|bp| bp.capabilities.hunts_villagers),
         hunts_living: blueprint.is_some_and(|bp| bp.capabilities.hunts_living),
-        is_slime_size_one,
         climbs_walls: blueprint.is_some_and(|blueprint| blueprint.capabilities.climbs_walls),
         floats_in_fluid: blueprint.is_some_and(|bp| bp.capabilities.floats_in_fluid)
             && !fields.no_ai(),
+        relative_walk,
         head_follows_body: blueprint
             .is_some_and(|blueprint| blueprint.capabilities.head_follows_body),
         hops: hops && !fields.no_ai(),
-        hop_aggressive: aggressive,
-        avoids_armadillos: blueprint
-            .is_some_and(|blueprint| blueprint.capabilities.avoids_armadillos),
         aquatic_control: blueprint.map_or(mc_blueprint::species::AquaticControl::Other, |blueprint| {
             blueprint.capabilities.aquatic
         }),
         chaser,
         breed_ready: breeder
+            && !pursuing
             && match cold {
                 Some(row) => {
                     crate::entity_life::can_breed_in(view.registry, view.entities, body, row)
@@ -715,7 +783,6 @@ fn read_row_with(
             && fields.child_ticks() == 0
             && fields.breed_cooldown() == 0
             && fields.love() > 0,
-        temptable: blueprint.is_some_and(|blueprint| blueprint.capabilities.temptable),
         type_id,
         pickup_ready: item_entity && body.alive && body.pickup_delay == 0,
         item_entity,
@@ -723,11 +790,23 @@ fn read_row_with(
         speed,
         levitation,
         slow_falling,
-        no_gravity: fields.no_gravity(),
+        // An accepted MoveVehicle already integrated the local horse jump.
+        // Do not subtract another gravity step from that airborne position.
+        // Missing or rejected moves still get the normal physics step.
+        no_gravity: fields.no_gravity()
+            || (!view.ground[slot.0 as usize]
+                && cold.is_some_and(|row| {
+                    !row.entity_life.mount.riders.is_empty()
+                        && blueprint.is_some_and(|bp| bp.name == mc_data::entity_types::HORSE)
+                        && crate::mounts::live_riders(view.entities, &row.entity_life.mount)
+                            .next()
+                            .and_then(|rider| view.players.get(&view.entities.body(rider).id))
+                            .is_some_and(|player| player.last_vehicle_motion_tick == Some(view.tick))
+                })),
         special,
-        dark_aggro: !battle && dark_aggro,
-        standing: (special == Some(crate::hostile::Special::Swell)
-            && view.hostile.fuse(body.id) > 0)
+        standing: companion == Some(companion_travel::Drive::Sit)
+            || (special == Some(crate::hostile::Special::Swell)
+                && view.hostile.swelling(body.id))
             || cold.is_some_and(|row| {
                 matches!(row.special_mob.as_deref(), Some(crate::special_mobs::Retained::Wither { invulnerable }) if *invulnerable > 0)
             })
@@ -786,6 +865,31 @@ pub(in crate::tick) fn read_row_from_cold(
         hot,
         Some(view.entities.row(slot)),
     )
+}
+
+/// Overlapping player rings use the shortest mob decision period. Chunks
+/// outside all rings default to `MOB_FAR_PERIOD` during admission.
+pub(super) fn mark_activation_periods(
+    players: &[(EntityId, [f64; 3])],
+    activation: &mut HashMap<(i32, i32), u64>,
+) {
+    for (_, pos) in players {
+        let cx = mc_physics::mth::floor_i32(pos[0]).div_euclid(16);
+        let cz = mc_physics::mth::floor_i32(pos[2]).div_euclid(16);
+        for dz in -MOB_MID_CHUNKS..=MOB_MID_CHUNKS {
+            for dx in -MOB_MID_CHUNKS..=MOB_MID_CHUNKS {
+                let period = if dx.abs().max(dz.abs()) <= MOB_NEAR_CHUNKS {
+                    1
+                } else {
+                    2
+                };
+                activation
+                    .entry((cx + dx, cz + dz))
+                    .and_modify(|best| *best = (*best).min(period))
+                    .or_insert(period);
+            }
+        }
+    }
 }
 
 /// Dense admission of the slots `base..base + marks.len()`: every owned,

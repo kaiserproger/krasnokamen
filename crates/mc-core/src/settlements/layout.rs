@@ -27,6 +27,11 @@ use super::construction::{self, Project};
 use crate::plugin_structures::settlement_builds::{self as executor, PlannedCell};
 use crate::tick::TickState;
 
+#[path = "layout_perimeter.rs"]
+mod perimeter;
+#[path = "layout_roads.rs"]
+pub(crate) mod roads;
+
 /// Street and fortification project kinds; none is a blueprint or a certified
 /// building.
 pub(crate) const ROAD: &str = "road";
@@ -36,14 +41,13 @@ pub(crate) const MEADOW: &str = "meadow";
 /// One stretch of the perimeter wall, or one gatehouse where a street crosses it.
 pub(crate) const PERIMETER: &str = "perimeter";
 pub(crate) const GATE: &str = "perimeter_gate";
-/// The plaza well: a cobblestone rim around one water source.
+/// The plaza well: a cobblestone rim around an open rain basin.
 pub(crate) const WELL: &str = "well";
 /// Street feature kind of finished road: not work, so never a project.
 pub(crate) const PAVED: &str = "paved";
 
 /// First lot row, counted from a road centre line (road ±1, verge 2).
-/// What a villager walks between two neighbouring columns: up one block, down
-/// three (`allocator` path search). Street steps, verge and door steps keep it.
+/// The navigator's one-way discovery window. A street must also allow return.
 pub(super) const STEP_UP: i32 = 1;
 pub(super) const STEP_DOWN: i32 = 3;
 const LOT_FRONT: i32 = 3;
@@ -95,22 +99,10 @@ pub(crate) fn infra(blueprint: &str) -> bool {
     matches!(blueprint, ROAD | LAMP | MEADOW | PERIMETER | GATE | WELL)
 }
 
-/// The blocks a settlement structure places at no material cost: paving turns
-/// the soil already in place into a dirt path, as a shovel does, and the well's
-/// one water source is the water table the shaft reaches (no storage holds a
-/// filled bucket, and a bucket is not craftable from the stock).
+/// Paving turns the soil already in place into a dirt path, as a shovel does.
 #[must_use]
 pub(crate) fn free_paving(state: &TickState, blueprint: &str, block: u32) -> bool {
-    let free = match blueprint {
-        ROAD => "dirt_path",
-        WELL => "water",
-        _ => return false,
-    };
-    state
-        .registry
-        .blocks
-        .by_id(mc_world::BlockStateId(block))
-        .is_some_and(|definition| definition.block.id.path() == free)
+    blueprint == ROAD && block_path(state, block) == Some("dirt_path")
 }
 
 /// Square side of one meadow clearing window.
@@ -251,14 +243,32 @@ pub(crate) fn cell(anchor: [i32; 3], x: i32, z: i32) -> Cell {
     }
 }
 
-/// Lamp post columns: the crossing corner and every nine blocks along the
-/// street's south verge and the avenue's east verge, never on the wall line.
+/// The crossing's usual southeast corner would put a post in the east
+/// or south gatehouse. Use the inside corner of those same crossings.
+fn crossing_lamp(anchor: [i32; 3], x: i32, z: i32) -> [i32; 2] {
+    match (x - anchor[0], z - anchor[2]) {
+        (PERIOD, 0) => [x - 2, z + 2],
+        (0, PERIOD) => [x + 2, z - 2],
+        _ => [x + 2, z + 2],
+    }
+}
+
+/// Lamp post columns: one corner per crossing and the regular verge posts,
+/// never on the wall line.
 #[must_use]
 pub(crate) fn lamp_at(anchor: [i32; 3], x: i32, z: i32) -> bool {
-    let ox = (x - anchor[0]).rem_euclid(PERIOD);
-    let oz = (z - anchor[2]).rem_euclid(PERIOD);
-    ((oz == 2 && STREET_TILES.iter().any(|tile| tile.2 == ox))
-        || (ox == 2 && AVENUE_TILES.iter().any(|tile| tile.2 == oz)))
+    let (dx, dz) = (signed(x, anchor[0]), signed(z, anchor[2]));
+    if dx.abs() == 2 && dz.abs() == 2 {
+        return !on_ring(anchor, x, z) && crossing_lamp(anchor, x - dx, z - dz) == [x, z];
+    }
+    ((dz == 2
+        && STREET_TILES
+            .iter()
+            .any(|tile| tile.2 == dx.rem_euclid(PERIOD)))
+        || (dx == 2
+            && AVENUE_TILES
+                .iter()
+                .any(|tile| tile.2 == dz.rem_euclid(PERIOD))))
         && !on_ring(anchor, x, z)
 }
 
@@ -293,7 +303,11 @@ pub(crate) fn tile(anchor: [i32; 3], x: i32, z: i32) -> Option<Tile> {
             axis: 0,
             min: [base + first, centre - 1],
             max: [base + last, centre + 1],
-            lamp: [base + lamp, centre + 2],
+            lamp: if first == -1 {
+                crossing_lamp(anchor, base, centre)
+            } else {
+                [base + lamp, centre + 2]
+            },
         });
     }
     if dx.abs() <= 1 {
@@ -329,16 +343,8 @@ pub(crate) enum Column {
     },
 }
 
-fn inside(record: &SettlementRecord, at: [i32; 3]) -> bool {
-    at.into_iter()
-        .zip(record.anchor)
-        .map(|(value, anchor)| (i64::from(value) - i64::from(anchor)).pow(2))
-        .sum::<i64>()
-        <= i64::from(record.radius).pow(2)
-}
-
 fn level_inside(record: &SettlementRecord, x: i32, z: i32) -> bool {
-    inside(record, [x, record.anchor[1], z])
+    record.contains([x, record.anchor[1], z])
 }
 
 pub(super) fn sample(
@@ -363,7 +369,19 @@ pub(super) fn sample_near(
     prepare_forest: bool,
     hint: Option<i32>,
 ) -> Column {
-    sample_area(state, record, x, z, prepare_forest, hint, None)
+    sample_area(
+        state,
+        record,
+        x,
+        z,
+        prepare_forest,
+        hint.map(step_band),
+        None,
+    )
+}
+
+fn step_band(y: i32) -> std::ops::RangeInclusive<i32> {
+    y - STEP_DOWN..=y + STEP_UP
 }
 
 /// Forecast inside an outpost claim, without granting it the parent's civil
@@ -376,7 +394,7 @@ pub(super) fn sample_founding(
     z: i32,
     hint: Option<i32>,
 ) -> Column {
-    sample_area(state, record, x, z, true, hint, Some(area))
+    sample_area(state, record, x, z, true, hint.map(step_band), Some(area))
 }
 
 fn sample_area(
@@ -385,19 +403,35 @@ fn sample_area(
     x: i32,
     z: i32,
     prepare_forest: bool,
-    hint: Option<i32>,
+    hint: Option<std::ops::RangeInclusive<i32>>,
     area: Option<ScriptWorldBounds>,
+) -> Column {
+    sample_bounded(
+        state,
+        record,
+        [x, z],
+        prepare_forest,
+        hint,
+        area,
+        record.radius,
+    )
+}
+
+fn sample_bounded(
+    state: &TickState,
+    record: &SettlementRecord,
+    [x, z]: [i32; 2],
+    prepare_forest: bool,
+    hint: Option<std::ops::RangeInclusive<i32>>,
+    area: Option<ScriptWorldBounds>,
+    radius: u32,
 ) -> Column {
     let anchor_y = area.map_or(record.anchor[1], |bounds| bounds.min[1]);
     if state.world.physics_block_at(x, anchor_y, z).is_none() {
         return Column::Unloaded;
     }
     // Natural work zones (a certified forest or quarry) stay walkable terrain.
-    if record.buildings.values().any(|building| {
-        !building.natural_zone
-            && (building.bounds.min[0]..=building.bounds.max[0]).contains(&x)
-            && (building.bounds.min[2]..=building.bounds.max[2]).contains(&z)
-    }) {
+    if built_over(record, x, z) {
         return Column::Occupied;
     }
     // Owner D27.4: inside the territory a player's history neither hides the
@@ -408,15 +442,8 @@ fn sample_area(
     let mut street = super::forestry::Clearance::street(record, prepare_forest);
     let Some(y) = construction::surface_y_for_lot(state, anchor_y, x, z, None, &mut street)
         .or_else(|| {
-            hint.and_then(|near| {
-                construction::surface_y_between(
-                    state,
-                    near - STEP_DOWN..=near + STEP_UP,
-                    x,
-                    z,
-                    None,
-                    &mut street,
-                )
+            hint.and_then(|band| {
+                construction::surface_y_between(state, band, x, z, None, &mut street)
             })
         })
     else {
@@ -452,14 +479,14 @@ fn sample_area(
             .physics_block_at(x, above, z)
             .is_some_and(|block| {
                 construction::clearable(state, block)
-                    || (prepare_forest && street.clearable(state, [x, above, z], None))
+                    || (prepare_forest && street.clearable_block(state, [x, above, z], block, None))
             })
     });
     if ground.has_fluid()
         || NOT_FOOTING.iter().any(|suffix| name.ends_with(suffix))
         || !headroom
         || !area.map_or_else(
-            || inside(record, [x, y + 1, z]),
+            || record.within_radius([x, y + 1, z], radius),
             |bounds| {
                 (bounds.min[0]..=bounds.max[0]).contains(&x)
                     && (bounds.min[2]..=bounds.max[2]).contains(&z)
@@ -495,25 +522,16 @@ pub(super) fn planting_verdict(
     crown: ScriptWorldBounds,
     budget: &mut construction::site_turn::SiteBudget,
 ) -> construction::Replant {
+    use construction::{HouseLot, Replant};
     let lots = budget.take();
     if lots == 0 {
-        return construction::Replant::NotYet;
+        return Replant::NotYet;
     }
-    crown_verdict(state, record, crown, lots, budget)
-}
-
-fn crown_verdict(
-    state: &TickState,
-    record: &SettlementRecord,
-    crown: ScriptWorldBounds,
-    lots: u32,
-    budget: &mut construction::site_turn::SiteBudget,
-) -> construction::Replant {
-    use construction::{HouseLot, Replant};
-    let misses = forest_misses(state);
-    let crowned = Network::build(state, record, true, Some(crown));
+    let (reads, misses) = forest_activity(state);
+    let crowned = Network::build(state, record, Walk::Construction, Some(crown));
     let mut proof = CrownProof {
         crown,
+        reads,
         plain: None,
         fronts: crowned.frontage(),
         crowned,
@@ -524,7 +542,7 @@ fn crown_verdict(
             && proof.crowned.access(building).is_none()
             && proof
                 .plain
-                .get_or_insert_with(|| Network::for_construction(state, record))
+                .get_or_insert_with(|| proof.crowned.without_crown(reads))
                 .access(building)
                 .is_some()
     }) {
@@ -565,19 +583,20 @@ fn crown_verdict(
     verdict
 }
 
-fn forest_misses(state: &TickState) -> u64 {
-    state
+pub(super) fn forest_activity(state: &TickState) -> (u64, u64) {
+    let cache = state
         .settlements
         .forest
         .lock()
-        .expect("forest cache poisoned")
-        .misses()
+        .expect("forest cache poisoned");
+    (cache.reads(), cache.misses())
 }
 
 /// A crown proof: the crown, the crowned walk and its frontages, the plain
 /// walk (built only when needed) and the proof's lot checks.
 struct CrownProof<'a> {
     crown: ScriptWorldBounds,
+    reads: u64,
     plain: Option<Network<'a>>,
     crowned: Network<'a>,
     fronts: Vec<construction::Front>,
@@ -616,7 +635,7 @@ fn spares_housing<'a>(
     }
     let plain = proof
         .plain
-        .get_or_insert_with(|| Network::for_construction(state, record));
+        .get_or_insert_with(|| proof.crowned.without_crown(proof.reads));
     construction::takes_free_lot(
         state,
         plain,
@@ -625,10 +644,10 @@ fn spares_housing<'a>(
         blueprint,
         &mut proof.checks,
     ) == Some(false)
-        && forest_misses(state) == misses
+        && forest_activity(state).1 == misses
 }
 
-fn vacant(state: &TickState, block: u32) -> bool {
+pub(crate) fn vacant(state: &TickState, block: u32) -> bool {
     state
         .registry
         .blocks
@@ -812,10 +831,19 @@ pub(crate) fn crown_touches_lot(
             && oz <= crown.max[2])
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Walk {
+    Street,
+    Construction,
+    /// A wall must not require walking through the line it will close.
+    Interior,
+}
+
 /// Street columns reachable on foot from the bell, including verge detours.
 pub(crate) struct Network<'a> {
     state: &'a TickState,
     record: &'a SettlementRecord,
+    radius: u32,
     columns: HashMap<(i32, i32), Column>,
     cells: Vec<[i32; 3]>,
     parents: Vec<usize>,
@@ -829,13 +857,13 @@ impl<'a> Network<'a> {
     /// steps of at most one block, inside the territory, on loaded ground.
     /// An existing village obstacle may block the road without its shoulder.
     pub(crate) fn walk(state: &'a TickState, record: &'a SettlementRecord) -> Self {
-        Self::build(state, record, false, None)
+        Self::build(state, record, Walk::Street, None)
     }
 
     /// Forecast only: every obstructing natural tree must become paid-project
     /// removal work before this corridor is actually walkable.
     pub(crate) fn for_construction(state: &'a TickState, record: &'a SettlementRecord) -> Self {
-        Self::build(state, record, true, None)
+        Self::build(state, record, Walk::Construction, None)
     }
 
     /// The settlement this walk belongs to.
@@ -846,13 +874,49 @@ impl<'a> Network<'a> {
     fn build(
         state: &'a TickState,
         record: &'a SettlementRecord,
-        prepare_forest: bool,
+        walk: Walk,
         planting: Option<ScriptWorldBounds>,
+    ) -> Self {
+        Self::survey(state, record, walk, planting, record.radius, None)
+    }
+
+    /// A read-only walk out to the proposed boundary. The real record still
+    /// controls clearance and ownership, including every intervening street.
+    pub(super) fn forecast(
+        state: &'a TickState,
+        record: &'a SettlementRecord,
+        radius: u32,
+    ) -> Self {
+        Self::survey(state, record, Walk::Construction, None, radius, None)
+    }
+
+    /// Same town and immutable world, different reachability. Do not seed
+    /// from a walk that consulted the async forest cache, even on cache hits.
+    fn without_crown(&self, reads: u64) -> Self {
+        let prior = (forest_activity(self.state).0 == reads).then_some(self);
+        Self::survey(
+            self.state,
+            self.record,
+            Walk::Construction,
+            None,
+            self.radius,
+            prior,
+        )
+    }
+
+    fn survey(
+        state: &'a TickState,
+        record: &'a SettlementRecord,
+        walk: Walk,
+        planting: Option<ScriptWorldBounds>,
+        radius: u32,
+        prior: Option<&Self>,
     ) -> Self {
         let mut network = Self {
             state,
             record,
-            prepare_forest,
+            radius,
+            prepare_forest: walk == Walk::Construction,
             planting,
             columns: HashMap::new(),
             cells: Vec::new(),
@@ -866,13 +930,17 @@ impl<'a> Network<'a> {
             for dx in -ring..=ring {
                 for dz in -ring..=ring {
                     if dx.abs().max(dz.abs()) == ring
-                        && level_inside(record, ax + dx, az + dz)
-                        && let Column::Ground { y, .. } = network.column(ax + dx, az + dz, None)
+                        && record.within_radius([ax + dx, record.anchor[1], az + dz], radius)
+                        && let Column::Ground { y, .. } =
+                            network.survey_column(ax + dx, az + dz, None, prior)
                     {
                         network.reach([ax + dx, y, az + dz], SEED);
                     }
                 }
             }
+        }
+        if walk == Walk::Street {
+            roads::plaza(&mut network);
         }
         let mut next = 0;
         while next < network.cells.len() {
@@ -880,16 +948,29 @@ impl<'a> Network<'a> {
             for (dx, dz) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
                 let (nx, nz) = (x + dx, z + dz);
                 if network.index.contains_key(&(nx, nz))
+                    || (walk == Walk::Interior && on_ring(record.anchor, nx, nz))
                     || !matches!(
                         cell(record.anchor, nx, nz),
                         Cell::Road | Cell::Plaza | Cell::Verge
                     )
-                    || !level_inside(record, nx, nz)
+                    || !record.within_radius([nx, record.anchor[1], nz], radius)
                 {
                     continue;
                 }
-                if let Column::Ground { y: ny, .. } = network.column(nx, nz, Some(y))
+                let column = network.survey_column(nx, nz, Some(y), prior);
+                // Outside the fixed band a miss applies only to the height
+                // we approached from. The ramp can reach it from another side.
+                if walk != Walk::Construction
+                    && column == Column::Blocked
+                    && (walk == Walk::Interior || y.abs_diff(record.anchor[1]) >= 5)
+                {
+                    network.columns.remove(&(nx, nz));
+                }
+                if let Column::Ground { y: ny, .. } = column
                     && (ny - y).abs() <= 1
+                    && (walk == Walk::Construction
+                        || ny == y
+                        || perimeter::step(state, [x, y, z], [nx, ny, nz]))
                 {
                     network.reach([nx, ny, nz], next);
                 }
@@ -906,10 +987,30 @@ impl<'a> Network<'a> {
     }
 
     fn column(&mut self, x: i32, z: i32, hint: Option<i32>) -> Column {
+        self.survey_column(x, z, hint, None)
+    }
+
+    fn survey_column(&mut self, x: i32, z: i32, hint: Option<i32>, prior: Option<&Self>) -> Column {
         let (state, record, prepare_forest, planting) =
             (self.state, self.record, self.prepare_forest, self.planting);
         *self.columns.entry((x, z)).or_insert_with(|| {
-            let column = sample_near(state, record, x, z, prepare_forest, hint);
+            // Only a successful surface in the fixed bell band is independent
+            // of the incoming height. Resample crown masks, misses and slopes.
+            if let Some(&ground @ Column::Ground { y, .. }) =
+                prior.and_then(|walk| walk.columns.get(&(x, z)))
+                && y.abs_diff(record.anchor[1]) <= construction::SITE_BAND as u32
+            {
+                return ground;
+            }
+            let column = sample_bounded(
+                state,
+                record,
+                [x, z],
+                prepare_forest,
+                hint.map(step_band),
+                None,
+                self.radius,
+            );
             if let Column::Ground { y, .. } = column
                 && planting.is_some_and(|crown| {
                     (crown.min[0]..=crown.max[0]).contains(&x)
@@ -967,16 +1068,38 @@ impl<'a> Network<'a> {
             verge,
             door,
         } = lot_plan(blueprint, front, normal)?;
-        if !(ox..ox + sx).all(|x| (oz..oz + sz).all(|z| cell(anchor, x, z) == Cell::Lot)) {
+        // The inner ring road already separates lots from the wall. Keep the
+        // same one-column building setback on its outside, including corners.
+        if !(ox..ox + sx).all(|x| {
+            (oz..oz + sz).all(|z| {
+                cell(anchor, x, z) == Cell::Lot
+                    && (x - anchor[0]).abs().max((z - anchor[2]).abs()) != RING + 1
+            })
+        }) {
             return None;
         }
         let Column::Ground { y: verge_y, .. } = self.column(verge[0], verge[1], Some(front[1]))
         else {
             return None;
         };
+        // Check the cheap grade before reading the footprint. The street
+        // must work both ways, including a return with a full load.
+        if front[1].abs_diff(verge_y) > 1 {
+            return None;
+        }
+        if front[1] != verge_y
+            && !self.prepare_forest
+            && !perimeter::step(self.state, front, [verge[0], verge_y, verge[1]])
+        {
+            return None;
+        }
         let Column::Ground { y: floor, .. } = self.column(door[0], door[1], Some(verge_y)) else {
             return None;
         };
+        // There is no jump clearance beneath a two-block door lintel.
+        if verge_y != floor {
+            return None;
+        }
         if self.planting.is_some_and(|crown| {
             let min = [ox, floor, oz];
             let max = [ox + sx - 1, floor + sy - 1, oz + sz - 1];
@@ -984,11 +1107,7 @@ impl<'a> Network<'a> {
         }) {
             return None;
         }
-        // Owner 2026-11-17: inside the settlement the one-block step limit is
-        // lifted; what stays is what a villager walks from the road across the
-        // verge to the door (up one, down three), so the door stays reachable.
-        let walkable = |from: i32, to: i32| to - from <= STEP_UP && from - to <= STEP_DOWN;
-        (walkable(front[1], verge_y) && walkable(verge_y, floor)).then_some(Lot {
+        Some(Lot {
             origin: [ox, floor, oz],
             rotation,
         })
@@ -1002,8 +1121,10 @@ impl<'a> Network<'a> {
         let [ex, _, ez] = blueprint.level(1)?.rotated(turn).entrance.map(i32::from);
         let [nx, nz] = COMPASS[(front(blueprint)? + usize::from(project.rotation)) % 4];
         let (x, z) = (project.origin[0] + ex, project.origin[2] + ez);
-        let mut at = (1..=LOT_FRONT + LOT_DEPTH)
-            .find_map(|step| self.street_index(x + step * nx, z + step * nz))?;
+        let (distance, mut at) = (1..=LOT_FRONT + LOT_DEPTH).find_map(|step| {
+            self.street_index(x + step * nx, z + step * nz)
+                .map(|index| (step, index))
+        })?;
         let mut route = Vec::new();
         loop {
             route.push(self.cells[at]);
@@ -1020,7 +1141,10 @@ impl<'a> Network<'a> {
         } else {
             super::forestry::Clearance::prepared()
         };
-        for [cx, cz] in [[x + nx, z + nz], [x, z]] {
+        // An inset door has a porch between the verge and the entrance.
+        // Charge the entire approach, without repeating the street cell.
+        for step in (0..distance).rev() {
+            let (cx, cz) = (x + step * nx, z + step * nz);
             let y = construction::surface_y_for_lot(
                 self.state,
                 self.record.anchor[1],
@@ -1047,22 +1171,13 @@ impl<'a> Network<'a> {
             .flatten()
     }
 
-    /// A standing building's street access, as a reached column index. A
-    /// blueprint build is reached through its door: the first reached road or
-    /// plaza column straight out of its level-one entrance. A player-certified
-    /// building has no door on record; its access is the nearest reached
-    /// column two to four blocks out from any side.
+    /// A road beyond a blocked threshold is not access. Only an open
+    /// certificate without a door can use its nearest frontage instead.
     fn access(&self, building: &Building) -> Option<usize> {
-        if let Some((blueprint, origin, rotation)) =
-            construction::placement(self.state, self.record.id, building)
-        {
-            let turn = Rotation::from_quarter_turns(rotation);
-            let [ex, _, ez] = blueprint.level(1)?.rotated(turn).entrance.map(i32::from);
-            let [nx, nz] = COMPASS[(front(blueprint)? + usize::from(rotation)) % 4];
-            let (x, z) = (origin[0] + ex, origin[2] + ez);
-            return (1..=LOT_FRONT + LOT_DEPTH)
-                .find_map(|step| self.street_index(x + step * nx, z + step * nz));
-        }
+        roads::door_access(self, building).unwrap_or_else(|| self.open_access(building))
+    }
+
+    fn open_access(&self, building: &Building) -> Option<usize> {
         let bounds = building.bounds;
         let mut best: Option<usize> = None;
         for x in bounds.min[0]..=bounds.max[0] {
@@ -1086,8 +1201,8 @@ impl<'a> Network<'a> {
         best
     }
 
-    /// Stretches on the walks from the plaza to every standing building's
-    /// street access, nearest the plaza first: the roads the village uses.
+    /// Stretches on the walks from the plaza to standing buildings and
+    /// passable gates, nearest the plaza first. A proposed gate is not a road.
     pub(crate) fn served(&self) -> Vec<Tile> {
         let anchor = self.record.anchor;
         let mut fronts: Vec<usize> = self
@@ -1097,9 +1212,19 @@ impl<'a> Network<'a> {
             .filter(|building| !building.natural_zone)
             .filter_map(|building| self.access(building))
             .collect();
+        if self.record.radius >= RING as u32 {
+            fronts.extend(COMPASS.into_iter().filter_map(|out| self.gate_access(out)));
+        }
         fronts.sort_unstable();
         fronts.dedup();
         let mut tiles: Vec<Tile> = Vec::new();
+        // Plaza flood-fill seeds stop the parent walk before the crossing.
+        // Its existing corner lamp still belongs to every served street.
+        if !fronts.is_empty()
+            && let Some(crossing) = tile(anchor, anchor[0], anchor[2])
+        {
+            tiles.push(crossing);
+        }
         for front in fronts {
             let mut walk = Vec::new();
             let mut at = front;
@@ -1134,7 +1259,7 @@ impl<'a> Network<'a> {
 
     /// The reached columns of one stretch by state, as exact rectangles: the
     /// columns the planner still owes work on (`work`, `ROAD`) and the columns
-    /// already surfaced with a dirt path (`PAVED`). A column is one or the
+    /// already surfaced with path or street masonry (`PAVED`). A column is one or the
     /// other; an unreached, blocked, unpaved or other column is neither, so no
     /// rectangle spans a gap (water, trees, stone left as it is). Runs are
     /// maximal along the stretch and merged across adjacent lines of equal
@@ -1158,7 +1283,12 @@ impl<'a> Network<'a> {
                 .world
                 .physics_block_at(x, y, z)
                 .and_then(|block| state.registry.blocks.by_id(mc_world::BlockStateId(block)))
-                .filter(|definition| definition.block.id.path() == "dirt_path")
+                .filter(|definition| {
+                    matches!(
+                        definition.block.id.path(),
+                        "dirt_path" | "cobblestone_stairs" | "cobblestone"
+                    )
+                })
                 .map(|_| (PAVED, y))
         };
         let (along, across) = if tile.axis == 0 { (0, 1) } else { (1, 0) };
@@ -1235,8 +1365,7 @@ impl<'a> Network<'a> {
                 let Column::Ground { soil, .. } = self.column(x, z, None) else {
                     continue;
                 };
-                low = low.min(y);
-                high = high.max(y + 2);
+                let start = cells.len();
                 for above in [y + 1, y + 2] {
                     if let Some(block) = state.world.physics_block_at(x, above, z)
                         && !vacant(state, block)
@@ -1248,6 +1377,25 @@ impl<'a> Network<'a> {
                 if soil {
                     cells.push(free([x, y, z], path));
                 }
+                if cells.len() == start {
+                    continue;
+                }
+                let column = ScriptWorldBounds::new([x, y, z], [x, y + 2, z]).ok()?;
+                if !roads::surface_allowed(state, self.record, [x, y, z])
+                    || cells[start..].iter().any(|cell| {
+                        cell.state == air
+                            && (!roads::surface_allowed(state, self.record, cell.at)
+                                || construction::preparation::liquid::dry_cut(state, cell.at)
+                                    .is_err())
+                    })
+                    || executor::area_held(state, column)
+                    || executor::expedition_reserved(state, column, None)
+                {
+                    cells.truncate(start);
+                    continue;
+                }
+                low = low.min(y);
+                high = high.max(y + 2);
             }
         }
         if cells.is_empty() {
@@ -1279,8 +1427,15 @@ impl<'a> Network<'a> {
         let Column::Ground { y, .. } = self.column(x, z, None) else {
             return None;
         };
+        // A shoulder that became the dry bypass must remain passable.
+        if matches!(
+            block_path(state, state.world.physics_block_at(x, y, z)?),
+            Some("dirt_path" | "cobblestone" | "cobblestone_stairs")
+        ) {
+            return None;
+        }
         let top = state.world.physics_block_at(x, y + 3, z)?;
-        if !construction::clearable(state, top) || !inside(record, [x, y + 3, z]) {
+        if !construction::clearable(state, top) || !record.contains([x, y + 3, z]) {
             return None;
         }
         let fence = default_state(state, "minecraft:oak_fence")?;
@@ -1320,22 +1475,25 @@ fn stand_column(anchor: [i32; 3], x: i32, z: i32) -> [i32; 2] {
 /// Searching around the anchor instead left every street cell more than
 /// `SITE_BAND` below the bell without a stand (seed 24, 2026-11-23: cells 9
 /// blocks below the anchor, `worksite_unreached` with `navigation=None` and the
-/// road and lamp at 0/N for the whole 96 000-tick window). The perimeter, a
-/// gatehouse and the well are planned on the bell's level and keep the anchor.
+/// road and lamp at 0/N for the whole 96 000-tick window). The perimeter
+/// follows its inside street. Only the plaza well stays at the bell's level.
 #[must_use]
 pub(crate) fn stand(state: &TickState, project: &Project, next: [i32; 3]) -> Option<[i32; 3]> {
     let record = state.settlements.get(project.settlement)?;
-    let centre = if street(project.blueprint.as_str()) {
-        next[1]
-    } else {
-        record.anchor[1]
+    let anchor = record.anchor;
+    let [x, y, z] = next;
+    let [sx, sz] = match project.blueprint.as_str() {
+        PERIMETER | GATE => return perimeter::stand(state, record, project, next),
+        LAMP => stand_column(anchor, x, z),
+        WELL => [anchor[0] + (x - anchor[0]).signum(), z],
+        _ => [x, z],
     };
-    stand_columns(record.anchor, project.blueprint.as_str(), next[0], next[2])
-        .into_iter()
-        .find_map(|[x, z]| {
-            let y = construction::surface_y(state, centre, x, z)?;
-            Some([x, y + 1, z])
-        })
+    let centre = if street(&project.blueprint) {
+        y
+    } else {
+        anchor[1]
+    };
+    Some([sx, construction::surface_y(state, centre, sx, sz)? + 1, sz])
 }
 
 /// Street work: pavement, a lamp post and a meadow clearing. These follow the
@@ -1345,23 +1503,6 @@ pub(crate) fn street(blueprint: &str) -> bool {
     matches!(blueprint, ROAD | LAMP | MEADOW)
 }
 
-/// Columns a builder may stand on to place `(x, z)` of a `blueprint` project,
-/// in preference order: the road beside a lamp post's column, inside the wall
-/// beside a wall or gate column, the road beside the well's rim, or the column
-/// itself.
-fn stand_columns(anchor: [i32; 3], blueprint: &str, x: i32, z: i32) -> Vec<[i32; 2]> {
-    match blueprint {
-        LAMP => vec![stand_column(anchor, x, z)],
-        PERIMETER | GATE => (1..=2).map(|step| inward(anchor, x, z, step)).collect(),
-        WELL => vec![[anchor[0] + (x - anchor[0]).signum(), z]],
-        _ => vec![[x, z]],
-    }
-}
-
-/// Wall columns are cobblestone, this many blocks tall.
-const WALL_HEIGHT: usize = 3;
-/// A gatehouse stands one block above the wall it pierces.
-const GATE_HEIGHT: usize = 4;
 /// Half width of a gatehouse: the road's three columns, a pillar column each side.
 const GATE_HALF: i32 = 3;
 /// Longest wall stretch: one project, one Builder visit.
@@ -1454,6 +1595,17 @@ fn inward(anchor: [i32; 3], x: i32, z: i32, step: i32) -> [i32; 2] {
     [pull(x, anchor[0]), pull(z, anchor[2])]
 }
 
+/// Buildings and fortifications leave a one-column gap, irrespective of
+/// height. Natural work zones protect their own volume, not a setback.
+pub(super) fn building_buffer(record: &SettlementRecord, min: [i32; 2], max: [i32; 2]) -> bool {
+    record.buildings.values().any(|building| {
+        !building.natural_zone
+            && [0, 2].into_iter().enumerate().all(|(i, axis)| {
+                min[i] <= building.bounds.max[axis] + 1 && building.bounds.min[axis] <= max[i] + 1
+            })
+    })
+}
+
 fn built_over(record: &SettlementRecord, x: i32, z: i32) -> bool {
     record.buildings.values().any(|building| {
         !building.natural_zone
@@ -1468,10 +1620,6 @@ fn block_path(state: &TickState, block: u32) -> Option<&str> {
         .blocks
         .by_id(mc_world::BlockStateId(block))
         .map(|definition| definition.block.id.path())
-}
-
-fn is_door(state: &TickState, block: u32) -> bool {
-    block_path(state, block).is_some_and(|path| path.ends_with("_door"))
 }
 
 /// An oak door half in the wall line, facing out of the settlement.
@@ -1497,11 +1645,6 @@ fn door(state: &TickState, facing: &str, upper: bool) -> Option<u32> {
         .map(|id| id.0)
 }
 
-/// A cell placed from stock, or free when the block has no item cost.
-fn placed(state: &TickState, at: [i32; 3], block: u32) -> PlannedCell {
-    paid(state, at, block).unwrap_or_else(|| free(at, block))
-}
-
 fn work_of(cells: Vec<PlannedCell>) -> Option<Work> {
     let first = cells.first()?.at;
     let (mut min, mut max) = (first, first);
@@ -1517,174 +1660,93 @@ fn work_of(cells: Vec<PlannedCell>) -> Option<Work> {
     })
 }
 
-/// What one wall column still owes to hold `profile`, bottom up from the
-/// ground. `None`: the column is not loaded, so nothing is known about it. A
-/// column the wall cannot stand on (water, a cliff, a tree, a building, ground
-/// outside the territory) owes nothing: terrain-blocked stays blocked.
-/// Cobblestone and doors already stacked on the ground count as built, so the
-/// plan is read from the world and never stored.
-fn column_cells(
-    state: &TickState,
-    record: &SettlementRecord,
-    [x, z]: [i32; 2],
-    cobble: u32,
-    profile: &[u32],
-) -> Option<Vec<PlannedCell>> {
-    let anchor_y = record.anchor[1];
-    state.world.physics_block_at(x, anchor_y, z)?;
-    let nothing = Some(Vec::new());
-    if !level_inside(record, x, z) || built_over(record, x, z) {
-        return nothing;
-    }
-    let Some(top) = construction::surface_y(state, anchor_y, x, z) else {
-        return nothing;
-    };
-    let mut ground = top;
-    while top - ground < profile.len() as i32 {
-        let block = state.world.physics_block_at(x, ground, z)?;
-        if block != cobble && !is_door(state, block) {
-            break;
-        }
-        ground -= 1;
-    }
-    let air = state.registry.states.air;
-    let mut cells = Vec::new();
-    for (index, &want) in profile.iter().enumerate() {
-        let y = ground + 1 + index as i32;
-        let have = state.world.physics_block_at(x, y, z)?;
-        if have == want || (is_door(state, have) && is_door(state, want)) {
-            continue;
-        }
-        if state.block_entities.contains_key(&(x, y, z)) {
-            return nothing;
-        }
-        if !vacant(state, have) {
-            if !construction::clearable(state, have) {
-                return nothing;
-            }
-            cells.push(cleared([x, y, z], air));
-        }
-        cells.push(placed(state, [x, y, z], want));
-    }
-    Some(cells)
+/// Keep a full supporting face under the water. Bare grass can support a
+/// rain cup; farmland instead receives precipitation as soil moisture.
+fn well_floor(state: &TickState, x: i32, y: i32, z: i32) -> bool {
+    use mc_data::block_facts::{SturdyFace, has_full_sturdy_face};
+    state
+        .world
+        .block_at(x, y, z)
+        .and_then(|id| state.registry.blocks.by_id(mc_world::BlockStateId(id)))
+        .is_some_and(|b| {
+            !b.has_fluid()
+                && !state.registry.farming.is_farmland(b.id.0)
+                && has_full_sturdy_face(b.id.0, &b.block.id, &b.properties, SturdyFace::Up)
+        })
 }
 
-/// The cells one wall stretch or gatehouse still owes: `Some(None)` when it
-/// stands, `None` when part of it is not loaded or when a column it still owes
-/// has no builder stand beside it (such a stretch is not planned at all).
-fn span_work(state: &TickState, record: &SettlementRecord, span: Span) -> Option<Option<Work>> {
-    let anchor = record.anchor;
-    let cobble = state.registry.states.cobblestone;
-    let x_fixed = span.min[0] == span.max[0];
-    let facing = match (x_fixed, span.min[0] > anchor[0], span.min[1] > anchor[2]) {
-        (true, true, _) => "east",
-        (true, false, _) => "west",
-        (false, _, true) => "south",
-        (false, _, false) => "north",
-    };
-    let mut cells = Vec::new();
-    for x in span.min[0]..=span.max[0] {
-        for z in span.min[1]..=span.max[1] {
-            let across = if x_fixed {
-                z - anchor[2]
-            } else {
-                x - anchor[0]
-            };
-            let profile: Vec<u32> = if span.kind != GATE {
-                vec![cobble; WALL_HEIGHT]
-            } else if across == 0 {
-                vec![
-                    door(state, facing, false)?,
-                    door(state, facing, true)?,
-                    cobble,
-                    cobble,
-                ]
-            } else {
-                vec![cobble; GATE_HEIGHT]
-            };
-            let owed = column_cells(state, record, [x, z], cobble, &profile)?;
-            // A column with no builder stand beside it would prepare and then
-            // stall the whole stretch until the next cancellation admits it
-            // again, so a stretch that owes work on such a column is not
-            // planned at all.
-            if !owed.is_empty()
-                && stand_columns(anchor, span.kind, x, z)
-                    .into_iter()
-                    .all(|[sx, sz]| construction::surface_y(state, anchor[1], sx, sz).is_none())
-            {
-                return None;
-            }
-            cells.extend(owed);
-        }
-    }
-    Some(work_of(cells))
-}
-
-/// The cells one plaza corner still owes for the well: a cobblestone rim one
-/// block high around a single water source set into the ground. `Some(None)`
-/// when the well stands; `None` when the corner is not loaded or cannot hold one.
+/// `Some(None)` when the basin stands, even after a withdrawal or a later
+/// roof. Only the masonry is built; weather and pours own the contents.
 fn well_cells(state: &TickState, record: &SettlementRecord, span: Span) -> Option<Option<Work>> {
+    use crate::boundary::BlockPos;
+    use crate::fluids::{Fluid, hydro};
+
     let anchor_y = record.anchor[1];
     let [cx, cz] = [span.min[0] + 1, span.min[1] + 1];
-    let rim: Vec<[i32; 2]> = (span.min[0]..=span.max[0])
-        .flat_map(|x| (span.min[1]..=span.max[1]).map(move |z| [x, z]))
-        .filter(|&column| column != [cx, cz])
-        .collect();
-    state.world.physics_block_at(cx, anchor_y, cz)?;
     let cobble = state.registry.states.cobblestone;
-    let water = state.registry.states.water;
     let band = construction::SITE_BAND;
-    let source = (anchor_y - band..=anchor_y + band)
-        .find(|&y| state.world.physics_block_at(cx, y, cz) == Some(water));
-    if let Some(y) = source
-        && rim
-            .iter()
-            .all(|&[x, z]| state.world.physics_block_at(x, y + 1, z) == Some(cobble))
-    {
+    let reader = state.world.physics_reader();
+    // A wet column isn't a dry construction surface. Recognize the level
+    // rim first, independently of the visible water level or an invisible film.
+    if (anchor_y - band..=anchor_y + band).any(|floor| {
+        let pos = BlockPos {
+            x: cx,
+            y: floor + 1,
+            z: cz,
+        };
+        span_columns(span)
+            .all(|[x, z]| [x, z] == [cx, cz] || reader.block_at(x, pos.y, z) == Some(cobble))
+            && well_floor(state, cx, floor, cz)
+            && hydro::free(state, pos, Fluid::Water).is_some()
+    }) {
         return Some(None);
     }
-    let centre = construction::surface_y(state, anchor_y, cx, cz)?;
+    let floor = construction::surface_y(state, anchor_y, cx, cz)?;
+    let y = floor + 1;
     let air = state.registry.states.air;
-    let mut cells = Vec::new();
+    if !well_floor(state, cx, floor, cz)
+        || !(y + 1..state.world.geometry().max_y()).all(|above| {
+            reader
+                .block_at(cx, above, cz)
+                .is_some_and(|id| id == air || vacant(state, id))
+        })
+    {
+        return None;
+    }
+    let mut cells = Vec::with_capacity(8);
     for [x, z] in span_columns(span) {
         if !level_inside(record, x, z)
             || built_over(record, x, z)
-            || state.block_entities.contains_key(&(x, centre, z))
+            || state.block_entities.contains_key(&(x, floor, z))
+            || state.block_entities.contains_key(&(x, y, z))
         {
             return None;
         }
-    }
-    for [x, z] in rim {
-        let top = construction::surface_y(state, anchor_y, x, z)?;
-        let ground = if state.world.physics_block_at(x, top, z) == Some(cobble) {
-            top - 1
-        } else {
-            top
-        };
-        if (ground - centre).abs() > 1 {
-            return None;
-        }
-        let have = state.world.physics_block_at(x, ground + 1, z)?;
-        if have == cobble {
+        let rim = [x, z] != [cx, cz];
+        let have = state.world.block_at(x, y, z)?;
+        if rim && have == cobble {
             continue;
         }
-        if !vacant(state, have) {
-            if !construction::clearable(state, have) {
-                return None;
-            }
-            cells.push(cleared([x, ground + 1, z], air));
-        }
-        cells.push(placed(state, [x, ground + 1, z], cobble));
-    }
-    let above = state.world.physics_block_at(cx, centre + 1, cz)?;
-    if !vacant(state, above) {
-        if !construction::clearable(state, above) {
+        // A staggered rim leaks. Never reshape a slope to make it fit.
+        if !construction::clearable(state, have)
+            || (rim && construction::surface_y(state, anchor_y, x, z)? != floor)
+        {
             return None;
         }
-        cells.push(cleared([cx, centre + 1, cz], air));
+        if have != air {
+            construction::preparation::liquid::dry_cut(state, [x, y, z]).ok()?;
+            cells.push(cleared([x, y, z], air));
+        }
+        if rim {
+            cells.push(paid(state, [x, y, z], cobble)?);
+        }
     }
-    cells.push(free([cx, centre, cz], water));
-    Some(work_of(cells))
+    let bounds = ScriptWorldBounds::new(
+        [span.min[0], floor, span.min[1]],
+        [span.max[0], y, span.max[1]],
+    )
+    .ok()?;
+    Some(Some(Work { bounds, cells }))
 }
 
 fn span_columns(span: Span) -> impl Iterator<Item = [i32; 2]> {
@@ -1712,8 +1774,8 @@ fn well_work(state: &TickState, record: &SettlementRecord) -> Option<Work> {
 }
 
 /// Fortification work the settlement still owes, in building order: the well,
-/// then each side's gatehouse and wall. Lazy: a pass looks only as far as the
-/// first project it can fund. Read-only; unloaded stretches are skipped.
+/// then each side's gatehouse and wall. Survey the ring only after the well;
+/// materialize projects only as far as the first one the planner can fund.
 pub(crate) fn fortification<'a>(
     state: &'a TickState,
     record: &'a SettlementRecord,
@@ -1721,15 +1783,7 @@ pub(crate) fn fortification<'a>(
     well_work(state, record)
         .map(|work| (WELL, work))
         .into_iter()
-        .chain(
-            perimeter_spans(record.anchor)
-                .into_iter()
-                .filter_map(move |span| {
-                    span_work(state, record, span)
-                        .flatten()
-                        .map(|work| (span.kind, work))
-                }),
-        )
+        .chain(std::iter::once_with(move || perimeter::work(state, record)).flatten())
 }
 
 /// The structure-ledger box of any active project: blueprint footprint with
@@ -1745,7 +1799,7 @@ pub(crate) fn project_bounds(state: &TickState, project: &Project) -> Option<Scr
 /// Street features for the settlement map, as exact rectangles: on every
 /// reached stretch the columns the planner still owes road work on (`ROAD`,
 /// only on the walks from the plaza to standing buildings, the stretches it
-/// paves) and the columns already surfaced with a dirt path (`PAVED`), then the
+/// paves) and the columns already surfaced with path or masonry (`PAVED`), then the
 /// missing buildable lamp posts of those walks (`LAMP`, whether or not storage
 /// funds them yet). Columns that are unreached, blocked or neither are in no
 /// rectangle. Read-only; unloaded columns are skipped.
@@ -1838,15 +1892,17 @@ pub(crate) fn report(state: &TickState, record: &SettlementRecord) -> String {
         .sum();
     let percent = |part: i64| part * 100 / i64::try_from(territory.max(1)).unwrap_or(1);
     let served = network.served();
-    let next = served
-        .iter()
-        .find_map(|tile| {
-            network.road_work(tile).map(|work| {
-                format!(
-                    "pave road x {}..{} z {}..{}",
-                    work.bounds.min[0], work.bounds.max[0], work.bounds.min[2], work.bounds.max[2]
-                )
-            })
+    let gates = construction::gate_approaches_due(state, record);
+    let next = network
+        .graded_work(gates, |_| true)
+        .or_else(|| served.iter().find_map(|tile| network.road_work(tile)))
+        .map(|work| {
+            let paid: u32 = work.cells.iter().map(|cell| cell.quantity).sum();
+            let verb = if paid > 0 { "grade road" } else { "pave road" };
+            format!(
+                "{verb} x {}..{} z {}..{} ({paid} materials)",
+                work.bounds.min[0], work.bounds.max[0], work.bounds.min[2], work.bounds.max[2]
+            )
         })
         .or_else(|| {
             served.iter().find_map(|tile| {

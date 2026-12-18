@@ -305,6 +305,7 @@ async fn simultaneous_joins_both_resolve() {
         position: [1.0, 2.0, 3.0],
         rotation: [0.0, 0.0],
         game_mode: 0u8,
+        selected_slot: 0,
         dimension: Default::default(),
     };
     registry.stash_join(a, joined_a);
@@ -316,6 +317,7 @@ async fn simultaneous_joins_both_resolve() {
         position: [4.0, 5.0, 6.0],
         rotation: [0.0, 0.0],
         game_mode: 1u8,
+        selected_slot: 0,
         dimension: Default::default(),
     };
     registry.stash_join(b, joined_b);
@@ -337,6 +339,7 @@ async fn late_waiter_sees_stash() {
         position: [8.0, 80.0, 8.0],
         rotation: [0.0, 0.0],
         game_mode: 0u8,
+        selected_slot: 0,
         dimension: Default::default(),
     };
     registry.stash_join(id, joined);
@@ -359,6 +362,7 @@ fn pending_reliable_keeps_burst_order() {
             yaw: 0.0,
             pitch: 0.0,
             game_mode: 0,
+            selected_slot: 4,
         },
         PlayerChange::MenuContents {
             window: 0,
@@ -379,6 +383,7 @@ fn pending_reliable_keeps_burst_order() {
     ];
     let mut first = burst.clone();
     assert!(registry.handles_or_stash(id, &mut first).is_none());
+    assert_eq!(registry.take_join(id).unwrap().selected_slot, 4);
     // A second pre-registration drain appends in order (never replaces).
     let mut late = vec![PlayerChange::Chat {
         message: "late".to_owned(),
@@ -391,10 +396,9 @@ fn pending_reliable_keeps_burst_order() {
     let (reliable_tx, _reliable_rx) = mpsc::channel(1);
     let (world_tx, _world_rx) = world_queue(1, WORLD_QUEUE_BYTES);
     let handles = ConnectionHandles::new(reliable_tx, world_tx, crate::plan::CHUNKS_PER_TICK);
-    assert_eq!(
-        registry.register(id, handles.clone(), || 0).unwrap(),
-        expected
-    );
+    registry.register(id, handles.clone(), || 0).unwrap();
+    assert_eq!(registry.take_join_tail(id).unwrap(), expected);
+    assert!(registry.take_join_tail(id).unwrap().is_empty());
     // Once registered the pump routes instead of stashing.
     let mut routed = vec![expected[1].clone()];
     assert!(registry.handles_or_stash(id, &mut routed).is_some());
@@ -436,6 +440,7 @@ fn stashed_join_survives_repeated_takes() {
         position: [1.0, 2.0, 3.0],
         rotation: [0.0, 0.0],
         game_mode: 1u8,
+        selected_slot: 0,
         dimension: Default::default(),
     };
     registry.stash_join(id, joined);
@@ -443,10 +448,8 @@ fn stashed_join_survives_repeated_takes() {
     assert_eq!(registry.take_join(id), Some(joined));
 }
 
-/// The join-burst replay must skip the stale `Joined` sync itself: the
-/// burst already sent teleport id 1 + empty inventory/health, and the
-/// `Joined` arm would re-emit all four (second teleport + reset to
-/// empty). Only the authoritative tail replays.
+/// The burst already sent teleport id 1. Replay only the authoritative
+/// tail so the client sees one teleport followed by its inventory and health.
 #[test]
 fn join_replay_skips_stale_joined_sync() {
     use mc_core::boundary::PlayerChange;
@@ -459,6 +462,7 @@ fn join_replay_skips_stale_joined_sync() {
             yaw: 0.0,
             pitch: 0.0,
             game_mode: 0,
+            selected_slot: 0,
         },
         PlayerChange::MenuContents {
             window: 0,

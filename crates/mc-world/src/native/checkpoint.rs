@@ -25,8 +25,8 @@ const DOMAINS: &[&str] = &[
 const PLUGIN_DOMAINS: &[&str] = &["plugins", "plugin_startup"];
 /// The manifest format this build reads and writes; mirrors
 /// `mc_core::native_checkpoint::MANIFEST_VERSION`.
-pub(super) const MANIFEST_VERSION: u32 = 1;
-const VERSIONS: &[u8] = b"chunk=1;dictionary=1;entity=1;tick=1;global=1;player=1";
+pub(super) const MANIFEST_VERSION: u32 = 3;
+const VERSIONS: &[u8] = b"chunk=1;dictionary=1;entity=1;tick=1;global=1;player=1;hydro=1";
 const LIMIT: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,7 +102,8 @@ pub(super) fn require_current_manifest(database: &redb::Database) -> Result<(), 
     let Some(record) = db(global.get("checkpoint"))? else {
         return Ok(());
     };
-    require_manifest_version(&json("checkpoint", &decode(record.value())?)?)
+    let image = decode(record.value())?;
+    validate_manifest(&json("checkpoint", &image)?, image.captured_tick)
 }
 fn json(domain: &str, record: &NativeDomainRecord) -> Result<Value, NativeError> {
     let value: Value = serde_json::from_slice(&record.payload).map_err(|e| failure(domain, e))?;
@@ -133,7 +134,7 @@ fn transit_members(key: &str, record: &NativeDomainRecord) -> Result<Vec<[u8; 16
         })
         .collect()
 }
-fn validate_envelope(record: &NativeDomainRecord) -> Result<(), NativeError> {
+pub(super) fn validate_envelope(record: &NativeDomainRecord) -> Result<(), NativeError> {
     if record.version != 1 {
         return Err(failure(
             "envelope",
@@ -396,6 +397,32 @@ fn validate_globals(
         }
         starter_chest_rows += 1;
     }
+    // A paid charter predates a settlement id. The civil owner decodes the
+    // house and journey; this store admits exactly one row per canonical UUID.
+    let mut charter_rows = 0;
+    for (key, record) in globals {
+        let Some(id) = key.strip_prefix("settlement_charter/") else {
+            continue;
+        };
+        let owner = id
+            .parse::<uuid::Uuid>()
+            .map_err(|error| failure(key, error))?;
+        if owner
+            .hyphenated()
+            .encode_lower(&mut uuid::Uuid::encode_buffer())
+            != id
+        {
+            return Err(failure(key, "non-canonical charter owner"));
+        }
+        validate_envelope(record)?;
+        if record.captured_tick != tick {
+            return Err(failure(key, "capture tick mismatch"));
+        }
+        if json(key, record)?["owner"].as_str() != Some(id) {
+            return Err(failure(key, "charter owner mismatch"));
+        }
+        charter_rows += 1;
+    }
     let mut map_rows = 0;
     let mut next_map_id = 0_i64;
     for (key, record) in globals {
@@ -469,14 +496,18 @@ fn validate_globals(
         transit_members(key, record)?;
         transit_rows += 1;
     }
+    validate_manifest(&checkpoint, tick)?;
+    let page_rows = checkpoint_pages(&checkpoint, globals, tick)?;
     let sequence_rows = usize::from(globals.contains_key("settlement_sequence"));
     let map_sequence_rows = usize::from(globals.contains_key("map_sequence"));
     let command_storage_rows = usize::from(globals.contains_key("command_storage"));
     if globals.len()
         != DOMAINS.len()
             + plugin_domains.len()
+            + page_rows
             + settlement_rows
             + starter_chest_rows
+            + charter_rows
             + sequence_rows
             + map_rows
             + map_sequence_rows
@@ -524,7 +555,6 @@ fn validate_globals(
             "identity or generation contract mismatch",
         ));
     }
-    validate_manifest(&checkpoint, tick)?;
     if checkpoint["dimensions"]
         .as_object()
         .is_none_or(|children| children.len() != 2)
@@ -535,17 +565,16 @@ fn validate_globals(
         ));
     }
     let names = [
-        "manifest",
+        "hydro",
         "climate",
         "gamerules",
         "block_ticks",
-        "fluid_ticks",
         "claims",
         "tickets",
         "raids",
         "end_fight",
     ];
-    if versions.len() != names.len() + plugin_domains.len()
+    if versions.len() != 2 + names.len() + plugin_domains.len()
         || names
             .iter()
             .chain(plugin_domains)
@@ -555,8 +584,92 @@ fn validate_globals(
     }
     Ok(checkpoint)
 }
+fn fluid_header(image: &Value) -> Result<super::fluid_queue::Header, NativeError> {
+    use serde::Deserialize;
+    super::fluid_queue::Header::deserialize(&image["fluid_ticks"])
+        .map_err(|e| failure("checkpoint/fluid_ticks", e))
+}
+
+/// Count every required page; the global key set admits no extras.
+fn checkpoint_pages(
+    checkpoint: &Value,
+    globals: &BTreeMap<String, NativeDomainRecord>,
+    tick: u64,
+) -> Result<usize, NativeError> {
+    let mut count = 0;
+    let mut fluid_pages = 0;
+    for name in [
+        "minecraft:overworld",
+        "minecraft:the_nether",
+        "minecraft:the_end",
+    ] {
+        let image = if name == "minecraft:overworld" {
+            checkpoint
+        } else {
+            &checkpoint["dimensions"][name]
+        };
+        fluid_pages += fluid_header(image)?.visit(name, tick, globals, |_, _| {})?;
+        let pages = image["hydro"]["pages"]
+            .as_u64()
+            .ok_or_else(|| failure(name, "missing hydro page count"))?;
+        for index in 0..pages {
+            let key = format!("hydro/{name}/{index}");
+            let record = globals.get(&key).ok_or_else(|| failure(&key, "missing"))?;
+            validate_envelope(record)?;
+            if record.captured_tick != tick || record.payload.is_empty() {
+                return Err(failure(&key, "invalid hydro page or capture tick"));
+            }
+            count += 1;
+        }
+    }
+    if globals
+        .keys()
+        .filter(|key| key.starts_with("fluid_ticks/"))
+        .count()
+        != fluid_pages
+    {
+        return Err(failure("checkpoint", "unexpected fluid_ticks page"));
+    }
+    Ok(count + fluid_pages)
+}
+
 fn validate_manifest(value: &Value, tick: u64) -> Result<(), NativeError> {
     require_manifest_version(value)?;
+    if value["domain_versions"]["fluid_ticks"].as_u64()
+        != Some(u64::from(super::fluid_queue::VERSION))
+    {
+        return Err(failure(
+            "checkpoint/fluid_ticks",
+            "missing or unsupported version",
+        ));
+    }
+    fluid_header(value)?.validate()?;
+    if value["domain_versions"]["hydro"].as_u64() != Some(1) {
+        return Err(failure(
+            "checkpoint/hydro",
+            "missing or unsupported version",
+        ));
+    }
+    let hydro = &value["hydro"];
+    let atmosphere = &hydro["atmosphere"];
+    let fields = [
+        "step",
+        "cloud_q",
+        "owed_q",
+        "rain_prefix",
+        "cursor",
+        "rate",
+        "fraction",
+        "clear_steps",
+    ];
+    if hydro["pages"].as_u64().is_none()
+        || hydro["crc32"]
+            .as_u64()
+            .is_none_or(|n| n > u64::from(u32::MAX))
+        || fields.iter().any(|key| atmosphere[*key].as_u64().is_none())
+    {
+        return Err(failure("checkpoint/hydro", "missing or malformed header"));
+    }
     for key in [
         "tick",
         "dimensions",
@@ -619,7 +732,16 @@ fn validate_manifest(value: &Value, tick: u64) -> Result<(), NativeError> {
         if !matches!(name.as_str(), "minecraft:the_nether" | "minecraft:the_end") {
             return Err(failure("checkpoint/dimensions", "unknown child"));
         }
+        if child["dimensions"]
+            .as_object()
+            .is_none_or(|map| !map.is_empty())
+        {
+            return Err(failure("checkpoint/dimensions", "nested dimensions"));
+        }
         validate_manifest(child, tick)?;
+        if child["domain_versions"] != value["domain_versions"] {
+            return Err(failure("checkpoint/dimensions", "child versions mismatch"));
+        }
     }
     Ok(())
 }
@@ -786,8 +908,7 @@ impl NativeStore {
         match super::database_builder(super::DB_CACHE_BYTES).open_read_only(path) {
             Ok(database) => identity_from_transaction(&db(database.begin_read())?),
             Err(redb::DatabaseError::RepairAborted) => {
-                let database = db(super::database_builder(super::DB_CACHE_BYTES).open(path))?;
-                identity_from_transaction(&db(database.begin_read())?)
+                Self::open_learning_identity(path, super::DB_CACHE_BYTES).map(|(_, id)| id)
             }
             Err(error) => Err(NativeError::Database(error.into())),
         }
@@ -803,8 +924,8 @@ impl NativeStore {
         from: &NativeGenerationContract,
         to: &NativeGenerationContract,
     ) -> Result<(), NativeError> {
-        let database = db(super::database_builder(super::DB_CACHE_BYTES).open(path))?;
-        let tx = super::begin_write(&database, redb::Durability::Immediate)?;
+        let (store, _) = Self::open_learning_identity(path, super::DB_CACHE_BYTES)?;
+        let tx = super::begin_write(&store.database, redb::Durability::Immediate)?;
         {
             let mut header = db(tx.open_table(super::HEADER))?;
             if db(header.get("identity"))?.is_none_or(|v| v.value() != from.identity) {
@@ -924,8 +1045,8 @@ impl NativeStore {
         match super::read_only_database(path, super::DB_CACHE_BYTES) {
             Ok(database) => read(&database),
             Err(NativeError::Source(_)) => {
-                let database = db(super::database_builder(super::DB_CACHE_BYTES).open(path))?;
-                marker_fields_from(&db(database.begin_read())?)
+                let (store, _) = Self::open_learning_identity(path, super::DB_CACHE_BYTES)?;
+                marker_fields_from(&db(store.database.begin_read())?)
             }
             Err(error) => Err(error),
         }
@@ -1031,7 +1152,7 @@ impl NativeStore {
             }
             if let Some(previous) = &previous {
                 let previous = json("checkpoint", previous)?;
-                require_manifest_version(&previous)?;
+                validate_manifest(&previous, image.previous_tick)?;
                 let old = previous["players"]
                     .as_object()
                     .ok_or_else(|| failure("checkpoint/players", "invalid previous map"))?;
@@ -1066,7 +1187,10 @@ impl NativeStore {
                 if key.starts_with("transit/") {
                     released.extend(transit_members(key, &decode(bytes.value())?)?);
                 }
-                if (key.starts_with("settlement/") || key.starts_with("transit/"))
+                if (key.starts_with("settlement/")
+                    || key.starts_with("transit/")
+                    || key.starts_with("hydro/")
+                    || key.starts_with("fluid_ticks/"))
                     && !image.globals.contains_key(key)
                 {
                     omitted.push(key.to_owned());

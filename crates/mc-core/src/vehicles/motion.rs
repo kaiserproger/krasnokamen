@@ -219,7 +219,7 @@ fn collide(
     state.entities.set_ground(slot, resolved.grounded || rail);
     !clipped
 }
-fn supported(state: &TickState, slot: EntitySlot) -> bool {
+pub(crate) fn supported(state: &TickState, slot: EntitySlot) -> bool {
     let p = state.entities.pos(slot);
     let body = state.entities.body(slot);
     mc_physics::resolve_collision_displacement(
@@ -239,8 +239,59 @@ fn supported(state: &TickState, slot: EntitySlot) -> bool {
     .is_some_and(|resolved| resolved.grounded)
 }
 
+// 26.3 EntityFluidInteraction.update: boat and raft eyes are at the top
+// of the hull. Only the center column's highest cell in the 0.001-deflated
+// box can contain them, including its upper face at an exact cell boundary.
+fn boat_eye_in_water(state: &TickState, [x, y, z]: [f64; 3], height: f64) -> bool {
+    let eye = y + height;
+    let top = (eye - 0.001).ceil();
+    if eye > top {
+        return false;
+    }
+    let (bx, by, bz) = (mth::floor_i32(x), top as i32 - 1, mth::floor_i32(z));
+    let block = |y| {
+        state
+            .world
+            .block_at(bx, y, bz)
+            .filter(|&id| id != state.registry.states.air)
+    };
+    let Some(id) = block(by) else {
+        return false;
+    };
+    let level = match crate::fluids::fluid_at(&state.registry.states, id) {
+        Some((crate::fluids::Fluid::Water, level)) => level,
+        // Waterlogged blocks, bubble columns and aquatic plants contain sources.
+        None if crate::fluids::water_at_point(state, [x, top - 1.0, z]) => 0,
+        _ => return false,
+    };
+    // FluidState.getHeightForCamera uses an inclusive float surface. A
+    // source also fills the gap under a sturdy downward face.
+    let surface = top - 1.0 + f64::from(crate::fluids::surface_height(level, false) as f32);
+    if eye <= surface {
+        return true;
+    }
+    let Some(above) = block(by + 1) else {
+        return false;
+    };
+    crate::fluids::water_at_point(state, [x, top, z])
+        || (level == 0
+            && state
+                .registry
+                .blocks
+                .by_id(BlockStateId(above))
+                .is_some_and(|b| {
+                    mc_data::block_facts::has_full_sturdy_face(
+                        above,
+                        &b.block.id,
+                        &b.properties,
+                        mc_data::block_facts::SturdyFace::Down,
+                    )
+                }))
+}
+
 fn boat(state: &mut TickState, slot: EntitySlot) {
     let p = state.entities.pos(slot);
+    let eye_in_water = boat_eye_in_water(state, p, state.entities.body(slot).height);
     let input = crate::mounts::vehicle_input(state, slot);
     let mut yaw = state.entities.rot(slot)[0];
     let left = input & 4 != 0;
@@ -248,24 +299,13 @@ fn boat(state: &mut TickState, slot: EntitySlot) {
     let forward = input & 1 != 0;
     let back = input & 2 != 0;
     let paddles = [forward || right, forward || left];
-    if state
-        .entities
-        .row(slot)
-        .entity_life
-        .vehicle
-        .as_ref()
-        .unwrap()
-        .paddles
-        != paddles
+    let life = &state.entities.row(slot).entity_life;
+    if life.vehicle.as_ref().unwrap().paddles != paddles
+        || life.mount.boat_eye_in_water != eye_in_water
     {
-        state
-            .entities
-            .row_mut(slot)
-            .entity_life
-            .vehicle
-            .as_mut()
-            .unwrap()
-            .paddles = paddles;
+        let life = &mut state.entities.row_mut(slot).entity_life;
+        life.vehicle.as_mut().unwrap().paddles = paddles;
+        life.mount.boat_eye_in_water = eye_in_water;
     }
     let water = crate::fluids::water_at_point(state, p);
     // Only supported/buoyant client motion consumes the native step. In air,
@@ -527,7 +567,6 @@ pub(super) fn entity_collisions(state: &mut TickState, slot: EntitySlot) {
     let body = state.entities.body(slot);
     let width = body.half_width;
     let height = body.height;
-    let rider = crate::mounts::rider(state, slot);
     let reach = width + state.entities.max_half_width();
     let chunk = |coordinate: f64| mth::floor_i32(coordinate).div_euclid(16);
     let mut candidates = Vec::new();
@@ -544,7 +583,7 @@ pub(super) fn entity_collisions(state: &mut TickState, slot: EntitySlot) {
     candidates.sort_unstable();
     candidates.dedup();
     for other in candidates {
-        if other == slot || Some(other) == rider {
+        if other == slot {
             continue;
         }
         let body = state.entities.body(other);
@@ -565,6 +604,11 @@ pub(super) fn entity_collisions(state: &mut TickState, slot: EntitySlot) {
             || q[1] >= p[1] + height
             || p[1] >= q[1] + body.height
         {
+            continue;
+        }
+        // AbstractBoat.canVehicleCollide excludes every passenger, not just the driver.
+        let riders = &state.entities.row(slot).entity_life.mount.riders;
+        if !riders.is_empty() && riders.contains(&state.entities.row(other).uuid) {
             continue;
         }
         let length = mth::length2(dx, dz);
@@ -603,6 +647,12 @@ pub(super) fn step(state: &mut TickState, slot: EntitySlot, intents: &mut Vec<In
     match super::kind(state, slot) {
         Some(VehicleKind::Boat) => boat(state, slot),
         Some(VehicleKind::Minecart) => cart(state, slot),
+        Some(VehicleKind::Wagon) => {
+            super::carriage::step(state, slot);
+            if !state.tick_control.runs_normally() {
+                return;
+            }
+        }
         None => return,
     }
     entity_collisions(state, slot);

@@ -103,6 +103,8 @@ pub struct ColdRow {
     pub attack_reach: f32,
     /// Pre-armor amount of the strongest hit inside that window.
     pub last_hurt: f32,
+    /// Phase of the hit that opened the window, never of a stronger excess hit.
+    hurt_after_player_step: bool,
     /// Vanilla player-kill credit remains for 100 ticks after a player hit.
     pub(crate) last_player_hit: Option<(EntityId, u64)>,
     /// Ticks before this one ignore damage (vanilla player
@@ -117,6 +119,8 @@ pub struct ColdRow {
     pub frog_tongue_ticks: u8,
     /// Transient vanilla walk-distance remainder for mob footstep cues.
     step_sound_distance: f32,
+    /// Simulated time since the last ambient cue; not retained on disk.
+    ambient_sound_time: u16,
 }
 
 /// Store `value` in a boxed rare component, overwriting an existing box
@@ -176,6 +180,10 @@ pub struct EntityStore {
     bodies: Vec<Body>,
     cold: Vec<ColdRow>,
     next_wire_id: i32,
+    pub(crate) player_step_at: Option<u64>,
+    /// Allocation boundary of the pre-input lifetime sweep. Unlike dense
+    /// slots, ids stay ordered across removals between that sweep and motion.
+    age_sweep_high_water: Option<i32>,
     /// Live id -> slot. Maintained on spawn/remove; swap-remove fixup included.
     id_index: rustc_hash::FxHashMap<mc_domain::EntityId, EntitySlot>,
     /// Durable UUID -> current dense slot; projectile owners survive wire-id
@@ -186,6 +194,10 @@ pub struct EntityStore {
     /// Exact kind lanes, including dead rows; independent of lazy motion flags.
     player_members: std::collections::BTreeSet<EntitySlot>,
     item_members: std::collections::BTreeSet<EntitySlot>,
+    /// Java visits items in the order they entered their current section.
+    /// This transient order survives dense compaction but not removal/reload.
+    item_section_entries: rustc_hash::FxHashMap<EntityId, u64>,
+    next_item_section_entry: u64,
     rider_members: std::collections::BTreeSet<EntitySlot>,
     leash_members: std::collections::BTreeSet<EntitySlot>,
     /// Sparse orb index: worlds without XP orbs do no additional entity scan.
@@ -237,6 +249,9 @@ pub struct EntityStore {
     /// nonresident swap-remove whose tail is an item.
     projection_revision: u64,
     brain_changes: rustc_hash::FxHashSet<EntityId>,
+    /// Subscribed after the first label snapshot. Unlike brain_changes, these
+    /// candidates exclude motion, chunk crossings, clock ticks and slot fixups.
+    label_writes: Option<rustc_hash::FxHashSet<EntityId>>,
     /// Wire candidate deduplication is dense for live rows; only identities
     /// removed before publication need sparse custody across a possible rebirth.
     wire_marked: Vec<bool>,
@@ -327,39 +342,36 @@ pub(crate) fn tick_pickup_delay(delay: u32) -> u32 {
     }
 }
 
-/// Motion-owned scalar writeback cannot read retained cold state. The caller
-/// applies custody marks: air is durable, the other clocks are transient.
-fn apply_motion_state(
-    bodies: &mut [Body],
-    impulses: &mut [[f64; 2]],
-    index: usize,
-    result: &MotionResult,
-) -> (bool, bool) {
-    let body = &mut bodies[index];
-    let pickup_delay = tick_pickup_delay(body.pickup_delay);
-    let attack_cooldown = result
-        .attack_cooldown
-        .unwrap_or_else(|| body.attack_cooldown.saturating_sub(1));
-    let air_changed = body.air_supply != result.air_supply;
-    let changed = air_changed
-        || impulses[index] != result.horizontal_impulse
-        || body.pickup_delay != pickup_delay
-        || body.attack_cooldown != attack_cooldown;
-    if changed {
-        body.air_supply = result.air_supply;
-        body.pickup_delay = pickup_delay;
-        body.attack_cooldown = attack_cooldown;
-        impulses[index] = result.horizontal_impulse;
-    }
-    (air_changed, changed)
-}
-
 impl EntityStore {
     fn brain_chunk(pos: [f64; 3]) -> ChunkPos {
         ChunkPos {
             x: mc_physics::mth::floor_i32(pos[0]).div_euclid(16),
             z: mc_physics::mth::floor_i32(pos[2]).div_euclid(16),
         }
+    }
+
+    fn section_y(y: f64) -> i32 {
+        mc_physics::mth::floor_i32(y).div_euclid(16)
+    }
+
+    fn enter_item_section(&mut self, id: EntityId) {
+        self.item_section_entries
+            .insert(id, self.next_item_section_entry);
+        self.next_item_section_entry += 1;
+    }
+
+    pub(crate) fn item_section_order(&self, slot: EntitySlot) -> (i32, u32, u32, u64) {
+        let at = self.pos(slot);
+        let ChunkPos { x, z } = Self::brain_chunk(at);
+        let y = Self::section_y(at[1]);
+        // Java 26.3 EntitySectionStorage iterates signed X, then the packed
+        // 22-bit Z and 20-bit Y fields as unsigned values, then the section list.
+        (
+            x,
+            z as u32 & 0x3f_ffff,
+            y as u32 & 0xf_ffff,
+            self.item_section_entries[&self.body(slot).id],
+        )
     }
 
     fn resident_kind(kind: EntityKind) -> bool {
@@ -497,8 +509,35 @@ impl EntityStore {
         std::mem::swap(&mut self.brain_changes, changes);
     }
 
-    /// One-row reference for [`Self::advance_admitted_ages`] differential tests.
-    #[cfg(test)]
+    /// The component can be detached at writeback (notably AcquirePoi).
+    /// Use the resident body lane, not the previous value of row.villager.
+    fn note_label_write(&mut self, id: EntityId, kind: EntityKind) {
+        if let Some(rows) = &mut self.label_writes
+            && Self::resident_kind(kind)
+        {
+            rows.insert(id);
+        }
+    }
+
+    pub(crate) fn pending_label_writes(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.label_writes.iter().flatten().copied()
+    }
+
+    pub(crate) fn reset_label_writes(&mut self) {
+        self.label_writes.get_or_insert_default().clear();
+    }
+
+    /// Only an item born after the sweep missed its first lifetime step.
+    /// Call from motion writeback, never spawn: frozen and late drops have
+    /// no item tick yet. Spawn already owns the WAL post-image.
+    pub(crate) fn advance_new_item_age(&mut self, slot: EntitySlot) -> Option<u32> {
+        if self.body(slot).id.0 <= self.age_sweep_high_water? {
+            return None;
+        }
+        self.advance_age(slot)
+    }
+
+    /// One-row equivalent of [`Self::advance_admitted_ages`].
     pub(crate) fn advance_age(&mut self, slot: EntitySlot) -> Option<u32> {
         let index = slot.0 as usize;
         if !self.bodies[index].alive {
@@ -529,6 +568,7 @@ impl EntityStore {
         min_parallel: usize,
         flag: impl Fn(&Body, &ColdRow) -> bool + Sync,
     ) -> (Vec<EntitySlot>, Vec<EntitySlot>) {
+        self.age_sweep_high_water = Some(self.next_wire_id);
         let stamp = self.captured_tick + 1;
         // Bit 0: item expired, bit 1: flagged by the caller.
         let step = |index: usize,
@@ -832,12 +872,14 @@ impl EntityStore {
             sight_range: cold.sight_range,
             attack_reach: cold.attack_reach,
             last_hurt: 0.0,
+            hurt_after_player_step: false,
             protected_until: 0,
             opaque_entity_fields: Vec::new(),
             last_player_hit: None,
             frog_prey: None,
             frog_tongue_ticks: 0,
             step_sound_distance: 0.0,
+            ambient_sound_time: 0,
         });
         self.touched_flag.push(true);
         self.changed_tick.push(self.captured_tick + 1);
@@ -864,6 +906,9 @@ impl EntityStore {
         self.id_index.insert(id, slot);
         self.uuid_index.insert(uuid, slot);
         self.index_tick_members(slot);
+        if matches!(kind, EntityKind::Item { .. }) {
+            self.enter_item_section(id);
+        }
         self.index_brain_body(id, kind, cold.pos, true, slot);
         if Self::resident_kind(kind) {
             self.brain_revision = self.brain_revision.wrapping_add(1);
@@ -889,7 +934,11 @@ impl EntityStore {
         let removed_id = self.bodies[idx].id;
         let kind = self.bodies[idx].kind;
         let removed_uuid = self.cold[idx].uuid;
-        self.unindex_tick_members(slot, self.bodies[idx].kind);
+        self.note_label_write(removed_id, kind);
+        if matches!(kind, EntityKind::Item { .. }) {
+            self.item_section_entries.remove(&removed_id);
+        }
+        self.unindex_tick_members(slot, kind);
         if idx != last {
             self.unindex_tick_members(EntitySlot(last as u32), self.bodies[last].kind);
         }
@@ -970,6 +1019,12 @@ impl EntityStore {
         let id = body.id;
         let kind = body.kind;
         let uuid = row.uuid;
+        self.note_label_write(id, kind);
+        destination.note_label_write(id, kind);
+        if matches!(kind, EntityKind::Item { .. }) {
+            self.item_section_entries.remove(&id);
+            destination.enter_item_section(id);
+        }
         self.index_brain_body(id, kind, self.pos[index], false, slot);
         self.wire_removed.insert(id);
         if Self::resident_kind(kind) {
@@ -1110,6 +1165,7 @@ impl EntityStore {
         self.uuid_index.insert(uuid, slot);
         // The old identity leaves this store exactly like a removal.
         self.log_removal(kind, old);
+        self.note_label_write(id, kind);
         self.mark_changed(slot.0 as usize);
         self.entity_changed(id, false, slot);
     }
@@ -1352,13 +1408,7 @@ impl EntityStore {
     /// touched, wire/brain notification).
     #[cfg_attr(test, track_caller)]
     pub fn body_mut(&mut self, slot: EntitySlot) -> &mut Body {
-        let index = slot.0 as usize;
-        self.mark_motion_dirty(index);
-        self.mark_touched(index);
-        self.mark_changed(index);
-        let body = &self.bodies[index];
-        self.entity_changed(body.id, self.cold[index].villager.is_some(), slot);
-        &mut self.bodies[index]
+        self.parts_mut(slot).0
     }
 
     /// Mixed hot/cold custody for one slot: same marks as [`Self::row_mut`].
@@ -1368,8 +1418,9 @@ impl EntityStore {
         self.mark_motion_dirty(index);
         self.mark_touched(index);
         self.mark_changed(index);
-        let body = &self.bodies[index];
-        self.entity_changed(body.id, self.cold[index].villager.is_some(), slot);
+        let (id, kind) = (self.bodies[index].id, self.bodies[index].kind);
+        self.note_label_write(id, kind);
+        self.entity_changed(id, self.cold[index].villager.is_some(), slot);
         (&mut self.bodies[index], &mut self.cold[index])
     }
 
@@ -1412,6 +1463,21 @@ impl EntityStore {
         &self.impulse
     }
 
+    // Player hurt cooldown advances between input and block contact. Count
+    // steps across the two endpoints without changing the recorded hit tick.
+    pub(crate) fn hit_is_fresh(&self, slot: EntitySlot, tick: u64) -> bool {
+        let body = self.body(slot);
+        let Some(at) = body.hurt_at() else {
+            return true;
+        };
+        let mut window = HURT_INVULNERABLE_TICKS;
+        if matches!(body.kind, EntityKind::Player { .. }) {
+            window += u64::from(self.row(slot).hurt_after_player_step);
+            window -= u64::from(self.player_step_at == Some(tick));
+        }
+        tick.saturating_sub(at) >= window
+    }
+
     /// Vanilla `LivingEntity.hurt` invulnerability: for
     /// [`HURT_INVULNERABLE_TICKS`] after a hit only a stronger hit lands, and
     /// only its excess. `/kill` and the void bypass it. Returns the amount
@@ -1424,6 +1490,8 @@ impl EntityStore {
         amount: f32,
         kind: mc_survival::DamageKind,
     ) -> f32 {
+        let after_step = self.player_step_at == Some(tick);
+        let fresh = self.hit_is_fresh(slot, tick);
         let (body, row) = self.parts_mut(slot);
         if kind.bypasses_invulnerability() {
             return amount;
@@ -1431,10 +1499,7 @@ impl EntityStore {
         if row.controls.invulnerable || tick < row.protected_until {
             return 0.0;
         }
-        if body
-            .hurt_at()
-            .is_some_and(|at| tick.saturating_sub(at) < HURT_INVULNERABLE_TICKS)
-        {
+        if !fresh {
             if amount <= row.last_hurt {
                 return 0.0;
             }
@@ -1443,6 +1508,7 @@ impl EntityStore {
             return excess;
         }
         body.set_hurt_at(Some(tick));
+        row.hurt_after_player_step = after_step && matches!(body.kind, EntityKind::Player { .. });
         row.last_hurt = amount;
         amount
     }
@@ -1482,9 +1548,9 @@ impl EntityStore {
     /// (read-only) borrow costs a comparison, never correctness.
     #[cfg_attr(test, track_caller)]
     pub fn row_mut(&mut self, slot: EntitySlot) -> &mut ColdRow {
-        let index = slot.0 as usize;
         #[cfg(test)]
         {
+            let index = slot.0 as usize;
             static TRACE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
                 std::env::var_os("KRASNOKAMEN_TRACE_ROW_MUT").is_some()
             });
@@ -1499,12 +1565,7 @@ impl EntityStore {
                 counts[2] += usize::from(!self.touched_flag[index]);
             }
         }
-        self.mark_motion_dirty(index);
-        self.mark_touched(index);
-        self.mark_changed(index);
-        let body = &self.bodies[index];
-        self.entity_changed(body.id, self.cold[index].villager.is_some(), slot);
-        &mut self.cold[index]
+        self.parts_mut(slot).1
     }
 
     fn mark_motion_dirty(&mut self, index: usize) {
@@ -1632,59 +1693,6 @@ impl EntityStore {
         &mut self.cold[index]
     }
 
-    /// Serial movement writeback for one entity step: pos/vel/rotation/ground
-    /// and motion state land together under a single wire/brain notification.
-    /// Equivalent to `set_pos; set_vel; set_ground; set_rot; set_motion_state`
-    /// (pickup delay always decrements): a chunk-crossing move still reindexes
-    /// and lists the row for the journal, and only an air change takes
-    /// `row_mut` custody. Returns the previous position.
-    pub(crate) fn apply_motion_result(
-        &mut self,
-        slot: EntitySlot,
-        result: &MotionResult,
-    ) -> [f64; 3] {
-        let index = slot.0 as usize;
-        let old = self.pos[index];
-        let mut wire = false;
-        if old != result.pos {
-            if Self::brain_chunk(old) != Self::brain_chunk(result.pos) {
-                self.reindex_moved_body(slot, old, result.pos);
-            }
-            self.pos[index] = result.pos;
-            wire = true;
-        }
-        if self.vel[index] != result.vel {
-            self.vel[index] = result.vel;
-            wire = true;
-        }
-        let rot = [result.yaw, result.pitch, result.head_yaw];
-        if self.rot[index] != rot {
-            self.rot[index] = rot;
-            wire = true;
-        }
-        if self.ground[index] != result.ground {
-            self.ground[index] = result.ground;
-            wire = true;
-        }
-        let (air_changed, motion_changed) =
-            apply_motion_state(&mut self.bodies, &mut self.impulse, index, result);
-        if motion_changed {
-            self.mark_motion_dirty(index);
-            if air_changed {
-                self.mark_touched(index);
-            }
-        }
-        if motion_changed || wire {
-            self.mark_changed(index);
-        }
-        if air_changed || wire {
-            let body = &self.bodies[index];
-            let resident = air_changed && self.cold[index].villager.is_some();
-            self.entity_changed(body.id, resident, slot);
-        }
-        old
-    }
-
     /// Shared read-only admission fence; the journal remains the sole drainer.
     pub(crate) fn touched_ids(&self) -> &[EntityId] {
         &self.touched
@@ -1752,12 +1760,25 @@ impl EntityStore {
         if old == pos {
             return;
         }
-        if Self::brain_chunk(old) != Self::brain_chunk(pos) {
-            self.reindex_moved_body(slot, old, pos);
-        }
-        self.pos[index] = pos;
+        self.write_moved_pos(slot, old, pos);
         self.mark_changed(index);
         self.entity_changed(self.bodies[index].id, false, slot);
+    }
+
+    #[inline]
+    fn write_moved_pos(&mut self, slot: EntitySlot, old: [f64; 3], pos: [f64; 3]) {
+        let index = slot.0 as usize;
+        let chunk_changed = Self::brain_chunk(old) != Self::brain_chunk(pos);
+        if chunk_changed {
+            self.reindex_moved_body(slot, old, pos);
+        }
+        let body = &self.bodies[index];
+        if matches!(body.kind, EntityKind::Item { .. })
+            && (chunk_changed || Self::section_y(old[1]) != Self::section_y(pos[1]))
+        {
+            self.enter_item_section(body.id);
+        }
+        self.pos[index] = pos;
     }
 
     #[inline(never)]
@@ -1931,7 +1952,17 @@ impl EntityStore {
     }
 
     pub(crate) fn set_kind(&mut self, slot: EntitySlot, kind: EntityKind) {
-        self.unindex_tick_members(slot, self.body(slot).kind);
+        let body = self.body(slot);
+        let (id, previous) = (body.id, body.kind);
+        match (previous, kind) {
+            (EntityKind::Item { .. }, EntityKind::Item { .. }) => {}
+            (EntityKind::Item { .. }, _) => {
+                self.item_section_entries.remove(&id);
+            }
+            (_, EntityKind::Item { .. }) => self.enter_item_section(id),
+            _ => {}
+        }
+        self.unindex_tick_members(slot, previous);
         self.body_mut(slot).kind = kind;
         self.index_tick_members(slot);
     }

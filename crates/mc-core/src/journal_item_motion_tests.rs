@@ -12,13 +12,19 @@ fn stone(state: &TickState) -> u32 {
 fn water_item(count: i32, x: f64) -> (TickState, EntityId) {
     let (mut state, _, centre) = crate::hostile_tests::setup(12.0);
     state.gamerules.insert("spawn_mobs".into(), "false".into());
-    for x in 14..=21 {
-        for z in centre[2] as i32 - 1..=centre[2] as i32 + 1 {
-            state
-                .world
-                .set_block(x, 200, z, state.registry.states.stone);
-            for y in 201..=202 {
-                state.world.set_block(x, y, z, state.registry.states.water);
+    let stone_id = state.registry.states.stone;
+    let water = state.registry.states.water;
+    let center_z = centre[2] as i32;
+    for x in 13..=22 {
+        for z in center_z - 2..=center_z + 2 {
+            let inside = (14..=21).contains(&x) && (center_z - 1..=center_z + 1).contains(&z);
+            for y in 200..=203 {
+                let id = if inside && (201..=202).contains(&y) {
+                    water
+                } else {
+                    stone_id
+                };
+                state.world.set_block(x, y, z, id);
             }
         }
     }
@@ -110,8 +116,10 @@ fn finite_water_stack_crosses_chunks_and_late_motion_cannot_resurrect_a_removed_
     let batches =
         crate::journal::read_complete_batches_after_test(&root.path().join("journal"), 0).unwrap();
     let replay = replay_batches(Replay::default(), &batches);
+    crate::journal::validate_replay(&replay).unwrap();
     assert_item(&replay, &state, item, 17);
     let replay = replay_batches(replay, &batches);
+    crate::journal::validate_replay(&replay).unwrap();
     assert_item(&replay, &state, item, 17);
 
     state.entities.row_mut(slot).age = 5_999;
@@ -134,9 +142,16 @@ fn finite_water_stack_crosses_chunks_and_late_motion_cannot_resurrect_a_removed_
     drop(writer);
     let batches =
         crate::journal::read_complete_batches_after_test(&root.path().join("journal"), 0).unwrap();
+    // An already applied prefix must not hide a fresh removal in the suffix.
+    let extended = replay_batches(replay, &batches);
+    crate::journal::validate_replay(&extended).unwrap();
+    assert_eq!(extended.tick, late_tick);
+    assert!(!extended.entities.contains_key(&item.0));
     let replay = replay_batches(Replay::default(), &batches);
+    crate::journal::validate_replay(&replay).unwrap();
     assert!(!replay.entities.contains_key(&item.0));
     let replay = replay_batches(replay, &batches);
+    crate::journal::validate_replay(&replay).unwrap();
     assert!(!replay.entities.contains_key(&item.0));
     assert_eq!(
         replay
@@ -222,15 +237,15 @@ fn partial_pickup_and_motion_replay_preserve_inventory_plus_exact_ground_remaind
     }
 }
 
-#[test]
-fn post_checkpoint_compact_water_motion_reuses_the_native_stack_baseline_exactly() {
-    let root = tempfile::tempdir().unwrap();
-    let (mut state, item) = water_item(23, 18.0);
-    let mut writer = JournalWriter::open_test(root.path(), 1).unwrap();
-    let birth = step(&mut state);
-    writer.append(1, state.tick, &birth).unwrap();
+fn write_item_checkpoint(config: &crate::CoreConfig, state: &TickState) {
     let checkpoint_tick = state.tick;
-    let (_, chunks, _) = crate::core::checkpoint_data_for(&state, checkpoint_tick);
+    let (players, chunks, _) = crate::core::checkpoint_data_for(state, checkpoint_tick);
+    let players = crate::native_checkpoint::encode_players(
+        players.iter(),
+        &state.registry.items,
+        checkpoint_tick,
+    )
+    .unwrap();
     let native = crate::native_checkpoint::encode_entities(
         crate::dimensions::Dimension::Overworld,
         &chunks,
@@ -238,17 +253,19 @@ fn post_checkpoint_compact_water_motion_reuses_the_native_stack_baseline_exactly
         checkpoint_tick,
     )
     .unwrap();
-    let config = crate::CoreConfig::new(root.path().join("checkpoint"), 42);
     crate::native_checkpoint::tests::write_manifest(
-        &config,
+        config,
         &crate::journal::CheckpointManifest {
             tick: checkpoint_tick,
-            climate: Some(crate::weather::ClimateImage::capture(&state)),
+            climate: Some(crate::weather::ClimateImage::capture(state)),
+            // Resting items can skip a pose image. Recovery advances their
+            // clocks from the chunk's real active interval in the checkpoint.
+            debt: state.world.debt_checkpoint(checkpoint_tick),
             ..Default::default()
         },
     )
     .unwrap();
-    let store = crate::native_checkpoint::tests::fixture_store(&config).unwrap();
+    let store = crate::native_checkpoint::tests::fixture_store(config).unwrap();
     let base = store.read_checkpoint().unwrap();
     store
         .commit_checkpoint(
@@ -257,14 +274,25 @@ fn post_checkpoint_compact_water_motion_reuses_the_native_stack_baseline_exactly
                 previous_tick: base.tick,
                 chunks: &[],
                 entities: &native,
-                players: &[],
+                players: &players,
                 globals: &base.globals,
             },
             &state.registry.blocks,
             &state.registry.items,
         )
         .unwrap();
-    drop(store);
+}
+
+#[test]
+fn post_checkpoint_compact_water_motion_reuses_the_native_stack_baseline_exactly() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut state, item) = water_item(23, 18.0);
+    let mut writer = JournalWriter::open_test(root.path(), 1).unwrap();
+    let birth = step(&mut state);
+    writer.append(1, state.tick, &birth).unwrap();
+    let checkpoint_tick = state.tick;
+    let config = crate::CoreConfig::new(root.path().join("checkpoint"), 42);
+    write_item_checkpoint(&config, &state);
     let mut checkpoint = crate::native_checkpoint::recover_offline(&config).unwrap();
     let baseline = checkpoint
         .dimensions
@@ -300,3 +328,6 @@ fn post_checkpoint_compact_water_motion_reuses_the_native_stack_baseline_exactly
     let replay = replay_batches(replay, &batches);
     assert_item(&replay, &state, item, 23);
 }
+
+#[path = "journal_pickup_tests.rs"]
+mod pickup_tests;

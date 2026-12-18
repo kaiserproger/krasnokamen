@@ -21,7 +21,7 @@ fn clock_output(tick: u64, day_time: i64) -> TickOutput {
 
 #[tokio::test]
 async fn queued_heartbeat_then_dirty_jump_is_fifo_at_the_play_writer() {
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     let id = server.connections.joining_id();
     let (reliable_tx, mut reliable_rx) = mpsc::channel(32);
@@ -143,7 +143,6 @@ async fn queued_heartbeat_then_dirty_jump_is_fifo_at_the_play_writer() {
     assert!(writer_task.await.unwrap_err().is_cancelled());
     server.connections.remove(id);
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
     assert_eq!(world_frames, 1, "both real outbound queues were drained");
     assert_eq!(
         clocks,
@@ -160,7 +159,7 @@ async fn queued_heartbeat_then_dirty_jump_is_fifo_at_the_play_writer() {
 /// resumes once the writer drains it.
 #[tokio::test]
 async fn byte_full_world_queue_routes_no_world_frame_until_drained() {
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     let id = server.connections.joining_id();
     let (reliable_tx, _reliable_rx) = mpsc::channel(32);
@@ -212,14 +211,13 @@ async fn byte_full_world_queue_routes_no_world_frame_until_drained() {
         "drained bytes admit world frames again"
     );
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn setup_world_fence_follows_queued_geometry_and_a_later_tick() {
     use mc_protocol::packets::play::{BlockUpdate, ClientboundCustomPayload};
     use mc_protocol::packets::{CustomPayload, Packet};
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let id = server.connections.joining_id();
     let (reliable_tx, mut reliable_rx) = mpsc::channel(4);
     let (world_tx, mut world_rx) = world_queue(4, WORLD_QUEUE_BYTES);
@@ -237,7 +235,12 @@ fn setup_world_fence_follows_queued_geometry_and_a_later_tick() {
         .unwrap();
     let mut viewer = crate::plan::ViewerState::new(id, EntityId(1), [8.0, 64.0, 8.0]);
     viewer.view_distance = Some(0);
-    viewer.center_sent = Some((0, 0));
+    let _ = crate::plan::plan_viewer(
+        &clock_output(9, 0),
+        &mut viewer,
+        0,
+        &crate::plan::ChunkPacketCache::new(),
+    );
     viewer.loaded_chunks.insert((0, 0), 1);
     let pos = mc_world::chunk::ChunkPos { x: 0, z: 0 };
     let chunks = [mc_core::boundary::SnapshotChunk {
@@ -330,14 +333,13 @@ fn setup_world_fence_follows_queued_geometry_and_a_later_tick() {
     );
     server.connections.remove(id);
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
 async fn setup_world_fence_requires_operator_and_rejects_duplicate() {
     use mc_protocol::packets::play::ServerboundCustomPayload;
     use mc_protocol::packets::{CustomPayload, Packet};
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let (ordinary, _) = register(&server, "ordinary", false);
     let (operator, _) = register(&server, "operator", true);
     let packet = ServerboundCustomPayload {
@@ -384,12 +386,11 @@ async fn setup_world_fence_requires_operator_and_rejects_duplicate() {
             .load(Ordering::Acquire)
     );
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
 async fn routing_snapshot_drops_overflow_victim_before_any_later_packets() {
-    let (server, dir) = fixture();
+    let (server, _dir) = fixture();
     let server = Arc::new(server);
     let id = server.connections.joining_id();
     let (reliable_tx, mut reliable_rx) = mpsc::channel(1);
@@ -437,5 +438,4 @@ async fn routing_snapshot_drops_overflow_victim_before_any_later_packets() {
     assert!(reliable_rx.recv().await.is_none());
     assert!(world_rx.recv().await.is_none());
     server.hub.shutdown();
-    std::fs::remove_dir_all(dir).unwrap();
 }

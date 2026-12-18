@@ -238,6 +238,7 @@ fn level_particles_complete_packets_preserve_supported_options_on_both_steps() {
     let cases: &[ParticleOptionsCase<'_>] = &[
         ("block", 1, 1, 1, &[9], &[4]),
         ("item", 57, 54, 47, &[10, 2, 0, 0], &[3, 2, 0, 0]),
+        ("large_smoke", 65, 62, 55, &[], &[]),
         (
             "dust",
             21,
@@ -272,7 +273,11 @@ fn level_particles_complete_packets_preserve_supported_options_on_both_steps() {
                 ..Tables::default()
             };
             let mut s = test_session(tables);
-            let input = particle_packet(upper == 777, source, options);
+            let mut input = particle_packet(upper == 777, source, options);
+            if upper == 777 && name == "large_smoke" {
+                // Evaporating water: the older layout has no randomization field.
+                *input.last_mut().unwrap() = 1;
+            }
             let expected = particle_packet(false, target, expected_options);
             assert_eq!(
                 clientbound(&mut s, "minecraft:level_particles", &input)

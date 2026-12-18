@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Profiler · Krasnokamen</title>
+  <link rel="icon" href="about:blank">
+  <link rel="stylesheet" href="/profiler/viewer.css">
+  <script type="module" src="/profiler/viewer.js"></script>
+</head>
+
+<body>
+  <header>
+    <div class="wrap masthead">
+      <h1><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Krasnokamen <span class="slash">/</span>
+        Profiler</h1>
+      <div id="session" hidden>
+        <span id="freshness" class="signal"></span>
+        <button id="disconnect">Disconnect</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <form id="connect" class="panel" method="post" autocomplete="off">
+      <div class="eyebrow">Operator access</div>
+      <h2>Connect to profiler</h2>
+      <p>Use <code>dashboard.profiler_token</code> for this server. The token stays in this page’s memory until you
+        disconnect or leave.</p>
+      <label for="token">Profiler token</label>
+      <input id="token" type="password" required autocomplete="off" spellcheck="false" autofocus>
+      <button id="login" class="primary">Connect</button>
+      <label for="archive">Or open a local report</label>
+      <p class="hint" id="archive-help">Choose a JSON file after decompressing it with <code>zstd -d</code>.
+        The file stays in this tab. No connection or upload.</p>
+      <input id="archive" type="file" accept=".json,application/json" aria-describedby="archive-help">
+      <p id="login-error" class="error" role="alert"></p>
+      <noscript>Enable JavaScript to use the profiler.</noscript>
+    </form>
+
+    <div id="dashboard" hidden>
+      <section id="controls" class="panel" aria-label="Server health and recording controls">
+        <dl id="live" class="health" aria-label="Live server health"></dl>
+        <form id="capture" method="post">
+          <div class="state-line">
+            <strong id="state" class="signal" role="status"></strong>
+            <span id="timing"><strong id="elapsed" role="timer"></strong><span id="duration"></span></span>
+            <progress id="progress" aria-label="Capture progress" hidden></progress>
+          </div>
+          <div id="settings">
+            <label>Timer (s) <input type="number" id="seconds" min="1" max="60" placeholder="Until Stop"
+                aria-describedby="duration-help" autocomplete="off"></label>
+            <label>Min wall tick (ms) <input type="number" id="min-tick" min="0" max="60000" value="0" required></label>
+            <button id="start" class="primary">Start capture</button>
+          </div>
+          <button id="stop" type="button" hidden>Stop capture</button>
+        </form>
+        <p id="duration-help" class="hint">Leave the timer blank to record until you press Stop, even if you disconnect.
+          Enter 1–60 seconds to stop automatically.</p>
+        <div id="checkpoints" hidden>
+          <span id="saved"></span>
+          <span id="latest"></span>
+          <button id="open-report" hidden>Open snapshot</button>
+        </div>
+        <p id="archive-error" class="warning" role="alert"></p>
+        <p id="status-error" class="error" role="alert"></p>
+        <p id="command-error" class="error" role="alert"></p>
+      </section>
+
+      <section id="notice" class="panel" aria-live="polite">
+        <h2 id="notice-title"></h2>
+        <p id="notice-body"></p>
+        <button id="retry" hidden>Retry report</button>
+      </section>
+
+      <section id="report" class="panel" aria-label="Capture report" hidden>
+        <div class="report-head">
+          <h2 id="capture-id"></h2>
+          <strong id="report-kind"></strong>
+          <span id="captured"></span>
+          <details id="snapshot">
+            <summary>Capture health</summary>
+            <dl id="recorded" class="health"></dl>
+          </details>
+        </div>
+        <p id="series-error" class="warning"></p>
+        <div class="source">
+          <div id="series" class="switch" role="group" aria-label="Measurement">
+            <button id="cpu">CPU samples</button>
+            <button id="wall">Wall spans</button>
+          </div>
+          <div id="coverage"></div>
+        </div>
+        <p id="meaning"></p>
+        <ul id="notes" class="warning"></ul>
+
+        <div id="explorer">
+          <div class="tools">
+            <div id="views" class="switch" role="group" aria-label="View">
+              <button id="flame">Flame graph</button>
+              <button id="tree">Call tree</button>
+              <button id="flat">Flat</button>
+            </div>
+            <select id="thread" aria-label="Thread"></select>
+            <input id="search" type="search" placeholder="Search frames" aria-label="Search frames" autocomplete="off"
+              spellcheck="false">
+          </div>
+          <div class="scope">
+            <button id="back">← Back</button>
+            <button id="reset">Reset focus</button>
+            <strong id="path"></strong>
+            <span id="weight"></span>
+            <span id="matches" role="status"></span>
+          </div>
+          <div id="graph">
+            <div id="inspector">
+              <strong id="frame"></strong>
+              <span id="cost"></span>
+            </div>
+            <div id="plot" tabindex="0" role="region"
+              aria-label="Flame graph. Use the call tree to focus frames with the keyboard.">
+              <svg id="bars" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+            </div>
+            <p class="hint">Stacks grow up. Width is total share of the focus. Hover to inspect, click to focus. Use the
+              call tree for subpixel frames.</p>
+          </div>
+          <div id="list" hidden>
+            <p id="list-help" class="hint"></p>
+            <div id="scroll" tabindex="0" role="region" aria-label="Frame costs">
+              <table>
+                <thead>
+                  <tr id="columns"></tr>
+                </thead>
+                <tbody id="rows"></tbody>
+              </table>
+              <button id="more" hidden>Show more</button>
+            </div>
+          </div>
+          <p id="empty"></p>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+
+</html>

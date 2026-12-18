@@ -10,7 +10,7 @@ pub(crate) fn load(state: &mut TickState, chunks: &[ChunkPos], changes: &mut Cha
     let initial;
     let chunks = if !state.generated_entity_initial_scan {
         state.generated_entity_initial_scan = true;
-        initial = state.world.resident_positions();
+        initial = state.world.gameplay_positions();
         initial.as_slice()
     } else {
         chunks
@@ -20,6 +20,7 @@ pub(crate) fn load(state: &mut TickState, chunks: &[ChunkPos], changes: &mut Cha
             continue;
         };
         let markers = chunk.generated_entities();
+        let mut horses = None;
         for marker in markers {
             if state.generated_entity_claims.contains(&marker.claim) {
                 continue;
@@ -85,6 +86,25 @@ pub(crate) fn load(state: &mut TickState, chunks: &[ChunkPos], changes: &mut Cha
                 let slot = state.entities.slot_of(id).expect("new entity");
                 let uuid = generated_uuid(&marker.claim);
                 state.entities.set_uuid(slot, uuid);
+                if marker.entity_type == mc_data::entity_types::HORSE
+                    && marker.claim.starts_with("creature:")
+                {
+                    // Population writes adjacent seed:x:z:group:member claims. Use
+                    // stable identities, never the order chunks or entity ids arrive.
+                    use crate::entity_loot::horse::Herd;
+                    use crate::natural_spawn::Rng;
+                    let (group, _) = marker.claim.rsplit_once(':').expect("creature claim");
+                    let key = generated_uuid(group);
+                    let mut herd = horses
+                        .take()
+                        .filter(|(previous, _)| *previous == key)
+                        .map_or_else(
+                            || Herd::new(&mut Rng(key.as_u128() as u64)),
+                            |(_, herd)| herd,
+                        );
+                    herd.admit(state, slot, &mut Rng(uuid.as_u128() as u64));
+                    horses = Some((key, herd));
+                }
                 if wool {
                     let roll = uuid.as_u128();
                     let color = mc_blueprint::natural_wool_color(roll as u64, (roll >> 64) as u64);

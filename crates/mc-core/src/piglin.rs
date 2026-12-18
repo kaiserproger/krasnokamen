@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
+#[path = "piglin_anger.rs"]
+pub(crate) mod anger;
+
 const ADMIRE_TICKS: u64 = 120;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +24,8 @@ pub struct Barter {
     pub until: u64,
     pub player: Option<Uuid>,
     pub target: [i32; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    memory: Option<anger::Memory>,
 }
 
 pub(crate) fn name(type_id: u32) -> &'static str {
@@ -66,7 +71,10 @@ pub(crate) fn eligible(body: &crate::entities::Body, row: &ColdRow) -> bool {
         && body.alive
         && !row.controls.no_ai
         && crate::entity_life::adult(row)
-        && row.special_mob.is_none()
+        && matches!(
+            row.special_mob.as_deref(),
+            None | Some(Retained::PiglinAnger(_))
+        )
         && row.appearance.equipment[1].is_none()
 }
 
@@ -78,19 +86,11 @@ pub(crate) fn wears_gold(state: &TickState, player: EntityId) -> bool {
     state.players.get(&player).is_some_and(|player| {
         player.inventory.slots[36..40].iter().any(|stack| {
             !stack.is_empty()
-                && state
-                    .registry
-                    .items
-                    .name_of(stack.item_id)
-                    .is_some_and(|id| {
-                        matches!(
-                            id.path(),
-                            "golden_helmet"
-                                | "golden_chestplate"
-                                | "golden_leggings"
-                                | "golden_boots"
-                        )
-                    })
+                && state.registry.tags.contains_raw_id(
+                    mc_data::tags::ITEM_REGISTRY,
+                    "minecraft:piglin_safe_armor",
+                    stack.item_id as i32,
+                )
         })
     })
 }
@@ -109,6 +109,8 @@ fn begin(state: &mut TickState, slot: EntitySlot, player: Option<EntityId>, targ
     let player = player
         .and_then(|id| state.entities.slot_of(id))
         .map(|slot| state.entities.row(slot).uuid);
+    let memory = anger::memory(state.entities.row(slot)).copied();
+    state.hostile.targets.remove(&state.entities.body(slot).id);
     state
         .entities
         .row_mut(slot)
@@ -116,6 +118,7 @@ fn begin(state: &mut TickState, slot: EntitySlot, player: Option<EntityId>, targ
             until: state.tick + ADMIRE_TICKS,
             player,
             target: target.map(|value| value.floor() as i32),
+            memory,
         }));
     state.entities.row_mut(slot).persistent = true;
     restore(state, slot);
@@ -142,7 +145,9 @@ pub(crate) fn interact(
     let Some(slot) = state.entities.slot_of(target) else {
         return false;
     };
-    if !eligible(state.entities.body(slot), state.entities.row(slot)) {
+    if !eligible(state.entities.body(slot), state.entities.row(slot))
+        || anger::admiring_disabled(state, slot)
+    {
         return false;
     }
     let Some(player) = state.players.get(&actor) else {
@@ -195,6 +200,11 @@ pub(crate) fn gold_target(state: &TickState, slot: EntitySlot) -> Option<(Entity
     // then the alive/NoAI/adult/busy/geared row, and only then the gamerule
     // string lookup. No entity scan happens until a real candidate needs gold.
     if !eligible(state.entities.body(slot), state.entities.row(slot))
+        || (anger::admiring_disabled(state, slot)
+            && state
+                .hostile
+                .targets
+                .contains_key(&state.entities.body(slot).id))
         || !crate::command_rules::boolean(state, crate::command_rules::BoolRule::MOB_GRIEFING)
     {
         return None;
@@ -203,7 +213,7 @@ pub(crate) fn gold_target(state: &TickState, slot: EntitySlot) -> Option<(Entity
     let gold = gold_ingot(state);
     state
         .entities
-        .slots()
+        .item_slots()
         .filter_map(|item_slot| {
             let row = state.entities.body(item_slot);
             // Order: scalar kind/pickup/alive fields before the carried stack,
@@ -277,6 +287,7 @@ fn zombify(state: &mut TickState) {
             .entity_types
             .id_of(&Identifier::parse(target).unwrap())
             .expect("conversion target");
+        state.hostile.targets.remove(&state.entities.body(slot).id);
         let row = state.entities.row_mut(slot);
         row.entity_life.time_in_overworld = 0;
         row.special_mob = None;
@@ -357,9 +368,7 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
                     || barter.target.map(|value| f64::from(value) + 0.5),
                     |slot| state.entities.pos(slot),
                 );
-            state.entities.row_mut(slot).special_mob = None;
-            Arc::make_mut(&mut state.entities.row_mut(slot).appearance).equipment[1] = None;
-            state.appearance_changed.push(id);
+            stop_admiring(state, slot, barter);
             let stack = reward(state, id.0 as u64 ^ state.tick.rotate_left(23));
             let origin = [pos[0], pos[1] + 1.0, pos[2]];
             let dropped = crate::tick::spawn_item_entity(state, origin, stack);
@@ -413,6 +422,17 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
             player.map_or(target, |(_, pos)| pos),
         );
     }
+}
+
+fn stop_admiring(state: &mut TickState, slot: EntitySlot, barter: Barter) {
+    let (body, row) = state.entities.parts_mut(slot);
+    if let Some(memory) = barter.memory {
+        row.set_special_mob(Retained::PiglinAnger(memory));
+    } else {
+        row.special_mob = None;
+    }
+    Arc::make_mut(&mut row.appearance).equipment[1] = None;
+    state.appearance_changed.push(body.id);
 }
 
 // Compact, typed projection of gameplay/piglin_bartering.json (total weight 469).
@@ -491,21 +511,40 @@ fn reward(state: &TickState, seed: u64) -> ItemStack {
 pub(crate) fn warped_fungus(
     pos: [f64; 3],
     registry: &crate::registry::CoreRegistry,
+    world: &crate::world::ChunkWorld,
     block_at: &dyn Fn(i32, i32, i32) -> Option<u32>,
 ) -> Option<[f64; 3]> {
-    let block = registry
-        .blocks
-        .block(&Identifier::parse("minecraft:warped_fungus").unwrap())?;
-    let centre = pos.map(|value| value.floor() as i32);
+    static ID: std::sync::LazyLock<Identifier> =
+        std::sync::LazyLock::new(|| Identifier::parse("minecraft:warped_fungus").unwrap());
+    let fungus = registry.blocks.block(&ID)?.default;
+    let [cx, cy, cz] = pos.map(|value| value.floor() as i32);
+    let min = (cx - 8, cy - 4, cz - 8);
+    let max = (cx + 8, cy + 4, cz + 8);
+    // Only an empty overlay needs no overlay marks. Otherwise read through
+    // the lane's reader, including writes retained for nonresident chunks.
+    if world.overlay_is_empty()
+        && !world.may_hold_matching_state_shared(min, max, &Default::default(), |id| id == fungus)
+    {
+        return None;
+    }
+
     let mut nearest: Option<([f64; 3], f64)> = None;
-    for dx in -8..=8 {
-        for dz in -8..=8 {
-            for dy in -4..=4 {
-                let [x, y, z] = [centre[0] + dx, centre[1] + dy, centre[2] + dz];
-                if block_at(x, y, z) != Some(block.default.0) {
+    for x in min.0..=max.0 {
+        let tx = f64::from(x) + 0.5;
+        let dx2 = (pos[0] - tx).powi(2);
+        for z in min.2..=max.2 {
+            let tz = f64::from(z) + 0.5;
+            // A column cannot beat its horizontal distance. Equal distances
+            // keep the first hit in x, z, y order, including at radius eight.
+            let horizontal = dx2 + (pos[2] - tz).powi(2);
+            if horizontal > 64.0 || nearest.is_some_and(|(_, best)| horizontal >= best) {
+                continue;
+            }
+            for y in min.1..=max.1 {
+                if block_at(x, y, z) != Some(fungus.0) {
                     continue;
                 }
-                let target = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+                let target = [tx, f64::from(y), tz];
                 let dist = distance(pos, target);
                 if dist <= 64.0 && nearest.is_none_or(|(_, best)| dist < best) {
                     nearest = Some((target, dist));

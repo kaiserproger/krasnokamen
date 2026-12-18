@@ -13,6 +13,9 @@ use crate::plugin_tests::{fixture, join_native_player};
 use crate::tick::TickState;
 use mc_domain::ConnectionId;
 
+#[path = "plugin_fanout_tests.rs"]
+mod fanout;
+
 const COMMANDS_PER_TICK: usize = 64;
 const TICKS: u64 = 64;
 

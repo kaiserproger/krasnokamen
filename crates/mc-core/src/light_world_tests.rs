@@ -156,6 +156,194 @@ fn physics_complementary_slab_faces_block_light_and_shape_edits_relight() {
     );
 }
 
+fn oak_door(registry: &CoreRegistry, facing: &str, half: &str, open: bool) -> BlockStateId {
+    registry
+        .blocks
+        .by_name_and_props_or_default(
+            &mc_data::Identifier::parse("minecraft:oak_door").unwrap(),
+            &[
+                ("facing".into(), facing.into()),
+                ("half".into(), half.into()),
+                ("open".into(), open.to_string()),
+            ],
+        )
+        .unwrap()
+}
+
+#[test]
+fn door_passes_torch_light_on_both_halves_before_and_after_use() {
+    let (mut world, registry) = world(None, false);
+    world.ensure_blocking(&want(&[CENTRE, EAST]));
+    // A sealed two-high passage: stone blocks the only path, a door does not.
+    for x in 12..=19 {
+        for y in 96..=99 {
+            for z in 7..=9 {
+                if x == 12 || x == 19 || y == 96 || y == 99 || z != 8 {
+                    world.set_block(x, y, z, registry.states.stone);
+                }
+            }
+        }
+    }
+    world.set_block(13, 97, 8, registry.states.torch);
+    for y in [97, 98] {
+        world.set_block(15, y, 8, registry.states.stone);
+    }
+    world.fold_overlay();
+    for y in [97, 98] {
+        assert_eq!(world.light_at(16, y, 8), Some((0, 0)));
+    }
+    for facing in ["east", "west"] {
+        for open in [false, true, false] {
+            for (half, y) in [("lower", 97), ("upper", 98)] {
+                let id = oak_door(&registry, facing, half, open);
+                world.set_block(15, y, 8, id.0);
+            }
+            world.fold_overlay();
+            let baked = mc_world::light::compute_chunk_light(
+                [
+                    [None; 3],
+                    [world.chunk(CENTRE), world.chunk(EAST), None],
+                    [None; 3],
+                ],
+                &registry.light,
+            );
+            for (y, door_level) in [(97, 12), (98, 11)] {
+                assert_eq!(world.light_at(15, y, 8), Some((0, door_level)));
+                let level = world.light_at(16, y, 8).unwrap();
+                assert_eq!(level, (0, door_level - 1), "{facing} open={open} y={y}");
+                assert_eq!(level.1, baked.block_at(0, y, 8));
+            }
+        }
+    }
+    world.set_block(13, 97, 8, registry.states.air);
+    world.fold_overlay();
+    for y in [97, 98] {
+        for x in [15, 16] {
+            assert_eq!(world.light_at(x, y, 8), Some((0, 0)));
+        }
+    }
+}
+
+#[test]
+fn saved_door_light_is_repaired_on_streaming_admission_and_checkpointed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut world, registry) = world(Some(dir.path().to_owned()), false);
+    let source = world.chunk_source();
+    let mut saved = source.generator.generate(CENTRE);
+    let stone = BlockStateId(registry.states.stone);
+    let air = BlockStateId(registry.states.air);
+    let lantern = registry
+        .blocks
+        .block(&mc_data::Identifier::parse("minecraft:sea_lantern").unwrap())
+        .unwrap()
+        .default;
+    // Reconstruct the old baked levels with a plug on the source or room
+    // side of a door. The third passage has only indirect sky, not a lamp.
+    for (z, plug) in [(4, 8), (8, 9), (12, 8)] {
+        for x in 6..=10 {
+            for y in 94..=97 {
+                for side in z - 1..=z + 1 {
+                    if x == 6 || x == 10 || x == plug || side != z || y == 94 || y == 97 {
+                        saved.set_block(x, y, side, stone);
+                    }
+                }
+            }
+        }
+        if z == 12 {
+            saved.set_block(7, 97, z, air);
+        } else {
+            saved.set_block(7, 96, z, lantern);
+        }
+    }
+    mc_light::bake_missing(&mut saved, &registry.light);
+    for (z, facing) in [(4, "east"), (8, "west"), (12, "east")] {
+        for (y, half) in [(95, "lower"), (96, "upper")] {
+            saved.set_block(8, y, z, oak_door(&registry, facing, half, false));
+            saved.set_block(9, y, z, air);
+        }
+    }
+    source
+        .native
+        .as_ref()
+        .unwrap()
+        .import_chunk(source.dimension, &saved, &registry.blocks, &registry.items)
+        .unwrap();
+    let stored = source.load_native(CENTRE).unwrap().unwrap();
+    assert_eq!(stored.section_lights, saved.section_lights);
+    let old = mc_world::light::ChunkLight::from_chunk(&stored).unwrap();
+    assert_eq!((old.block_at(8, 96, 4), old.block_at(8, 96, 8)), (0, 14));
+    assert_eq!((old.block_at(9, 96, 8), old.sky_at(9, 96, 12)), (0, 0));
+
+    // Blocking startup already bakes from scratch. Exercise tick admission
+    // with a complete native image and no block edit or neighbour changes.
+    let wanted = want(&[CENTRE]);
+    assert!(world.ensure(&wanted).is_empty());
+    world.wait_for_ready_for_test(CENTRE);
+    assert_eq!(world.ensure(&wanted), [CENTRE]);
+    assert_eq!(world.light.full_recomputes, 0);
+    for (y, level) in [(95, 13), (96, 14)] {
+        for z in [4, 8] {
+            assert_eq!(world.light_at(8, y, z), Some((0, level)));
+            assert_eq!(world.light_at(9, y, z), Some((0, level - 1)));
+        }
+        assert_eq!(world.light_at(8, y, 12), Some((14, 0)));
+        assert_eq!(world.light_at(9, y, 12), Some((13, 0)));
+    }
+    assert_eq!(world.flush_dirty(&Default::default()).unwrap(), 1);
+    let durable = source.load_native(CENTRE).unwrap().unwrap();
+    assert_eq!(
+        durable.section_lights,
+        world.chunk(CENTRE).unwrap().section_lights
+    );
+    assert_eq!(
+        durable.get_block(8, 96, 8),
+        Some(oak_door(&registry, "west", "upper", false))
+    );
+}
+
+#[test]
+fn real_slab_and_water_at_missing_corner_match_baked_light_after_edits() {
+    let (mut world, registry) = world(None, false);
+    let diagonal = ChunkPos { x: 1, z: 1 };
+    world.ensure_blocking(&want(&[CENTRE, diagonal]));
+    let block = |name| {
+        registry
+            .blocks
+            .block(&mc_data::Identifier::parse(name).unwrap())
+            .unwrap()
+            .default
+            .0
+    };
+    let slab = block("minecraft:stone_slab");
+    let water = block("minecraft:water");
+    world.set_block(16, 100, 16, slab);
+    world.set_block(17, 100, 16, water);
+    world.fold_overlay();
+    let mut lit = false;
+    for state in [registry.states.torch, registry.states.air] {
+        world.set_block(15, 100, 15, state);
+        world.fold_overlay();
+        let baked = mc_world::light::compute_chunk_light(
+            [
+                [world.chunk(CENTRE), None, None],
+                [None, world.chunk(diagonal), None],
+                [None; 3],
+            ],
+            &registry.light,
+        );
+        for x in 0..=2 {
+            let actual = world.light_at(16 + i32::from(x), 100, 16).unwrap();
+            assert_eq!(actual, (baked.sky_at(x, 100, 0), baked.block_at(x, 100, 0)));
+        }
+        let through_water = world.light_at(17, 100, 16).unwrap().1;
+        if state == registry.states.torch {
+            lit = through_water > 0;
+        } else {
+            assert!(lit && through_water == 0);
+        }
+    }
+}
+
 #[test]
 fn torch_place_remove_relights_across_chunk_boundary_without_full_recompute() {
     let (mut world, registry) = world(None, false);
@@ -266,6 +454,145 @@ fn late_neighbour_admission_recovers_boundary_light() {
     assert_eq!(world.light_at(16, 100, 8), None);
     world.ensure_blocking(&want(&[CENTRE, EAST]));
     assert_eq!(world.light_at(16, 100, 8).unwrap().1, 13);
+}
+
+#[test]
+fn player_view_shrink_publishes_eviction_light_before_any_arrival_or_edit() {
+    use crate::boundary::PlayerInput;
+    use crate::tick::{TickState, run_tick};
+    use mc_world::light::{ChunkLight, LightWorkspace, compute_chunk_light_in};
+
+    const LAMP: ChunkPos = ChunkPos { x: 2, z: 0 };
+    struct Gallery {
+        stone: BlockStateId,
+        air: BlockStateId,
+        lamp: BlockStateId,
+        geometry: mc_world::ChunkGeometry,
+    }
+    impl ChunkGenerator for Gallery {
+        fn generate(&self, pos: ChunkPos) -> Chunk {
+            let mut chunk = Chunk::empty_with_geometry(
+                pos,
+                if pos == EAST || pos == LAMP {
+                    self.stone
+                } else {
+                    self.air
+                },
+                mc_data::Identifier::parse("minecraft:plains").unwrap(),
+                self.geometry,
+            );
+            if pos == LAMP {
+                chunk.set_block(0, 0, 8, self.lamp);
+            } else if pos == EAST {
+                for x in 10..16 {
+                    chunk.set_block(x, 0, 8, self.air);
+                }
+            }
+            chunk
+        }
+    }
+
+    let registry = Arc::new(CoreRegistry::load(Some(&light_root())).unwrap());
+    let geometry = mc_world::ChunkGeometry::new(-16, 32).unwrap();
+    let air = BlockStateId(registry.states.air);
+    let generator = Gallery {
+        stone: BlockStateId(registry.states.stone),
+        air,
+        lamp: registry
+            .blocks
+            .block(&mc_data::Identifier::parse("minecraft:sea_lantern").unwrap())
+            .unwrap()
+            .default,
+        geometry,
+    };
+    let mut world = ChunkWorld::new(42, Arc::new(generator), &registry, air, [8, 1, 8], geometry);
+    world.ensure_blocking(&want(&crate::world::chunks_in_radius(CENTRE, 2)));
+    let full = world.light.full_recomputes;
+    let mut state = TickState::new(registry, world, 0, 128);
+    state.config_view_distance = 1;
+    state.gamerules.insert("respawn_radius".into(), "0".into());
+    let connection = mc_domain::ConnectionId(1);
+    let (before, _, _) = run_tick(
+        &mut state,
+        &[PlayerInput::Join {
+            connection,
+            uuid: uuid::Uuid::from_u128(1),
+            name: "Viewer".into(),
+            permission_level: 0,
+        }],
+    );
+    assert!(state.connections.entity_of(connection).is_some());
+    assert_eq!(before.snapshot.chunks.len(), 25);
+    let (gone, _, _) = run_tick(
+        &mut state,
+        &[PlayerInput::SetViewDistance {
+            connection,
+            view_distance: 0,
+        }],
+    );
+    assert!(gone.changes.blocks.is_empty());
+    assert!(gone.changes.chunks_loaded.is_empty());
+    assert_eq!(gone.changes.chunks_unloaded.len(), 16);
+    assert!(gone.changes.chunks_unloaded.contains(&LAMP));
+    assert_eq!(gone.snapshot.chunks.len(), 9);
+    assert_eq!(state.world.light_at(31, 0, 8), Some((14, 0)));
+    for entry in gone.snapshot.chunks.iter() {
+        let old = before
+            .snapshot
+            .chunks
+            .iter()
+            .find(|e| e.pos == entry.pos)
+            .unwrap();
+        assert_eq!(entry.revision != old.revision, entry.pos == EAST);
+        assert_eq!(Arc::ptr_eq(&entry.chunk, &old.chunk), entry.pos != EAST);
+    }
+    let (quiet, _, _) = run_tick(&mut state, &[]);
+    assert!(Arc::ptr_eq(&quiet.snapshot.chunks, &gone.snapshot.chunks));
+    state.tickets.insert("gallery".into(), (LAMP, 0));
+    let (back, _, _) = run_tick(&mut state, &[]);
+    assert_eq!(back.changes.chunks_loaded, [LAMP]);
+    assert_eq!(back.snapshot.chunks.len(), 10);
+    // A failed resident is also absent from the oracle, even while its
+    // ticket stays live. Reconciliation must not re-admit the refused chunk.
+    state.world.reject_resident(LAMP, "invalid metadata".into());
+    let (refused, _, _) = run_tick(&mut state, &[]);
+    assert!(state.world.load_error(LAMP).is_some());
+    assert!(refused.changes.chunks_loaded.is_empty());
+    assert_eq!(refused.snapshot.chunks.len(), 9);
+    assert_eq!(state.world.light.full_recomputes, full);
+
+    let mut workspace = LightWorkspace::new();
+    for (output, expected) in [
+        (&before, (0, 14)),
+        (&gone, (14, 0)),
+        (&back, (0, 14)),
+        (&refused, (14, 0)),
+    ] {
+        let columns = &output.snapshot.chunks;
+        for entry in columns.iter() {
+            let refs = std::array::from_fn(|z| {
+                std::array::from_fn(|x| {
+                    let pos = ChunkPos {
+                        x: entry.pos.x + x as i32 - 1,
+                        z: entry.pos.z + z as i32 - 1,
+                    };
+                    columns
+                        .iter()
+                        .find(|e| e.pos == pos)
+                        .map(|e| e.chunk.as_ref())
+                })
+            });
+            let actual = ChunkLight::from_chunk(&entry.chunk).unwrap();
+            let oracle = compute_chunk_light_in(&mut workspace, refs, state.world.light.table());
+            assert_eq!(actual, oracle, "tick={} pos={:?}", output.tick, entry.pos);
+            if entry.pos == EAST {
+                let mouth = (actual.sky_at(15, 0, 8), actual.block_at(15, 0, 8));
+                let wire = mc_world::wire::encode_chunk_light(&actual, true);
+                assert_eq!(mouth, expected);
+                assert_eq!(wire.empty_block_y_mask[0] & 4 != 0, expected.1 == 0);
+            }
+        }
+    }
 }
 
 #[test]

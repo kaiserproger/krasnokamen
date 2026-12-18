@@ -97,7 +97,7 @@ impl NetherGenerator {
         root: &std::path::Path,
         tags: Arc<crate::vanilla_features::CacheTags>,
     ) -> Result<(), String> {
-        self.load_ores(root)?;
+        self.load_ores(root, &tags)?;
         self.structures = Some(structures::NetherStructures::load(root, self, tags)?);
         Ok(())
     }
@@ -168,19 +168,7 @@ impl ChunkGenerator for NetherGenerator {
         start_chunk: ChunkPos,
     ) -> Vec<mc_world::chunk::GeneratedStructureSite> {
         let point = (start_chunk.x, start_chunk.z);
-        let mut sites = self
-            .structures
-            .as_ref()
-            .map_or_else(Vec::new, |structures| {
-                structures.sites(self, point, point, Some(targets))
-            });
-        let query = moog_jigsaw::NetherMoogQuery { generator: self };
-        let biome = |x, y, z| query.biome_at(x, y, z);
-        for source in &self.jigsaw_sources {
-            sites.extend(source.structure_sites_at(targets, start_chunk, &query, &biome));
-        }
-        sites.sort_by(|a, b| a.structure.cmp(&b.structure));
-        sites
+        self.selected_sites(point, point, Some(targets))
     }
 
     fn structure_sites_in_region(
@@ -188,27 +176,18 @@ impl ChunkGenerator for NetherGenerator {
         min: (i32, i32),
         max: (i32, i32),
     ) -> Vec<mc_world::chunk::GeneratedStructureSite> {
-        let mut sites = self
-            .structures
-            .as_ref()
-            .map_or_else(Vec::new, |structures| {
-                structures.sites(self, min, max, None)
-            });
-        sites.extend(self.jigsaw_sites(min, max));
-        sites.sort_by(|a, b| (a.start_chunk, &a.structure).cmp(&(b.start_chunk, &b.structure)));
-        sites
+        self.selected_sites(min, max, None)
     }
 
     fn generate(&self, pos: ChunkPos) -> Chunk {
         let mut chunk =
             Chunk::empty_with_geometry(pos, self.air, self.biomes[0].clone(), self.geometry);
+        chunk.has_skylight = false;
         self.fill_landscape(&mut chunk);
         self.apply_ores(&mut chunk);
-        self.decorate(&mut chunk);
-        if let Some(structures) = &self.structures {
-            structures.write(self, &mut chunk);
-        }
-        self.write_jigsaws(&mut chunk);
+        let plan = self.structure_plan(pos);
+        self.decorate_reserved(&mut chunk, plan.reservations());
+        plan.write(self, &mut chunk);
         chunk.status = "minecraft:full".into();
         chunk.mark_dirty();
         chunk

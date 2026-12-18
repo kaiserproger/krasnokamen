@@ -42,6 +42,7 @@ fn singleplayer_pause_stops_world_until_resume() {
     });
     let resumed = next_tick(&rt, &mut rx, Duration::from_secs(2)).expect("resume tick");
     assert_eq!(resumed.tick, paused_at + 1);
+    assert!(resumed.times.paused_for > joined.times.paused_for);
     core.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }

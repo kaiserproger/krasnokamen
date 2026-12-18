@@ -119,6 +119,43 @@ fn target(
         })
 }
 
+/// A cardinal patrol leg may end outside simulation or over a cliff. Pull
+/// its post back toward the bell until there is a supported destination in
+/// the usual one-block arrival band. The brain still has to prove the walk.
+fn patrol_post(
+    state: &TickState,
+    slot: EntitySlot,
+    post: BlockPos,
+    anchor: [i32; 3],
+) -> Option<BlockPos> {
+    let body = state.entities.body(slot);
+    let dx = post.x - anchor[0];
+    let dz = post.z - anchor[2];
+    for step in (0..=dx.abs().max(dz.abs())).rev() {
+        let x = anchor[0] + step * dx.signum();
+        let z = anchor[2] + step * dz.signum();
+        if !state.world.is_active(x.div_euclid(16), z.div_euclid(16)) {
+            continue;
+        }
+        for y in [post.y, post.y + 1, post.y - 1] {
+            let cell = BlockPos { x, y, z };
+            if crate::tick::navigation::standing_for_route(
+                &state.world,
+                &state.registry,
+                cell,
+                body.half_width,
+                body.height,
+                true,
+            )
+            .is_some()
+            {
+                return Some(cell);
+            }
+        }
+    }
+    None
+}
+
 /// The post-commit brain owns navigation only, never raw-slot damage.
 pub(crate) fn work(
     state: &mut TickState,
@@ -137,6 +174,12 @@ pub(crate) fn work(
         let p = state.entities.pos(target);
         return (distance(pos, p) > MELEE_RANGE_SQUARED)
             .then(|| (block(p), !crate::special_mobs::visible(state, slot, p)));
+    }
+    if matches!(v.soldier.as_ref()?.order, Order::Patrol) {
+        let anchor = state.settlements.get(v.settlement?)?.anchor;
+        let post = patrol_post(state, slot, block(order_goal), anchor)?;
+        return (distance(pos, crate::tick::navigation::centre(post)) > 1.0)
+            .then_some((post, false));
     }
     let stop = if matches!(v.soldier.as_ref()?.order, Order::Follow(_)) {
         2.5

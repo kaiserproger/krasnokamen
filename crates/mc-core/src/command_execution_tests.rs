@@ -1205,13 +1205,13 @@ fn command_parity_unqualified_entity_selector_reaches_loaded_remote_dimensions()
     let generator: std::sync::Arc<dyn mc_world::ChunkGenerator> = std::sync::Arc::new(
         mc_worldgen::NetherGenerator::try_new(42, Arc::clone(&registry.blocks)).unwrap(),
     );
-    let world = crate::world::ChunkWorld::new(
+    let world = crate::world::ChunkWorld::in_dimension(
         42,
+        crate::dimensions::Dimension::Nether,
         generator,
         &registry,
         mc_world::BlockStateId(registry.states.air),
         [8, 150, 8],
-        crate::dimensions::Dimension::Nether.geometry(),
     );
     let mut nether = TickState::new(Arc::clone(&registry), world, 0, 4096);
     nether.dimension = crate::dimensions::Dimension::Nether;
@@ -3414,8 +3414,12 @@ fn pending_owner_order_cancel_uses_authorized_command_path() {
     command(&mut state, alice, "settlement build house");
     command(&mut state, bob, "settlement build cancel");
     assert_eq!(
+        state.settlements.find("queued").unwrap().orders[0].blueprint,
+        "house"
+    );
+    assert_eq!(
         build_last_chat(&state, ConnectionId(2)),
-        "Only the owner or an operator orders construction."
+        "Only the owner, a manager or an operator can order construction."
     );
     command(&mut state, alice, "settlement build cancel");
     assert_eq!(
@@ -3532,7 +3536,7 @@ fn settlement_build_starts_funded_order_without_touching_blocks_or_stock() {
     command(&mut state, bob, "settlement build house");
     assert_eq!(
         build_last_chat(&state, ConnectionId(2)),
-        "Only the owner or an operator orders construction."
+        "Only the owner, a manager or an operator can order construction."
     );
     assert_eq!(state.plugin_block_writes.len(), before_writes);
     assert_eq!(build_chest_stock(&state), before_stock);
@@ -3596,7 +3600,7 @@ fn settlement_build_upgrade_refuses_stale_foreign_and_unowned_targets() {
     assert!(state.settlements.get(id).unwrap().projects.is_empty());
     assert_eq!(
         build_last_chat(&state, ConnectionId(2)),
-        "Only the owner or an operator orders construction."
+        "Only the owner, a manager or an operator can order construction."
     );
     // Unowned records refuse even operators via can_manage.
     let unowned = state
@@ -3619,7 +3623,7 @@ fn settlement_build_upgrade_refuses_stale_foreign_and_unowned_targets() {
     );
     assert_eq!(
         build_last_chat(&state, ConnectionId(1)),
-        "Only the owner or an operator orders construction."
+        "Only the owner, a manager or an operator can order construction."
     );
     // Absent actors (lost UUID registration) refuse rather than start work.
     let ghost_connection = mc_domain::ConnectionId(99);

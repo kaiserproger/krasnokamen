@@ -18,8 +18,8 @@ use std::{
 
 const WARMUP: u64 = 200;
 const MEASURED: u64 = 200;
-// Format 3 is checked by the native reader. These are offsets into that checked
-// frame for extracting read-back evidence, not an alternate frame validator.
+// The native reader owns live-format validation. Accounting also accepts the
+// original bytes of the archived regression after its separate typed readback.
 const HEADER: usize = 64;
 const MAX_FRAME: u64 = 64 * 1024 * 1024;
 const USAGE: &str = "usage: battle_wal_census <stopped-world-or-journal> <first-warmup-tick>";
@@ -342,6 +342,16 @@ fn measure_batch(
     });
     let (lo, hi, readback_records) =
         verify_batch_file(path, epoch).map_err(|cause| at(path, tick, cause))?;
+    measure_frame(path, tick, (lo, hi, readback_records), bytes, poses)
+}
+
+fn measure_frame(
+    path: &Path,
+    tick: u64,
+    (lo, hi, readback_records): (u64, u64, usize),
+    bytes: &[u8],
+    poses: &mut Poses,
+) -> Result<Tick, String> {
     let payload = &bytes[HEADER..];
     let declared_size = u32::from_le_bytes(bytes[56..60].try_into().unwrap()) as usize;
     let declared_crc = u32::from_le_bytes(bytes[60..64].try_into().unwrap());
@@ -532,7 +542,22 @@ mod tests {
         )
         .unwrap();
 
-        let tick = measure_batch(&path, 34, &mut None, &mut Poses::new(), &mut Vec::new())
+        // Recovery must refuse a pre-fluid WAL. Do not upgrade the header or
+        // relax the native reader to measure this historical battle payload.
+        let mut bytes = Vec::new();
+        let error = measure_batch(&path, 34, &mut None, &mut Poses::new(), &mut bytes)
+            .err()
+            .expect("the original frame is not a current-format WAL");
+        assert!(error.contains("batch format 3 predates"), "{error}");
+        let mut count = 0;
+        for line in bytes[HEADER..].split_inclusive(|byte| *byte == b'\n') {
+            let _: mc_core::journal::JournalEntry = serde_json::from_slice(line)
+                .expect("the archived record must still decode as its native variant");
+            count += 1;
+        }
+        let lo = u64::from_le_bytes(bytes[40..48].try_into().unwrap());
+        let hi = u64::from_le_bytes(bytes[48..56].try_into().unwrap());
+        let tick = measure_frame(&path, 34, (lo, hi, count), &bytes, &mut Poses::new())
             .expect("census must read the published regiment field edits");
         assert_eq!(tick.payload_crc32, "0edb40f3");
         assert_eq!(tick.totals.frame_bytes, 105_225);

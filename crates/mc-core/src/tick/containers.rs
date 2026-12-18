@@ -2,6 +2,7 @@
 //! Moved verbatim from `tick.rs`.
 
 use super::*;
+use crate::boundary::{ContainerLids, OpenContainerLid};
 use mc_data::block_entity_kinds::BlockEntityKind;
 
 /// Whether `actor`'s open block menu names a cell whose chunk is not resident.
@@ -36,17 +37,13 @@ fn anchor_chunk_cold(state: &TickState, open: &(i32, i32, i32)) -> bool {
         .has_chunk(open.0.div_euclid(16), open.2.div_euclid(16))
 }
 
-fn animated_block(state: &TickState, pos: BlockPos) -> Option<(BlockEntityKind, u32, u32)> {
-    let id = state.world.block_at(pos.x, pos.y, pos.z)?;
+fn animated_block(
+    state: &TickState,
+    position: BlockPos,
+) -> Option<(BlockEntityKind, &mc_world::BlockState)> {
+    let id = state.world.block_at(position.x, position.y, position.z)?;
     let block = state.registry.blocks.by_id(mc_world::BlockStateId(id))?;
-    let kind = BlockEntityKind::for_block(block.block.id.path())?;
-    if !matches!(
-        kind,
-        BlockEntityKind::Chest | BlockEntityKind::TrappedChest | BlockEntityKind::ShulkerBox
-    ) {
-        return None;
-    }
-    Some((kind, u32::try_from(block.block.raw_id).ok()?, id))
+    Some((OpenContainerLid::animated_kind(block)?, block))
 }
 
 pub(super) fn expire_native_openers(state: &mut TickState) {
@@ -82,82 +79,151 @@ pub(super) fn expire_native_openers(state: &mut TickState) {
     state.expired_container_openers = expired;
 }
 
-/// Seal opener transitions after destruction/menus and before outbox publication.
+/// Resolve the current animation image once per dimension, after custody and
+/// geometry settle. Only live opener anchors are visited; their resident mates
+/// are resolved afresh so pairing, replacements and residency cannot go stale.
 pub(super) fn animate_openers(state: &mut TickState) {
-    let mut dirty = state.open_containers.take_animation_dirty();
-    if dirty.is_empty() {
-        state.open_containers.recycle_animation_dirty(dirty);
+    chest_sounds(state);
+    if state.open_containers.is_empty() && state.container_lids.is_empty() {
         return;
     }
-    let changed = dirty.len();
-    for index in 0..changed {
-        let (x, y, z) = dirty[index];
+    let mut lids = std::mem::take(&mut state.container_lid_scratch);
+    let resident = |p: BlockPos| {
+        state
+            .world
+            .has_chunk(p.x.div_euclid(16), p.z.div_euclid(16))
+    };
+    let resident_state = |p: BlockPos| {
+        if resident(p) {
+            state.world.block_at(p.x, p.y, p.z)
+        } else {
+            None
+        }
+    };
+    for (x, y, z) in state.open_containers.open_cells() {
         let pos = BlockPos { x, y, z };
-        if matches!(
-            animated_block(state, pos),
-            Some((BlockEntityKind::ShulkerBox, _, _))
-        ) {
+        if !resident(pos) {
             continue;
         }
-        if let Some((_, partner)) =
-            mc_placement::chests::storage_partner(&state.registry.blocks, pos, &|p| {
-                state.world.block_at(p.x, p.y, p.z)
-            })
-        {
-            dirty.push((partner.x, partner.y, partner.z));
-        }
-        // Removal or a shape change may leave the previous half unpaired.
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let (Some(x), Some(z)) = (x.checked_add(dx), z.checked_add(dz)) else {
-                continue;
-            };
-            let neighbour = BlockPos { x, y, z };
-            if matches!(
-                animated_block(state, neighbour),
-                Some((BlockEntityKind::Chest | BlockEntityKind::TrappedChest, _, _))
-            ) {
-                dirty.push((x, y, z));
-            }
-        }
-    }
-    dirty.sort_unstable();
-    dirty.dedup();
-    let mut recipients = std::mem::take(&mut state.container_animation_recipients);
-    for &(x, y, z) in &dirty {
-        let pos = BlockPos { x, y, z };
-        let Some((_, block, block_state)) = animated_block(state, pos) else {
+        let Some((kind, block)) = animated_block(state, pos) else {
             continue;
         };
-        let partner = mc_placement::chests::storage_partner(&state.registry.blocks, pos, &|p| {
-            state.world.block_at(p.x, p.y, p.z)
-        })
-        .map(|(_, p)| (p.x, p.y, p.z));
-        let parameter = u8::from(state.open_containers.count_at((x, y, z), partner) != 0);
-        recipients.clear();
-        recipients.extend(state.players.iter().filter_map(|(entity, player)| {
-            let slot = state.entities.slot_of(*entity)?;
-            let p = state.entities.pos(slot);
-            let distance = (p[0] - f64::from(x)).powi(2)
-                + (p[1] - f64::from(y)).powi(2)
-                + (p[2] - f64::from(z)).powi(2);
-            (distance < 64.0 * 64.0).then_some(player.connection)
-        }));
-        for &connection in &recipients {
-            state.push_player(
-                connection,
-                PlayerChange::BlockEvent {
-                    position: pos,
-                    block,
-                    state: block_state,
-                    action: 1,
-                    parameter,
-                },
-            );
+        let partner = if kind == BlockEntityKind::ShulkerBox {
+            None
+        } else {
+            mc_placement::chests::storage_partner(&state.registry.blocks, pos, &resident_state)
+                .map(|(_, other)| other)
+        };
+        let other = partner.map(|p| (p.x, p.y, p.z));
+        let count = state.open_containers.count_at((x, y, z), other);
+        let mut push = |position, block: &mc_world::BlockState| {
+            lids.push(OpenContainerLid {
+                position,
+                block_type: block.block.raw_id,
+                state: block.id.0,
+                openers: count.min(usize::from(u8::MAX)) as u8,
+            });
+        };
+        push(pos, block);
+        if let Some(partner) = partner
+            && state
+                .open_containers
+                .count_at((partner.x, partner.y, partner.z), None)
+                == 0
+            && let Some((_, block)) = animated_block(state, partner)
+        {
+            push(partner, block);
         }
     }
-    recipients.clear();
-    state.container_animation_recipients = recipients;
-    state.open_containers.recycle_animation_dirty(dirty);
+    let next = ContainerLids::new(lids);
+    state.container_lid_scratch = if *state.container_lids == next {
+        next.clear_for_reuse()
+    } else {
+        let previous = std::mem::replace(&mut state.container_lids, Arc::new(next));
+        Arc::try_unwrap(previous).map_or_else(|_| Vec::new(), ContainerLids::clear_for_reuse)
+    };
+}
+
+/// Replay opener changes in order, since several can happen in one tick.
+fn chest_sounds(state: &mut TickState) {
+    let transitions = state.open_containers.take_sound_transitions();
+    if transitions.is_empty() {
+        state.open_containers.recycle_sound_transitions(transitions);
+        return;
+    }
+    // Reconstruct the counts before the first queued transition without copying
+    // the complete opener map. Unchanged partner cells use their current count.
+    let mut counts = std::collections::HashMap::new();
+    for &(cell, _) in &transitions {
+        counts
+            .entry(cell)
+            .or_insert_with(|| state.open_containers.count_at(cell, None));
+    }
+    for &(cell, opening) in transitions.iter().rev() {
+        let count = counts.get_mut(&cell).unwrap();
+        if opening {
+            *count -= 1;
+        } else {
+            *count += 1;
+        }
+    }
+    for &(cell, opening) in &transitions {
+        let pos = BlockPos {
+            x: cell.0,
+            y: cell.1,
+            z: cell.2,
+        };
+        let paired = mc_placement::chests::storage_partner(&state.registry.blocks, pos, &|p| {
+            state.world.block_at(p.x, p.y, p.z)
+        });
+        let partner = paired.map(|(_, p)| (p.x, p.y, p.z));
+        let other = partner.map_or(0, |p| {
+            counts
+                .get(&p)
+                .copied()
+                .unwrap_or_else(|| state.open_containers.count_at(p, None))
+        });
+        let before = counts[&cell] + other;
+        let count = counts.get_mut(&cell).unwrap();
+        if opening {
+            *count += 1;
+        } else {
+            *count -= 1;
+        }
+        if !matches!(
+            animated_block(state, pos),
+            Some((BlockEntityKind::Chest | BlockEntityKind::TrappedChest, _))
+        ) || (opening && before != 0)
+            || (!opening && before != 1)
+        {
+            continue;
+        }
+        // Vanilla emits at the right half's centre shifted halfway toward the
+        // left half, regardless of which half the player used.
+        let centre = match paired {
+            Some((_, p)) => [
+                (f64::from(pos.x) + f64::from(p.x) + 1.0) / 2.0,
+                f64::from(pos.y) + 0.5,
+                (f64::from(pos.z) + f64::from(p.z) + 1.0) / 2.0,
+            ],
+            None => [
+                f64::from(pos.x) + 0.5,
+                f64::from(pos.y) + 0.5,
+                f64::from(pos.z) + 0.5,
+            ],
+        };
+        let mut rng = crate::natural_spawn::Rng(
+            state.tick ^ ((pos.x as u64) << 40) ^ ((pos.z as u64) << 16) ^ pos.y as u64,
+        );
+        let pitch = 0.9 + rng.unit() as f32 * 0.1;
+        let sound = if opening {
+            "minecraft:block.chest.open"
+        } else {
+            "minecraft:block.chest.close"
+        };
+        crate::command_sound::play_block_at(state, centre, sound, 0.5, pitch);
+    }
+    state.open_containers.recycle_sound_transitions(transitions);
 }
 
 /// Container menu for a block; both halves share one double-chest menu.
@@ -594,6 +660,16 @@ pub(crate) fn tick_furnaces(
             y: pos.1,
             z: pos.2,
         };
+        if state
+            .block_entities
+            .get(&pos)
+            .and_then(|record| record.slots.first())
+            .and_then(|input| rules.vanilla_item(input))
+            .is_some_and(|item| item.path() == "wet_sponge")
+            && !crate::fluids::hydro::active(state, position)
+        {
+            continue;
+        }
         let candidate = if crate::plugin_inventories::has_reservations_for_block(state, position) {
             let Some(record) = state.block_entities.get(&pos) else {
                 continue;
@@ -682,6 +758,11 @@ pub(crate) fn tick_furnaces(
                 position,
             );
             state.block_entities.debit_furnace_input(&pos, removed);
+            if outcome.evaporated_sponges != 0 {
+                state.world.hydro.evaporate(
+                    u64::from(outcome.evaporated_sponges) * u64::from(crate::fluids::hydro::BUCKET),
+                );
+            }
         }
         if let Some(lit) = outcome.lit {
             set_lit_prop(state, pos, lit, block_writes, catch_up.is_some());

@@ -6,6 +6,9 @@ use crate::tick::{DamagePiece, TickState, run_tick};
 use mc_domain::{ConnectionId, EntityId, Hand};
 use mc_survival::{DamageKind, Difficulty};
 
+#[path = "command_health_tests.rs"]
+mod command_health;
+
 fn hit(state: &mut TickState, target: EntityId, kind: DamageKind, source: Option<DamageSource>) {
     let slot = state.entities.slot_of(target).unwrap();
     state.entities.row_mut(slot).protected_until = 0;
@@ -67,7 +70,7 @@ fn damage_observer_counts_real_admitted_victims_and_thorns_reaction() {
     hit(&mut state, target, DamageKind::Melee, Some(source));
     hit(&mut state, blocked, DamageKind::Melee, Some(source));
     let mut observed = Vec::new();
-    state.commit_damage(Some(&mut |_, slot, fact| observed.push((slot, fact))));
+    state.commit_damage(Some(&mut |_, slot, fact| observed.push((slot, fact))), None);
     assert_eq!(
         observed
             .iter()
@@ -112,7 +115,7 @@ fn damage_observer_excludes_command_only_groups_without_changing_damage() {
     hit(&mut state, mixed, DamageKind::Generic, Some(command));
     state.merge_damage.last_mut().unwrap().1.amount = 200.0;
     let mut observed = Vec::new();
-    state.commit_damage(Some(&mut |_, slot, fact| observed.push((slot, fact))));
+    state.commit_damage(Some(&mut |_, slot, fact| observed.push((slot, fact))), None);
     let command_slot = state.entities.slot_of(command_only).unwrap();
     let mixed_slot = state.entities.slot_of(mixed).unwrap();
     assert_eq!(
@@ -340,6 +343,7 @@ fn parity_death_message_keys_match_the_damage_type_registry_and_language_file() 
         DamageKind::HotFloor,
         DamageKind::Campfire,
         DamageKind::Fall,
+        DamageKind::EnderPearl,
         DamageKind::FallingAnvil,
         DamageKind::FallingStalactite,
         DamageKind::Drowning,

@@ -149,6 +149,9 @@ pub(super) fn prepare(stack: &ItemStack) -> Result<Vec<(i32, Tag)>, CodecError> 
         if contains(&output, id) {
             return Err(CodecError::NotSupported("duplicate item component"));
         }
+        if id == ids::ITEM_MODEL && !removed && !super::wire_item_model_allowed(string(&value)?) {
+            continue;
+        }
         output.push((if removed { -id - 1 } else { id }, value));
     }
     Ok(output)
@@ -205,7 +208,8 @@ pub(super) fn encode_one<B: BufMut>(
     buf.write_varint(id);
     match id {
         ids::CHICKEN_VARIANT => buf.write_varint(registry_id("chicken_variant", string(&value)?)?),
-        ids::CUSTOM_DATA => {
+        // CustomData.STREAM_CODEC is ByteBufCodecs.COMPOUND_TAG.
+        ids::CUSTOM_DATA | ids::BUCKET_ENTITY_DATA => {
             if !matches!(value, Tag::Compound(_)) {
                 return Err(invalid());
             }
@@ -433,6 +437,7 @@ pub(super) fn decode<B: Buf>(
         }
         ids::BEES => decode_bees(buf)?,
         ids::LOCK | ids::CONTAINER_LOOT => mc_nbt::read_network_value(buf)?,
+        ids::BUCKET_ENTITY_DATA => mc_nbt::read_network(buf)?,
         ids::ATTACK_ANIMATION
         | ids::INTERACT_ANIMATION
         | ids::BLOCK_TRANSFORMER

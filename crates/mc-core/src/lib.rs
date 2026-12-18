@@ -141,6 +141,8 @@ pub mod intent;
 mod inventory_conservation_tests;
 pub(crate) mod item_frame;
 pub(crate) mod item_hazards;
+#[cfg(test)]
+mod item_identity_tests;
 pub(crate) mod item_motion;
 // Keep the historical item-performance test namespace after the implementation
 // moved to `mc-item-perf`; the ledger names this regression path.
@@ -191,6 +193,7 @@ mod plugin_structures;
 mod plugin_tests;
 pub mod portals;
 mod pov_ray;
+pub mod profiling;
 pub mod projectiles;
 pub mod raids;
 pub(crate) mod redstone;

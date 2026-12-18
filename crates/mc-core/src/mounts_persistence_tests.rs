@@ -2,6 +2,10 @@ use super::*;
 use crate::journal::{EntityStateImage, JournalWriter, Replay, replay_batches};
 use crate::mounts::tests::{fixture, hold, slot, spawn, use_entity};
 use crate::tick::run_tick;
+
+#[path = "entity_loot/horse_ride_tests.rs"]
+mod horse_ride_tests;
+
 #[test]
 fn actual_region_checkpoint_and_wal_tail_restore_tame_owner_collar_and_equipment() {
     let (mut state, actor, pos) = fixture();
@@ -71,6 +75,18 @@ fn actual_region_checkpoint_and_wal_tail_restore_tame_owner_collar_and_equipment
     let entries = journal_entries_for_tick(&mut state, &out).unwrap();
     let mut writer = JournalWriter::open_test(&dir, 1).unwrap();
     writer.append(1, state.tick, &entries).unwrap();
+    assert!(state.entities.row(w).entity_life.sitting);
+    // A hit on the wolf cancels its order even when the armor absorbs the HP.
+    let (out, _, _) = run_tick(
+        &mut state,
+        &[crate::boundary::PlayerInput::Attack {
+            connection: mc_domain::ConnectionId(1),
+            target: wolf,
+        }],
+    );
+    assert!(!state.entities.row(w).entity_life.sitting);
+    let entries = journal_entries_for_tick(&mut state, &out).unwrap();
+    writer.append(state.tick, state.tick, &entries).unwrap();
     writer.flush().unwrap();
     drop(writer);
     let batches =
@@ -252,10 +268,7 @@ fn happy_ghast_admission_leave_and_reconnect_survive_wal_recovery() {
     }
 }
 
-fn native_mounts_fixture(
-    config: &CoreConfig,
-    uuid: uuid::Uuid,
-) -> (TickState, mc_domain::EntityId, [f64; 3]) {
+fn native_mounts_state(config: &CoreConfig) -> TickState {
     use crate::dimensions::Dimension;
     let mut state = recover_dimension_state(config, Dimension::Overworld).unwrap();
     for dimension in [Dimension::Nether, Dimension::End] {
@@ -264,6 +277,14 @@ fn native_mounts_fixture(
             Box::new(recover_dimension_state(config, dimension).unwrap()),
         );
     }
+    state
+}
+
+fn native_mounts_fixture(
+    config: &CoreConfig,
+    uuid: uuid::Uuid,
+) -> (TickState, mc_domain::EntityId, [f64; 3]) {
+    let mut state = native_mounts_state(config);
     state.gamerules.insert("spawn_mobs".into(), "false".into());
     run_tick(
         &mut state,
@@ -314,6 +335,206 @@ fn save_mounts_checkpoint(config: &CoreConfig, state: &mut TickState) {
         &mut manifest,
     )
     .unwrap();
+}
+
+#[test]
+fn horse_nondefault_variant_survives_checkpoint_and_wal_replay_once() {
+    use crate::dimensions::Dimension;
+    use mc_data::entity_data_value::EntityDataValue;
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut config = CoreConfig::new(directory.path().to_path_buf(), 42);
+    config.view_distance = 0;
+    config.simulation_distance = 0;
+    let (mut state, _, pos) = native_mounts_fixture(&config, uuid::Uuid::from_u128(77));
+    let horse = spawn(&mut state, "horse", pos);
+    let horse_slot = slot(&state, horse);
+    let mut rng = crate::natural_spawn::Rng(42);
+    crate::entity_loot::horse::Herd::new(&mut rng).admit(&mut state, horse_slot, &mut rng);
+    let uuid = state.entities.row(horse_slot).uuid;
+    let uuid_string = uuid.to_string();
+    let variant_index = crate::entity_loot::horse::VARIANT;
+    let variants = |state: &TickState, horse_slot| {
+        state
+            .entities
+            .row(horse_slot)
+            .appearance
+            .extra
+            .iter()
+            .filter(|(index, _)| *index == variant_index)
+            .map(|(_, value)| value.clone())
+            .collect::<Vec<_>>()
+    };
+    let expected = variants(&state, horse_slot);
+    assert!(
+        matches!(expected.as_slice(), [EntityDataValue::VarInt(v)] if *v != 0),
+        "a real non-default horse coat and markings are required: {expected:?}"
+    );
+    let saved_variant = |state: &TickState, horse_slot| {
+        let record = crate::core::entity_data_record(state, horse_slot).unwrap();
+        record
+            .extra_fields
+            .into_iter()
+            .filter(|(key, _)| key == "Variant")
+            .map(|(_, value)| value)
+            .collect::<Vec<_>>()
+    };
+    let expected_nbt = match expected[0] {
+        EntityDataValue::VarInt(value) => vec![mc_nbt::Tag::Int(value)],
+        _ => unreachable!(),
+    };
+    assert_eq!(saved_variant(&state, horse_slot), expected_nbt);
+
+    save_mounts_checkpoint(&config, &mut state);
+    drop(state);
+    let store = crate::native_checkpoint::tests::fixture_store(&config).unwrap();
+    let image = store.read_checkpoint().unwrap();
+    let saved = image
+        .entities
+        .iter()
+        .filter(|entity| entity.identity == *uuid.as_bytes() && entity.payload.is_some())
+        .collect::<Vec<_>>();
+    assert_eq!(saved.len(), 1, "checkpoint contains exactly one live horse");
+    let Some(mc_nbt::Tag::Compound(fields)) = &saved[0].payload else {
+        panic!("horse checkpoint payload must be an NBT compound");
+    };
+    assert_eq!(
+        fields
+            .iter()
+            .filter(|(key, _)| key == "Variant")
+            .map(|(_, value)| value.clone())
+            .collect::<Vec<_>>(),
+        expected_nbt,
+        "the actual saved horse NBT has exactly one non-default Variant",
+    );
+    drop(image);
+    drop(store);
+    let checkpoint = crate::native_checkpoint::recover_offline(&config).unwrap();
+    let checkpoint_entities = &checkpoint.dimensions[&Dimension::Overworld].entities;
+    assert_eq!(
+        checkpoint_entities
+            .values()
+            .filter(|e| e.uuid == uuid_string)
+            .count(),
+        1
+    );
+    drop(checkpoint);
+    let mut recovered = recover_dimension_state(&config, Dimension::Overworld).unwrap();
+    let recovered_slot = recovered.entities.slot_of_uuid(uuid).unwrap();
+    assert_eq!(variants(&recovered, recovered_slot), expected);
+    assert_eq!(saved_variant(&recovered, recovered_slot), expected_nbt);
+
+    // Change a real attribute through the player command path. Its post-image
+    // must traverse the WAL without losing or duplicating the existing coat.
+    let (join, _, _) = run_tick(
+        &mut recovered,
+        &[crate::boundary::PlayerInput::Join {
+            connection: mc_domain::ConnectionId(1),
+            uuid: uuid::Uuid::from_u128(77),
+            name: "rider".into(),
+            permission_level: 4,
+        }],
+    );
+    let join_entries = journal_entries_for_tick(&mut recovered, &join).unwrap();
+    let recovered_id = recovered.entities.body(recovered_slot).id;
+    let (output, _, _) = run_tick(
+        &mut recovered,
+        &[crate::boundary::PlayerInput::Command {
+            connection: mc_domain::ConnectionId(1),
+            permission_level: 4,
+            command: "attribute @e[type=minecraft:horse,limit=1] minecraft:armor base set 7".into(),
+        }],
+    );
+    let entries = journal_entries_for_tick(&mut recovered, &output).unwrap();
+    assert!(
+        entries.iter().any(|entry| matches!(entry,
+            crate::journal::JournalEntry::Entity { id, .. }
+            | crate::journal::JournalEntry::EntityAppearance { id, .. } if *id == recovered_id.0
+        )),
+        "the tail must actually contain the horse's post-image"
+    );
+    assert_eq!(variants(&recovered, recovered_slot), expected);
+    assert!(
+        recovered
+            .entities
+            .row(recovered_slot)
+            .loot
+            .attributes
+            .iter()
+            .any(|attribute| attribute.id == "minecraft:armor" && attribute.base == 7.0),
+        "the live command must change the horse"
+    );
+    let mut writer = JournalWriter::open_test(&config.world_dir, 1).unwrap();
+    writer.append(join.tick, join.tick, &join_entries).unwrap();
+    writer.append(output.tick, output.tick, &entries).unwrap();
+    writer.flush().unwrap();
+    drop(writer);
+    drop(recovered);
+
+    let replay = crate::native_checkpoint::recover_offline(&config).unwrap();
+    let entities = &replay.dimensions[&Dimension::Overworld].entities;
+    assert_eq!(
+        entities.values().filter(|e| e.uuid == uuid_string).count(),
+        1
+    );
+    drop(replay);
+    let restored = recover_dimension_state(&config, Dimension::Overworld).unwrap();
+    let restored_slot = restored.entities.slot_of_uuid(uuid).unwrap();
+    assert_eq!(variants(&restored, restored_slot), expected);
+    assert_eq!(saved_variant(&restored, restored_slot), expected_nbt);
+    assert!(
+        restored
+            .entities
+            .row(restored_slot)
+            .loot
+            .attributes
+            .iter()
+            .any(|attribute| attribute.id == "minecraft:armor" && attribute.base == 7.0),
+        "the recovered horse must include the WAL-tail gameplay change"
+    );
+}
+
+#[test]
+fn horse_checkpoint_keeps_custom_bases_modifiers_and_missing_legacy_variant() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut config = CoreConfig::new(directory.path().to_path_buf(), 42);
+    config.view_distance = 0;
+    config.simulation_distance = 0;
+    let (mut state, _, pos) = native_mounts_fixture(&config, uuid::Uuid::from_u128(77));
+    let horse = spawn(&mut state, "horse", pos);
+    let command = |change: &str| crate::boundary::PlayerInput::Command {
+        connection: mc_domain::ConnectionId(1),
+        permission_level: 4,
+        command: format!("attribute @e[type=minecraft:horse,limit=1] minecraft:{change}"),
+    };
+    run_tick(
+        &mut state,
+        &[
+            command("max_health base set 43"),
+            command("jump_strength base set 1.25"),
+            command("movement_speed base set 0.375"),
+            command("movement_speed modifier add test:stride 0.125 add_value"),
+            command("armor base set 7"),
+        ],
+    );
+    let row = state.entities.row(slot(&state, horse));
+    let (uuid, health, attributes) = (row.uuid, row.health, row.loot.attributes.clone());
+    assert!(
+        attributes
+            .iter()
+            .any(|a| a.id == "minecraft:jump_strength" && a.base == 1.25)
+    );
+    assert_eq!(row.speed, 5.0);
+    save_mounts_checkpoint(&config, &mut state);
+    drop(state);
+    let restored =
+        recover_dimension_state(&config, crate::dimensions::Dimension::Overworld).unwrap();
+    let h = restored.entities.slot_of_uuid(uuid).unwrap();
+    let row = restored.entities.row(h);
+    assert_eq!(row.loot.attributes, attributes);
+    assert_eq!(row.health, health);
+    assert_eq!(row.speed, 5.0);
+    assert!(!row.appearance.extra.iter().any(|(index, _)| *index == 19));
 }
 
 #[test]

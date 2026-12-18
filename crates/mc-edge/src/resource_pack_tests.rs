@@ -1,7 +1,11 @@
 use super::*;
 use mc_protocol::packets::ResourcePackStatus;
 
-async fn exchange(required: bool, action: ResourcePackAction, wrong_id: bool) -> bool {
+async fn exchange(
+    required: bool,
+    action: ResourcePackAction,
+    wrong_id: Option<ResourcePackAction>,
+) -> Option<bool> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let stream = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
         .await
@@ -26,15 +30,23 @@ async fn exchange(required: bool, action: ResourcePackAction, wrong_id: bool) ->
     let push = ResourcePackPush::decode(&mut frame.body.clone()).unwrap();
     assert_eq!(push.required, required);
     assert!(push.prompt.is_some());
-    let id = if wrong_id { uuid::Uuid::nil() } else { push.id };
-    for action in [ResourcePackAction::Accepted, action] {
+    for action in [
+        ResourcePackAction::Accepted,
+        ResourcePackAction::Downloaded,
+        action,
+    ] {
+        let id = if wrong_id == Some(action) {
+            uuid::Uuid::nil()
+        } else {
+            push.id
+        };
         client
             .send_packet(&ServerboundResourcePack {
                 status: ResourcePackStatus { id, action },
             })
             .await
             .unwrap();
-        if wrong_id {
+        if wrong_id == Some(action) {
             break;
         }
     }
@@ -49,21 +61,41 @@ async fn exchange(required: bool, action: ResourcePackAction, wrong_id: bool) ->
             .unwrap();
         assert_eq!(frame.id, ConfigurationDisconnect::ID);
     }
-    result.is_ok()
+    result.ok()
 }
 
 #[tokio::test]
 async fn serverops_pack_accept_decline_failure_and_identity() {
-    assert!(exchange(true, ResourcePackAction::SuccessfullyLoaded, false).await);
-    assert!(exchange(false, ResourcePackAction::Declined, false).await);
-    assert!(!exchange(true, ResourcePackAction::Declined, false).await);
-    assert!(!exchange(true, ResourcePackAction::FailedDownload, false).await);
-    assert!(!exchange(true, ResourcePackAction::SuccessfullyLoaded, true).await);
+    use ResourcePackAction::*;
+    for required in [false, true] {
+        assert_eq!(
+            exchange(required, SuccessfullyLoaded, None).await,
+            Some(true)
+        );
+        for action in [
+            Declined,
+            FailedDownload,
+            InvalidUrl,
+            FailedReload,
+            Discarded,
+        ] {
+            assert_eq!(
+                exchange(required, action, None).await,
+                (!required).then_some(false)
+            );
+        }
+        for wrong in [Accepted, Downloaded, SuccessfullyLoaded] {
+            assert_eq!(
+                exchange(required, SuccessfullyLoaded, Some(wrong)).await,
+                None
+            );
+        }
+    }
 }
 
 async fn required_pack_session() -> (
     Connection,
-    tokio::task::JoinHandle<anyhow::Result<()>>,
+    tokio::task::JoinHandle<anyhow::Result<bool>>,
     uuid::Uuid,
 ) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -110,7 +142,10 @@ async fn required_pack_accepts_status_after_ordinary_read_timeout() {
         .await
         .unwrap();
     let result = task.await.unwrap();
-    assert!(result.is_ok(), "delayed required-pack status: {result:?}");
+    assert!(
+        matches!(result, Ok(true)),
+        "delayed required-pack status: {result:?}"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -188,6 +223,64 @@ fn serverops_pack_wire_matches_local_oracle_layout() {
         ResourcePackPush::decode(&mut bytes::Bytes::from(encoded)).unwrap(),
         packet
     );
+}
+
+#[test]
+fn item_models_require_a_pinned_zip_and_exact_custom_identifiers() {
+    use crate::config::EdgeConfig;
+
+    let url = "url = 'https://example.org/pack.zip'";
+    let hash = "sha1 = '0123456789abcdef0123456789abcdef01234567'";
+    for (url, hash, model) in [
+        ("", hash, "carriages:wagon"),
+        (url, "", "carriages:wagon"),
+        (url, hash, "wagon"),
+        (url, hash, "carriages:*"),
+        (url, hash, "carriages:Wagon"),
+        (url, hash, "carriages:"),
+    ] {
+        let text = format!("[resource_pack]\n{url}\n{hash}\nitem_models=['{model}']");
+        assert!(EdgeConfig::from_toml(&text, None).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn only_an_installed_carriages_package_requires_all_three_models_at_startup() {
+    use crate::config::EdgeConfig;
+    use mc_script::PluginPackage;
+
+    let installed = [PluginPackage::new("carriages", "plugins/other", vec![])];
+    let unrelated = [PluginPackage::new("other", "plugins/carriages", vec![])];
+    let absent = ResourcePackSection::default();
+    validate_for_plugins(&absent, &[]).unwrap();
+    validate_for_plugins(&absent, &unrelated).unwrap();
+    assert!(validate_for_plugins(&absent, &installed).is_err());
+    let mut pack = EdgeConfig::from_toml(
+        r#"[resource_pack]
+           url = "https://example.org/pack.zip"
+           sha1 = "0123456789abcdef0123456789abcdef01234567"
+           item_models = ["carriages:harness", "carriages:wagon", "carriages:wagon_body"]"#,
+        None,
+    )
+    .unwrap()
+    .resource_pack;
+    validate_for_plugins(&pack, &unrelated).unwrap();
+    let err = validate_for_plugins(&pack, &installed).unwrap_err();
+    assert!(err.to_string().contains("resource_pack.required"));
+    pack.required = true;
+    validate_for_plugins(&pack, &installed).unwrap();
+    for name in [
+        "carriages:harness",
+        "carriages:wagon",
+        "carriages:wagon_body",
+    ] {
+        let mut incomplete = pack.clone();
+        std::sync::Arc::make_mut(&mut incomplete.item_models).remove(name);
+        let error = validate_for_plugins(&incomplete, &installed).unwrap_err();
+        assert!(error.to_string().contains(name));
+    }
+    pack.sha1.clear();
+    assert!(validate_for_plugins(&pack, &installed).is_err());
 }
 
 #[test]

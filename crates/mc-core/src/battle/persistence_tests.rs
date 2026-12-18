@@ -311,6 +311,85 @@ fn started(side: usize) -> crate::tick::TickState {
     state
 }
 
+/// A real staged volley traverses several chunks before impact. Each arrow
+/// needs a launch image, not another copy of its custody at every chunk edge.
+#[test]
+fn battle_wal_volley_crosses_chunks_without_repeating_arrow_images() {
+    let mut state = started(40);
+    let start = state.tick;
+    // The paused setup ticks preceded this tail. Static archers retain their
+    // checkpoint pose (including ground) rather than journaling it every tick.
+    let mut base = Replay {
+        tick: start,
+        ..Default::default()
+    };
+    let (_, chunks, _) = crate::core::checkpoint_data_for(&state, start);
+    for entity in chunks.values().flat_map(|chunk| &chunk.entities) {
+        let nbt = mc_nbt::Tag::Compound(
+            mc_data::entity_nbt::entity_to_fields(&state.registry.items, entity).unwrap(),
+        );
+        crate::native_checkpoint::hydrate_entity(&state.registry, &mut base, &nbt, start).unwrap();
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let mut writer = crate::journal::JournalWriter::open_test(directory.path(), 1).unwrap();
+    for _ in 0..80 {
+        let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
+        let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
+        crate::journal_touched::assert_baselines_complete(&state, output.tick);
+        writer.append(output.tick, output.tick, &entries).unwrap();
+    }
+    writer.flush().unwrap();
+    drop(writer);
+    let journal = directory.path().join("journal");
+    let batches = crate::journal::read_complete_batches_after_test(&journal, start).unwrap();
+    assert_eq!(batches.len(), 80);
+    let mut positions = BTreeMap::new();
+    let mut crossed = false;
+    for entry in batches.iter().flat_map(|(_, _, entries)| entries) {
+        let (id, pos, full) = match entry {
+            JournalEntry::Entity {
+                id,
+                pos,
+                projectile: Some(_),
+                ..
+            } => (*id, *pos, true),
+            JournalEntry::ProjectileFlight { id, pos, .. } => (*id, *pos, false),
+            _ => continue,
+        };
+        let chunk = [pos[0], pos[2]].map(|v| (v.floor() as i32).div_euclid(16));
+        let previous = positions.insert(id, chunk);
+        assert_eq!(full, previous.is_none(), "only the launch seeds arrow {id}");
+        crossed |= previous.is_some_and(|old| old != chunk);
+    }
+    assert!(crossed, "the volley must cross chunk boundaries");
+
+    let replay = crate::journal::replay_batches(base, &batches);
+    crate::journal::validate_replay(&replay).unwrap();
+    validate_replay(&replay, &state.registry).unwrap();
+    assert_eq!(replay.tick, state.tick);
+    assert_eq!(
+        parsed(&image(&replay).unwrap()),
+        parsed(&encode(&state).unwrap())
+    );
+    assert_eq!(replay.entities.len(), state.entities.len());
+    for slot in state.entities.slots() {
+        let body = state.entities.body(slot);
+        let row = state.entities.row(slot);
+        let saved = &replay.entities[&body.id.0];
+        assert_eq!(saved.uuid, row.uuid.to_string());
+        assert_eq!(saved.state.faction, body.faction);
+        assert_eq!(saved.health, row.health);
+        assert_eq!(saved.pos, state.entities.pos(slot), "{:?}", body.id);
+        assert_eq!(saved.vel, state.entities.vel(slot), "{:?}", body.id);
+        assert_eq!([saved.yaw, saved.pitch], state.entities.rot(slot)[..2]);
+        assert_eq!(saved.ground, state.entities.ground(slot), "{:?}", body.id);
+        assert_eq!(saved.projectile, row.projectile);
+        if row.projectile.is_some() {
+            assert_eq!(saved.age, row.age);
+        }
+    }
+}
+
 #[test]
 fn recovered_staged_archer_keeps_a_long_range_target_off_slice() {
     let mut state = started(10);

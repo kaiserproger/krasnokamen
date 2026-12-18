@@ -22,7 +22,7 @@ const CHEST: BlockPos = BlockPos { x: 1, y: 201, z: 1 };
 fn route(state: &TickState, slot: EntitySlot, goal: BlockPos, exact: bool) -> bool {
     let body = state.entities.body(slot);
     let mut budget = crate::tick_budget::Budget::default();
-    let mut ctx = allocator::RouteCtx {
+    let mut ctx = crate::tick::navigation::RouteCtx {
         world: &state.world,
         registry: &state.registry,
         dimension: state.dimension,
@@ -30,9 +30,9 @@ fn route(state: &TickState, slot: EntitySlot, goal: BlockPos, exact: bool) -> bo
         budget: &mut budget,
     };
     ctx.admit()
-        && allocator::find_path_limited_ctx(
+        && allocator::find_path_ctx(
             &mut ctx,
-            &mut allocator::PoiCache::default(),
+            &mut crate::tick::navigation::RouteScratch::default(),
             state.entities.pos(slot),
             goal,
             body.half_width,
@@ -41,7 +41,6 @@ fn route(state: &TickState, slot: EntitySlot, goal: BlockPos, exact: bool) -> bo
             exact,
             64,
             64,
-            true,
             4096,
         )
 }

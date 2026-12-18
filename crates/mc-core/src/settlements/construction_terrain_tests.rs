@@ -526,6 +526,84 @@ fn liquid_in_the_volume_and_lava_in_the_shell_refuse_the_site() {
     assert_eq!(refuse(&state), None);
 }
 
+/// One and the same column needs a cut above the floor and fill below it.
+#[test]
+fn a_cut_overhang_cannot_hide_an_unreachable_or_unpaid_foundation() {
+    let (mut state, id, builder) = fixture();
+    let site = only_lot(&mut state, id);
+    let blueprint = blueprints::get(&state.registry, "storage").unwrap();
+    let door = door_column(&state, &site);
+    let level = blueprint
+        .level(1)
+        .unwrap()
+        .rotated(Rotation::from_quarter_turns(site.lot.rotation));
+    let [x, floor, z] = level
+        .blocks
+        .iter()
+        .map(|(offset, _)| level.world(site.lot.origin, *offset))
+        .find(|&[x, y, z]| y == FLOOR && [x, z] != door)
+        .unwrap();
+    let (air, stone) = (state.registry.states.air, state.registry.states.stone);
+    state.world.set_block(x, floor + 3, z, stone);
+    state.world.set_block(x, floor - 30, z, stone);
+    for y in floor - 29..=floor {
+        state.world.set_block(x, y, z, air);
+    }
+    state.world.fold_overlay();
+    let record = state.settlements.get(id).unwrap().clone();
+    assert_eq!(
+        lot_cost(&state, &record, blueprint, &site).err(),
+        Some(site_refusals::Reason::TerrainNoAccess),
+        "the ledge is removed, not a stand or a foundation over the shaft"
+    );
+    state.world.set_block(x, floor - 4, z, stone);
+    state.world.fold_overlay();
+    let cost = lot_cost(&state, &record, blueprint, &site).unwrap();
+    assert_eq!(
+        (cost.cut, cost.fill),
+        (1, 3),
+        "the authored floor pays for its own row"
+    );
+    let before = stock_dirt(&mut state, 1);
+    let dirt = item(&state, "dirt");
+    request_started(&mut state, id, "storage");
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].origin,
+        site.lot.origin
+    );
+    complete(&mut state, id, builder);
+    assert_eq!(
+        stock(&state, dirt) + carried(&state, builder, dirt),
+        before - 3
+    );
+    for y in floor - 3..floor {
+        assert_eq!(name_of(&state, [x, y, z]), "dirt");
+    }
+    assert_eq!(name_of(&state, [x, floor, z]), "cobblestone");
+    assert_ne!(name_of(&state, [x, floor + 3, z]), "stone");
+}
+
+#[test]
+fn survey_checks_the_top_edge_and_overlay_across_section_boundaries() {
+    let (mut state, _, _) = fixture();
+    open_plan(&mut state);
+    let (stone, air) = (state.registry.states.stone, state.registry.states.air);
+    state.world.set_block(-1, 207, 0, stone);
+    state.world.set_block(-1, 208, 0, stone);
+    state.world.fold_overlay();
+    let surface = |s: &TickState, top, bottom| {
+        surface_y_between(s, bottom..=top, -1, 0, None, &mut Default::default())
+    };
+    assert_eq!(surface(&state, 207, 201), None, "roof just above window");
+    assert_eq!(surface(&state, 208, 201), Some(208));
+    state.world.set_block(-1, 208, 0, air);
+    assert_eq!(surface(&state, 207, 207), Some(207));
+    assert_eq!(surface(&state, 209, 207), Some(207));
+    state.world.set_block(-1, 207, 0, air);
+    assert_eq!(surface(&state, 209, 200), Some(200));
+    assert_eq!(surface(&state, 209, 201), None);
+}
+
 /// A cut's solid is credited once, and the plan's own foundation is bought
 /// from real stock in the same bill.
 #[test]

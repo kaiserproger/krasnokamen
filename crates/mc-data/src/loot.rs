@@ -8,6 +8,7 @@ use crate::{Identifier, read_json_file, visit_json_files};
 
 mod block_aliases;
 mod block_components;
+mod block_counts;
 mod block_state_copy;
 pub mod chest_26_1_2;
 mod context;
@@ -111,7 +112,7 @@ struct BlockStateLootEntry {
 #[derive(Debug, Clone, PartialEq)]
 struct BlockStateCount {
     predicate: BlockStatePredicate,
-    count: LootCount,
+    operation: block_counts::Operation,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -398,29 +399,16 @@ impl FortuneBonus {
                         maximum: u64::from(MAX_BLOCK_BONUS_ROLLS),
                     });
                 }
-                if probability == 0.0 {
-                    return Ok(count);
-                }
-                if probability == 1.0 {
-                    return (0..rounds).try_fold(count, |count, _| {
-                        count
-                            .checked_add(1)
-                            .ok_or(BlockLootEvaluationError::ArithmeticOverflow {
-                                operation: "applying binomial Fortune bonus",
-                            })
-                    });
-                }
-                let mut count = count;
-                for _ in 0..rounds {
-                    if random.next_float() < probability {
-                        count = count.checked_add(1).ok_or(
-                            BlockLootEvaluationError::ArithmeticOverflow {
-                                operation: "applying binomial Fortune bonus",
-                            },
-                        )?;
-                    }
-                }
-                Ok(count)
+                let bonus = match probability {
+                    0.0 => 0,
+                    1.0 => rounds as u32,
+                    _ => block_counts::binomial(rounds as u32, probability, random),
+                };
+                count
+                    .checked_add(bonus)
+                    .ok_or(BlockLootEvaluationError::ArithmeticOverflow {
+                        operation: "applying binomial Fortune bonus",
+                    })
             }
         }
     }
@@ -693,23 +681,21 @@ impl LootTables {
             return Ok(Some(sampled));
         };
 
-        let mut drops: Vec<(&BlockLootDrop, &[BlockStateCount])> = rule
+        let conditional = rule.conditional_pools.iter().filter_map(|pool| {
+            if !pool.predicate.matches_context(context) {
+                return None;
+            }
+            let entry = pool
+                .entries
+                .iter()
+                .find(|entry| entry.predicate.matches_context(context))?;
+            Some((&entry.drop, entry.counts.as_slice()))
+        });
+        let drops = rule
             .drops_for_tool(context.tool().silk_touch_level() > 0, context.tool().item())
             .iter()
             .map(|drop| (drop, &[][..]))
-            .collect();
-        for pool in &rule.conditional_pools {
-            if !pool.predicate.matches_context(context) {
-                continue;
-            }
-            if let Some(entry) = pool
-                .entries
-                .iter()
-                .find(|entry| entry.predicate.matches_context(context))
-            {
-                drops.push((&entry.drop, &entry.counts));
-            }
-        }
+            .chain(conditional);
         let mut sampled = Vec::new();
         let mut output_items = 0_u64;
         for (drop, counts) in drops {
@@ -744,35 +730,17 @@ impl LootTables {
                     continue;
                 }
 
-                let mut baseline = sample_loot_count(selected.count, &mut random)?;
+                let mut count = sample_loot_count(selected.count, &mut random)?;
                 for function in counts {
                     if function.predicate.matches_context(context) {
-                        baseline = sample_loot_count(function.count, &mut random)?;
+                        count = function.operation.apply(count, context, &mut random)?;
                     }
                 }
-                let mut count = match drop.fortune_bonus {
-                    Some(bonus) => {
-                        bonus.try_apply(baseline, context.tool().fortune_level(), &mut random)?
-                    }
-                    None => baseline,
-                };
-                if let Some(explosion) = context.explosion()
-                    && drop.explosion_decay
-                {
-                    if u64::from(count) > MAX_BLOCK_OUTPUT_ITEMS {
-                        return Err(BlockLootEvaluationError::ExplosionDecayInputLimitExceeded {
-                            actual: u64::from(count),
-                            maximum: MAX_BLOCK_OUTPUT_ITEMS,
-                        });
-                    }
-                    let survivors = (0..count)
-                        .filter(|_| survives_explosion(explosion, &mut random))
-                        .count();
-                    count = u32::try_from(survivors).map_err(|_| {
-                        BlockLootEvaluationError::ArithmeticOverflow {
-                            operation: "converting explosion-decay survivors",
-                        }
-                    })?;
+                if let Some(bonus) = drop.fortune_bonus {
+                    count = bonus.try_apply(count, context.tool().fortune_level(), &mut random)?;
+                }
+                if drop.explosion_decay {
+                    count = block_counts::Operation::Decay.apply(count, context, &mut random)?;
                 }
                 if count > 0 {
                     output_items = output_items.checked_add(u64::from(count)).ok_or(
@@ -835,11 +803,7 @@ impl LootTables {
                     let mut count = entry.drop.drop.count;
                     for function in &entry.counts {
                         if function.predicate.matches(block, properties) {
-                            // This simple API cannot sample count providers.
-                            if !matches!(function.count, LootCount::Fixed(_)) {
-                                return None;
-                            }
-                            count = function.count;
+                            count = function.operation.without_tool(count)?;
                         }
                     }
                     selected.push((&entry.drop, count));
@@ -1181,15 +1145,22 @@ fn block_loot_from_table(
         }));
     }
 
+    // A table with contextual functions must keep its pools in declaration order:
+    // the RNG consumed by a regular pool also affects later conditional pools.
+    let ordered = value.get("functions").is_some()
+        || pools
+            .iter()
+            .any(|pool| pool.get("functions").is_some() || needs_contextual_counts(pool));
     let mut silk_touch_drops = Vec::new();
     let mut regular_drops = Vec::new();
     let mut conditional_pools = Vec::new();
     for pool in pools {
-        if contains_block_state_condition(pool) {
-            let Some((pool_rolls, pool_bonus_rolls)) = parse_pool_rolls(pool) else {
-                return Ok(None);
-            };
-            let Some(pool) = block_state_loot_pool(path, pool, pool_rolls, pool_bonus_rolls)?
+        let Some((pool_rolls, pool_bonus_rolls)) = parse_pool_rolls(pool) else {
+            return Ok(None);
+        };
+        if ordered {
+            let Some(pool) =
+                block_state_loot_pool(path, value, pool, pool_rolls, pool_bonus_rolls)?
             else {
                 return Ok(None);
             };
@@ -1200,63 +1171,35 @@ fn block_loot_from_table(
         // the pool rather than on an alternative entry. Keep the empty
         // non-Silk branch so callers do not fall back to dropping the block.
         if has_silk_touch_condition(pool) {
-            let Some((pool_rolls, pool_bonus_rolls)) = parse_pool_rolls(pool) else {
-                return Ok(None);
-            };
-            let Some(pool_count) = supported_count_from_functions(pool, true) else {
-                return Ok(None);
-            };
             let Some(entries) = pool.get("entries").and_then(serde_json::Value::as_array) else {
                 return Ok(None);
             };
             let [entry] = entries.as_slice() else {
                 return Ok(None);
             };
-            let Some(mut drop) =
-                contextual_regular_drop(path, entry, pool_rolls, pool_bonus_rolls)?
+            let Some(drop) = contextual_regular_drop(path, entry, pool_rolls, pool_bonus_rolls)?
             else {
                 return Ok(None);
             };
-            if let Some(count) = pool_count {
-                drop.drop.count = count;
-            }
-            drop.explosion_decay |= has_explosion_decay_function(pool);
             silk_touch_drops.push(drop);
             continue;
         }
         if has_unsupported_conditions(pool) {
             continue;
         }
-        let Some((pool_rolls, pool_bonus_rolls)) = parse_pool_rolls(pool) else {
-            return Ok(None);
-        };
-        let Some(pool_count) = supported_count_from_functions(pool, true) else {
-            continue;
-        };
         let pool_survives_explosion = has_survives_explosion_condition(pool);
-        let pool_explosion_decay = has_explosion_decay_function(pool);
         let Some(entries) = pool.get("entries").and_then(serde_json::Value::as_array) else {
             continue;
         };
         for entry in entries {
-            let Some((mut silk, mut regular)) =
+            let Some((silk, mut regular)) =
                 block_loot_from_entry(path, entry, pool_rolls, pool_bonus_rolls)?
             else {
                 continue;
             };
-            if let Some(count) = pool_count {
-                if let Some(drop) = silk.as_mut() {
-                    drop.drop.count = count;
-                }
-                regular.drop.count = count;
-            }
-            if let Some(drop) = silk.as_mut() {
-                drop.survives_explosion |= pool_survives_explosion;
-                drop.explosion_decay |= pool_explosion_decay;
-            }
             regular.survives_explosion |= pool_survives_explosion;
-            regular.explosion_decay |= pool_explosion_decay;
-            if let Some(drop) = silk {
+            if let Some(mut drop) = silk {
+                drop.survives_explosion |= pool_survives_explosion;
                 silk_touch_drops.push(drop);
             }
             regular_drops.push(regular);
@@ -1277,40 +1220,39 @@ fn block_loot_from_table(
     }))
 }
 
-fn contains_block_state_condition(value: &serde_json::Value) -> bool {
-    value
-        .get("conditions")
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|conditions| {
-            conditions.iter().any(|condition| {
-                matches!(
-                    condition
-                        .get("condition")
-                        .and_then(serde_json::Value::as_str),
-                    Some("minecraft:block_state_property" | "minecraft:entity_properties")
-                )
+fn needs_contextual_counts(value: &serde_json::Value) -> bool {
+    value.get("count").is_some_and(block_counts::is_binomial)
+        || value
+            .get("conditions")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|conditions| {
+                conditions.iter().any(|condition| {
+                    matches!(
+                        condition
+                            .get("condition")
+                            .and_then(serde_json::Value::as_str),
+                        Some("minecraft:block_state_property" | "minecraft:entity_properties")
+                    )
+                })
             })
-        })
         || ["entries", "children", "functions"]
             .into_iter()
             .any(|field| {
                 value
                     .get(field)
                     .and_then(serde_json::Value::as_array)
-                    .is_some_and(|values| values.iter().any(contains_block_state_condition))
+                    .is_some_and(|values| values.iter().any(needs_contextual_counts))
             })
 }
 
 fn block_state_loot_pool(
     path: &Path,
+    table: &serde_json::Value,
     pool: &serde_json::Value,
     pool_rolls: LootCount,
     pool_bonus_rolls: LootCount,
 ) -> Result<Option<BlockStateLootPool>, LootError> {
     let Some(predicate) = block_state_predicate(path, pool, false)? else {
-        return Ok(None);
-    };
-    let Some(pool_count) = supported_count_from_functions(pool, true) else {
         return Ok(None);
     };
     let Some(entries) = pool.get("entries").and_then(serde_json::Value::as_array) else {
@@ -1323,7 +1265,7 @@ fn block_state_loot_pool(
     if !append_block_state_entries(
         path,
         entry,
-        pool_count,
+        [pool, table],
         pool_rolls,
         pool_bonus_rolls,
         &BlockStatePredicate::default(),
@@ -1331,9 +1273,10 @@ fn block_state_loot_pool(
     )? {
         return Ok(None);
     }
-    for entry in &mut parsed {
-        entry.drop.survives_explosion |= has_survives_explosion_condition(pool);
-        entry.drop.explosion_decay |= has_explosion_decay_function(pool);
+    if has_survives_explosion_condition(pool) {
+        for entry in &mut parsed {
+            entry.drop.survives_explosion = true;
+        }
     }
     Ok((!parsed.is_empty()).then_some(BlockStateLootPool {
         predicate,
@@ -1344,7 +1287,7 @@ fn block_state_loot_pool(
 fn append_block_state_entries(
     path: &Path,
     entry: &serde_json::Value,
-    pool_count: Option<LootCount>,
+    parents: [&serde_json::Value; 2],
     pool_rolls: LootCount,
     pool_bonus_rolls: LootCount,
     parent: &BlockStatePredicate,
@@ -1370,7 +1313,7 @@ fn append_block_state_entries(
             if !append_block_state_entries(
                 path,
                 child,
-                pool_count,
+                parents,
                 pool_rolls,
                 pool_bonus_rolls,
                 &predicate,
@@ -1381,7 +1324,7 @@ fn append_block_state_entries(
         }
     } else {
         let Some(mut parsed) =
-            block_state_loot_entry(path, entry, pool_count, pool_rolls, pool_bonus_rolls)?
+            block_state_loot_entry(path, entry, parents, pool_rolls, pool_bonus_rolls)?
         else {
             return Ok(false);
         };
@@ -1397,7 +1340,7 @@ fn append_block_state_entries(
 fn block_state_loot_entry(
     path: &Path,
     entry: &serde_json::Value,
-    pool_count: Option<LootCount>,
+    parents: [&serde_json::Value; 2],
     pool_rolls: LootCount,
     pool_bonus_rolls: LootCount,
 ) -> Result<Option<BlockStateLootEntry>, LootError> {
@@ -1425,59 +1368,9 @@ fn block_state_loot_entry(
         .as_object_mut()
         .expect("loot entry is an object")
         .remove("conditions");
-    // set_count conditions gate the count function, never the item entry.
-    // Keep all count assignments in order, including unconditional ones.
-    let mut counts = Vec::new();
-    if let Some(functions) = unconditional
-        .get_mut("functions")
-        .and_then(serde_json::Value::as_array_mut)
-    {
-        for function in functions.iter().filter(|function| {
-            function.get("function").and_then(serde_json::Value::as_str)
-                == Some("minecraft:set_count")
-        }) {
-            let Some(fields) = function.as_object() else {
-                return Ok(None);
-            };
-            if fields
-                .keys()
-                .any(|key| !matches!(key.as_str(), "function" | "conditions" | "count" | "add"))
-                || function
-                    .get("add")
-                    .is_some_and(|add| add.as_bool() != Some(false))
-                || function
-                    .get("conditions")
-                    .is_some_and(|conditions| !conditions.is_array())
-                || function
-                    .get("conditions")
-                    .and_then(serde_json::Value::as_array)
-                    .is_some_and(|conditions| {
-                        conditions.iter().any(|condition| {
-                            condition
-                                .get("condition")
-                                .and_then(serde_json::Value::as_str)
-                                != Some("minecraft:block_state_property")
-                        })
-                    })
-            {
-                return Ok(None);
-            }
-            let Some(predicate) = block_state_predicate(path, function, false)? else {
-                return Ok(None);
-            };
-            let Some(count) = function
-                .get("count")
-                .and_then(|count| supported_count_provider(count, true))
-            else {
-                return Ok(None);
-            };
-            counts.push(BlockStateCount { predicate, count });
-        }
-        functions.retain(|function| {
-            function.get("function").and_then(serde_json::Value::as_str)
-                != Some("minecraft:set_count")
-        });
-    }
+    let Some((counts, decay)) = block_counts::take(path, &mut unconditional, parents)? else {
+        return Ok(None);
+    };
     let mut drop = if dynamic_sherds {
         let mut drop = BlockLootDrop::plain(LootDrop::single(
             Identifier::parse("minecraft:brick").expect("vanilla brick identifier"),
@@ -1494,15 +1387,9 @@ fn block_state_loot_entry(
         };
         drop
     };
-    if let Some(count) = pool_count {
-        counts.push(BlockStateCount {
-            predicate: BlockStatePredicate::default(),
-            count,
-        });
-    }
     drop.random_chance = random_chance;
-    drop.survives_explosion |= has_survives_explosion_condition(entry);
-    drop.explosion_decay |= has_explosion_decay_function(entry);
+    drop.survives_explosion = has_survives_explosion_condition(entry);
+    drop.explosion_decay = decay;
     Ok(Some(BlockStateLootEntry {
         predicate,
         drop,
@@ -1839,46 +1726,10 @@ fn fortune_bonus_from_functions(value: &serde_json::Value) -> Option<Option<Fort
         {
             continue;
         }
-        if function
-            .get("enchantment")
-            .and_then(serde_json::Value::as_str)
-            != Some("minecraft:fortune")
-            || bonus.is_some()
-        {
+        if bonus.is_some() {
             return None;
         }
-        bonus = match function.get("formula").and_then(serde_json::Value::as_str) {
-            Some("minecraft:ore_drops") if function.get("parameters").is_none() => {
-                Some(FortuneBonus::OreDrops)
-            }
-            Some("minecraft:uniform_bonus_count") => {
-                let parameters = function.get("parameters")?.as_object()?;
-                if parameters.keys().any(|key| key != "bonusMultiplier") {
-                    return None;
-                }
-                let bonus_multiplier = supported_count_bound(parameters.get("bonusMultiplier")?)?;
-                Some(FortuneBonus::UniformBonusCount { bonus_multiplier })
-            }
-            Some("minecraft:binomial_with_bonus_count") => {
-                let parameters = function.get("parameters")?.as_object()?;
-                if parameters
-                    .keys()
-                    .any(|key| !matches!(key.as_str(), "extra" | "probability"))
-                {
-                    return None;
-                }
-                let extra_rounds = supported_count_bound(parameters.get("extra")?)?;
-                let probability = parameters.get("probability")?.as_f64()?;
-                if !(0.0..=1.0).contains(&probability) {
-                    return None;
-                }
-                Some(FortuneBonus::BinomialWithBonusCount {
-                    extra_rounds,
-                    probability: probability as f32,
-                })
-            }
-            _ => return None,
-        };
+        bonus = Some(block_counts::fortune(function)?);
     }
     Some(bonus)
 }
@@ -1989,7 +1840,8 @@ fn supported_count_from_functions(
             // The baseline block-loot context has Fortune level zero and no explosion.
             // Both functions are therefore identity operations.
             Some("minecraft:apply_bonus")
-                if supported_zero_fortune_bonus_function(fields, function) => {}
+                if !fields.contains_key("conditions")
+                    && block_counts::fortune(function).is_some() => {}
             Some("minecraft:explosion_decay") if fields.len() == 1 => {}
             Some("minecraft:copy_components")
                 if block_components::CopyComponents::supported(function) => {}
@@ -1998,38 +1850,6 @@ fn supported_count_from_functions(
         }
     }
     Some(count)
-}
-
-fn supported_zero_fortune_bonus_function(
-    fields: &serde_json::Map<String, serde_json::Value>,
-    function: &serde_json::Value,
-) -> bool {
-    if fields.keys().any(|key| {
-        !matches!(
-            key.as_str(),
-            "function" | "enchantment" | "formula" | "parameters"
-        )
-    }) || function
-        .get("enchantment")
-        .and_then(serde_json::Value::as_str)
-        != Some("minecraft:fortune")
-    {
-        return false;
-    }
-    let formula = function.get("formula").and_then(serde_json::Value::as_str);
-    if !matches!(
-        formula,
-        Some(
-            "minecraft:ore_drops"
-                | "minecraft:uniform_bonus_count"
-                | "minecraft:binomial_with_bonus_count"
-        )
-    ) {
-        return false;
-    }
-    function
-        .get("parameters")
-        .is_none_or(serde_json::Value::is_object)
 }
 
 fn supported_count_provider(

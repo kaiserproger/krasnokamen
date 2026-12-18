@@ -5,6 +5,9 @@ use crate::tick::run_tick;
 use mc_nbt::Tag;
 use std::sync::Arc;
 
+#[path = "management_tests.rs"]
+mod management;
+
 const CONN: ConnectionId = ConnectionId(7);
 const PLAYER: &str = "00000000-0000-0000-0000-000000000000";
 
@@ -440,7 +443,11 @@ fn anchor_bell_opens_its_settlement_for_a_non_owner_and_rings() {
         "rename",
         &[("name", string("stolen"))],
     ));
-    assert!(denied.body.contains("Only the owner or an operator"));
+    assert!(
+        denied
+            .body
+            .contains("Only the owner, a manager or an operator")
+    );
     assert_eq!(state.settlements.get(id).unwrap().name, "oak");
 }
 
@@ -603,7 +610,9 @@ fn non_owner_sees_the_screens_read_only_and_every_mutating_click_is_refused() {
     ] {
         let refused = last_dialog(&click(&mut state, id, action, &extra));
         assert!(
-            refused.body.contains("Only the owner or an operator"),
+            refused
+                .body
+                .contains("Only the owner, a manager or an operator"),
             "{action}"
         );
     }
@@ -849,7 +858,8 @@ fn standing_inside_a_finished_house_certifies_its_floor_wall_and_roof_bounds() {
 }
 
 fn bound_resident(state: &mut TickState, id: SettlementId) -> uuid::Uuid {
-    let slot = villager(state, [5.5, 201.0, 7.5]);
+    // Inside the workshop, not embedded in its south wall at z=7.
+    let slot = villager(state, [5.5, 201.0, 6.5]);
     let entity = state.entities.body(slot).id;
     crate::settlements::bind(state, id, entity).unwrap();
     state.entities.row(slot).uuid
@@ -1376,13 +1386,14 @@ fn blueprint_build(state: &mut TickState, id: SettlementId, blueprint: &str) -> 
 /// itself must debit nothing.
 fn prep_projects_site(state: &mut TickState, id: SettlementId) {
     crate::settlements::construction::tests::open_plan(state);
-    if let std::collections::btree_map::Entry::Vacant(entry) =
-        state.block_entities.entry((1, 201, 1))
-    {
-        entry.insert(crate::tick::BlockEntityState {
-            slots: vec![mc_data::ItemStack::EMPTY; 27],
-            furnace: None,
-        });
+    if !state.block_entities.contains_key(&(1, 201, 1)) {
+        state.block_entities.insert(
+            (1, 201, 1),
+            crate::tick::BlockEntityState {
+                slots: vec![mc_data::ItemStack::EMPTY; 27],
+                furnace: None,
+            },
+        );
         let chest = block(state, "minecraft:chest", &[]);
         state.world.set_block(1, 201, 1, chest);
         state.settlements.get_mut(id).unwrap().bootstrap_storage = Some([1, 201, 1]);
@@ -1803,6 +1814,40 @@ fn projects_show_localized_missing_owned_furnace_for_house_wool() {
     );
 }
 
+fn check_pending_dialogs(state: &mut TickState, id: SettlementId, reason: &str, shortage: bool) {
+    let orders = state.settlements.get(id).unwrap().orders.clone();
+    let details = press(state, 10);
+    let action = "krasnokamen:settlement/project_cancel_review";
+    let review = run(
+        state,
+        &[PlayerInput::DialogClick {
+            connection: CONN,
+            id: action.into(),
+            payload: Some(confirmation_payload(&details, action)),
+        }],
+    );
+    assert!(last_dialog(&review).has("project_cancel_pending"));
+    for changes in [&details, &review] {
+        let body = last_dialog(changes).body;
+        assert!(body.contains(reason), "{body}");
+        assert_eq!(body.contains("Не хватает:\n"), shortage, "{body}");
+        assert_eq!(body.contains(" ×"), shortage, "{body}");
+        for change in changes {
+            if let PlayerChange::ShowDialog { dialog } = change {
+                for paragraph in list(field(dialog, "body")) {
+                    let contents = field(paragraph, "contents").unwrap();
+                    if let Some(extra) = field(contents, "extra") {
+                        assert!(!list(Some(extra)).is_empty(), "{contents:?}");
+                    }
+                }
+            }
+        }
+    }
+    let back = last_dialog(&click(state, id, "back", &[]));
+    assert!(back.has("project_cancel_review"));
+    assert_eq!(state.settlements.get(id).unwrap().orders, orders);
+}
+
 #[test]
 fn pending_order_has_exact_native_material_icons_and_owner_only_cancel_review() {
     let mut state = joined(0);
@@ -1873,7 +1918,11 @@ fn pending_order_has_exact_native_material_icons_and_owner_only_cancel_review() 
     let details = last_dialog(&click(&mut state, id, "project_status_details", &[]));
     assert!(!details.has("project_cancel_review"));
     let denied = last_dialog(&click(&mut state, id, "project_cancel_pending", &[]));
-    assert!(denied.body.contains("Only the owner or an operator"));
+    assert!(
+        denied
+            .body
+            .contains("Only the owner, a manager or an operator")
+    );
     assert!(!state.settlements.get(id).unwrap().orders.is_empty());
     state.settlements.get_mut(id).unwrap().owner = Some(PLAYER.into());
     set_locale(&mut state, "ru_ru");
@@ -1884,13 +1933,93 @@ fn pending_order_has_exact_native_material_icons_and_owner_only_cancel_review() 
         "{}",
         status.body
     );
-    let details = last_dialog(&click(&mut state, id, "project_status_details", &[]));
-    assert!(details.has("project_cancel_review"));
+    check_pending_dialogs(&mut state, id, "не хватает материалов", true);
     let review = last_dialog(&click(&mut state, id, "project_cancel_review", &[]));
     assert!(review.has("project_cancel_pending"));
     let cancelled = last_dialog(&click(&mut state, id, "project_cancel_pending", &[]));
     assert!(cancelled.body.contains("Заказ в очереди отменён."));
     assert!(state.settlements.get(id).unwrap().orders.is_empty());
+}
+
+#[test]
+fn capacity_owner_can_approve_once_from_settings_after_a_funded_search() {
+    use crate::settlements::{construction, layout};
+    let mut state = joined(0);
+    let id = town(&mut state, PLAYER);
+    prep_projects_site(&mut state, id);
+    state.settlements.get_mut(id).unwrap().radius = 10;
+    stand_inside(&mut state, [8.5, 201.0, 8.5]);
+    let settings = last_dialog(&command(&mut state, "settlement menu settings"));
+    assert!(!settings.has("expand"));
+    construction::tests::fund(&mut state, "watch_tower", 1);
+    let stock = state.block_entities[&(1, 201, 1)].slots.clone();
+    click(
+        &mut state,
+        id,
+        "project_order",
+        &[("blueprint", string("watch_tower"))],
+    );
+    // A world change while joining postpones the proof to the next normal
+    // planning turn. Drive the live tick, not an uninterrupted survey.
+    for _ in 0..3 * construction::PLAN_CADENCE {
+        if capacity::status(&state, state.settlements.get(id).unwrap())
+            .is_some_and(|(_, notice)| notice.phase == capacity::Phase::Offer)
+        {
+            break;
+        }
+        run_tick(&mut state, &[]);
+    }
+    let target = 10 + layout::PERIOD as u32;
+    let settings = last_dialog(&click(&mut state, id, "settings", &[]));
+    assert!(
+        settings.has("expand") && settings.body.contains("No room inside"),
+        "{}",
+        settings.body
+    );
+    set_locale(&mut state, "ru_ru");
+    let page = command(&mut state, "settlement menu settings");
+    let russian = last_dialog(&page);
+    assert!(
+        russian
+            .body
+            .contains(&format!("Найден участок в радиусе {target}"))
+    );
+    let action = "krasnokamen:settlement/expand";
+    let payload = confirmation_payload(&page, action);
+    let accept = PlayerInput::DialogClick {
+        connection: CONN,
+        id: action.into(),
+        payload: Some(payload),
+    };
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(town.radius, 10);
+    assert!(town.projects.is_empty());
+    assert_eq!(state.block_entities[&(1, 201, 1)].slots, stock);
+    state.settlements.get_mut(id).unwrap().owner = Some("someone-else".into());
+    let denied = last_dialog(&run(&mut state, std::slice::from_ref(&accept)));
+    assert!(!denied.has("expand"));
+    assert_eq!(state.settlements.get(id).unwrap().radius, 10);
+    state.settlements.get_mut(id).unwrap().owner = Some(PLAYER.into());
+    let checking = last_dialog(&run(&mut state, std::slice::from_ref(&accept)));
+    assert!(
+        checking.body.contains("Повторно проверяем"),
+        "{}",
+        checking.body
+    );
+    assert!(!checking.has("expand"));
+    for _ in 0..2 * construction::PLAN_CADENCE {
+        if !state.settlements.get(id).unwrap().projects.is_empty() {
+            break;
+        }
+        run_tick(&mut state, &[]);
+    }
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(town.radius, target, "{:?}", capacity::status(&state, town));
+    assert!(town.orders.is_empty());
+    assert!(town.projects[0].ordered && town.projects[0].blueprint == "watch_tower");
+    let replay = last_dialog(&run(&mut state, &[accept]));
+    assert!(!replay.has("expand"));
+    assert_eq!(state.settlements.get(id).unwrap().radius, target);
 }
 
 #[test]
@@ -1934,6 +2063,273 @@ fn pending_funded_order_shows_localized_waiting_for_site() {
         "{}",
         projects.body
     );
+    check_pending_dialogs(&mut state, id, "ожидание места для стройки", false);
+}
+
+#[test]
+fn construction_clock_separates_title_and_lore_in_both_locales() {
+    for (active, queued) in [(0, false), (1, false), (0, true)] {
+        let (mut state, id) = parallel_ui_fixture(active);
+        if queued {
+            click(
+                &mut state,
+                id,
+                "project_order",
+                &[("blueprint", string("house"))],
+            );
+        }
+        for (locale, title, queue, head, empty) in [
+            (
+                "en_us",
+                "Active projects",
+                "Pending orders",
+                if queued {
+                    "Head: House L1"
+                } else {
+                    "Head: none"
+                },
+                "No active project; no queued order",
+            ),
+            (
+                "ru_ru",
+                "Активные стройки",
+                "Заказы в очереди",
+                if queued {
+                    "Первый заказ: Дом L1"
+                } else {
+                    "Первый заказ: нет"
+                },
+                "Нет активной стройки и заказа в очереди",
+            ),
+        ] {
+            set_locale(&mut state, locale);
+            let page = last_dialog(&click(&mut state, id, "project_status", &[]));
+            let (_, clock) = page.icons.iter().find(|(slot, _)| *slot == 10).unwrap();
+            let stack = Tag::Compound(
+                mc_data::item_nbt::stack_to_fields(&state.registry.items, clock).unwrap(),
+            );
+            let components = field(&stack, "components").unwrap();
+            let name = text(field(components, "minecraft:custom_name").unwrap());
+            assert_eq!(name, format!("{title}: {active}/8"));
+            let lore = list(field(components, "minecraft:lore"));
+            let mut expected = vec![format!("{queue}: {}/8", usize::from(queued)), head.into()];
+            if active == 0 && !queued {
+                expected.push(empty.into());
+            }
+            assert_eq!(lore.iter().map(text).collect::<Vec<_>>(), expected);
+        }
+    }
+}
+
+#[test]
+fn first_farm_seed_reason_belongs_to_the_pending_material_card() {
+    // Eight active sites put the Farm's missing seeds on the next page.
+    let (mut state, id) = parallel_ui_fixture(8);
+    let seeds = state
+        .registry
+        .items
+        .id_of(&Identifier::parse("minecraft:wheat_seeds").unwrap())
+        .unwrap();
+    let before = last_dialog(&click(&mut state, id, "project_status", &[]));
+    assert!(
+        before
+            .body
+            .contains("Active projects: 8/8\nPending orders: 0/8\nHead: none")
+    );
+    assert!(!before.icons.iter().any(|(slot, stack)| *slot == 18 || ((27..45).contains(slot) && stack.item_id == seeds)));
+
+    click(
+        &mut state,
+        id,
+        "project_order",
+        &[("blueprint", string("farm"))],
+    );
+    click(&mut state, id, "project_status", &[]);
+    let status = last_dialog(&press(&mut state, 10));
+    assert!(
+        status.body.lines().any(|line| line == "Head: Farm L1"),
+        "{}",
+        status.body
+    );
+    assert!(!status.body.contains("needs a farm"));
+
+    let first = last_dialog(&click(&mut state, id, "project_status", &[]));
+    let second = last_dialog(&press(&mut state, 50));
+    for page in [&first, &second] {
+        let icon = |at| {
+            &page
+                .icons
+                .iter()
+                .find(|(slot, _)| *slot == at)
+                .expect("order and summary on each page")
+                .1
+        };
+        assert!(
+            icon_text(icon(10))
+                .lines()
+                .any(|line| line == "Head: Farm L1")
+        );
+        assert!(icon_text(icon(18)).starts_with("Pending #1: Farm L1 · "));
+    }
+    let (slot, stack) = second
+        .icons
+        .iter()
+        .find(|(slot, stack)| (27..45).contains(slot) && stack.item_id == seeds)
+        .expect("pending Farm must expose its seed shortage");
+    assert_eq!(stack.count, 12);
+    let detail = last_dialog(&press(&mut state, *slot as i16));
+    assert_eq!(detail.title, "waiting for materials");
+    assert!(
+        detail
+            .body
+            .contains("item.minecraft.wheat_seeds ×12\nmeadow clearing needs a free project slot"),
+        "{}",
+        detail.body
+    );
+
+    // Preserve separate custom names for replay through the native slot reader.
+    let slots = |page: &Shown| {
+        page.icons
+            .iter()
+            .map(|(slot, stack)| {
+                let tag = Tag::Compound(
+                    mc_data::item_nbt::stack_to_fields(&state.registry.items, stack).unwrap(),
+                );
+                let name = field(&tag, "components")
+                    .and_then(|c| field(c, "minecraft:custom_name"))
+                    .map(text);
+                serde_json::json!({
+                    "slot": slot, "name": name,
+                    "item_id": state.registry.items.name_of(stack.item_id).unwrap().as_str(),
+                    "count": stack.count
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    eprintln!(
+        "FARM-UI {}",
+        serde_json::json!({
+            "before": slots(&before), "pages": [slots(&first), slots(&second)],
+            "status": status.body, "pressed": slot, "title": detail.title, "body": detail.body
+        })
+    );
+
+    set_locale(&mut state, "ru_ru");
+    click(&mut state, id, "project_status", &[]);
+    let second = last_dialog(&press(&mut state, 50));
+    let (slot, icon) = second
+        .icons
+        .iter()
+        .find(|(slot, stack)| (27..45).contains(slot) && stack.item_id == seeds)
+        .unwrap();
+    let reason = "для расчистки луга нужно место в списке строек";
+    assert!(icon_text(icon).contains(reason));
+    assert!(
+        last_dialog(&press(&mut state, *slot as i16))
+            .body
+            .contains(reason)
+    );
+}
+
+#[test]
+fn first_farm_card_follows_the_actual_meadow_pass_in_both_locales() {
+    use crate::settlements::construction::{self, tests};
+    for (locale, pending, unavailable, clearing) in [
+        (
+            "en_us",
+            "waiting for a meadow search",
+            "no suitable meadow found; bring seeds to storage",
+            "collecting seeds by clearing grass",
+        ),
+        (
+            "ru_ru",
+            "ожидается поиск луга",
+            "подходящий луг не найден; принесите семена на склад",
+            "сбор семян при расчистке луга",
+        ),
+    ] {
+        let (mut state, id, builder) = tests::fixture_in(joined(0));
+        state.settlements.get_mut(id).unwrap().owner = Some(PLAYER.to_owned());
+        state.tickets.insert(
+            "meadow".into(),
+            (crate::boundary::ChunkPos { x: 0, z: 0 }, 1),
+        );
+        state.refresh_active_chunks(state.tick);
+        tests::open_plan(&mut state);
+        set_locale(&mut state, locale);
+        let seed = state
+            .registry
+            .items
+            .id_of(&Identifier::parse("minecraft:wheat_seeds").unwrap())
+            .unwrap();
+        tests::fund(&mut state, "farm", 1);
+        let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+        slots.iter_mut().find(|s| s.item_id == seed).unwrap().count = 3;
+        click(
+            &mut state,
+            id,
+            "project_order",
+            &[("blueprint", string("farm"))],
+        );
+        let order = construction::head_order(state.settlements.get(id).unwrap())
+            .unwrap()
+            .clone();
+        let card = |state: &mut TickState, reason: &str| {
+            let page = last_dialog(&click(state, id, "project_status", &[]));
+            let (slot, icon) = page
+                .icons
+                .iter()
+                .find(|(slot, stack)| (27..45).contains(slot) && stack.item_id == seed)
+                .expect("pending Farm seed icon");
+            let line = icon_text(icon);
+            let detail = last_dialog(&press(state, *slot as i16));
+            eprintln!(
+                "{locale} tick={} icon={line:?} detail={:?}",
+                state.tick, detail.body
+            );
+            assert_eq!(icon.count, 9);
+            assert!(line.contains(reason), "{line}");
+            assert!(
+                detail
+                    .body
+                    .contains(&format!("item.minecraft.wheat_seeds ×9\n{reason}")),
+                "{}",
+                detail.body
+            );
+            assert_eq!(
+                construction::head_order(state.settlements.get(id).unwrap()),
+                Some(&order)
+            );
+        };
+        card(&mut state, pending);
+        for _ in 0..construction::PLAN_CADENCE {
+            run_tick(&mut state, &[]);
+        }
+        card(&mut state, unavailable);
+        let grass = block(&state, "minecraft:grass_block", &[]);
+        let plant = block(&state, "minecraft:short_grass", &[]);
+        for x in 2..8 {
+            for z in 3..8 {
+                state.world.set_block(x, 200, z, grass);
+                state.world.set_block(x, 201, z, plant);
+            }
+        }
+        state.world.fold_overlay();
+        // Opening the card is not a planner pass. New grass matters on the next one.
+        card(&mut state, unavailable);
+        for _ in 0..construction::PLAN_CADENCE {
+            run_tick(&mut state, &[]);
+        }
+        let work = construction::projects_of(&state.settlements, id)
+            .next()
+            .unwrap();
+        assert_eq!(work.blueprint, crate::settlements::layout::MEADOW);
+        assert_eq!(
+            work.builder.map(|b| b.0),
+            Some(state.entities.row(builder).uuid)
+        );
+        card(&mut state, clearing);
+    }
 }
 
 #[test]
@@ -2081,7 +2477,9 @@ fn projects_clicks_are_read_only_for_visitors_and_forged_payloads_start_nothing(
     ] {
         let refused = last_dialog(&click(&mut state, id, action, &extra));
         assert!(
-            refused.body.contains("Only the owner or an operator"),
+            refused
+                .body
+                .contains("Only the owner, a manager or an operator"),
             "{action}"
         );
     }
@@ -2292,7 +2690,11 @@ fn reviews_append_orders_but_cancel_requires_the_same_indexed_intent() {
     let entity = state.connections.entity_of(CONN).unwrap();
     state.players.get_mut(&entity).unwrap().game_mode = crate::commands::GameMode::Spectator;
     let refused = last_dialog(&click(&mut state, id, "project_cancel_pending", &[]));
-    assert!(refused.body.contains("Only the owner or an operator"));
+    assert!(
+        refused
+            .body
+            .contains("Only the owner, a manager or an operator")
+    );
     assert_eq!(state.settlements.get(id).unwrap().orders.len(), 3);
 }
 
@@ -2444,7 +2846,7 @@ fn d8_chat_queue_limit_indexed_cancel_default_and_permission_fence() {
     state.settlements.get_mut(id).unwrap().owner = Some("another-owner".into());
     assert_eq!(
         chat(&command(&mut state, "settlement build cancel 2")),
-        ["Only the owner or an operator orders construction."]
+        ["Only the owner, a manager or an operator can order construction."]
     );
     assert_eq!(state.settlements.get(id).unwrap().orders.len(), 8);
     state.settlements.get_mut(id).unwrap().owner = Some(PLAYER.into());
@@ -2554,6 +2956,7 @@ fn d8_upgrade_confirmations_keep_levels_and_cancelled_predecessors_pending() {
     let stock = state.block_entities[&(1, 201, 1)].slots.clone();
     state.block_log = crate::block_log::BlockLog::new(crate::config::BlockLogSettings::default());
     state.tick = state.tick.next_multiple_of(construction::PLAN_CADENCE);
+    state.tick_budget.reset(state.tick);
     construction::tick(&mut state);
     let record = state.settlements.get(id).unwrap();
     assert!(
@@ -3086,3 +3489,9 @@ fn unknown_blueprint_names_never_expose_raw_identifiers() {
 
 #[path = "ui_project_selection_tests.rs"]
 mod project_selection;
+
+#[path = "production_reach_tests.rs"]
+mod shop_reach;
+
+#[path = "autocraft_order_tests.rs"]
+mod autocraft_order;

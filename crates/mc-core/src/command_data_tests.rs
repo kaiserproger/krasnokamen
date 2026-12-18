@@ -198,8 +198,7 @@ fn data_block_inventory_uses_live_owner_and_furnace_clock() {
     let live =
         state
             .block_entities
-            .entry((4, 60, 4))
-            .or_insert_with(|| crate::tick::BlockEntityState {
+            .get_or_insert_with((4, 60, 4), || crate::tick::BlockEntityState {
                 slots: vec![ItemStack::EMPTY; 3],
                 furnace: Some(Default::default()),
             });
@@ -678,6 +677,8 @@ fn map_sound_and_particle_commands_report_delivery() {
                 crate::boundary::PlayerChange::CommandParticle {
                     particle_id: 77,
                     count: 1,
+                    alternative: false,
+                    force: false,
                     ..
                 }
             ))

@@ -347,7 +347,10 @@ fn legacy_creative_echo_keeps_unknown_item_but_real_changes_pass() {
         changed.write_varint(value);
     }
     let translated = reader.serverbound(frame(98, &changed)).unwrap().unwrap();
-    assert_eq!(&translated.body[..], &[0, 37, 1, 10, 0, 0]);
+    assert_eq!(
+        &translated.into_frame().unwrap().body[..],
+        &[0, 37, 1, 10, 0, 0]
+    );
 }
 
 #[test]
@@ -398,6 +401,7 @@ fn legacy_creative_count_edit_preserves_canonical_player_inventory_item() {
     let mut decode = crate::decode::DecodeState::default();
     let mut inputs = Vec::new();
     if let Some(frame) = reader.serverbound(frame(98, &echo)).unwrap() {
+        let frame = frame.into_frame().unwrap();
         crate::decode::decode_play_frame(
             ConnectionId(1),
             frame.id,
@@ -421,6 +425,8 @@ fn legacy_creative_count_edit_preserves_canonical_player_inventory_item() {
     let frame = reader
         .serverbound(frame(98, &replacement))
         .unwrap()
+        .unwrap()
+        .into_frame()
         .unwrap();
     crate::decode::decode_play_frame(
         ConnectionId(1),
@@ -449,15 +455,34 @@ fn phases_follow_the_client_acknowledgements() {
     // Configuration: post_effects is dropped, later ids shift back by one.
     assert!(s.clientbound(10, &[0]).unwrap().is_none());
     assert_eq!(s.clientbound(11, &[7]).unwrap().unwrap().0, 10);
-    assert_eq!(s.serverbound(frame(3, &[])).unwrap().unwrap().id, 3);
+    assert_eq!(
+        s.serverbound(frame(3, &[]))
+            .unwrap()
+            .unwrap()
+            .into_frame()
+            .unwrap()
+            .id,
+        3
+    );
     // Play.
     assert_eq!(s.clientbound(45, &[0; 8]).unwrap().unwrap().0, 44);
     assert!(s.clientbound(37, &[0; 9]).unwrap().is_none());
-    assert_eq!(s.serverbound(frame(27, &[0; 8])).unwrap().unwrap().id, 28);
-    for hand in [0, 1] {
-        assert!(s.serverbound(frame(63, &[hand])).unwrap().is_none());
+    assert_eq!(
+        s.serverbound(frame(27, &[0; 8]))
+            .unwrap()
+            .unwrap()
+            .into_frame()
+            .unwrap()
+            .id,
+        28
+    );
+    for (wire, hand) in [(0, Hand::Main), (1, Hand::Off)] {
+        assert!(matches!(
+            s.serverbound(frame(63, &[wire])).unwrap(),
+            Some(Serverbound::LegacySwing(translated)) if translated == hand
+        ));
     }
-    for malformed in [&[][..], &[2], &[0, 0]] {
+    for malformed in [&[][..], &[2], &[0, 0], &[0x80]] {
         assert!(s.serverbound(frame(63, malformed)).is_err());
     }
     assert!(
@@ -609,7 +634,7 @@ fn creative_slot_echo_of_lossy_pot_components_keeps_authoritative_stack() {
                     .unwrap(),
             );
             assert_eq!(
-                restored.body.as_ref(),
+                restored.into_frame().unwrap().body.as_ref(),
                 expected,
                 "{peer} {case}: cursor return must restore every canonical component"
             );
@@ -625,12 +650,15 @@ fn creative_slot_echo_of_lossy_pot_components_keeps_authoritative_stack() {
                             .unwrap();
                         let mut expected_drop = expected.clone();
                         expected_drop[..2].copy_from_slice(&[255, 255]);
-                        assert_eq!(dropped.body.as_ref(), expected_drop);
+                        assert_eq!(dropped.into_frame().unwrap().body.as_ref(), expected_drop);
                         let again = reader
                             .serverbound(frame(98, &[255, 255, 1, 10, 0, 0]))
                             .unwrap()
                             .unwrap();
-                        assert_eq!(again.body.as_ref(), &[255, 255, 1, 10, 0, 0]);
+                        assert_eq!(
+                            again.into_frame().unwrap().body.as_ref(),
+                            &[255, 255, 1, 10, 0, 0]
+                        );
                     }
                     "close" => {
                         play::serverbound_body(&mut reader, "container_close", &[0]).unwrap();
@@ -651,7 +679,7 @@ fn creative_slot_echo_of_lossy_pot_components_keeps_authoritative_stack() {
                     .unwrap()
                     .unwrap();
                 assert_eq!(
-                    after.body.as_ref(),
+                    after.into_frame().unwrap().body.as_ref(),
                     if end == "full_refresh" {
                         expected.as_slice()
                     } else {
@@ -676,7 +704,7 @@ fn creative_slot_echo_of_lossy_pot_components_keeps_authoritative_stack() {
                     .unwrap()
                     .unwrap();
                 assert_eq!(
-                    returned.body.as_ref(),
+                    returned.into_frame().unwrap().body.as_ref(),
                     expected,
                     "{peer} {case}: {source} carried image"
                 );
@@ -707,7 +735,7 @@ fn creative_slot_echo_of_lossy_pot_components_keeps_authoritative_stack() {
                     count_expected.extend_from_slice(&expected[3..]);
                     let translated = reader.serverbound(frame(98, &changed)).unwrap().unwrap();
                     assert_eq!(
-                        translated.body.as_ref(),
+                        translated.into_frame().unwrap().body.as_ref(),
                         count_expected,
                         "{peer} {case}: {source} count edit keeps hidden components"
                     );
@@ -755,7 +783,7 @@ fn creative_named_stack_preserves_outer_component_delimiter() {
     let mut expected = vec![0, 36, 1, 10, 1, 0, 9, 15];
     mc_nbt::write_network_value(&mut expected, &mc_nbt::Tag::String("Protocol Pot".into()))
         .unwrap();
-    assert_eq!(translated.body.as_ref(), expected);
+    assert_eq!(translated.into_frame().unwrap().body.as_ref(), expected);
     creative[7] = 14;
     assert!(reader.serverbound(frame(98, &creative)).is_err());
 }
@@ -788,6 +816,9 @@ fn creative_unknown_removed_component_names_id_and_source_protocol() {
             .serverbound(frame(98, &[0, 36, 1, 1, 0, 1, 0]))
             .unwrap()
             .unwrap();
-        assert_eq!(translated.body.as_ref(), &[0, 36, 1, 10, 0, 0]);
+        assert_eq!(
+            translated.into_frame().unwrap().body.as_ref(),
+            &[0, 36, 1, 10, 0, 0]
+        );
     }
 }

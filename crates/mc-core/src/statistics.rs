@@ -52,7 +52,7 @@ pub(crate) fn movement(
     old: [f64; 3],
     new: [f64; 3],
     on_ground: bool,
-) {
+) -> (bool, f32) {
     let delta = std::array::from_fn::<_, 3, _>(|axis| new[axis] - old[axis]);
     let horizontal = mth::length2(delta[0], delta[2]);
     let full = mth::length2(horizontal, delta[1]);
@@ -60,25 +60,15 @@ pub(crate) fn movement(
     let grounded = on_ground || state.entities.ground(slot);
     let pose = row.appearance.pose;
     let crouching = row.appearance.shared_flags & 0x02 != 0 || pose == 5;
-    let water_at = |y: f64| {
-        state
-            .world
-            .block_at(
-                new[0].floor() as i32,
-                y.floor() as i32,
-                new[2].floor() as i32,
-            )
-            .and_then(|id| state.registry.blocks.by_id(mc_world::BlockStateId(id)))
-            .is_some_and(|block| {
-                block.block.id.path() == "water"
-                    || block
-                        .properties
-                        .iter()
-                        .any(|(name, value)| name == "waterlogged" && value == "true")
-            })
-    };
-    let eye_water = water_at(new[1] + crate::tick::player_eye_height(pose));
-    let feet_water = water_at(new[1]);
+    let eye_water = crate::fluids::water_at_point(
+        state,
+        [
+            new[0],
+            new[1] + crate::tick::player_eye_height(pose),
+            new[2],
+        ],
+    );
+    let feet_water = crate::fluids::water_at_point(state, [new[0], new[1] + 0.01, new[2]]);
     let climbable = state
         .world
         .block_at(
@@ -89,7 +79,7 @@ pub(crate) fn movement(
         .and_then(|id| state.registry.blocks.by_id(mc_world::BlockStateId(id)))
         .is_some_and(|block| climbable(state, block.block.raw_id));
     let Some(player) = state.players.get_mut(&entity) else {
-        return;
+        return (feet_water, 0.0);
     };
     let was_grounded = player.statistics_grounded;
     player.statistics_grounded = grounded;
@@ -133,6 +123,18 @@ pub(crate) fn movement(
     if amount > 0 {
         player.statistics.increment_custom(stat, amount);
     }
+    // Charge the same rounded centimetres as the awarded statistic. A reported
+    // ground bit alone is not evidence of contact for sprint exhaustion.
+    let rate = match stat {
+        CustomStat::SwimOneCm | CustomStat::WalkUnderWaterOneCm | CustomStat::WalkOnWaterOneCm => {
+            mc_survival::SWIM_EXHAUSTION_PER_METER
+        }
+        CustomStat::SprintOneCm if state.entities.ground(slot) => {
+            mc_survival::SPRINT_EXHAUSTION_PER_METER
+        }
+        _ => 0.0,
+    };
+    (feet_water, rate * amount as f32 * 0.01)
 }
 
 pub(crate) fn riding(
@@ -147,6 +149,7 @@ pub(crate) fn riding(
         match kind {
             crate::vehicles::VehicleKind::Boat => CustomStat::BoatOneCm,
             crate::vehicles::VehicleKind::Minecart => CustomStat::MinecartOneCm,
+            crate::vehicles::VehicleKind::Wagon => return, // The driver rides the draft animal.
         }
     } else {
         match name {

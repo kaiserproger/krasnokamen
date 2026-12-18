@@ -5,6 +5,7 @@ use crate::boundary::{BlockPos, ChangeSet};
 use crate::entities::EntitySlot;
 use crate::registry::CoreRegistry;
 use crate::tick::TickState;
+use crate::tick::navigation::find_path_exact_ctx;
 use crate::villager::VillagerState;
 use mc_villager::VillagerProfession as Profession;
 use std::sync::Arc;
@@ -604,11 +605,94 @@ fn allocator_denies_acquisition_for_foreign_dimension_membership() {
 }
 
 #[test]
+fn route_obstacle_and_limits_preserve_paths() {
+    let mut state = test_state();
+    let stone = state.registry.states.stone;
+    // A two-block wall with a single crossing forces a real detour.
+    for z in 1..15 {
+        if z != 13 {
+            for y in 201..204 {
+                state.world.set_block(8, y, z, stone);
+            }
+        }
+    }
+    state.world.fold_overlay();
+    let mut cache = RouteScratch::default();
+    let mut path = Vec::new();
+    let target = BlockPos {
+        x: 12,
+        y: 201,
+        z: 3,
+    };
+    let cases = [
+        (target, 48, 16, 8192),
+        (target, 48, 16, 20),
+        (target, 4, 16, 8192),
+        (target, 48, 0, 8192),
+        (BlockPos { x: 8, y: 201, z: 3 }, 48, 16, 8192),
+    ];
+    let mut expected = Vec::new();
+    for &(target, horizontal, vertical, limit) in &cases {
+        state.tick_budget = Default::default();
+        let before = state.tick_budget.remaining(Kind::PathNode);
+        let found = find_path_ctx(
+            &mut RouteCtx::tick(&mut state, Consumer::Allocator),
+            &mut cache,
+            [3.5, 201.0, 3.5],
+            target,
+            0.3,
+            1.95,
+            &mut path,
+            true,
+            horizontal,
+            vertical,
+            limit,
+        );
+        let used = before - state.tick_budget.remaining(Kind::PathNode);
+        expected.push((found, used, path.clone()));
+    }
+    let positions = |cells: &[(i32, i32)]| {
+        cells
+            .iter()
+            .map(|&(x, z)| BlockPos { x, y: 201, z })
+            .collect::<Vec<_>>()
+    };
+    let detour = positions(&[
+        (12, 3),
+        (12, 2),
+        (12, 1),
+        (12, 0),
+        (11, 0),
+        (10, 0),
+        (9, 0),
+        (8, 0),
+        (7, 0),
+        (7, 1),
+        (7, 2),
+        (7, 3),
+        (6, 3),
+        (5, 3),
+        (4, 3),
+    ]);
+    let partial = positions(&[(7, 3), (6, 3), (5, 3), (4, 3)]);
+    assert_eq!(
+        expected,
+        vec![
+            (true, 25, detour.clone()),
+            (false, 20, partial.clone()),
+            (false, 64, partial.clone()),
+            (true, 25, detour),
+            (false, 243, partial),
+        ]
+    );
+}
+
+#[test]
 fn admitted_brain_path_does_not_pay_a_second_decision() {
     let mut state = test_state();
     state.tick_budget.exhaust_for_test(Kind::Decision);
     let nodes = state.tick_budget.remaining(Kind::PathNode);
-    let mut cache = PoiCache::default();
+    let mut cache = RouteScratch::default();
     let mut path = Vec::new();
     let mut ctx = RouteCtx::tick(&mut state, Consumer::Brain);
     assert!(
@@ -652,7 +736,7 @@ fn routes_wade_through_foot_deep_water_but_never_deeper_or_lava() {
             }
         }
         state.world.fold_overlay();
-        let mut cache = PoiCache::default();
+        let mut cache = RouteScratch::default();
         let mut path = Vec::new();
         let mut ctx = RouteCtx::tick(&mut state, Consumer::Brain);
         find_path_exact_ctx(
@@ -697,7 +781,7 @@ fn route_starts_from_the_real_body_when_the_start_cell_is_supported_by_water() {
     state.world.set_block(9, 200, 8, farmland);
     state.world.set_block(7, 200, 8, farmland);
     state.world.fold_overlay();
-    let mut cache = PoiCache::default();
+    let mut cache = RouteScratch::default();
     let mut path = Vec::new();
     let mut ctx = RouteCtx::tick(&mut state, Consumer::Brain);
     // Body straddles the channel and rests on the farmland rim (top 15/16).
@@ -716,7 +800,7 @@ fn route_starts_from_the_real_body_when_the_start_cell_is_supported_by_water() {
         false,
         48,
         16,
-        true,
+        usize::MAX,
     );
     assert!(found, "a body that physically stands there can leave");
 }
@@ -740,7 +824,7 @@ fn route_never_drops_through_an_overhang_into_a_sealed_pocket() {
         }
     }
     state.world.fold_overlay();
-    let mut cache = PoiCache::default();
+    let mut cache = RouteScratch::default();
     let mut path = Vec::new();
     let mut ctx = RouteCtx::tick(&mut state, Consumer::Brain);
     let found = find_path_exact_ctx(
@@ -778,7 +862,7 @@ fn route_never_jumps_onto_a_ledge_roofed_below_the_jump_apex() {
             }
         }
         state.world.fold_overlay();
-        let mut cache = PoiCache::default();
+        let mut cache = RouteScratch::default();
         let mut path = Vec::new();
         let mut ctx = RouteCtx::tick(&mut state, Consumer::Brain);
         find_path_exact_ctx(
@@ -821,7 +905,7 @@ fn route_from_a_jumping_body_starts_at_its_floor() {
             state.world.set_block(8, y, 9, stone);
         }
         state.world.fold_overlay();
-        let mut cache = PoiCache::default();
+        let mut cache = RouteScratch::default();
         let mut path = Vec::new();
         let mut ctx = RouteCtx::tick(&mut state, Consumer::Brain);
         find_path_exact_ctx(
@@ -916,7 +1000,7 @@ fn route_to_nearby_workstation_survives_cluttered_village_node_budget() {
         .set_block(target.x, target.y, target.z, cauldron);
     state.world.fold_overlay();
 
-    let mut cache = PoiCache::default();
+    let mut cache = RouteScratch::default();
     let mut path = Vec::new();
     assert!(
         find_path(

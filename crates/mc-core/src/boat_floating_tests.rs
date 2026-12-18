@@ -5,12 +5,7 @@ fn mounted_boat(water: bool) -> (TickState, EntityId, EntityId) {
     let mut state = fixture();
     let actor = player(&mut state, [0.5, 65.8, -0.5]);
     if water {
-        let source = state.registry.states.water;
-        for x in -2..=2 {
-            for z in -2..=2 {
-                state.world.set_block(x, 65, z, source);
-            }
-        }
+        covered_pool(&mut state, 2, 2);
     }
     let boat = mob(&mut state, "oak_boat", [0.5, 65.8, 0.5]);
     run_tick(

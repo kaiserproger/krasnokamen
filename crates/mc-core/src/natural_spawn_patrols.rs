@@ -89,6 +89,7 @@ pub(super) fn run(
         return;
     };
     let health = blueprint.params.max_health;
+    let (half_width, height) = (blueprint.half_width, blueprint.height);
     let count = 1
         + crate::mob_equipment::effective_at(state, [x as f64, y as f64, z as f64]).ceil() as usize;
     for index in 0..count {
@@ -99,15 +100,13 @@ pub(super) fn run(
                 continue;
             }
         };
+        // spawn_floor already guarantees passable cells above the support.
+        let spawn = [x as f64 + 0.5, y as f64, z as f64 + 0.5];
         let valid = state
             .world
             .light_at(x, y, z)
             .is_some_and(|(_, block)| block <= 8)
-            && (y..=y + 1).all(|y| {
-                state.world.block_at(x, y, z).is_some_and(|block| {
-                    state.registry.materials.classify(block) == mc_physics::BlockMaterial::Air
-                })
-            });
+            && !super::spawn_overlaps_water(state, spawn, half_width, height);
         if !valid {
             if index == 0 {
                 return;
@@ -115,7 +114,7 @@ pub(super) fn run(
                 continue;
             }
         }
-        let entity = state.spawn_mob(type_id, [x as f64 + 0.5, y as f64, z as f64 + 0.5], health);
+        let entity = state.spawn_mob(type_id, spawn, health);
         let slot = state.entities.slot_of(entity).expect("new patrol member");
         crate::mob_equipment::natural(state, slot);
         if index == 0 {

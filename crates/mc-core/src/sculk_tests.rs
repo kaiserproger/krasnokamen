@@ -33,14 +33,7 @@ fn state_in(
             dimension.geometry(),
         )
     } else {
-        ChunkWorld::new(
-            42,
-            generator,
-            &registry,
-            air,
-            [3, 201, 3],
-            dimension.geometry(),
-        )
+        ChunkWorld::in_dimension(42, dimension, generator, &registry, air, [3, 201, 3])
     };
     world.refresh_active_clock(tick);
     world.ensure_blocking(&[(ChunkPos { x: 0, z: 0 }, 0)].into_iter().collect());

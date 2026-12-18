@@ -3,7 +3,7 @@ use mc_data::ItemStack;
 use mc_data::block_entity_kinds::BlockEntityKind;
 use mc_nbt::Tag;
 
-use crate::boundary::{BlockPos, PlayerChange};
+use crate::boundary::{BlockPos, ChangeSet, PlayerChange};
 use crate::tick::TickState;
 use mc_domain::{EntityId, Hand};
 
@@ -139,7 +139,21 @@ fn sync_occupied(state: &mut TickState, pos: BlockPos) {
     state.write_block(pos, next.0);
 }
 
-/// Insert/swap/take a book by cursor (top row = slots 0-2, bottom = 3-5).
+pub(crate) fn uses_front(
+    state: &TickState,
+    actor: EntityId,
+    block: &mc_world::BlockState,
+    face: u8,
+) -> bool {
+    is_chiseled(block.block.id.path())
+        && matches!(
+            (prop(block, "facing"), face),
+            (Some("north"), 2) | (Some("south"), 3) | (Some("west"), 4) | (Some("east"), 5)
+        )
+        && !crate::tick::secondary_use(state, actor)
+}
+
+/// Insert one book or take the existing stack (top row = slots 0-2, bottom = 3-5).
 pub(crate) fn use_on(
     state: &mut TickState,
     actor: EntityId,
@@ -147,40 +161,20 @@ pub(crate) fn use_on(
     pos: BlockPos,
     face: u8,
     cursor: [f32; 3],
+    changes: &mut ChangeSet,
 ) -> bool {
     let Some(block) = at(state, pos) else {
         return false;
     };
-    if !is_chiseled(block.block.id.path()) || hand != Hand::Main {
+    if !uses_front(state, actor, block, face) {
         return false;
     }
-    let facing = prop(block, "facing").unwrap_or("north");
-    let (wanted, u) = match facing {
-        "north" => (2, 1.0 - cursor[0]),
-        "south" => (3, cursor[0]),
-        "west" => (4, cursor[2]),
-        _ => (5, 1.0 - cursor[2]),
+    let u = match face {
+        2 => 1.0 - cursor[0],
+        3 => cursor[0],
+        4 => cursor[2],
+        _ => 1.0 - cursor[2],
     };
-    if face != wanted {
-        return false;
-    }
-    // Chiseled shelves keep 6 book slots (independent of container custody).
-    state
-        .block_entities
-        .entry(key(pos))
-        .or_insert_with(|| crate::tick::BlockEntityState {
-            slots: vec![ItemStack::EMPTY; 6],
-            furnace: None,
-        });
-    if state.block_entities.get(&key(pos)).map(|r| r.slots.len()) != Some(6) {
-        state.block_entities.insert(
-            key(pos),
-            crate::tick::BlockEntityState {
-                slots: vec![ItemStack::EMPTY; 6],
-                furnace: None,
-            },
-        );
-    }
     // SelectableSlotContainer default (26.1.2): section(f, n) =
     // clamp(floor(f * 16 / (16 / n)), 0, n - 1); index = col + row * 3
     // with row from (1 - y) over 2 rows, col from u over 3 columns.
@@ -189,34 +183,57 @@ pub(crate) fn use_on(
     let col = section(u, 3);
     let row = section(1.0 - cursor[1], 2);
     let index = col + row * 3;
-    let selected = state
-        .players
-        .get(&actor)
-        .map(|p| usize::from(p.inventory.selected.min(8)))
-        .unwrap_or(0);
     let Some(player) = state.players.get(&actor) else {
         return true;
     };
-    let held = player.inventory.slots[selected].clone();
-    if !held.is_empty() && !accepts(state, &held) {
-        return false;
-    }
-    let Some(player) = state.players.get_mut(&actor) else {
+    if player.spectator() || player.vitals.is_dead() {
         return true;
+    }
+    let connection = player.connection;
+    let record = state.block_entities.get(&key(pos));
+    if record.is_some_and(|record| record.slots.len() != 6) {
+        return true;
+    }
+    let effects = if let Some(record) = record.filter(|record| !record.slots[index].is_empty()) {
+        if hand != Hand::Main {
+            return false;
+        }
+        if crate::plugin_inventories::has_reservations_for_block(state, pos) {
+            let mut remaining = record.slots.clone();
+            remaining[index] = ItemStack::EMPTY;
+            if crate::plugin_inventories::below_block_floors(state, pos, &remaining) {
+                return true;
+            }
+        }
+        let slot = &mut state.block_entities.get_mut(&key(pos)).unwrap().slots[index];
+        let book = std::mem::replace(slot, ItemStack::EMPTY);
+        state
+            .players
+            .get_mut(&actor)
+            .unwrap()
+            .receive_stack(&state.registry.item_rules(), book)
+    } else {
+        let held = &player.inventory.slots[crate::tick::held_slot_index(player, hand)];
+        if !accepts(state, held) {
+            return hand == Hand::Main;
+        }
+        if crate::tick::held_debit_below_floor(state, actor, hand, 1) {
+            return true;
+        }
+        let mut book = held.clone();
+        book.count = 1;
+        state
+            .block_entities
+            .get_or_insert_with(key(pos), || crate::tick::BlockEntityState {
+                slots: vec![ItemStack::EMPTY; 6],
+                furnace: None,
+            })
+            .slots[index] = book;
+        state.players.get_mut(&actor).unwrap().consume_held(hand, 1)
     };
-    let shelf = &mut state
-        .block_entities
-        .get_mut(&key(pos))
-        .expect("chiseled custody")
-        .slots[index];
-    std::mem::swap(shelf, &mut player.inventory.slots[selected]);
+    crate::tick::apply_player_effects(state, connection, actor, effects, changes);
     state.world.mark_block_entity_dirty(pos);
     sync_occupied(state, pos);
-    if let Some(player) = state.players.get_mut(&actor) {
-        let connection = player.connection;
-        let contents = player.inventory_contents();
-        state.push_player(connection, contents);
-    }
     for delta in [(0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)] {
         crate::redstone::schedule_cell(
             state,

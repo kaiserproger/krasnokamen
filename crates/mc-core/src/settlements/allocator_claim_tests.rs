@@ -49,6 +49,40 @@ fn roof(state: &mut TickState, bed: BlockPos, block: u32) {
 }
 
 #[test]
+fn bed_shelter_needs_collision_above_the_head_in_the_live_column() {
+    let mut state = test_state();
+    let head = bed(&mut state, 15, 3);
+    let top = state.world.geometry().max_y() - 1;
+    let glass = block(&state, "minecraft:glass", &[]);
+    let torch = block(&state, "minecraft:torch", &[]);
+    state.world.set_block(head.x - 1, top, head.z, glass);
+    state.world.set_block(head.x, head.y + 1, head.z, torch);
+    state.world.fold_overlay();
+    let sheltered = |state: &TickState| super::roofed(&state.world, &state.registry, head);
+    assert!(
+        !sheltered(&state),
+        "neither the foot's roof nor a torch shelters the head"
+    );
+
+    state.world.set_block(head.x, top, head.z, glass);
+    assert!(sheltered(&state), "unfolded glass is already a roof");
+    state.world.fold_overlay();
+    assert!(
+        sheltered(&state),
+        "a transparent roof at build height counts"
+    );
+    state
+        .world
+        .set_block(head.x, top, head.z, state.registry.states.air);
+    assert!(!sheltered(&state), "an unfolded removal opens the column");
+    state.world.fold_overlay();
+    assert!(
+        !sheltered(&state),
+        "adjacent glass must not shelter the head"
+    );
+}
+
+#[test]
 fn breeding_spare_bed_of_a_resident_is_never_an_open_air_bed() {
     let mut state = test_state();
     state.day_time = 6000;
@@ -178,17 +212,28 @@ fn workstation_moved_inside_its_certified_workshop_keeps_the_job() {
     state.world.set_block(4, 201, 6, composter);
     state.world.fold_overlay();
     let moved = BlockPos { x: 4, y: 201, z: 6 };
-    let mut lost = false;
-    for _ in 0..800 {
-        step(&mut state);
+    // A resident already within reach of the new composter can take the
+    // profession again in this same tick. Check the release at its owner.
+    state.tick_budget.reset(state.tick);
+    let mut changes = ChangeSet::default();
+    super::tick(&mut state, &mut changes);
+    let released = state.entities.row(slot).villager.as_ref().unwrap();
+    assert_eq!(
+        released.data.profession,
+        Profession::None,
+        "breaking the old composter ends the novice's job"
+    );
+    assert_ne!(released.job_site, Some(BlockPos { x: 4, y: 201, z: 4 }));
+    crate::villager::brain::tick(&mut state, &mut changes);
+    state.tick += 1;
+    for _ in 1..800 {
         let v = state.entities.row(slot).villager.as_ref().unwrap();
-        lost |= v.data.profession == Profession::None;
         if v.job_site == Some(moved) && v.data.profession == Profession::Farmer {
             break;
         }
+        step(&mut state);
     }
     let v = state.entities.row(slot).villager.as_ref().unwrap();
-    assert!(lost, "breaking the old composter ends the novice's job");
     assert_eq!(
         v.job_site,
         Some(moved),

@@ -1,5 +1,5 @@
 use super::*;
-use crate::boundary::PlayerInput;
+use crate::boundary::{EntityEvent, PlayerInput};
 use crate::registry::CoreRegistry;
 use crate::tick::run_tick;
 use crate::world::ChunkWorld;
@@ -132,6 +132,111 @@ fn bolt_damage(state: &mut TickState, owner: Option<Uuid>, at: [f64; 3]) -> Vec<
 }
 
 #[test]
+fn lightning_direct_hit_damages_players_and_mobs_through_fire_resistance() {
+    for resistant in [false, true] {
+        for channeled in [false, true] {
+            let (mut state, player) = fixture();
+            let player_slot = state.entities.slot_of(player).unwrap();
+            state.entities.set_pos(player_slot, [0.5, 201.0, 0.5]);
+            let cow = mob(&mut state, "minecraft:cow", [0.5, 201.0, 0.5]);
+            let cow_slot = state.entities.slot_of(cow).unwrap();
+            if resistant {
+                state
+                    .players
+                    .get_mut(&player)
+                    .unwrap()
+                    .active_effects
+                    .add(ActiveEffect::new(EffectId::FireResistance, 200, 0));
+                state
+                    .entities
+                    .row_mut(cow_slot)
+                    .active_effects
+                    .add(ActiveEffect::new(EffectId::FireResistance, 200, 0));
+            }
+            let mut intents = if channeled {
+                state.world.ensure_blocking(&state.desired_chunks());
+                state.weather.0 = crate::commands::Weather::Thunder;
+                let pos = crate::boundary::BlockPos { x: 0, y: 200, z: 0 };
+                let rod = crate::portals::state_id(
+                    &state,
+                    "minecraft:lightning_rod",
+                    &[("powered", "false")],
+                );
+                state.world.set_block(pos.x, pos.y, pos.z, rod);
+                let mut trident = ProjectileState::new(
+                    ProjectileKind::Trident,
+                    Some(state.entities.row(player_slot).uuid),
+                    item(&state, "minecraft:trident"),
+                );
+                trident.stack.enchantments.push(mc_data::ItemEnchantment {
+                    id: mc_data::Identifier::parse("minecraft:channeling").unwrap(),
+                    level: 1,
+                });
+                crate::weather::lightning::channel_rod(&mut state, &trident, pos);
+                let bolt = *state.projectiles.spawned.last().expect("channeled bolt");
+                let slot = state.entities.slot_of(bolt).unwrap();
+                let mut record = state.entities.row(slot).projectile.clone().unwrap();
+                let mut intents = Vec::new();
+                assert!(step(&mut state, &mut intents, bolt, &mut record));
+                intents
+            } else {
+                bolt_damage(&mut state, None, [0.5, 201.0, 0.5])
+            };
+            assert_eq!(damage_to(&intents, player), [(5.0, DamageKind::Lightning)]);
+            assert_eq!(damage_to(&intents, cow), [(5.0, DamageKind::Lightning)]);
+            state.merge(&mut intents);
+            state.commit_merge_effects();
+            assert_eq!(
+                state.players[&player].vitals.health, 15.0,
+                "player resistant={resistant} channeled={channeled}"
+            );
+            assert_eq!(
+                state.entities.row(cow_slot).health,
+                15.0,
+                "cow resistant={resistant} channeled={channeled}"
+            );
+        }
+    }
+}
+
+#[test]
+fn lightning_damage_respects_armor_but_not_fire_protection_for_players_and_mobs() {
+    let mut results = Vec::new();
+    for equipment in ["none", "plain", "fire_protection"] {
+        let (mut state, player) = fixture();
+        let player_slot = state.entities.slot_of(player).unwrap();
+        state.entities.set_pos(player_slot, [0.5, 201.0, 0.5]);
+        let cow = mob(&mut state, "minecraft:cow", [0.5, 201.0, 0.5]);
+        let cow_slot = state.entities.slot_of(cow).unwrap();
+        if equipment != "none" {
+            let mut chest = item(&state, "minecraft:diamond_chestplate");
+            if equipment == "fire_protection" {
+                chest.enchantments.push(mc_data::ItemEnchantment {
+                    id: mc_data::Identifier::parse("minecraft:fire_protection").unwrap(),
+                    level: 4,
+                });
+            }
+            state.players.get_mut(&player).unwrap().inventory.slots[38] = chest.clone();
+            Arc::make_mut(&mut state.entities.row_mut(cow_slot).appearance).equipment[4] =
+                Some(chest);
+        }
+        let mut intents = bolt_damage(&mut state, None, [0.5, 201.0, 0.5]);
+        state.merge(&mut intents);
+        state.commit_merge_effects();
+        results.push((
+            state.players[&player].vitals.health,
+            state.entities.row(cow_slot).health,
+        ));
+    }
+    assert_eq!(results[0], (15.0, 15.0));
+    assert!(results[1].0 > results[0].0 && results[1].1 > results[0].1);
+    assert_eq!(
+        results[2], results[1],
+        "fire protection is not lightning protection"
+    );
+}
+
+#[test]
 fn channeled_lightning_credits_only_actual_admitted_bolt_victim_to_retained_player_owner() {
     for case in [
         "owned",
@@ -149,11 +254,7 @@ fn channeled_lightning_credits_only_actual_admitted_bolt_victim_to_retained_play
             state.entities.row_mut(slot).health = 3.0;
         }
         if case == "rejected" {
-            state
-                .entities
-                .row_mut(slot)
-                .active_effects
-                .add(ActiveEffect::new(EffectId::FireResistance, 200, 0));
+            state.entities.row_mut(slot).controls.invulnerable = true;
         }
         let owner = match case {
             "natural" => None,
@@ -351,11 +452,7 @@ fn vanilla_very_very_frightening_requires_owned_accepted_lightning_villager() {
             state.entities.row_mut(slot).health = 3.0;
         }
         if case == "rejected" {
-            state
-                .entities
-                .row_mut(slot)
-                .active_effects
-                .add(ActiveEffect::new(EffectId::FireResistance, 200, 0));
+            state.entities.row_mut(slot).controls.invulnerable = true;
         }
         let owner = (case != "natural").then(|| {
             state
@@ -456,7 +553,7 @@ fn pearl_retains_owner_uuid_across_wire_identity_change_and_teleports_with_fall_
     assert_eq!(state.entities.pos(slot), [3.0, 205.0, 4.0]);
     assert_eq!(state.players[&owner].fall_distance, 0.0);
     assert_eq!(state.entities.body(slot).burn_ticks, 0);
-    assert_eq!(damage_to(&intents, owner), [(5.0, DamageKind::Fall)]);
+    assert_eq!(damage_to(&intents, owner), [(5.0, DamageKind::EnderPearl)]);
     assert!(
         state.outbox[&ConnectionId(1)]
             .iter()
@@ -1184,7 +1281,14 @@ fn fireball_and_lightning_preserve_fire_and_armor_mitigation_categories() {
         assert!(mc_survival::reduce_damage(&rules, &armor, 6.0, kind) < 6.0);
         let mut effects = crate::effects::ActiveEffects::default();
         effects.add(ActiveEffect::new(EffectId::FireResistance, 200, 0));
-        assert_eq!(effects.reduce_damage(kind, 6.0), 0.0);
+        assert_eq!(
+            effects.reduce_damage(kind, 6.0),
+            if kind == DamageKind::Lightning {
+                6.0
+            } else {
+                0.0
+            }
+        );
     }
     assert_eq!(
         mc_survival::reduce_damage(&rules, &armor, 6.0, DamageKind::Generic),
@@ -1777,6 +1881,7 @@ fn zero_damage_throwables_do_not_knock_back_survival_player() {
     ] {
         let (mut state, player) = fixture();
         let player_slot = state.entities.slot_of(player).unwrap();
+        let health = state.players[&player].vitals.health;
         let initial = [2.0, 3.0, 4.0];
         state.entities.set_vel(player_slot, initial);
         let record = ProjectileState::new(kind, None, item(&state, name));
@@ -1790,11 +1895,16 @@ fn zero_damage_throwables_do_not_knock_back_survival_player() {
             Some(player),
             [10.0, 201.0, 0.0],
         );
-        assert_eq!(
-            state.entities.vel(state.entities.slot_of(player).unwrap()),
-            initial
-        );
         assert!(damage_to(&intents, player).is_empty());
+        state.merge(&mut intents);
+        let (_, events, _, _) = state.commit_merge_effects();
+        assert_eq!(state.players[&player].vitals.health, health);
+        assert_eq!(state.entities.vel(player_slot), initial);
+        assert!(!events.iter().any(|event| matches!(
+            event,
+            EntityEvent::Damage { entity, .. } | EntityEvent::Hurt { entity }
+                if *entity == player
+        )));
     }
 }
 
@@ -1821,16 +1931,194 @@ fn zero_damage_throwables_provoke_zombified_piglin() {
             Some(target),
             [2.0, 201.0, 0.0],
         );
+        assert!(
+            damage_to(&intents, target)
+                .iter()
+                .all(|(amount, _)| *amount == 0.0)
+        );
+        state.merge(&mut intents);
+        state.commit_merge_effects();
         assert_eq!(
-            state
-                .hostile
-                .targets
-                .get(&target)
-                .map(|(target, _)| target.0),
+            state.hostile.targets.get(&target).map(|memory| memory.id),
             Some(owner)
         );
-        assert!(damage_to(&intents, target).is_empty());
     }
+}
+
+#[test]
+fn snowball_impacts_break_and_hurt_mobs_without_losing_hp() {
+    let (mut state, owner, [x, y, z]) = crate::projectiles::flight_tests::setup();
+    let at = [x + 3.0, y, z];
+    let victim = mob(&mut state, "minecraft:cow", at);
+    let slot = state.entities.slot_of(victim).unwrap();
+    state.entities.row_mut(slot).controls.no_ai = true;
+    let health = state.entities.row(slot).health;
+    let uuid = state
+        .entities
+        .row(state.entities.slot_of(owner).unwrap())
+        .uuid;
+    let throw = |state: &mut TickState, origin: [f64; 3]| {
+        let record = ProjectileState::new(
+            ProjectileKind::Snowball,
+            Some(uuid),
+            item(state, "minecraft:snowball"),
+        );
+        let shot = launch(state, record, origin, [4.0, 0.0, 0.0]).unwrap();
+        let output = run_tick(state, &[]).0;
+        assert!(output.changes.entities_removed.contains(&shot));
+        assert_eq!(
+            output
+                .changes
+                .entity_events
+                .iter()
+                .filter(|event| matches!(
+                    event, EntityEvent::Status { entity, event: 3 } if *entity == shot
+                ))
+                .count(),
+            1,
+            "each collision sends exactly one fragment event"
+        );
+        (shot, output)
+    };
+    // The second hit is quiet. After another eight ticks the original window
+    // has expired: the ignored hit must not have restarted it.
+    for (gap, reacts) in [(0, true), (0, false), (8, true)] {
+        for _ in 0..gap {
+            run_tick(&mut state, &[]);
+        }
+        let slot = state.entities.slot_of(victim).unwrap();
+        state.entities.set_pos(slot, at);
+        state.entities.set_vel(slot, [0.0; 3]);
+        state.entities.set_horizontal_impulse(slot, [0.0; 2]);
+        let (shot, output) = throw(&mut state, [x + 0.75, y + 0.75, z]);
+        let damage_events: Vec<_> = output
+            .changes
+            .entity_events
+            .iter()
+            .copied()
+            .filter(
+                |event| matches!(event, EntityEvent::Damage { entity, .. } if *entity == victim),
+            )
+            .collect();
+        if reacts {
+            assert_eq!(
+                damage_events,
+                [EntityEvent::Damage {
+                    entity: victim,
+                    source_type_id: mc_survival::damage_type_id("minecraft:thrown"),
+                    cause: Some(owner),
+                    direct: Some(shot),
+                    source_position: None,
+                }]
+            );
+        } else {
+            assert!(damage_events.is_empty());
+        }
+        assert_eq!(
+            output
+                .changes
+                .entity_events
+                .iter()
+                .filter(|event| matches!(
+                    event, EntityEvent::Sound { entity, sound: "minecraft:entity.cow.hurt", .. }
+                        if *entity == victim
+                ))
+                .count(),
+            usize::from(reacts)
+        );
+        let slot = state.entities.slot_of(victim).unwrap();
+        assert_eq!(state.entities.row(slot).health, health);
+        assert_eq!(state.entities.vel(slot)[0] > 0.0, reacts);
+    }
+
+    let stone = state.registry.states.stone;
+    state.world.set_block(
+        (x + 3.0).floor() as i32,
+        y as i32,
+        (z + 5.0).floor() as i32,
+        stone,
+    );
+    state.world.fold_overlay();
+    let (shot, output) = throw(&mut state, [x + 0.75, y + 0.75, z + 5.0]);
+    assert!(!output.changes.entity_events.iter().any(|event| matches!(
+        event, EntityEvent::Damage { direct: Some(entity), .. } if *entity == shot
+    )));
+}
+
+#[test]
+fn snowball_breaks_without_hurting_or_pushing_an_armorless_player() {
+    // Java 26.3 Player.hurtServer rejects zero damage before the mob reaction.
+    let (mut state, owner, [x, y, z]) = crate::projectiles::flight_tests::setup();
+    run_tick(
+        &mut state,
+        &[PlayerInput::Join {
+            connection: ConnectionId(2),
+            uuid: Uuid::new_v4(),
+            name: "snowball-target".into(),
+            permission_level: 0,
+        }],
+    );
+    let victim = state
+        .connections
+        .entity_of(ConnectionId(2))
+        .expect("victim");
+    let at = [x + 3.0, y, z];
+    let slot = state.entities.slot_of(victim).unwrap();
+    state.entities.set_pos(slot, at);
+    state.entities.set_vel(slot, [0.0; 3]);
+    state.entities.set_horizontal_impulse(slot, [0.0; 2]);
+    state.entities.row_mut(slot).protected_until = 0;
+    state.gamerules.insert("pvp".into(), "true".into());
+    let health = state.players.get(&victim).unwrap().vitals.health;
+    let row_health = state.entities.row(slot).health;
+    let uuid = state
+        .entities
+        .row(state.entities.slot_of(owner).unwrap())
+        .uuid;
+    let record = ProjectileState::new(
+        ProjectileKind::Snowball,
+        Some(uuid),
+        item(&state, "minecraft:snowball"),
+    );
+    let shot = launch(&mut state, record, [x + 0.75, y + 0.75, z], [4.0, 0.0, 0.0]).unwrap();
+    let output = run_tick(&mut state, &[]).0;
+    assert!(
+        output.changes.entities_removed.contains(&shot),
+        "snowball must break on the player"
+    );
+    assert_eq!(
+        output
+            .changes
+            .entity_events
+            .iter()
+            .filter(|event| matches!(
+                event, EntityEvent::Status { entity, event: 3 } if *entity == shot
+            ))
+            .count(),
+        1,
+        "snowball impact still emits its fragment event"
+    );
+    assert!(
+        !output.changes.entity_events.iter().any(|event| matches!(
+            event, EntityEvent::Damage { entity, .. } | EntityEvent::Hurt { entity } if *entity == victim
+        )),
+        "player takes no damage event from a snowball"
+    );
+    assert!(
+        !output.changes.entity_events.iter().any(|event| matches!(
+            event, EntityEvent::Sound { entity, .. } if *entity == victim
+        )),
+        "player plays no hurt sound from a snowball"
+    );
+    assert_eq!(state.players.get(&victim).unwrap().vitals.health, health);
+    let slot = state.entities.slot_of(victim).unwrap();
+    assert_eq!(state.entities.row(slot).health, row_health);
+    let vel = state.entities.vel(slot);
+    assert_eq!(
+        [vel[0], vel[2]],
+        [0.0, 0.0],
+        "player must not be knocked back"
+    );
 }
 
 #[test]

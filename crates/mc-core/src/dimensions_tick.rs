@@ -119,6 +119,7 @@ pub(crate) fn run_tick(
     let phase_start = std::env::var_os("MC_CORE_PHASE_LOG")
         .is_some()
         .then(std::time::Instant::now);
+    crate::end_portals::motion::begin_tick(state);
     if state.other_dimensions.is_empty() {
         // Single world: every household member is local, so no cross-dimension
         // composition exists and planners take their own members as the whole.
@@ -186,6 +187,19 @@ pub(crate) fn run_tick(
     routes.clear();
     routes.extend(inputs.iter().map(|input| input_dimension(state, input)));
     let mut worlds = std::mem::take(&mut state.other_dimensions);
+    // The outer loop schedules Leave from the root. Until then, each seal
+    // must guard the actual connection during local and shared publication.
+    state.disconnects.retain(|&(connection, tick)| {
+        if let Some(owner) = worlds
+            .values_mut()
+            .find(|world| world.connections.entity_of(connection).is_some())
+        {
+            owner.disconnects.push((connection, tick));
+            false
+        } else {
+            true
+        }
+    });
     let root_dimension = state.dimension;
     let setup_time = phase_start.map(|start| start.elapsed()).unwrap_or_default();
     let (mut output, mut drains, mut times) = crate::tick::run_dimension_tick(
@@ -246,7 +260,6 @@ pub(crate) fn run_tick(
         state.day_time = world.day_time;
         high_water = world.entities.wire_id_high_water();
         drains.append(&mut child_drains);
-        state.disconnects.append(&mut world.disconnects);
         times.input_us += child_times.input_us;
         times.chunks_us += child_times.chunks_us;
         times.entity_us += child_times.entity_us;
@@ -279,6 +292,9 @@ pub(crate) fn run_tick(
     crate::settlements::finish(state);
     let travel_done = phase_start.map(|start| start.elapsed()).unwrap_or_default();
     super::globals::finish(state, &mut output, &mut drains);
+    for world in state.other_dimensions.values_mut() {
+        state.disconnects.append(&mut world.disconnects);
+    }
     if let Some(start) = phase_start {
         let total = start.elapsed();
         eprintln!(

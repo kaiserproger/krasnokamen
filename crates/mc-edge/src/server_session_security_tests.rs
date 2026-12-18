@@ -29,6 +29,7 @@ fn retired_connections_never_recreate_join_or_reliable_stashes() {
         position: [0.0; 3],
         rotation: [0.0, 0.0],
         game_mode: 0,
+        selected_slot: 0,
         dimension: Default::default(),
     };
     registry.stash_join(id, joined);
@@ -355,7 +356,11 @@ async fn checkpoint_wait_keeps_play_echoes_live_and_preserves_queued_input_order
     let (result, mut pending) = waiting.await.unwrap();
     result.unwrap().unwrap();
     for expected in ["first", "second"] {
-        let frame = pending.pop_front().expect("queued gameplay frame");
+        let frame = pending
+            .pop_front()
+            .expect("queued gameplay frame")
+            .into_frame()
+            .unwrap();
         assert_eq!(frame.id, ServerboundChatCommand::ID);
         let command = ServerboundChatCommand::decode(&mut &frame.body[..]).unwrap();
         assert_eq!(command.command, expected);
@@ -391,7 +396,7 @@ async fn completed_admin_operation_does_not_prefetch_play_input() {
         pending.is_empty(),
         "immediate completion keeps the ordinary path"
     );
-    let frame = reader.read_frame().await.unwrap();
+    let frame = reader.read_frame().await.unwrap().into_frame().unwrap();
     assert_eq!(frame.id, ServerboundChatCommand::ID);
     writer.abort();
     let _ = writer.await;

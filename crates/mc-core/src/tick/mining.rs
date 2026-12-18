@@ -53,7 +53,7 @@ fn cold_cell(state: &TickState, x: i32, z: i32) -> bool {
 }
 
 /// The eye cell the mining speed reads, in the actor's own column.
-fn eye_cell(state: &TickState, entity: EntityId) -> Option<[i32; 3]> {
+pub(crate) fn eye_cell(state: &TickState, entity: EntityId) -> Option<[i32; 3]> {
     let slot = state.entities.slot_of(entity)?;
     let body = state.entities.pos(slot);
     Some([

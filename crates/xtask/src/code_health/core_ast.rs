@@ -62,6 +62,7 @@ pub(super) struct ModuleFacts {
     pub(super) lines: usize,
     /// Referenced top-level module index → number of references.
     pub(super) refs: BTreeMap<usize, usize>,
+    pub(super) metrics: super::structure::Metrics,
     counts: [usize; Counter::ALL.len()],
 }
 
@@ -82,6 +83,7 @@ pub(super) struct CoreFacts {
     /// Named production paths crossing into the D65 move set, below the
     /// top-level graph's granularity. This never changes the SCC metric.
     pub(super) domain_refs: Vec<super::domain_boundary::Reference>,
+    pub(super) warnings: Vec<super::cost::Warning>,
 }
 
 impl CoreFacts {
@@ -102,9 +104,9 @@ impl CoreFacts {
 }
 
 /// Reads the crate whose root is `src/lib.rs`.
-pub(super) fn collect(src: &Path) -> Result<CoreFacts, String> {
+pub(super) fn collect(src: &Path, input: &mut super::Input) -> Result<CoreFacts, String> {
     let lib = src.join("lib.rs");
-    let (file, lines) = parse(&lib)?;
+    let (file, lines) = parse(&lib, input)?;
     let mut modules = BTreeMap::new();
     let mut root_uses = Vec::new();
     for item in &file.items {
@@ -112,9 +114,9 @@ pub(super) fn collect(src: &Path) -> Result<CoreFacts, String> {
             Item::Mod(module) if !is_test_only(&module.attrs) => {
                 // A missing or unparsable file is reported by the walk below.
                 let test_file = module.content.is_none()
-                    && module_file(&lib, src, false, module).is_ok_and(|(path, _)| {
+                    && module_file(&lib, src, false, module, input).is_ok_and(|(path, _)| {
                         is_test_file(&path)
-                            && parse(&path).is_ok_and(|(file, _)| is_test_only(&file.attrs))
+                            && parse(&path, input).is_ok_and(|(file, _)| is_test_only(&file.attrs))
                     });
                 if !test_file {
                     modules.insert(module.ident.to_string(), 0);
@@ -147,7 +149,10 @@ pub(super) fn collect(src: &Path) -> Result<CoreFacts, String> {
     });
     let mut errors = Vec::new();
     let mut files = BTreeMap::new();
+    let input_structure = input.structure;
     let mut collector = Collector {
+        input,
+        src,
         resolver: &resolver,
         current: facts.len() - 1,
         facts: &mut facts,
@@ -161,13 +166,23 @@ pub(super) fn collect(src: &Path) -> Result<CoreFacts, String> {
         test_lines: Vec::new(),
         errors: &mut errors,
         domain_refs: super::domain_boundary::Index::default(),
+        structure: input_structure,
+        slots: src
+            .ends_with("crates/mc-core/src")
+            .then(super::cost::slots::Searches::default),
+        warnings: Vec::new(),
+        cost_sites: 0,
         legacy_struct: false,
         legacy_suppression_seen: false,
         block_depth: 0,
         field: None,
     };
     collector.walk_file(&file, lines, &lib, src.to_path_buf());
+    if let Some(searches) = collector.slots.take() {
+        searches.finish(&mut collector.warnings);
+    }
     let domain_refs = std::mem::take(&mut collector.domain_refs).finish();
+    let warnings = collector.warnings;
     if !errors.is_empty() {
         return Err(errors.join("; "));
     }
@@ -177,12 +192,16 @@ pub(super) fn collect(src: &Path) -> Result<CoreFacts, String> {
         root,
         files,
         domain_refs,
+        warnings,
     })
 }
 
-fn parse(path: &Path) -> Result<(syn::File, usize), String> {
-    let source = fs::read_to_string(path)
-        .map_err(|err| format!("{}: read failed: {err}", path.display()))?;
+fn parse(path: &Path, input: &mut super::Input) -> Result<(syn::File, usize), String> {
+    let source = match &mut input.tree {
+        Some(tree) => tree.read(path),
+        None => fs::read_to_string(path),
+    }
+    .map_err(|err| format!("{}: read failed: {err}", path.display()))?;
     let file = syn::parse_file(&source)
         .map_err(|err| format!("{}: parse failed: {err}", path.display()))?;
     Ok((file, source.lines().count()))
@@ -242,6 +261,7 @@ fn module_file(
     child_dir: &Path,
     inline: bool,
     module: &ItemMod,
+    input: &super::Input,
 ) -> Result<(PathBuf, PathBuf), String> {
     let name = module.ident.to_string();
     let explicit = module.attrs.iter().find_map(|attr| match &attr.meta {
@@ -264,12 +284,16 @@ fn module_file(
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
         return Ok((path, dir));
     }
+    let exists = |path: &Path| match &input.tree {
+        Some(tree) => tree.contains(path),
+        None => path.is_file(),
+    };
     let flat = child_dir.join(format!("{name}.rs"));
-    if flat.is_file() {
+    if exists(&flat) {
         return Ok((flat, child_dir.join(&name)));
     }
     let nested = child_dir.join(&name).join("mod.rs");
-    if nested.is_file() {
+    if exists(&nested) {
         return Ok((nested, child_dir.join(&name)));
     }
     Err(format!(
@@ -334,6 +358,8 @@ impl Resolver {
 }
 
 struct Collector<'a> {
+    input: &'a mut super::Input,
+    src: &'a Path,
     resolver: &'a Resolver,
     facts: &'a mut [ModuleFacts],
     files: &'a mut BTreeMap<PathBuf, usize>,
@@ -350,6 +376,10 @@ struct Collector<'a> {
     test_lines: Vec<(usize, usize)>,
     errors: &'a mut Vec<String>,
     domain_refs: super::domain_boundary::Index,
+    structure: bool,
+    slots: Option<super::cost::slots::Searches>,
+    warnings: Vec<super::cost::Warning>,
+    cost_sites: usize,
     field: Option<String>,
     legacy_struct: bool,
     legacy_suppression_seen: bool,
@@ -357,6 +387,12 @@ struct Collector<'a> {
 }
 
 impl Collector<'_> {
+    fn check_cost(&mut self, before: usize, sig: &syn::Signature, body: &syn::Block) {
+        if self.cost_sites != before {
+            super::cost::scan(sig, body, &self.file, &self.scope, &mut self.warnings);
+        }
+    }
+
     fn walk_file(&mut self, file: &syn::File, lines: usize, path: &Path, child_dir: PathBuf) {
         if is_test_only(&file.attrs) {
             return;
@@ -380,6 +416,12 @@ impl Collector<'_> {
         for item in &file.items {
             self.visit_item(item);
         }
+        if let Some(searches) = &mut self.slots {
+            searches.observe(file, path, &self.scope);
+        }
+        if !super::cost::gated(&file.attrs) {
+            self.observe_structure(&file.items);
+        }
         let skipped = covered_lines(&mut self.test_lines);
         self.facts[self.current].lines += lines.saturating_sub(skipped);
         let path = std::mem::replace(&mut self.file, file_path);
@@ -389,6 +431,14 @@ impl Collector<'_> {
         self.child_dir = dir;
         self.test_lines = tests;
         self.inline_depth = depth;
+    }
+
+    fn observe_structure(&mut self, items: &[Item]) {
+        if self.structure {
+            self.facts[self.current]
+                .metrics
+                .observe(items, &self.file, self.src, &self.scope);
+        }
     }
 
     fn skip(&mut self, span: Span) {
@@ -445,36 +495,6 @@ impl Collector<'_> {
         }
     }
 
-    fn use_tree(&mut self, tree: &UseTree, prefix: &mut Vec<String>) {
-        match tree {
-            UseTree::Path(path) => {
-                prefix.push(path.ident.to_string());
-                self.use_tree(&path.tree, prefix);
-                prefix.pop();
-            }
-            UseTree::Name(name) => {
-                prefix.push(name.ident.to_string());
-                self.domain_refs
-                    .import(&self.scope, prefix, &name.ident.to_string());
-                self.reference(prefix);
-                prefix.pop();
-            }
-            UseTree::Rename(rename) => {
-                prefix.push(rename.ident.to_string());
-                self.domain_refs
-                    .import(&self.scope, prefix, &rename.rename.to_string());
-                self.reference(prefix);
-                prefix.pop();
-            }
-            UseTree::Glob(_) => self.reference(prefix),
-            UseTree::Group(group) => {
-                for tree in &group.items {
-                    self.use_tree(tree, prefix);
-                }
-            }
-        }
-    }
-
     /// Fallback for macro bodies that are not comma-separated expressions.
     /// Token shapes stand in for the expression checks here: `x.path() ==`
     /// or `!=` (left operand only: a right operand has no token boundary),
@@ -527,6 +547,43 @@ impl Collector<'_> {
             }
             index += 1;
         }
+    }
+}
+
+/// Expand groups and renames once, letting each consumer choose its lexical
+/// scope. Glob imports are references but do not establish a named binding.
+pub(super) fn imports(item: &ItemUse, mut emit: impl FnMut(&[String], Option<&str>)) {
+    fn walk(
+        tree: &UseTree,
+        prefix: &mut Vec<String>,
+        emit: &mut impl FnMut(&[String], Option<&str>),
+    ) {
+        match tree {
+            UseTree::Path(path) => {
+                prefix.push(path.ident.to_string());
+                walk(&path.tree, prefix, emit);
+                prefix.pop();
+            }
+            UseTree::Name(name) => {
+                prefix.push(name.ident.to_string());
+                emit(prefix, prefix.last().map(String::as_str));
+                prefix.pop();
+            }
+            UseTree::Rename(rename) => {
+                prefix.push(rename.ident.to_string());
+                emit(prefix, Some(&rename.rename.to_string()));
+                prefix.pop();
+            }
+            UseTree::Glob(_) => emit(prefix, None),
+            UseTree::Group(group) => {
+                for tree in &group.items {
+                    walk(tree, prefix, emit);
+                }
+            }
+        }
+    }
+    if item.leading_colon.is_none() {
+        walk(&item.tree, &mut Vec::new(), &mut emit);
     }
 }
 
@@ -659,7 +716,23 @@ impl<'ast> Visit<'ast> for Collector<'_> {
         if !matches!(item, Item::Mod(_)) {
             self.file_nodes += 1;
         }
+        let gated_module = matches!(item, Item::Mod(m) if super::cost::gated(&m.attrs));
+        let collect_structure = self.structure;
+        let suspended = if gated_module {
+            self.structure = false;
+            self.slots.take()
+        } else {
+            None
+        };
+        let before = self.cost_sites;
         visit::visit_item(self, item);
+        if gated_module {
+            self.structure = collect_structure;
+            self.slots = suspended;
+        }
+        if let Item::Fn(f) = item {
+            self.check_cost(before, &f.sig, &f.block);
+        }
     }
 
     fn visit_impl_item(&mut self, item: &'ast ImplItem) {
@@ -668,7 +741,11 @@ impl<'ast> Visit<'ast> for Collector<'_> {
             return;
         }
         self.file_nodes += 1;
+        let before = self.cost_sites;
         visit::visit_impl_item(self, item);
+        if let ImplItem::Fn(f) = item {
+            self.check_cost(before, &f.sig, &f.block);
+        }
     }
 
     fn visit_trait_item(&mut self, item: &'ast TraitItem) {
@@ -677,7 +754,13 @@ impl<'ast> Visit<'ast> for Collector<'_> {
             return;
         }
         self.file_nodes += 1;
+        let before = self.cost_sites;
         visit::visit_trait_item(self, item);
+        if let TraitItem::Fn(f) = item
+            && let Some(body) = &f.default
+        {
+            self.check_cost(before, &f.sig, body);
+        }
     }
 
     fn visit_foreign_item(&mut self, item: &'ast syn::ForeignItem) {
@@ -789,6 +872,7 @@ impl<'ast> Visit<'ast> for Collector<'_> {
                 self.file_nodes += 1;
                 self.scope.push(name.clone());
                 self.inline_depth += 1;
+                self.observe_structure(items);
                 let dir = self.child_dir.join(&name);
                 let dir = std::mem::replace(&mut self.child_dir, dir);
                 for item in items {
@@ -798,8 +882,14 @@ impl<'ast> Visit<'ast> for Collector<'_> {
                 self.inline_depth -= 1;
                 self.scope.pop();
             }
-            None => match module_file(&self.file, &self.child_dir, self.inline_depth > 0, module) {
-                Ok((path, child_dir)) => match parse(&path) {
+            None => match module_file(
+                &self.file,
+                &self.child_dir,
+                self.inline_depth > 0,
+                module,
+                self.input,
+            ) {
+                Ok((path, child_dir)) => match parse(&path, self.input) {
                     Ok((file, lines)) => {
                         if !is_test_only(&file.attrs) {
                             self.file_nodes += 1;
@@ -831,9 +921,12 @@ impl<'ast> Visit<'ast> for Collector<'_> {
         for attr in &item.attrs {
             self.visit_attribute(attr);
         }
-        if item.leading_colon.is_none() {
-            self.use_tree(&item.tree, &mut Vec::new());
-        }
+        imports(item, |prefix, binding| {
+            if let Some(alias) = binding {
+                self.domain_refs.import(&self.scope, prefix, alias);
+            }
+            self.reference(prefix);
+        });
     }
 
     fn visit_path(&mut self, path: &'ast syn::Path) {
@@ -862,6 +955,9 @@ impl<'ast> Visit<'ast> for Collector<'_> {
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
+        if call.method == "retain" || call.method == "by_ref" {
+            self.cost_sites += 1;
+        }
         if call.method == "push" && names_merge_block_writes(&call.receiver) {
             self.count(Counter::MergeBlockWritePush);
         }

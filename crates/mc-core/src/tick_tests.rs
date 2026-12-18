@@ -31,8 +31,12 @@ mod mace_tests;
 mod maps_tests;
 #[path = "tick/movement_tests.rs"]
 mod movement_tests;
+#[path = "tick/player_pose_tests.rs"]
+mod player_pose_tests;
 #[path = "tick/player_use_metadata_tests.rs"]
 mod player_use_metadata_tests;
+#[path = "tick/solid_contact_tests.rs"]
+mod solid_contact_tests;
 #[path = "tick/statistics_tests.rs"]
 mod statistics_tests;
 
@@ -99,7 +103,14 @@ fn integrity_lethal_damage_rejects_staged_pickup_before_respawn() {
             .iter()
             .all(mc_data::ItemStack::is_empty)
     );
-    player.respawn(pos, 0.0, 0.0, Default::default());
+    player.respawn(
+        pos,
+        0.0,
+        0.0,
+        Default::default(),
+        &state.registry.item_rules(),
+        &[],
+    );
     assert!(
         player
             .inventory
@@ -327,6 +338,207 @@ fn inhabited_time_uses_strict_horizontal_128_block_chunk_centre_distance() {
     assert_eq!(state.world.inhabited_time(inside), 1);
     assert_eq!(state.world.inhabited_time(boundary), 0);
     assert_eq!(state.world.inhabited_time(corner), 0);
+}
+
+#[test]
+fn creative_reach_is_published_and_admitted_once() {
+    use crate::boundary::{BlockPos, PlayerChange};
+
+    let (mut state, player, pos) = flat_player_fixture();
+    state.tick = 40;
+    let connection = ConnectionId(1);
+    let player_slot = state.entities.slot_of(player).unwrap();
+    let inventory = state.players[&player].inventory.clone();
+    for (multiplier, creative_attack_limit, survival_attack_limit) in
+        [(false, 8.0, 6.0), (true, 10.5, 7.5)]
+    {
+        if multiplier {
+            run_tick(
+                &mut state,
+                &[PlayerInput::Command {
+                    connection,
+                    command: "attribute @s minecraft:entity_interaction_range modifier add test:reach 0.5 add_multiplied_total".into(),
+                    permission_level: 4,
+                }],
+            );
+        }
+
+        for (creative, mode, attack_limit, block_limit) in [
+            (true, "creative", creative_attack_limit, 6.0),
+            (false, "survival", survival_attack_limit, 5.5),
+        ] {
+            let (_, drains, _) = run_tick(
+                &mut state,
+                &[PlayerInput::Command {
+                    connection,
+                    command: format!("gamemode {mode}"),
+                    permission_level: 4,
+                }],
+            );
+            assert_eq!(state.players[&player].inventory, inventory);
+            let published = drains
+                .iter()
+                .filter(|(to, _)| *to == connection)
+                .flat_map(|(_, changes)| changes)
+                .filter_map(|change| match change {
+                    PlayerChange::Attributes { attributes } => Some(attributes),
+                    _ => None,
+                })
+                .flatten();
+            for (kind, base, id, bonus) in [
+                (
+                    "entity_interaction_range",
+                    3.0,
+                    "minecraft:creative_mode_entity_range",
+                    2.0,
+                ),
+                (
+                    "block_interaction_range",
+                    4.5,
+                    "minecraft:creative_mode_block_range",
+                    0.5,
+                ),
+            ] {
+                let mut updates = published.clone().filter(|a| a.kind == kind);
+                let attribute = updates.next();
+                assert!(attribute.is_some(), "{mode} did not publish {kind}");
+                let attribute = attribute.unwrap();
+                assert!(
+                    updates.next().is_none(),
+                    "duplicate {mode} update for {kind}"
+                );
+                assert_eq!(attribute.base, base);
+                let multiplied = multiplier && kind == "entity_interaction_range";
+                assert_eq!(
+                    attribute.modifiers.len(),
+                    usize::from(creative) + usize::from(multiplied)
+                );
+                if creative {
+                    assert!(attribute.modifiers.iter().any(|m| {
+                        m.id == id && m.amount == bonus && m.operation == "add_value"
+                    }));
+                }
+                if multiplied {
+                    assert!(attribute.modifiers.iter().any(|m| {
+                        m.id == "test:reach"
+                            && m.amount == 0.5
+                            && m.operation == "add_multiplied_total"
+                    }));
+                }
+            }
+
+            // Measure the server's buffered gates, not the client's shorter
+            // crosshair range. The two sides of each boundary catch double-adds.
+            let block = BlockPos {
+                x: pos[0].floor() as i32 + 6,
+                y: pos[1] as i32 + 1,
+                z: pos[2].floor() as i32,
+            };
+            for (gap, admitted) in [(block_limit - 0.1, true), (block_limit + 0.1, false)] {
+                state
+                    .entities
+                    .set_pos(player_slot, [f64::from(block.x) - gap, pos[1], pos[2]]);
+                assert_eq!(
+                    crate::tick::within_block_reach(&state, player, block),
+                    admitted,
+                    "{mode} block gap={gap}"
+                );
+            }
+            state.entities.set_pos(player_slot, pos);
+            for (gap, admitted) in [(attack_limit - 0.1, true), (attack_limit + 0.1, false)] {
+                let target = reach_test_cow(&mut state, player, pos, gap);
+                run_tick(&mut state, &[PlayerInput::Attack { connection, target }]);
+                let slot = state.entities.slot_of(target).unwrap();
+                let health = state.entities.row(slot).health;
+                assert_eq!(
+                    health < 10.0,
+                    admitted,
+                    "{mode} attack gap={gap}, target health={health}"
+                );
+            }
+        }
+    }
+}
+
+/// Put the near face of a cow's hitbox exactly `gap` east of the player's eye.
+fn reach_test_cow(
+    state: &mut TickState,
+    player: mc_domain::EntityId,
+    pos: [f64; 3],
+    gap: f64,
+) -> mc_domain::EntityId {
+    state.last_swing.remove(&player);
+    let target = state.spawn_mob(state.registry.cow_type_id, pos, 10.0);
+    let slot = state.entities.slot_of(target).unwrap();
+    let half_width = state.entities.body(slot).half_width;
+    state
+        .entities
+        .set_pos(slot, [pos[0] + gap + half_width, pos[1] + 0.5, pos[2]]);
+    state.entities.row_mut(slot).controls.no_ai = true;
+    target
+}
+
+#[test]
+fn stab_without_item_range_uses_the_published_entity_reach() {
+    use crate::boundary::EntityEvent;
+    use crate::commands::GameMode;
+    use mc_data::item_components::ItemFactsTable;
+    use mc_data::{Identifier, ItemStack};
+
+    let (mut state, player, pos) = flat_player_fixture();
+    let slot = state.entities.slot_of(player).unwrap();
+    state.entities.set_rot(slot, -90.0, 0.0);
+    let spear = Identifier::parse("minecraft:iron_spear").unwrap();
+    let item = state.registry.items.id_of(&spear).unwrap();
+    let mut facts = state.registry.item_facts.get(&spear).unwrap().clone();
+    // Keep the actual spear's piercing and charge; exercise the path used
+    // when the item does not override player reach.
+    facts.attack_range = None;
+    Arc::make_mut(&mut state.registry).item_facts = ItemFactsTable::from_entries([(spear, facts)]);
+    state.players.get_mut(&player).unwrap().inventory.slots[0] = ItemStack::new(item, 1);
+    state.tick = 40;
+    let stone = state
+        .registry
+        .blocks
+        .block(&Identifier::parse("minecraft:stone").unwrap())
+        .unwrap()
+        .default
+        .0;
+    for (mode, gap, blocked, admitted) in [
+        (GameMode::Survival, 2.9, false, true),
+        (GameMode::Survival, 3.1, false, false),
+        (GameMode::Creative, 4.9, false, true),
+        (GameMode::Creative, 5.1, false, false),
+        (GameMode::Creative, 4.9, true, false),
+        (GameMode::Survival, 4.9, false, false),
+    ] {
+        state.players.get_mut(&player).unwrap().game_mode = mode;
+        state.world.set_block(
+            pos[0].floor() as i32 + 1,
+            pos[1] as i32 + 1,
+            pos[2].floor() as i32,
+            if blocked {
+                stone
+            } else {
+                state.registry.states.air
+            },
+        );
+        let target = reach_test_cow(&mut state, player, pos, gap);
+        let (output, _, _) = run_tick(
+            &mut state,
+            &[PlayerInput::Stab {
+                connection: ConnectionId(1),
+            }],
+        );
+        assert_eq!(
+            output.changes.entity_events.iter().any(|event| {
+                matches!(event, EntityEvent::Damage { entity, cause: Some(cause), .. }
+                    if *entity == target && *cause == player)
+            }),
+            admitted,
+            "{mode:?} stab gap={gap} blocked={blocked}"
+        );
+    }
 }
 
 #[test]
@@ -617,11 +829,216 @@ fn a_plain_attack_with_a_spear_is_refused_without_spending_the_swing() {
     }
 }
 
+/// Vanilla 26.3 `Player.attack` spends `causeFoodExhaustion(0.1)` only when
+/// `hurtOrSimulate` admits the hit: a landed bare-hand, stick or sword hit
+/// costs exactly 0.1, while a punch into air, a dig swing at a block, an
+/// invulnerable target and a fully shield-blocked hit cost nothing — and
+/// only the landed targets actually lose health.
 #[test]
-fn sword_sweep_uses_target_box_and_strict_unbuffered_reach_and_requires_primary_damage() {
-    for (blocked, movement_squared) in [(false, 0.0), (true, 0.0), (false, 0.0625)] {
+fn attack_exhaustion_only_on_landed_melee() {
+    use mc_domain::Hand;
+    const COST: f32 = mc_survival::ATTACK_EXHAUSTION;
+    fn held(state: &mut TickState, player: mc_domain::EntityId, item: Option<&str>) {
+        if let Some(item) = item {
+            let id = state
+                .registry
+                .items
+                .id_of(&mc_data::Identifier::parse(format!("minecraft:{item}")).unwrap())
+                .unwrap();
+            state.players.get_mut(&player).unwrap().inventory.slots[0] =
+                mc_data::ItemStack::new(id, 1);
+        }
+    }
+    fn exhaustion(state: &TickState, player: mc_domain::EntityId) -> f32 {
+        state.players[&player].vitals.exhaustion
+    }
+    fn cow_health(state: &TickState, cow: mc_domain::EntityId) -> f32 {
+        state
+            .entities
+            .row(state.entities.slot_of(cow).unwrap())
+            .health
+    }
+    for item in [None, Some("stick"), Some("iron_sword")] {
         let (mut state, player, pos) = flat_player_fixture();
         state.tick = 20;
+        state.last_swing.insert(player, 0);
+        held(&mut state, player, item);
+        let cow = state.spawn_mob(
+            state.registry.cow_type_id,
+            [pos[0], pos[1], pos[2] + 1.0],
+            10.0,
+        );
+        state.day_time = 14_000;
+        let before = exhaustion(&state, player);
+        run_tick(
+            &mut state,
+            &[PlayerInput::Attack {
+                connection: ConnectionId(1),
+                target: cow,
+            }],
+        );
+        assert!(
+            cow_health(&state, cow) < 10.0,
+            "{item:?} landed hit must damage the cow"
+        );
+        let delta = exhaustion(&state, player) - before;
+        assert!(
+            (delta - COST).abs() < 1.0e-6,
+            "{item:?} landed hit exhaustion delta {delta}, want {COST}"
+        );
+    }
+    // Punch into air and a dig swing at solid obsidian never reach an entity.
+    for dig_block in [false, true] {
+        let (mut state, player, pos) = flat_player_fixture();
+        state.tick = 20;
+        state.last_swing.insert(player, 0);
+        held(&mut state, player, Some("iron_sword"));
+        let cow = state.spawn_mob(
+            state.registry.cow_type_id,
+            [pos[0], pos[1], pos[2] + 1.0],
+            10.0,
+        );
+        state.day_time = 14_000;
+        let input = if dig_block {
+            let obsidian = state
+                .registry
+                .blocks
+                .block(&mc_data::Identifier::parse("minecraft:obsidian").unwrap())
+                .unwrap()
+                .default
+                .0;
+            let cell = crate::boundary::BlockPos {
+                x: pos[0].floor() as i32,
+                y: pos[1] as i32,
+                z: pos[2].floor() as i32 + 2,
+            };
+            state.world.set_block(cell.x, cell.y, cell.z, obsidian);
+            state.world.fold_overlay();
+            PlayerInput::Dig {
+                connection: ConnectionId(1),
+                position: cell,
+                action: DigAction::Start,
+                face: 0,
+                sequence: 1,
+            }
+        } else {
+            PlayerInput::Punch {
+                connection: ConnectionId(1),
+            }
+        };
+        let before = exhaustion(&state, player);
+        run_tick(&mut state, &[input]);
+        assert_eq!(cow_health(&state, cow), 10.0, "dig={dig_block}: no damage");
+        assert_eq!(
+            exhaustion(&state, player),
+            before,
+            "dig={dig_block}: swing at air/block must not spend exhaustion"
+        );
+    }
+    // An invulnerable target refuses the hit in merge like vanilla `hurt`.
+    {
+        let (mut state, player, pos) = flat_player_fixture();
+        state.tick = 20;
+        state.last_swing.insert(player, 0);
+        held(&mut state, player, Some("iron_sword"));
+        let cow = state.spawn_mob(
+            state.registry.cow_type_id,
+            [pos[0], pos[1], pos[2] + 1.0],
+            10.0,
+        );
+        state
+            .entities
+            .row_mut(state.entities.slot_of(cow).unwrap())
+            .controls
+            .invulnerable = true;
+        state.day_time = 14_000;
+        let before = exhaustion(&state, player);
+        run_tick(
+            &mut state,
+            &[PlayerInput::Attack {
+                connection: ConnectionId(1),
+                target: cow,
+            }],
+        );
+        assert_eq!(cow_health(&state, cow), 10.0);
+        assert_eq!(exhaustion(&state, player), before);
+    }
+    // A raised shield fully blocks the sword hit (shield wears, health and
+    // attacker exhaustion stay); the same hit lands once the shield is down.
+    for raised in [true, false] {
+        let (mut state, player, pos) = flat_player_fixture();
+        state.tick = 20;
+        state.last_swing.insert(player, 0);
+        held(&mut state, player, Some("iron_sword"));
+        let defender = join(&mut state, 2, "defender");
+        let defender_slot = state.entities.slot_of(defender).unwrap();
+        state.entities.row_mut(defender_slot).protected_until = 0;
+        state
+            .entities
+            .set_pos(defender_slot, [pos[0], pos[1], pos[2] + 1.5]);
+        state.entities.set_ground(defender_slot, true);
+        state.entities.set_rot(defender_slot, 180.0, 0.0);
+        held(&mut state, defender, Some("shield"));
+        state.day_time = 14_000;
+        if raised {
+            let rules = state.registry.item_rules();
+            let actor = state.players.get_mut(&defender).unwrap();
+            actor.use_item(&rules, Hand::Main);
+            for _ in 0..5 {
+                actor.tick_item_use(&rules);
+            }
+            assert_eq!(
+                state.players[&defender].raised_shield(&rules),
+                Some(Hand::Main)
+            );
+        }
+        // One idle tick snapshots the sword's attack attributes (MC-28289)
+        // so the hit lands at full sword damage and the shield wear applies.
+        run_tick(&mut state, &[]);
+        let before = exhaustion(&state, player);
+        run_tick(
+            &mut state,
+            &[PlayerInput::Attack {
+                connection: ConnectionId(1),
+                target: defender,
+            }],
+        );
+        let health = state.players[&defender].vitals.health;
+        let delta = exhaustion(&state, player) - before;
+        if raised {
+            assert_eq!(health, 20.0, "raised shield must fully block");
+            assert!(
+                state.players[&defender].inventory.slots[0]
+                    .damage
+                    .is_some_and(|wear| wear > 0),
+                "blocked hit must wear the shield"
+            );
+            assert_eq!(delta, 0.0, "fully blocked hit must not spend exhaustion");
+        } else {
+            assert!(
+                health < 20.0,
+                "lowered shield must let the hit land: {health}"
+            );
+            assert!(
+                (delta - COST).abs() < 1.0e-6,
+                "landed hit exhaustion delta {delta}, want {COST}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sword_sweep_uses_target_box_and_strict_unbuffered_reach_and_requires_primary_damage() {
+    use crate::commands::GameMode;
+    for (mode, blocked, movement_squared) in [
+        (GameMode::Survival, false, 0.0),
+        (GameMode::Survival, true, 0.0),
+        (GameMode::Survival, false, 0.0625),
+        (GameMode::Creative, false, 0.0),
+    ] {
+        let (mut state, player, pos) = flat_player_fixture();
+        state.tick = 20;
+        state.players.get_mut(&player).unwrap().game_mode = mode;
         state
             .players
             .get_mut(&player)

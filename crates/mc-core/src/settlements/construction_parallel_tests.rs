@@ -131,6 +131,8 @@ fn a_native_builder_is_not_stripped_by_the_borrow_restore() {
 }
 
 fn tick_settlements(state: &mut TickState) {
+    // This driver advances the clock without the global dimension tick.
+    state.tick_budget.reset(state.tick);
     super::tick(state);
 }
 
@@ -1203,7 +1205,7 @@ fn a_free_builder_takes_the_owners_order_before_autonomous_work() {
 
 /// An active paving project on one free cell far from the plaza lots: no
 /// bill, no shared ground.
-fn paving_project(state: &mut TickState, id: SettlementId) -> String {
+pub(super) fn paving_project(state: &mut TickState, id: SettlementId) -> String {
     let at = [28, 201, 28];
     let soil = crate::settlements::allocator::tests::block(state, "minecraft:grass_block", &[]);
     state.world.set_block(at[0], at[1], at[2], soil);

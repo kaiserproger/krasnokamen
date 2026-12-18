@@ -1,4 +1,4 @@
-//! Owner-authorized tokens for the same typed native actions plugins request.
+//! Management-authorized tokens for the same typed native actions plugins request.
 use mc_script::{
     ScriptOperationFailure as Failure, ScriptSettlementBuildingRef,
     ScriptSettlementEconomyAction as Action, ScriptSettlementInventoryEndpoint as Endpoint,
@@ -99,6 +99,81 @@ pub(crate) fn execute(
     id: SettlementId,
     domain: EconomyDomain,
     arguments: &[String],
+) -> Result<String, Failure> {
+    run(world, id, domain, arguments, true)
+}
+
+pub(crate) fn execute_delegated(
+    world: &mut TickState,
+    id: SettlementId,
+    domain: EconomyDomain,
+    arguments: &[String],
+) -> Result<String, Failure> {
+    run(world, id, domain, arguments, false)
+}
+
+/// Management covers the village, not the owner's personal inventory. Check
+/// references to existing agreements too, before loading any inventory image.
+fn uses_private_stock(record: &super::SettlementRecord, action: &Action) -> bool {
+    use super::inventory::Endpoint::Player;
+    let commerce = &record.economy.commerce;
+    let personal = |endpoint: &super::inventory::Endpoint| matches!(endpoint, Player { .. });
+    let private_mandate = |id: &str| {
+        commerce.mandates.get(id).is_some_and(|mandate| {
+            personal(&mandate.payer) || personal(&mandate.escrow) || personal(&mandate.payee)
+        })
+    };
+    match action {
+        Action::Employ { treasury, .. } => matches!(treasury, Endpoint::Player { .. }),
+        Action::Pay { contract }
+        | Action::StopEmployment { contract }
+        | Action::DismissEmployment { contract } => commerce
+            .employments
+            .get(contract)
+            .is_some_and(|job| personal(&job.treasury)),
+        Action::Quote { seller, buyer, .. } => {
+            matches!(seller, Endpoint::Player { .. }) || matches!(buyer, Endpoint::Player { .. })
+        }
+        Action::AcceptQuote { id } | Action::CancelQuote { id } => commerce
+            .quotes
+            .get(id)
+            .is_some_and(|quote| personal(&quote.seller) || personal(&quote.buyer)),
+        Action::EscrowReserve {
+            payer,
+            payee,
+            escrow,
+            ..
+        } => [payer, payee, escrow]
+            .iter()
+            .any(|endpoint| matches!(endpoint, Endpoint::Player { .. })),
+        Action::EscrowPayout { id } => private_mandate(id),
+        Action::CaravanOpen { paid_mandate, .. } => {
+            paid_mandate.as_deref().is_some_and(private_mandate)
+        }
+        Action::CaravanPickup { id }
+        | Action::CaravanUnload { id }
+        | Action::CaravanCancel { id }
+        | Action::CaravanBlock { id, .. } => record
+            .economy
+            .caravan
+            .shipments
+            .get(id)
+            .and_then(|shipment| shipment.paid_mandate.as_deref())
+            .is_some_and(private_mandate),
+        Action::ProductionStart { .. }
+        | Action::ProductionPause { .. }
+        | Action::ProductionResume { .. }
+        | Action::ProductionCancel { .. } => false,
+        _ => true,
+    }
+}
+
+fn run(
+    world: &mut TickState,
+    id: SettlementId,
+    domain: EconomyDomain,
+    arguments: &[String],
+    personal_stock: bool,
 ) -> Result<String, Failure> {
     let [verb, rest @ ..] = arguments else {
         return Err(Failure::InvalidRequest);
@@ -290,6 +365,11 @@ pub(crate) fn execute(
             _ => return Err(Failure::InvalidRequest),
         },
     };
+    if !personal_stock
+        && uses_private_stock(world.settlements.get(id).ok_or(Failure::NotFound)?, &action)
+    {
+        return Err(Failure::Forbidden);
+    }
     economy_customization::execute(world, id, &action)?;
     Ok(format!(
         "{domain:?} operation processed for settlement {}",

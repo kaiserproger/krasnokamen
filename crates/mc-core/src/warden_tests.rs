@@ -80,6 +80,50 @@ fn vibrations_anger_roar_darkness_then_melee() {
 }
 
 #[test]
+fn roar_sound_plays_once_at_the_roaring_pose_delay() {
+    let (mut state, mob, player, pos) = fixture(2.0);
+    let roars = |state: &TickState| {
+        state.hostile.events.iter().filter(|event| matches!(
+        event,
+        crate::boundary::EntityEvent::Sound { entity, sound: "minecraft:entity.warden.roar", .. }
+            if *entity == mob
+    )).count()
+    };
+    step(&mut state, mob, player, 0);
+    assert_eq!(roars(&state), 0, "calm wardens do not roar");
+    for tick in [0, 40, 80] {
+        state.tick = tick;
+        vibration(&mut state, pos, Some(player));
+    }
+    step(&mut state, mob, player, 80);
+    step(&mut state, mob, player, 104);
+    assert_eq!(
+        roars(&state),
+        0,
+        "the opening pose is silent until the roar cue"
+    );
+    step(&mut state, mob, player, 106);
+    assert_eq!(
+        roars(&state),
+        1,
+        "the first active tick past the roar frame must emit the sound"
+    );
+    assert!(state.hostile.events.iter().any(|event| matches!(
+        event,
+        crate::boundary::EntityEvent::Sound {
+            entity, sound: "minecraft:entity.warden.roar", position, source: 5, volume: 3.0, pitch: 1.0, ..
+        } if *entity == mob && *position == pos
+    )));
+    for tick in 107..=164 {
+        step(&mut state, mob, player, tick);
+    }
+    assert_eq!(
+        roars(&state),
+        1,
+        "the same anger target must not replay its roar"
+    );
+}
+#[test]
 fn angered_warden_sonic_attack_retains_damage_identity() {
     let (mut state, mob, player, pos) = fixture(8.0);
     for tick in [0, 40, 80] {

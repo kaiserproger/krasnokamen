@@ -304,7 +304,7 @@ type CheckpointAck = Option<(
     u64,
     Vec<(crate::boundary::ChunkPos, u64)>,
     crate::block_ticks::BlockTicksImage,
-    crate::fluids::FluidTicksImage,
+    crate::fluids::FluidTickCapture,
     std::collections::BTreeMap<crate::dimensions::Dimension, crate::dimensions::checkpoint::Ack>,
 )>;
 
@@ -1216,6 +1216,10 @@ impl Core {
                 &mut writer,
                 &mut root_manifest,
             )?;
+            tick_state.fluid_ticks.start_from_checkpoint();
+            for child in tick_state.other_dimensions.values_mut() {
+                child.fluid_ticks.start_from_checkpoint();
+            }
         }
         if resumed || fresh {
             std::fs::remove_file(&first_start)
@@ -1228,7 +1232,11 @@ impl Core {
         }
 
         // Channels.
-        let (input_tx, input_rx) = mpsc_channel::<PlayerInput>(config.input_queue_cap.max(4));
+        let (input_tx, input_rx) = mpsc_channel::<PlayerInput>(
+            config
+                .input_queue_cap
+                .max(PlayerSession::MIN_QUEUE_CAPACITY),
+        );
         let (spawn_tx, spawn_rx) = mpsc_channel::<SpawnRequest>(16);
         let (ticket_tx, ticket_rx) = mpsc_channel::<RemoteTicket>(16);
         let (moderation_selector_tx, moderation_selector_rx) = mpsc_channel(32);
@@ -2065,6 +2073,10 @@ mod mob_lanes_recovery_tests;
 #[cfg(test)]
 #[path = "sculk_checkpoint_tests.rs"]
 mod sculk_checkpoint_tests;
+
+#[cfg(test)]
+#[path = "core/fluid_runoff_tests.rs"]
+mod fluid_runoff_tests;
 
 #[cfg(test)]
 #[path = "core/ticket_checkpoint_tests.rs"]

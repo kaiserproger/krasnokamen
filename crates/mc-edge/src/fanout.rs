@@ -26,10 +26,7 @@ use mc_core::boundary::TickOutput;
 use mc_domain::ConnectionId;
 use rayon::prelude::*;
 
-use crate::plan::{
-    ChunkPacketCache, PlanRegistries, PlannedPacket, TickPlanIndex, ViewerState,
-    plan_viewer_indexed,
-};
+use crate::plan::{PlanRegistries, PlannedPacket, TickPlanIndex, ViewerState, plan_viewer_indexed};
 
 /// Per-connection reliable queue bound, in items. World queues are bounded
 /// in frames and bytes ([`crate::server::world_queue()`]).
@@ -40,6 +37,8 @@ pub const RELIABLE_QUEUE_BOUND: usize = 512;
 pub enum Priority {
     /// Never dropped; overflow disconnects the connection.
     Reliable,
+    /// Reliable self-motion, ordered after an outstanding position sync.
+    Impulse,
     /// World queue; snapshot state is repaired on refusal, visuals may drop.
     BestEffort,
     /// Batch start followed by exactly `count` chunks and one finished frame.
@@ -55,18 +54,10 @@ pub struct AddressedPacket {
     pub priority: Priority,
 }
 
-/// Plan + encode one tick for every viewer, in parallel.
-///
-/// `viewers` is consumed as an iterator of `&mut ViewerState` (the server
-/// passes `viewers.values_mut()`); each viewer plans against the same
-/// [`TickOutput`] on its own rayon thread. `view_distance` is the server
-/// limit; negotiated per-connection radii take precedence within that limit.
-///
-/// Chunk encoding needs block/biome registries; the 3-arg server call site
-/// carries none, so `publish` uses the process-wide required-reports
-/// fallback (`krasnokamen_required_*`). Biomes not in the fallback (custom
-/// datapack biomes) skip that chunk rather than failing the tick.
-pub fn publish<'a>(
+/// Test-only single-publish fixture. The pump supplies the real world's
+/// registries, tag rules and shared frame cache to `publish_with_registries_chain`.
+#[cfg(test)]
+pub(crate) fn publish<'a>(
     output: &TickOutput,
     viewers: impl Iterator<Item = &'a mut ViewerState> + Send,
     view_distance: i32,
@@ -105,7 +96,7 @@ pub fn publish<'a>(
     };
     // Fallback path has no shared cache (tests/single calls); per-call
     // cache still dedups viewers within this publish.
-    let mut cache = ChunkPacketCache::new();
+    let mut cache = crate::plan::ChunkPacketCache::new();
     publish_with_registries(output, viewers, view_distance, &registries, &mut cache)
 }
 
@@ -253,7 +244,8 @@ pub(crate) fn publish_with_registries_chain<'a>(
     let plan_clock = plan_debug.then(std::time::Instant::now);
     let mut planned: Vec<(ConnectionId, Vec<PlannedPacket>)> = Vec::with_capacity(viewers.len());
     let mut marked: Vec<ConnectionId> = Vec::new();
-    for (connection, packets, reserved) in viewers
+    let mut cold = false;
+    for (connection, packets, reserved, paused) in viewers
         .par_iter_mut()
         .map(|viewer| {
             let reserved = viewer.recorder && viewer.world_credit > 0;
@@ -275,15 +267,53 @@ pub(crate) fn publish_with_registries_chain<'a>(
                         registries,
                     )
                 });
-            (viewer.connection, packets, reserved)
+            (
+                viewer.connection,
+                packets,
+                reserved,
+                viewer.cold_batch.is_some(),
+            )
         })
         .collect::<Vec<_>>()
     {
         if reserved {
             marked.push(connection);
         }
+        cold |= paused;
         planned.push((connection, packets));
     }
+    let fill_start = plan_clock.map(|_| std::time::Instant::now());
+    let failed = if cold {
+        crate::plan::fill_chunk_packets(output, &mut planned, registries, chunk_cache)
+    } else {
+        Vec::new()
+    };
+    let fill_time = fill_start.map(|start| start.elapsed());
+    for (connection, pos) in failed {
+        if let Some(viewer) = viewers
+            .iter_mut()
+            .find(|viewer| viewer.connection == connection)
+        {
+            viewer.defer_chunk(pos);
+        }
+    }
+    if cold {
+        planned.par_iter_mut().zip(viewers.par_iter_mut()).for_each(
+            |((connection, packets), viewer)| {
+                debug_assert_eq!(*connection, viewer.connection);
+                if viewer.cold_batch.is_some() {
+                    let dimension = viewer.dimension;
+                    let projection = output.in_dimension(dimension).expect("planned dimension");
+                    viewer.finish_cold_batch(projection, &indices[&dimension], registries, packets);
+                }
+            },
+        );
+    }
+    // Include both halves of a cold viewer plan, but not shared encoding.
+    let plan_time = plan_clock
+        .zip(fill_time)
+        .map(|(start, fill)| start.elapsed().saturating_sub(fill))
+        .unwrap_or_default();
     if plan_debug {
         let packets: usize = planned.iter().map(|(_, packets)| packets.len()).sum();
         let chunk_packets: usize = planned
@@ -306,8 +336,8 @@ pub(crate) fn publish_with_registries_chain<'a>(
             viewers_unplanned,
             packets,
             chunk_packets,
-            plan_ns = plan_clock.map_or(0, |start| start.elapsed().as_nanos() as u64),
-            plan_us = plan_clock.map_or(0, |start| start.elapsed().as_micros() as u64),
+            plan_ns = plan_time.as_nanos() as u64,
+            plan_us = plan_time.as_micros() as u64,
             rescans = viewers.iter().map(|viewer| viewer.rescans).sum::<u64>() - rescans_before,
             entities_scanned = viewers.iter().map(|viewer| viewer.entities_scanned).sum::<u64>()
                 - scanned_before,
@@ -321,20 +351,8 @@ pub(crate) fn publish_with_registries_chain<'a>(
             "pump plan"
         );
     }
-    let fill_start = probe.map(|_| std::time::Instant::now());
-    let failed = crate::plan::fill_chunk_packets(output, &mut planned, registries, chunk_cache);
-    let fill_time = fill_start.map(|start| start.elapsed());
-    for (connection, pos) in failed {
-        if let Some(viewer) = viewers
-            .iter_mut()
-            .find(|viewer| viewer.connection == connection)
-        {
-            viewer.chunk_unsent(pos);
-        }
-    }
-    charge_planned_bytes(&mut planned, &mut viewers);
-    if let (Some(start), Some(index_start), Some(plan_clock), Some(fill_start), Some(fill_time)) =
-        (probe, index_start, plan_clock, fill_start, fill_time)
+    if let (Some(start), Some(index_start), Some(plan_clock), Some(fill_time)) =
+        (probe, index_start, plan_clock, fill_time)
     {
         let total_time = start.elapsed();
         let (packets, bytes) = planned
@@ -360,14 +378,14 @@ pub(crate) fn publish_with_registries_chain<'a>(
             crate::plan::item_probe::take_line(),
             index_start.duration_since(start).as_secs_f64() * 1000.0,
             plan_clock.duration_since(index_start).as_secs_f64() * 1000.0,
-            fill_start.duration_since(plan_clock).as_secs_f64() * 1000.0,
+            plan_time.as_secs_f64() * 1000.0,
             fill_time.as_secs_f64() * 1000.0,
             total_time.as_secs_f64() * 1000.0,
             (start.elapsed() - total_time).as_secs_f64() * 1000.0,
         );
     }
     let mut addressed = Vec::new();
-    for (connection, packets) in planned {
+    for ((connection, packets), viewer) in planned.into_iter().zip(viewers) {
         if let Some(marker) = marker.as_ref().filter(|_| marked.contains(&connection)) {
             addressed.push(AddressedPacket {
                 connection,
@@ -375,6 +393,7 @@ pub(crate) fn publish_with_registries_chain<'a>(
                 priority: Priority::BestEffort,
             });
         }
+        viewer.address_world_prefix(addressed.len());
         let count = packets
             .iter()
             .filter(|packet| packet.chunk.is_some())
@@ -401,7 +420,12 @@ pub(crate) fn publish_with_registries_chain<'a>(
                 connection,
                 data: packet.data,
                 priority: if packet.reliable {
-                    Priority::Reliable
+                    use mc_protocol::packets::{Packet as _, play::ClientboundExplode};
+                    if packet.id == ClientboundExplode::ID {
+                        Priority::Impulse
+                    } else {
+                        Priority::Reliable
+                    }
                 } else {
                     Priority::BestEffort
                 },
@@ -443,8 +467,8 @@ pub(crate) fn publish_with_registries_chain<'a>(
 /// the pump decide from a single `publish` batch.)
 pub fn reliable_overflow(packets: &[AddressedPacket]) -> Vec<ConnectionId> {
     let mut counts: HashMap<ConnectionId, usize> = HashMap::new();
-    for packet in packets.iter() {
-        if packet.priority == Priority::Reliable {
+    for packet in packets {
+        if matches!(packet.priority, Priority::Reliable | Priority::Impulse) {
             *counts.entry(packet.connection).or_default() += 1;
         }
     }
@@ -453,41 +477,6 @@ pub fn reliable_overflow(packets: &[AddressedPacket]) -> Vec<ConnectionId> {
         .filter(|(_, count)| *count > RELIABLE_QUEUE_BOUND)
         .map(|(connection, _)| connection)
         .collect()
-}
-
-/// Cache misses had no encoded bytes during planning. Apply the actual sizes
-/// now, admitting one oversize world frame (or chunk plus markers) for
-/// progress, but no later world dependency after the first deferral.
-fn charge_planned_bytes(
-    planned: &mut [(ConnectionId, Vec<PlannedPacket>)],
-    viewers: &mut [&mut ViewerState],
-) {
-    for ((connection, packets), viewer) in planned.iter_mut().zip(viewers.iter_mut()) {
-        debug_assert_eq!(*connection, viewer.connection);
-        let mut bytes = viewer.world_bytes;
-        let mut first_chunk = true;
-        let mut deferred = false;
-        packets.retain(|packet| {
-            if packet.reliable {
-                return true;
-            }
-            if bytes == 0 {
-                deferred = true;
-                return false;
-            }
-            let framing = if packet.chunk.is_some() && first_chunk {
-                first_chunk = false;
-                7
-            } else {
-                0
-            };
-            bytes = bytes.saturating_sub(packet.data.len() + framing);
-            true
-        });
-        if deferred {
-            viewer.world_frame_unsent();
-        }
-    }
 }
 
 #[cfg(test)]

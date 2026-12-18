@@ -51,9 +51,11 @@ fn consume_held(state: &mut TickState, actor: EntityId, hand: Hand) {
         }
     }
 }
-fn displayed(state: &TickState, slot: EntitySlot) -> Option<&ItemStack> {
-    state
-        .entities
+pub(crate) fn displayed(
+    entities: &crate::entities::EntityStore,
+    slot: EntitySlot,
+) -> Option<&ItemStack> {
+    entities
         .row(slot)
         .appearance
         .extra
@@ -359,7 +361,7 @@ pub(crate) fn interact(
     if player.spectator() || player.vitals.is_dead() || !state.entities.body(slot).alive {
         return true;
     }
-    if displayed(state, slot).is_some() {
+    if displayed(&state.entities, slot).is_some() {
         let next = (rotation(state, slot) + 1) % 8;
         let appearance = Arc::make_mut(&mut state.entities.row_mut(slot).appearance);
         appearance.extra.retain(|(index, _)| *index != ROTATION);
@@ -390,15 +392,26 @@ fn drop_display(
     drop: bool,
     spawned: &mut Vec<EntityId>,
 ) -> bool {
-    let Some(item) = displayed(state, slot).cloned() else {
+    let Some(item) = displayed(&state.entities, slot).cloned() else {
         return false;
     };
     let pos = state.entities.pos(slot);
+    let facing = state.entities.row(slot).appearance.spawn_data;
     let appearance = Arc::make_mut(&mut state.entities.row_mut(slot).appearance);
     // Vanilla retains frame rotation while the frame survives: only the
     // displayed item is cleared, never the orientation.
     appearance.extra.retain(|(index, _)| *index != ITEM);
     appearance.extra.push((ITEM, EntityDataValue::Item(None)));
+    if let Some(id) = mc_inventory::cartography::map_id(&item) {
+        crate::maps::evict_frame_marker(
+            state.dimension,
+            &state.entities,
+            &mut state.maps,
+            id,
+            crate::maps::frame_marker(pos, facing),
+            Some(slot),
+        );
+    }
     if drop && crate::command_rules::boolean(state, crate::command_rules::BoolRule::ENTITY_DROPS) {
         spawned.push(crate::tick::spawn_item_entity(state, pos, item));
     }
@@ -406,30 +419,11 @@ fn drop_display(
     crate::redstone::wake(state, cell(state, slot));
     true
 }
-/// Drop retained framed waypoints that belong to the broken frame's cell.
-/// Markers store block coordinates, so only that cell's markers are evicted.
-fn evict_frame_markers(state: &mut TickState, position: BlockPos) {
-    let mut dirty = Vec::new();
-    for (id, map) in state.maps.records.iter_mut() {
-        let map = std::sync::Arc::make_mut(map);
-        let before = map.frame_markers.len();
-        map.frame_markers
-            .retain(|(x, z, _)| *x != position.x || *z != position.z);
-        if map.frame_markers.len() != before {
-            dirty.push(*id);
-        }
-    }
-    for id in dirty {
-        state.maps.dirty.insert(id);
-    }
-}
 
 fn break_frame(state: &mut TickState, slot: EntitySlot, drop: bool, spawned: &mut Vec<EntityId>) {
     let kind = name(state, slot).expect("frame");
     let position = cell(state, slot);
     drop_display(state, slot, drop, spawned);
-    // Breaking the frame evicts its retained waypoint (no ghost markers).
-    evict_frame_markers(state, position);
     if drop && crate::command_rules::boolean(state, crate::command_rules::BoolRule::ENTITY_DROPS) {
         let item = state
             .registry
@@ -465,7 +459,7 @@ pub(crate) fn eject_on_projectile(
     ) {
         return false;
     }
-    if displayed(state, slot).is_none() {
+    if displayed(&state.entities, slot).is_none() {
         return false;
     }
     let mut spawned = Vec::new();
@@ -532,7 +526,7 @@ pub(crate) fn death(state: &mut TickState, slot: EntitySlot, spawned: &mut Vec<E
 
 pub(crate) fn analog_output(state: &TickState, position: BlockPos, face: u8) -> Option<u8> {
     let slot = frame_at(state, position, face)?;
-    Some(if displayed(state, slot).is_some() {
+    Some(if displayed(&state.entities, slot).is_some() {
         (rotation(state, slot) % 8 + 1) as u8
     } else {
         0
@@ -545,16 +539,8 @@ pub(crate) fn blocks_changed(
     writes: &[(BlockPos, u32)],
     spawned: &mut Vec<EntityId>,
 ) {
-    static TYPES: std::sync::LazyLock<[u32; 2]> = std::sync::LazyLock::new(|| {
-        use mc_data::entity_types::entity_type_contract_26_1_2_by_name;
-        ["minecraft:item_frame", "minecraft:glow_item_frame"].map(|name| {
-            entity_type_contract_26_1_2_by_name(name)
-                .expect("frame type")
-                .protocol_id
-        })
-    });
     if writes.is_empty()
-        || TYPES
+        || crate::maps::FRAME_TYPES
             .iter()
             .all(|id| state.entities.mob_slots(*id).next().is_none())
     {

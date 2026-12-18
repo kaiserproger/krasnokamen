@@ -5,8 +5,7 @@ use super::*;
 use super::http::write_response;
 use tokio::io::AsyncWrite;
 
-/// Parse a request head. The metrics endpoint reads only a standard Bearer
-/// authorization header; every other route remains unauthenticated.
+/// Protected routes use the Authorization header, never the query string.
 pub(super) fn parse_head(head: &str) -> Option<Request> {
     let line = head.lines().next()?;
     let mut parts = line.split_whitespace();
@@ -17,7 +16,8 @@ pub(super) fn parse_head(head: &str) -> Option<Request> {
         .map_or((target, None), |(path, query)| {
             (path, Some(query.to_owned()))
         });
-    let bearer_token = head.lines().skip(1).find_map(|line| {
+    let mut headers = head.lines().skip(1).take_while(|line| !line.is_empty());
+    let bearer_token = headers.find_map(|line| {
         let (name, value) = line.split_once(':')?;
         name.eq_ignore_ascii_case("authorization")
             .then(|| value.trim().strip_prefix("Bearer ").map(str::to_owned))

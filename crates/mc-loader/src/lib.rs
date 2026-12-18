@@ -413,6 +413,8 @@ pub struct CarrierBlockDeclaration {
     pub model: String,
     pub carrier: String,
     pub drop_item: String,
+    /// Opt in to six-face, dust-strength redstone propagation on the host.
+    pub redstone_conductor: bool,
 }
 
 /// The carrier-backed block declared by one script bundle's verified artifact.
@@ -473,6 +475,8 @@ struct LoaderArtifactBlock {
     name: String,
     carrier: String,
     drop_item: String,
+    #[serde(default)]
+    redstone_conductor: bool,
 }
 
 #[derive(Deserialize)]
@@ -528,6 +532,7 @@ fn verify_declared_block(
         model: block.model.clone(),
         carrier: block.carrier.clone(),
         drop_item: block.drop_item.clone(),
+        redstone_conductor: block.redstone_conductor,
     })
 }
 

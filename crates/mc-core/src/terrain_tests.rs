@@ -411,6 +411,33 @@ fn mint_epoch_is_random_hex() {
 }
 
 #[test]
+fn overlay_torch_lights_the_adjacent_leaf_without_touching_the_base() {
+    let registry = crate::registry::CoreRegistry::load(None).expect("registry");
+    let source = empty_source(&registry, 0);
+    let sampler = TerrainSource::new(Arc::clone(&source), "edge-torch".into());
+    let sample = |section_x| sampler.section(0, section_x, 0).unwrap();
+    let light = |section: &crate::terrain::TerrainSection, x: usize, local_x: u8| {
+        mc_world::light::ChunkLight::from_chunk(&section.chunks[TERRAIN_WIDTH + x])
+            .unwrap()
+            .block_at(local_x, 200, 8)
+    };
+    let before = sample(1);
+    assert_eq!(light(&before, 1, 0), 0);
+    // x=63 is the last cell of section 0, also the west halo of section 1.
+    sampler.publish_supplement(Arc::new(DirtySupplement {
+        chunks: Vec::new(),
+        overlay: vec![((63, 200, 8), registry.states.torch)],
+    }));
+    let left = sample(0);
+    let right = sample(1);
+    assert_eq!(light(&left, 4, 15), 14);
+    assert_eq!(light(&right, 1, 0), 13);
+    assert_eq!(light(&before, 1, 0), 0);
+    sampler.publish_supplement(Arc::new(DirtySupplement::default()));
+    assert_eq!(light(&sample(1), 1, 0), 0);
+}
+
+#[test]
 fn supplement_covers_unflushed_edits_off_tick() {
     // The world owner retains the generator; the sampler only borrows it and
     // immutable publications, with no simulation state or residency authority.

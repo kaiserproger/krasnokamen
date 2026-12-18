@@ -3,6 +3,11 @@
 
 use super::*;
 
+#[path = "carriers.rs"]
+pub(crate) mod carriers;
+#[path = "displacement.rs"]
+pub(crate) mod displacement;
+
 /// Whether a placement may overwrite the cell: air, fluids and the vanilla
 /// `#minecraft:replaceable` blocks (grass, snow layers, vines, ...); never a
 /// torch, sign or flower.
@@ -20,11 +25,12 @@ pub(crate) fn replaceable(state: &TickState, current: u32) -> bool {
         .blocks
         .by_id(mc_world::BlockStateId(current))
         .is_some_and(|block| {
-            state.registry.tags.contains_raw_id(
-                "minecraft:block",
-                "minecraft:replaceable",
-                block.block.raw_id,
-            )
+            crate::fluids::is_bubble_column(block)
+                || state.registry.tags.contains_raw_id(
+                    "minecraft:block",
+                    "minecraft:replaceable",
+                    block.block.raw_id,
+                )
         })
 }
 
@@ -75,6 +81,10 @@ pub(crate) fn pop_unsupported(
             ) {
                 continue;
             }
+            // The falling-block owner detaches stalactites into entities.
+            if crate::falling::hanging(&state.registry.blocks, current) {
+                continue;
+            }
             let mut gone = vec![pos];
             if let Some((other, _)) = mc_placement::other_half(&state.registry.blocks, pos, current)
                 && let Some(other_state) = state.world.block_at(other.x, other.y, other.z)
@@ -82,20 +92,28 @@ pub(crate) fn pop_unsupported(
             {
                 gone.push(other);
             }
-            if !state.pop_block_loot(pos, current, spawned) {
+            if !gone.iter().all(|&cell| {
+                !crate::plugin_player::protects_cell(state, cell)
+                    && carriers::can_release(state, cell)
+            }) || !state.pop_block_loot(pos, current, spawned)
+            {
                 continue;
+            }
+            if let Some((other, tip)) =
+                mc_placement::dripstone::split_partner(&state.registry.blocks, pos, current, &|p| {
+                    state.world.block_at(p.x, p.y, p.z)
+                })
+            {
+                state.world.set_block(other.x, other.y, other.z, tip);
+                writes.retain(|(written, _)| *written != other);
+                writes.push((other, tip));
             }
             for cell in gone {
                 let old = state
                     .world
                     .block_at(cell.x, cell.y, cell.z)
                     .unwrap_or(current);
-                let new = mc_placement::break_state(
-                    &state.registry.blocks,
-                    old,
-                    air,
-                    state.registry.states.water,
-                );
+                let new = carriers::break_state(state, cell, old);
                 state.world.set_block(cell.x, cell.y, cell.z, new);
                 writes.retain(|(written, _)| *written != cell);
                 writes.push((cell, new));
@@ -103,32 +121,6 @@ pub(crate) fn pop_unsupported(
             }
         }
     }
-}
-
-/// A `UseItem` with a bucket in `hand`: the fill/empty intent, if the
-/// look ray finds a source to take or a cell to pour into.
-pub(super) fn bucket_intent(
-    state: &mut TickState,
-    entity: EntityId,
-    slot: EntitySlot,
-    hand: mc_domain::Hand,
-    yaw: f32,
-    pitch: f32,
-) -> Option<Intent> {
-    let mut intent = plan_bucket_intent(state, entity, slot, hand, yaw, pitch)?;
-    intent.seq = state.next_seq(entity);
-    Some(intent)
-}
-
-pub(crate) fn plan_bucket_intent(
-    state: &TickState,
-    entity: EntityId,
-    slot: EntitySlot,
-    hand: mc_domain::Hand,
-    yaw: f32,
-    pitch: f32,
-) -> Option<Intent> {
-    plan_bucket_intent_at(state, entity, slot, hand, yaw, pitch, None)
 }
 
 pub(crate) fn bucket_eye(state: &TickState, slot: EntitySlot) -> [f64; 3] {
@@ -140,100 +132,22 @@ pub(crate) fn bucket_eye(state: &TickState, slot: EntitySlot) -> [f64; 3] {
     ]
 }
 
-pub(super) fn plan_bucket_intent_at(
-    state: &TickState,
-    entity: EntityId,
-    slot: EntitySlot,
-    hand: Hand,
-    yaw: f32,
-    pitch: f32,
-    eye: Option<[f64; 3]>,
-) -> Option<Intent> {
-    use crate::fluids::Fluid;
-    let item = |name: &str| {
-        mc_data::Identifier::parse(name)
-            .ok()
-            .and_then(|id| state.registry.items.id_of(&id))
-    };
-    let (empty, water, lava) = (
-        item("minecraft:bucket")?,
-        item("minecraft:water_bucket")?,
-        item("minecraft:lava_bucket")?,
-    );
-    let player = state.players.get(&entity)?;
-    if player.spectator() {
-        return None;
-    }
-    let held_slot = held_slot_index(player, hand);
-    let held = player.inventory.slots.get(held_slot)?;
-    let carried = match held.item_id {
-        id if held.is_empty() || ![empty, water, lava].contains(&id) => return None,
-        id if id == water => Some(Fluid::Water),
-        id if id == lava => Some(Fluid::Lava),
-        _ => None,
-    };
-    let eye = eye.unwrap_or_else(|| bucket_eye(state, slot));
-    let (target, new) = crate::fluids::bucket_target(state, eye, yaw, pitch, carried)?;
-    let current = state.world.block_at(target.x, target.y, target.z)?;
-    let result = match carried {
-        Some(_) => empty,
-        None => match crate::fluids::fluid_at(&state.registry.states, current) {
-            Some((Fluid::Lava, _)) => lava,
-            _ => water,
-        },
-    };
-    let creative = player.creative();
-    let single = held.count == 1;
-    Some(Intent {
-        actor: entity,
-        seq: 0,
-        kind: IntentKind::Bucket {
-            pos: target,
-            give: (!creative && !single).then_some(result),
-        },
-        footprint: Footprint {
-            block_expect: vec![(target, current)],
-            block_write: if carried == Some(Fluid::Water) && state.dimension.water_evaporates() {
-                Vec::new()
-            } else {
-                vec![(target, new)]
-            },
-            inv: vec![InvClaim {
-                owner: entity,
-                slot: u16::try_from(held_slot).unwrap_or(u16::MAX),
-                expect_item: held.item_id,
-                expect_count: held.count,
-                take: i32::from(!creative),
-                put_item: (!creative && single).then_some(result),
-                put_count: 1,
-            }],
-            ..Default::default()
-        },
-    })
-}
-
 pub(super) fn plan_break(
     state: &TickState,
     entity: EntityId,
     position: BlockPos,
     current: u32,
 ) -> Intent {
-    let air = state.registry.states.air;
     let mut block_expect = vec![(position, current)];
-    let mut block_write = vec![(
-        position,
-        mc_placement::break_state(
-            &state.registry.blocks,
-            current,
-            air,
-            state.registry.states.water,
-        ),
-    )];
-    let is_ice = state
+    let mut block_write = vec![(position, carriers::break_state(state, position, current))];
+    let name = state
         .registry
         .blocks
         .by_id(mc_world::BlockStateId(current))
-        .is_some_and(|block| block.block.id.as_str() == "minecraft:ice");
+        .map(|block| block.block.id.path());
+    if name == Some("frosted_ice") && !state.dimension.water_evaporates() {
+        block_write[0].1 = state.registry.states.water;
+    }
     let melts = state.players.get(&entity).is_some_and(|player| {
         let held = &player.inventory.slots[held_slot_index(player, Hand::Main)];
         !player.creative()
@@ -241,7 +155,7 @@ pub(super) fn plan_break(
                 enchantment.id.as_str() == "minecraft:silk_touch" && enchantment.level > 0
             })
     });
-    if is_ice && melts && !state.dimension.water_evaporates() {
+    if name == Some("ice") && melts && !state.dimension.water_evaporates() {
         let below = BlockPos {
             y: position.y - 1,
             ..position
@@ -277,15 +191,7 @@ pub(super) fn plan_break(
         )
     {
         block_expect.push((other, other_state));
-        block_write.push((
-            other,
-            mc_placement::break_state(
-                &state.registry.blocks,
-                other_state,
-                air,
-                state.registry.states.water,
-            ),
-        ));
+        block_write.push((other, carriers::break_state(state, other, other_state)));
         broken = primary;
     }
     if let Some((other, other_state, single)) = mc_placement::chests::break_partner(
@@ -379,7 +285,8 @@ pub(super) fn plan_placement_click(
         replaceable: &can_replace,
         water_source: state.registry.states.water,
     };
-    let cells = mc_placement::place(&state.registry.blocks, item_block, &click, &reads)?;
+    let mut cells = mc_placement::place(&state.registry.blocks, item_block, &click, &reads)?;
+    crate::farming::soil::placement(&state.registry, &mut cells[0], &block_at);
     if !crate::farming::can_plant(state, cells[0].1, cells[0].0)
         || !crate::farming::can_stand(state, cells[0].1, cells[0].0)
         || !mc_placement::supported(
@@ -396,6 +303,12 @@ pub(super) fn plan_placement_click(
     {
         return None;
     }
+    carriers::plan_placement(
+        state,
+        entity,
+        &mut cells,
+        item_block.id.as_str() == "minecraft:sponge",
+    )?;
     for (pos, _) in &cells {
         block_at(*pos)?;
     }
@@ -499,15 +412,11 @@ pub(super) fn use_intercepts_build(
     let path = block.block.id.path();
     matches!(
         path,
-        "jukebox"
-            | "vault"
-            | "respawn_anchor"
-            | "dragon_egg"
-            | "decorated_pot"
-            | "chiseled_bookshelf"
-    ) || (path.ends_with("_bed")
-        && (!state.dimension.beds_work()
-            || mc_placement::other_half(&state.registry.blocks, pos, current).is_some()))
+        "jukebox" | "vault" | "respawn_anchor" | "dragon_egg" | "decorated_pot"
+    ) || (hand == Hand::Main && crate::chiseled_shelf::uses_front(state, entity, block, face))
+        || (path.ends_with("_bed")
+            && (!state.dimension.beds_work()
+                || mc_placement::other_half(&state.registry.blocks, pos, current).is_some()))
         || mc_placement::copper::family(path)
             .is_some_and(|(family, _, _)| family == "copper_golem_statue")
 }
@@ -645,18 +554,8 @@ pub(crate) fn plan_client_build_at(
                     planning_tick,
                 );
             }
-            if matches!(
-                item.as_str(),
-                "minecraft:bucket" | "minecraft:water_bucket" | "minecraft:lava_bucket"
-            ) {
-                return crate::fluids::plan_use_on(
-                    state,
-                    entity,
-                    *hand,
-                    *position,
-                    mc_placement::Face::from_code(*face),
-                    held,
-                );
+            if crate::fluids::cauldron_click(state, *position, held) {
+                return crate::fluids::plan_cauldron(state, entity, *hand, *position, held);
             }
             let click = match pose {
                 Some(crate::build_precommit::PlanningPose::Placement(click)) => Some(click),
@@ -680,18 +579,10 @@ pub(crate) fn plan_client_build_at(
             hand, yaw, pitch, ..
         } => {
             let eye = match pose {
-                Some(crate::build_precommit::PlanningPose::Ray { eye }) => Some(eye),
-                _ => None,
+                Some(crate::build_precommit::PlanningPose::Ray { eye }) => eye,
+                _ => bucket_eye(state, state.entities.slot_of(entity)?),
             };
-            plan_bucket_intent_at(
-                state,
-                entity,
-                state.entities.slot_of(entity)?,
-                *hand,
-                *yaw,
-                *pitch,
-                eye,
-            )
+            crate::fluids::BucketRay::cast(state, entity, *hand, eye, *yaw, *pitch)?.plan(state)
         }
         _ => None,
     }

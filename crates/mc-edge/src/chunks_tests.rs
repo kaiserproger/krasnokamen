@@ -43,6 +43,7 @@ fn encodes_air_chunk_packet() {
         EncodeInputs {
             biomes: &biomes,
             blocks: &blocks,
+            motion_blocking: &TEST_MOTION_BLOCKING,
             block_entity_types: &be_types(),
         },
     )
@@ -50,9 +51,12 @@ fn encodes_air_chunk_packet() {
     assert_eq!(packet.chunk_x, 0);
     assert_eq!(packet.chunk_z, 0);
     assert!(!packet.data.is_empty());
-    // Fresh empty chunks carry no named heightmaps; the packet is still
-    // valid with an empty heightmap list (client uses defaults).
-    let _ = packet.heightmaps;
+    let motion = packet
+        .heightmaps
+        .iter()
+        .find(|map| map.type_id == ChunkHeightmap::MOTION_BLOCKING)
+        .expect("an empty replacement must clear any old roof on the client");
+    assert_eq!(motion.data, [0; 37]);
 }
 
 #[test]
@@ -72,6 +76,7 @@ fn unknown_biome_fails_closed() {
             EncodeInputs {
                 biomes: &biomes,
                 blocks: &blocks,
+                motion_blocking: &TEST_MOTION_BLOCKING,
                 block_entity_types: &be_types(),
             },
         )
@@ -188,6 +193,64 @@ fn radius_state(view: i32, sim: i32) -> (TickState, EntityId) {
     );
     state.world.ensure_blocking(&state.desired_chunks());
     (state, actor)
+}
+
+#[test]
+fn rain_surface_follows_folded_glass_stone_and_open_columns_on_resend() {
+    let (mut state, _) = radius_state(0, 0);
+    let blocks = &state.registry.blocks;
+    let biomes = test_biome_registry(&["minecraft:plains"]);
+    let types = be_types();
+    let rain_surface = |world: &ChunkWorld| {
+        let pos = ChunkPos { x: 0, z: 0 };
+        let packet = encode_chunk_packet(
+            pos,
+            world.chunk(pos).unwrap(),
+            EncodeInputs {
+                biomes: &biomes,
+                blocks,
+                motion_blocking: &TEST_MOTION_BLOCKING,
+                block_entity_types: &types,
+            },
+        )
+        .unwrap();
+        let mut body = Vec::new();
+        packet.encode(&mut body).unwrap();
+        let decoded = LevelChunkWithLight::decode(&mut body.as_slice()).unwrap();
+        let motion = decoded
+            .heightmaps
+            .iter()
+            .find(|map| map.type_id == 4)
+            .expect("Java needs MOTION_BLOCKING on each full chunk");
+        // Read Java's 9-bit entries independently, crossing a word boundary.
+        std::array::from_fn::<_, 8, _>(|index| {
+            let column = 5 * 16 + 3 + index;
+            let word = motion.data[column / 7] as u64;
+            ((word >> (9 * (column % 7))) & 511) as i32 - 64
+        })
+    };
+    let id = |name| {
+        let block = blocks.block(&Identifier::parse(name).unwrap()).unwrap();
+        block.default.0
+    };
+    for (x, y, block) in [
+        (3, 72, "minecraft:glass"),
+        (4, 72, "minecraft:stone"),
+        (6, 65, "minecraft:torch"),
+        (7, 72, "minecraft:oak_leaves"),
+        (8, 72, "minecraft:glass_pane"),
+        (9, 72, "minecraft:tinted_glass"),
+        (10, 72, "minecraft:water"),
+    ] {
+        state.world.set_block(x, y, 5, id(block));
+    }
+    state.world.fold_overlay();
+    assert_eq!(rain_surface(&state.world), [73, 73, 65, 65, 73, 73, 73, 73]);
+    state.world.set_block(3, 72, 5, id("minecraft:air"));
+    state.world.set_block(4, 72, 5, id("minecraft:air"));
+    state.world.set_block(5, 72, 5, id("minecraft:glass"));
+    state.world.fold_overlay();
+    assert_eq!(rain_surface(&state.world), [65, 65, 73, 65, 73, 73, 73, 73]);
 }
 
 fn settle_viewer(

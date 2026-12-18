@@ -289,6 +289,7 @@ pub(crate) fn run(state: &mut TickState, intents: &mut Vec<Intent>) {
                 },
                 movement: state.entities.body(slot).movement,
                 drive,
+                relative_walk: false,
                 impulse: state.entities.horizontal_impulse(slot),
                 rotation: state.entities.rot(slot),
                 look_target: destination,
@@ -326,25 +327,25 @@ pub(crate) fn run(state: &mut TickState, intents: &mut Vec<Intent>) {
             },
             |x, z| state.world.has_chunk(x.div_euclid(16), z.div_euclid(16)),
         );
-        state.entities.set_pos(
+        let p = motion.body.position;
+        let v = motion.body.velocity;
+        let mut position = [p.x, p.y, p.z];
+        let mut velocity = [v.x, v.y, v.z];
+        let mut impulse = motion.impulse;
+        crate::tick::solid_contact::limit_mob(
+            state,
             slot,
-            [
-                motion.body.position.x,
-                motion.body.position.y,
-                motion.body.position.z,
-            ],
+            None,
+            motion.body.on_ground,
+            &mut position,
+            &mut velocity,
+            &mut impulse,
         );
-        state.entities.set_vel(
-            slot,
-            [
-                motion.body.velocity.x,
-                motion.body.velocity.y,
-                motion.body.velocity.z,
-            ],
-        );
+        state.entities.set_pos(slot, position);
+        state.entities.set_vel(slot, velocity);
         state.entities.set_facing(slot, motion.rotation);
         state.entities.set_ground(slot, motion.body.on_ground);
-        state.entities.set_horizontal_impulse(slot, motion.impulse);
+        state.entities.set_horizontal_impulse(slot, impulse);
         state.entities.body_mut(slot).air_supply = motion.air_supply;
         state.entities.body_mut(slot).attack_cooldown =
             state.entities.body(slot).attack_cooldown.saturating_sub(1);

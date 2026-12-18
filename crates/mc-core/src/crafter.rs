@@ -85,8 +85,7 @@ pub(crate) fn register(state: &mut TickState, pos: BlockPos) {
     state.crafters.entry(key).or_default();
     state
         .block_entities
-        .entry(key)
-        .or_insert_with(|| BlockEntityState {
+        .get_or_insert_with(key, || BlockEntityState {
             slots: vec![ItemStack::EMPTY; 9],
             furnace: None,
         });
@@ -266,15 +265,11 @@ pub(crate) fn direction(orientation: &str) -> (i32, i32, i32) {
 fn eject(
     state: &mut TickState,
     pos: BlockPos,
+    target: BlockPos,
     travel: (i32, i32, i32),
     mut stack: ItemStack,
     spawned: &mut Vec<EntityId>,
 ) -> bool {
-    let target = BlockPos {
-        x: pos.x + travel.0,
-        y: pos.y + travel.1,
-        z: pos.z + travel.2,
-    };
     crate::redstone::containers::insert_stack(state, target, travel, &mut stack);
     if !stack.is_empty() {
         let id = spawn_item_entity(
@@ -313,6 +308,26 @@ fn event(state: &mut TickState, pos: BlockPos, event: i32, data: i32) {
         data,
     );
 }
+fn can_consume(state: &TickState, pos: BlockPos) -> bool {
+    if !crate::plugin_inventories::has_reservations_for_block(state, pos) {
+        return true;
+    }
+    let settings = state.crafters[&key(pos)].settings;
+    let mut candidate = state.block_entities[&key(pos)].slots.clone();
+    for (i, stack) in candidate.iter_mut().enumerate() {
+        if settings.disabled_slots & (1 << i) == 0 && !stack.is_empty() {
+            mc_data::inventory_semantics_26_1_2::decrement_stack(stack);
+        }
+    }
+    !crate::plugin_inventories::below_block_floors(state, pos, &candidate)
+}
+
+pub(crate) fn can_resume(state: &TickState, pos: BlockPos) -> bool {
+    state.crafters.contains_key(&key(pos))
+        && can_consume(state, pos)
+        && !result(state, pos).is_empty()
+}
+
 fn craft(
     state: &mut TickState,
     pos: BlockPos,
@@ -375,18 +390,9 @@ fn craft(
         event(state, pos, 1050, 0);
         return;
     }
-    let settings = state.crafters[&key(pos)].settings;
-    if crate::plugin_inventories::has_reservations_for_block(state, pos) {
-        let mut candidate = state.block_entities[&key(pos)].slots.clone();
-        for (i, stack) in candidate.iter_mut().enumerate() {
-            if settings.disabled_slots & (1 << i) == 0 && !stack.is_empty() {
-                mc_data::inventory_semantics_26_1_2::decrement_stack(stack);
-            }
-        }
-        if crate::plugin_inventories::below_block_floors(state, pos, &candidate) {
-            event(state, pos, 1050, 0);
-            return;
-        }
+    if !can_consume(state, pos) {
+        event(state, pos, 1050, 0);
+        return;
     }
     let orientation = state
         .world
@@ -396,6 +402,15 @@ fn craft(
         .map(|(_, value)| value.as_str())
         .unwrap_or("north_up");
     let travel = direction(orientation);
+    let target = BlockPos {
+        x: pos.x + travel.0,
+        y: pos.y + travel.1,
+        z: pos.z + travel.2,
+    };
+    if !crate::redstone::containers::deposit::Deposit::crafter(pos, target).prepare(state) {
+        return;
+    }
+    let settings = state.crafters[&key(pos)].settings;
     let retained_source = mc_data::recipes::cloning::source(
         &state.registry.items,
         &state.registry.item_facts,
@@ -444,9 +459,9 @@ fn craft(
     crafter.settings.crafting_ticks_remaining = 6;
     crafter.dirty = true;
     property(state, writes, pos, "crafting", "true");
-    let mut ejected = eject(state, pos, travel, output, spawned);
+    let mut ejected = eject(state, pos, target, travel, output, spawned);
     for stack in remainders {
-        ejected |= eject(state, pos, travel, stack, spawned);
+        ejected |= eject(state, pos, target, travel, stack, spawned);
     }
     if ejected && let Some(evidence) = evidence {
         // 26.1.2 CrafterBlock.dispenseItem uses a 17-wide AABB, not a sphere.

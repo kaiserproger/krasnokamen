@@ -200,10 +200,9 @@ fn seed24_adoption_keeps_the_igloo_bed_and_mason_on_the_same_parcel() {
     assert!(state.settlements.records().next().is_none());
     let mut changes = ChangeSet::default();
     crate::villager::generated::load(&mut state, &loaded, &mut changes);
-    changes.chunks_loaded.extend(loaded);
+    state.autonomy_queue.admit(&loaded);
     for _ in 0..20 {
         autonomy::tick(&mut state, &mut changes);
-        changes.chunks_loaded.clear();
         state.tick += 1;
     }
     let village = state.settlements.records().next().expect("adopted village");

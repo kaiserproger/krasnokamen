@@ -55,7 +55,8 @@ pub(crate) fn run(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>) {
     let mut budget = EFFECTS_PER_TICK;
     for chunk in chunks.into_iter().take(CHUNKS_PER_TICK) {
         let elapsed = state.world.simulation_debt(chunk).min(STEP_TICKS);
-        let crops = crate::farming::catch_up_crops(state, chunk, elapsed);
+        // Only paid rain crosses a cold interval. Neither irrigation nor
+        // growth can spend the water and light found on reactivation.
         let mut entities = Vec::new();
         state.entities.for_each_slot_in_chunk(chunk, |slot| {
             let body = state.entities.body(slot);
@@ -78,7 +79,7 @@ pub(crate) fn run(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>) {
             .keys()
             .filter(|&&(x, _, z)| x.div_euclid(16) == chunk.x && z.div_euclid(16) == chunk.z)
             .count();
-        let cost = crops.len() + entities.len() + containers;
+        let cost = entities.len() + containers;
         if cost > EFFECTS_PER_TICK {
             // A whole-chunk step cannot be split by target. Drop an oversized
             // interval rather than violate the hard effect cap or replay time.
@@ -89,16 +90,6 @@ pub(crate) fn run(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>) {
             continue;
         }
         budget -= cost;
-        for (at, expected, next) in crops {
-            let footprint = Footprint {
-                block_expect: vec![(at, expected)],
-                ..Default::default()
-            };
-            if state.footprint_valid(&footprint) {
-                state.world.set_block_catch_up(at.x, at.y, at.z, next);
-                writes.push((at, next));
-            }
-        }
         crate::tick::tick_furnaces(state, writes, Some((chunk, elapsed)));
         for slot in entities {
             if matches!(state.entities.body(slot).kind, EntityKind::Item { .. }) {
@@ -108,6 +99,7 @@ pub(crate) fn run(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>) {
                     continue;
                 }
                 let (body, row) = state.entities.parts_mut(slot);
+                let before = (row.age, body.pickup_delay);
                 row.age = row
                     .age
                     .saturating_add(elapsed.min(u64::from(u32::MAX)) as u32);
@@ -123,6 +115,10 @@ pub(crate) fn run(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>) {
                     // Dense slots remain stable until the existing commit owner
                     // has consumed all previously admitted slot-based intents.
                     state.merge_consumed_items.insert(slot);
+                } else if before != (row.age, body.pickup_delay) {
+                    // SimDebt also falls on cancellation. Only real item steps
+                    // need a new compact clock anchor in this same WAL batch.
+                    state.journal_scan.item_clocks_changed(body.id);
                 }
             } else {
                 restock(state, slot, chunk, elapsed);
@@ -145,7 +141,7 @@ fn restock(state: &mut TickState, slot: EntitySlot, chunk: ChunkPos, elapsed: u6
         return;
     };
     let pos = state.entities.pos(slot);
-    if crate::settlements::allocator::distance(pos, crate::settlements::allocator::centre(job))
+    if crate::tick::navigation::distance(pos, crate::tick::navigation::centre(job))
         > crate::settlements::allocator::JOB_SITE_REACH_SQUARED
     {
         return;

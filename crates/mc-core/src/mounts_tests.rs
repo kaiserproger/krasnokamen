@@ -926,6 +926,123 @@ fn camel_dash_requires_rider_saddle_ground_and_cooldown() {
 }
 
 #[test]
+fn accepted_horse_jump_keeps_client_takeoff_until_the_next_physics_tick() {
+    let (mut state, actor, pos) = fixture();
+    let horse = spawn(&mut state, "horse", pos);
+    let h = slot(&state, horse);
+    state.entities.row_mut(h).entity_life.tamed = true;
+    equip(&mut state, actor, horse, "saddle");
+    run_tick(&mut state, &[use_entity(horse)]);
+    assert_eq!(vehicle(&state, actor), Some(h));
+    let [x, y, z] = state.entities.pos(h);
+    let takeoff = [x, y + 0.8125, z + 0.25];
+    let connection = ConnectionId(1);
+    run_tick(
+        &mut state,
+        &[
+            PlayerInput::RidingJump {
+                connection,
+                power: 90,
+            },
+            PlayerInput::MoveVehicle {
+                connection,
+                position: takeoff,
+                yaw: 0.0,
+                pitch: 0.0,
+                on_ground: false,
+            },
+        ],
+    );
+    assert_eq!(state.entities.pos(h), takeoff);
+    run_tick(&mut state, &[]);
+    assert!(
+        state.entities.pos(h)[1] < takeoff[1],
+        "gravity stayed disabled"
+    );
+}
+
+#[test]
+fn repeated_unsupported_horse_pose_resumes_gravity() {
+    for on_ground in [false, true] {
+        let (mut state, actor, pos) = fixture();
+        let horse = spawn(&mut state, "horse", pos);
+        let h = slot(&state, horse);
+        state.entities.row_mut(h).entity_life.tamed = true;
+        equip(&mut state, actor, horse, "saddle");
+        run_tick(&mut state, &[use_entity(horse)]);
+        assert_eq!(vehicle(&state, actor), Some(h));
+        let [x, y, z] = state.entities.pos(h);
+        let hover = [x, y + 0.8125, z];
+        let connection = ConnectionId(1);
+        let report = |state: &mut TickState, on_ground: bool| {
+            run_tick(
+                state,
+                &[PlayerInput::MoveVehicle {
+                    connection,
+                    position: hover,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    on_ground,
+                }],
+            );
+            state.entities.pos(h)
+        };
+        assert_eq!(
+            report(&mut state, false),
+            hover,
+            "first client takeoff stays exact"
+        );
+        let after = report(&mut state, on_ground);
+        assert!(
+            after[1] < hover[1],
+            "repeating the same unsupported horse pose kept gravity off (on_ground={on_ground})"
+        );
+        let further = report(&mut state, on_ground);
+        assert!(
+            further[1] < after[1],
+            "native gravity did not continue after a repeated hover pose (on_ground={on_ground})"
+        );
+    }
+}
+
+#[test]
+fn accepted_horse_landing_keeps_ground_on_supported_floor() {
+    let (mut state, actor, pos) = fixture();
+    let horse = spawn(&mut state, "horse", pos);
+    let h = slot(&state, horse);
+    state.entities.row_mut(h).entity_life.tamed = true;
+    equip(&mut state, actor, horse, "saddle");
+    run_tick(&mut state, &[use_entity(horse)]);
+    assert_eq!(vehicle(&state, actor), Some(h));
+    let [x, y, z] = state.entities.pos(h);
+    let airborne = [x, y + 1.0, z];
+    let connection = ConnectionId(1);
+    let report = |state: &mut TickState, position, on_ground| {
+        run_tick(
+            state,
+            &[PlayerInput::MoveVehicle {
+                connection,
+                position,
+                yaw: 0.0,
+                pitch: 0.0,
+                on_ground,
+            }],
+        );
+        (state.entities.pos(h), state.entities.ground(h))
+    };
+    assert_eq!(
+        report(&mut state, airborne, false),
+        (airborne, false),
+        "airborne horse keeps the reported pose"
+    );
+    assert_eq!(
+        report(&mut state, [x, y, z], true),
+        ([x, y, z], true),
+        "landing on the floor keeps the floor pose and grounds the horse"
+    );
+}
+
+#[test]
 fn mounted_move_commits_rider_snap_and_rejects_overspeed_with_correction() {
     let (mut state, actor, pos) = fixture();
     let pig = spawn(&mut state, "pig", pos);

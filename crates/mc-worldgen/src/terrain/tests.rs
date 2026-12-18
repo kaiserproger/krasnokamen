@@ -1800,34 +1800,49 @@ fn generated_tree_trunks_start_on_the_planned_surface() {
                     z: chunk_z,
                 };
                 let chunk = generator.generate(pos);
+                let mut unsupported = std::collections::HashSet::new();
+                let mut grounded = Vec::new();
                 for lx in 0..16u8 {
                     for lz in 0..16u8 {
                         let plan = generator.plan_column(pos, lx, lz, None);
-                        let first_above = chunk.get_block(lx, plan.height + 1, lz);
-                        let has_trunk = (plan.height + 1..=plan.height + 6).any(|y| {
-                            chunk
-                                .get_block(lx, y, lz)
-                                .is_some_and(|state| log_states.contains(&Some(state)))
-                        });
-                        if !has_trunk {
-                            continue;
+                        for y in plan.height + 1..=plan.height + 13 {
+                            if !log_states.contains(&chunk.get_block(lx, y, lz)) {
+                                continue;
+                            }
+                            if y == plan.height + 1 {
+                                assert_eq!(
+                                    chunk.get_block(lx, plan.height, lz),
+                                    Some(plan.surface),
+                                    "tree support changed at {},{}",
+                                    plan.wx,
+                                    plan.wz,
+                                );
+                                grounded.push((lx, y, lz));
+                                trees += 1;
+                            } else {
+                                unsupported.insert((lx, y, lz));
+                            }
                         }
-                        trees += 1;
-                        assert_eq!(
-                            chunk.get_block(lx, plan.height, lz),
-                            Some(plan.surface),
-                            "tree support changed at {},{}",
-                            plan.wx,
-                            plan.wz,
-                        );
-                        assert!(
-                            first_above.is_some_and(|state| log_states.contains(&Some(state))),
-                            "tree trunk floats above {},{}",
-                            plan.wx,
-                            plan.wz,
-                        );
                     }
                 }
+                // A branch need not itself reach the ground, but it must be
+                // face-connected through logs to a trunk on the planned soil.
+                while let Some((x, y, z)) = grounded.pop() {
+                    for [dx, dy, dz] in ORE_DIRECTIONS {
+                        let next = (
+                            x.wrapping_add_signed(dx),
+                            y + i32::from(dy),
+                            z.wrapping_add_signed(dz),
+                        );
+                        if unsupported.remove(&next) {
+                            grounded.push(next);
+                        }
+                    }
+                }
+                assert!(
+                    unsupported.is_empty(),
+                    "floating logs at {pos:?}: {unsupported:?}"
+                );
             }
         }
     }
@@ -1918,7 +1933,7 @@ fn generated_tree_canopies_narrow_above_the_main_crown() {
                         {
                             continue;
                         }
-                        let trunk_top = (base_y..=base_y + 7)
+                        let trunk_top = (base_y..=base_y + 11)
                             .take_while(|y| {
                                 chunk
                                     .get_block(lx, *y, lz)
@@ -1927,7 +1942,7 @@ fn generated_tree_canopies_narrow_above_the_main_crown() {
                             .last()
                             .expect("tree has a trunk base");
                         let mut layers = Vec::new();
-                        for y in base_y..=base_y + 8 {
+                        for y in base_y..=base_y + 13 {
                             let count = (-2..=2)
                                 .flat_map(|dx| (-2..=2).map(move |dz| (dx, dz)))
                                 .filter(|(dx, dz)| {

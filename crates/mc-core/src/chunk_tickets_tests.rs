@@ -168,7 +168,7 @@ fn an_owner_online_in_another_dimension_keeps_the_ticket() {
     assert!(state.chunk_tickets.pearl_chunks().is_empty());
     state
         .chunk_tickets
-        .set_remote_online(&[stranger].into_iter().collect());
+        .set_remote_online(Some(&Arc::new([stranger].into_iter().collect())));
     refresh(&mut state);
     assert_eq!(state.chunk_tickets.pearl_chunks().len(), 1);
 }
@@ -195,7 +195,7 @@ fn one_owner_cannot_ticket_more_than_the_cap_but_pearls_share_a_chunk() {
     let other = Uuid::new_v4();
     state
         .chunk_tickets
-        .set_remote_online(&[other].into_iter().collect());
+        .set_remote_online(Some(&Arc::new([other].into_iter().collect())));
     pearl(&mut state, Some(other), [-328.0, 250.0, 8.0]);
     refresh(&mut state);
     assert_eq!(

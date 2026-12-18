@@ -668,6 +668,112 @@ fn paid_outpost_handover_preserves_bodies_items_and_inherits_committed_style() {
 }
 
 #[test]
+fn automatic_settlement_name_collision_preserves_paid_outpost_handover() {
+    let (mut state, parent, expedition) = prepared(4);
+    let owner = "another-owner";
+    let anchor = [-256, 201, 0];
+    let occupied = state
+        .settlements
+        .create(
+            &mut state.settlement_sequence,
+            "colony_3".into(),
+            owner.into(),
+            anchor,
+            48,
+        )
+        .unwrap();
+    let slot = villager(&mut state, [-255.5, 201.0, 0.5]);
+    let resident = state.entities.body(slot).id;
+    crate::settlements::bind(&mut state, occupied, resident).unwrap();
+    let emerald = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:emerald").unwrap())
+        .unwrap();
+    let heirloom = mc_data::ItemStack::new(emerald, 7).with_custom_name("Old town stock");
+    state
+        .entities
+        .row_mut(slot)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = Some(heirloom);
+
+    let migrants = households::members(&state, parent, &expedition.household);
+    let mut expected_members = members(&state);
+    let bank = chest(&state);
+    let parent_owner = state
+        .settlements
+        .get(parent)
+        .unwrap()
+        .owner
+        .clone()
+        .unwrap();
+    let original = state.settlements.get(occupied).unwrap().clone();
+    let [x, y, z] = expedition.destination;
+    let foundation = state.world.physics_block_at(x, y, z).unwrap();
+    state.world.set_block(x, y, z, state.registry.states.air);
+    let before = civil_image(&state);
+    state.settlements.take_images();
+    plan(&mut state, parent);
+    assert_eq!(
+        civil_image(&state),
+        before,
+        "refused handover must be atomic"
+    );
+    assert!(state.settlements.take_images().is_empty());
+    assert_eq!(chest(&state), bank);
+
+    state.world.set_block(x, y, z, foundation);
+    plan(&mut state, parent);
+    let child = state
+        .settlements
+        .find("colony_4")
+        .expect("a valid paid outpost founds even if the default name is taken")
+        .id;
+    assert_eq!(child, SettlementId(4));
+    assert_eq!(state.settlement_sequence, child.0);
+    assert_eq!(state.settlements.get(occupied), Some(&original));
+    assert_eq!(state.settlements.find("colony_3").unwrap().id, occupied);
+    assert!(state.settlements.get(parent).unwrap().founding.is_none());
+    for (name, origin) in expedition.sites() {
+        assert!(!executor::built_at(&state, parent, name, origin));
+        assert!(executor::built_at(&state, child, name, origin));
+    }
+    for row in expected_members.as_array_mut().unwrap() {
+        if migrants
+            .iter()
+            .any(|id| row["id"].as_i64() == Some(i64::from(id.0)))
+        {
+            row["settlement"] = serde_json::json!(child.0);
+            row["home"] = serde_json::Value::Null;
+            row["job_site"] = serde_json::Value::Null;
+        }
+    }
+    assert_eq!(members(&state), expected_members);
+    assert_eq!(chest(&state), bank);
+    assert_member_index(&state);
+    let founded = civil_image(&state);
+    plan(&mut state, parent);
+    assert_eq!(
+        civil_image(&state),
+        founded,
+        "re-entry cannot repeat the handover"
+    );
+
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_path_buf(), 42);
+    state.tick += 1;
+    checkpoint(&mut state, &config);
+    let restored = crate::core::recover_dimension_state(&config, Dimension::Overworld).unwrap();
+    assert_eq!(civil_image(&restored), founded);
+    let daughter = restored.settlements.find("colony_4").unwrap();
+    assert_eq!(daughter.id, child);
+    assert_eq!(daughter.owner.as_ref(), Some(&parent_owner));
+    assert_member_index(&restored);
+}
+
+#[test]
 fn incomplete_or_broken_outpost_cannot_partially_publish_a_daughter() {
     let (mut state, parent, expedition) = prepared(3);
     let before = civil_image(&state);
@@ -1284,7 +1390,8 @@ fn fund_sites(state: &mut TickState, sites: &[(&'static str, [i32; 3])]) {
 /// An ordinary parent project far from the expedition; returns its handle.
 fn unrelated_project(state: &mut TickState, parent: SettlementId) -> String {
     let elsewhere = FoundingExpedition {
-        destination: [-96, 200, 0],
+        // Keep the independent lot inside the parent territory, clear of its plaza.
+        destination: [8, 200, 40],
         household: String::new(),
     };
     flat_site(state, &elsewhere);

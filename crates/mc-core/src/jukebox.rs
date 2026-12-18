@@ -175,8 +175,7 @@ pub(crate) fn register(state: &mut TickState, pos: BlockPos) {
         let jukebox = Jukebox::default();
         state
             .block_entities
-            .entry(key(pos))
-            .or_insert_with(|| BlockEntityState {
+            .get_or_insert_with(key(pos), || BlockEntityState {
                 slots: vec![jukebox.record.clone()],
                 furnace: None,
             });

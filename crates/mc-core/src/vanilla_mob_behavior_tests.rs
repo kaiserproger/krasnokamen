@@ -5,6 +5,11 @@ use mc_data::Identifier;
 use mc_data::entity_data_value::EntityDataValue;
 use mc_domain::{ConnectionId, EntityId, Hand};
 
+#[path = "parrot_tests.rs"]
+mod parrot_tests;
+#[path = "sniffer_tests.rs"]
+mod sniffer_tests;
+
 fn fixture() -> (TickState, EntityId, [f64; 3]) {
     let mut state = crate::mob_lanes::tests::fixture("minecraft:plains");
     let player = join(&mut state, 1);

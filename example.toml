@@ -12,6 +12,8 @@ accepts_transfers = false
 pause_when_empty_seconds = 60
 # Overworld spawn square radius; inactive with an empty ops.json. Operators bypass it.
 spawn_protection = 16
+# Base cap for ordinary natural Overworld monsters (1..70). Smaller areas scale down.
+overworld_monster_cap = 70
 # Opt-in per-tick input log (`<world_dir>/input-log/`) for replay from a
 # checkpoint. Logs player input as sent (auth commands and locked-session text
 # are withheld): treat the files as sensitive. Off by default.
@@ -67,12 +69,14 @@ mode = "none"
 # secret = ""
 
 [dashboard]
-# Optional read-only operator dashboard; disabled and loopback-only by default.
+# Optional loopback dashboard. Observation only unless profiling is enabled.
 enabled = false
 bind_address = "127.0.0.1"
 port = 8080
-# Non-loopback binds additionally require allow_remote = true.
-# allow_remote = false
+# To enable /profiler set profiler_token to a unique, private random value.
+# Do not reuse metrics_bearer_token. Restrict access to this config file.
+# Manual Start records until Stop. Optional dedicated archive directory (0700):
+# profiler_dir = "observability/profiles"
 
 [recorder]
 # Login names that join as stream recorders (a camera client recording the

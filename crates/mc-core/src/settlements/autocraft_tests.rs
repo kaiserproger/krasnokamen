@@ -67,8 +67,8 @@ fn village(stored: &[(&str, i32)]) -> Village {
         building.0.to_string(),
         format!("krasnokamen:{}", kind.name()),
     );
-    let stand_at = production::stand_at(&state, TABLE, bounds).unwrap();
     let slot = villager(&mut state, [5.5, 201.0, 7.5]);
+    let stand_at = production::stand_at(&state, slot, TABLE, bounds).unwrap();
     let entity = state.entities.body(slot).id;
     crate::settlements::bind(&mut state, id, entity).unwrap();
     let worker = state.entities.row(slot).uuid;

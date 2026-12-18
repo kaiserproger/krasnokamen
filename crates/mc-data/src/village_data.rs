@@ -616,6 +616,16 @@ impl VillageDataLoader {
         parse_structure(id, &value)
     }
 
+    /// Common structure settings, including non-jigsaw structures whose
+    /// placement is implemented natively rather than by `parse_structure`.
+    pub fn load_spawn_overrides(
+        &self,
+        id: &Identifier,
+    ) -> Result<Vec<SpawnOverrideEntry>, VillageDataError> {
+        let value = self.read_entry(STRUCTURE, "structure", id, id)?;
+        parse_spawn_overrides(id, field_of(&value, "spawn_overrides", STRUCTURE, id)?)
+    }
+
     /// `template_pool/<id>.json`: the fallback and the weighted elements.
     pub fn load_template_pool(
         &self,

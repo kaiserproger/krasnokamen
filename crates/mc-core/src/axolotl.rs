@@ -54,10 +54,7 @@ pub(crate) fn hurt(state: &mut TickState, slot: EntitySlot, piece: &DamagePiece)
     state.entities.row_mut(slot).special_mob = Some(Box::new(Retained::Axolotl(200)));
     crate::special_mobs::metadata(state, slot, 19, EntityDataValue::Boolean(true));
     state.appearance_changed.push(id);
-    state
-        .hostile
-        .targets
-        .retain(|_, ((target, _), _)| *target != id);
+    state.hostile.targets.retain(|_, target| target.id != id);
     crate::projectiles::payloads::give_effect(
         state,
         id,

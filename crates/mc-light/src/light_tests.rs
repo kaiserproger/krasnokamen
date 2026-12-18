@@ -97,6 +97,22 @@ fn assert_admission_matches_oracle(
 }
 
 #[test]
+#[should_panic(expected = "lighting neighbourhood chunks must share skylight policy")]
+fn admission_rejects_mixed_sky_at_identical_height() {
+    let geometry = mc_world::ChunkGeometry::new(0, 256).unwrap();
+    let mut engine = admission_engine();
+    let mut dark = admission_air(CENTRE, geometry, 0);
+    dark.has_skylight = false;
+    let mut chunks = FxHashMap::default();
+    chunks.insert(CENTRE, admission_chunk(&mut engine, dark));
+    chunks.insert(
+        EAST,
+        admission_chunk(&mut engine, admission_air(EAST, geometry, 0)),
+    );
+    let _ = engine.admit(&chunks, &[CENTRE]);
+}
+
+#[test]
 fn admission_bounds_skip_faces_for_intrinsic_sky_without_block_support() {
     let geometry = mc_world::ChunkGeometry::new(0, 16).unwrap();
     let mut engine = admission_engine();
@@ -172,6 +188,98 @@ fn admission_reconciles_sky_decreases_and_emitters_through_missing_corner_air() 
         engine.dirty_seams.is_empty(),
         "installed targets consume eviction markers"
     );
+}
+
+#[test]
+fn admission_last_light_step_keeps_the_other_channel_across_a_reopened_seam() {
+    // A 28-cell tunnel: sky and block sources are each 13 steps from
+    // their near end of the seam. Level 2 must cross, level 1 must not.
+    let geometry = mc_world::ChunkGeometry::new(-16, 32).unwrap();
+    for (sky, lamp, sky_edge, lamp_edge) in [(CENTRE, EAST, 15u8, 0u8), (EAST, CENTRE, 0, 15)] {
+        let mut engine = admission_engine();
+        let mut shaft = admission_air(sky, geometry, 1);
+        let mut gallery = admission_air(lamp, geometry, 1);
+        for distance in 0..=13 {
+            shaft.set_block(sky_edge.abs_diff(distance), -1, 8, BlockStateId(0));
+            gallery.set_block(lamp_edge.abs_diff(distance), -1, 8, BlockStateId(0));
+        }
+        for y in 0..16 {
+            shaft.set_block(sky_edge.abs_diff(13), y, 8, BlockStateId(0));
+        }
+        gallery.set_block(lamp_edge.abs_diff(13), -1, 8, BlockStateId(3));
+        let mut chunks = FxHashMap::default();
+        chunks.insert(sky, admission_chunk(&mut engine, shaft));
+        chunks.insert(lamp, admission_chunk(&mut engine, gallery));
+        assert_admission_matches_oracle(&mut engine, &mut chunks, &[sky, lamp]);
+        let levels = |engine: &super::LightEngine, pos, x| {
+            let light = engine.cache.get(pos).unwrap();
+            (light.sky_at(x, -1, 8), light.block_at(x, -1, 8))
+        };
+        for (pos, edge, expected) in [(sky, sky_edge, (2, 1)), (lamp, lamp_edge, (1, 2))] {
+            assert_eq!(levels(&engine, pos, edge), expected);
+            let saved = chunks.remove(&pos).unwrap();
+            engine.remove(pos);
+            let wall = admission_air(pos, geometry, 1);
+            chunks.insert(pos, admission_chunk(&mut engine, wall));
+            assert_admission_matches_oracle(&mut engine, &mut chunks, &[pos]);
+            assert_eq!(levels(&engine, pos, edge), (0, 0));
+            if pos == sky {
+                assert_eq!(levels(&engine, lamp, lamp_edge), (0, 2));
+            } else {
+                assert_eq!(levels(&engine, sky, sky_edge), (2, 0));
+            }
+            engine.remove(pos);
+            chunks.insert(pos, saved);
+            assert_admission_matches_oracle(&mut engine, &mut chunks, &[pos]);
+            assert_eq!(levels(&engine, sky, sky_edge), (2, 1));
+            assert_eq!(levels(&engine, lamp, lamp_edge), (1, 2));
+        }
+    }
+}
+
+#[test]
+fn admission_crosses_two_missing_chunks_and_reopens_after_eviction() {
+    missing_path(true);
+}
+
+#[test]
+fn admission_no_sky_crosses_two_missing_chunks_and_reopens_after_eviction() {
+    missing_path(false);
+}
+
+fn missing_path(skylight: bool) {
+    let geometry = mc_world::ChunkGeometry::new(-16, 32).unwrap();
+    let solid = |pos| {
+        let mut chunk = admission_air(pos, geometry, 1);
+        chunk.has_skylight = skylight;
+        chunk
+    };
+    let mut engine = admission_engine();
+    let mut chunks = FxHashMap::default();
+    let mut source = solid(CENTRE);
+    source.set_block(12, -2, 15, BlockStateId(3));
+    let mut receiver = solid(EAST);
+    receiver.set_block(5, 1, 15, BlockStateId(0));
+    chunks.insert(CENTRE, admission_chunk(&mut engine, source));
+    chunks.insert(EAST, admission_chunk(&mut engine, receiver));
+
+    // The only route is out through the south face, nine across the
+    // two missing chunks, three up and back in. One level survives.
+    let south_east = ChunkPos { x: 1, z: 1 };
+    for (blocked, expected) in [(false, 1), (true, 0), (false, 1)] {
+        if blocked {
+            chunks.insert(south_east, admission_chunk(&mut engine, solid(south_east)));
+        } else if chunks.remove(&south_east).is_some() {
+            engine.remove(south_east);
+        }
+        assert_admission_matches_oracle(&mut engine, &mut chunks, &[EAST]);
+        let light = engine.cache.get(EAST).unwrap();
+        assert_eq!(light.block_at(5, 1, 15), expected);
+        assert_eq!(
+            light.sky_at(5, 1, 15),
+            if skylight && !blocked { 14 } else { 0 }
+        );
+    }
 }
 
 #[test]
@@ -279,6 +387,85 @@ fn admission_seeds_only_new_seams_in_a_cached_resident_halo() {
         "one admission must not seed every cached target/halo face: {} cells",
         engine.admission_seed_cells,
     );
+}
+
+#[test]
+fn eviction_brighter_sky_crosses_a_previously_shaded_strip() {
+    let geometry = mc_world::ChunkGeometry::new(0, 16).unwrap();
+    let mut engine = admission_engine();
+    let mut chunks = FxHashMap::default();
+    for pos in [CENTRE, EAST] {
+        let mut chunk = admission_air(pos, geometry, 0);
+        for z in 0..16 {
+            for x in 0..16 {
+                chunk.set_block(x, 8, z, BlockStateId(1));
+            }
+        }
+        chunks.insert(pos, admission_chunk(&mut engine, chunk));
+    }
+    assert_admission_matches_oracle(&mut engine, &mut chunks, &[CENTRE, EAST]);
+    let joined = engine.cache.get(CENTRE).unwrap().clone();
+    assert_eq!(joined.sky_at(14, 4, 8), 7);
+
+    // The first interior strip still has weak light from the south.
+    // Reopening the east side must brighten cells *behind* that strip too.
+    let east = chunks.remove(&EAST).unwrap();
+    engine.remove(EAST);
+    let updates = engine.admit(&chunks, &[]);
+    let [(pos, reopened)] = updates.as_slice() else {
+        panic!("eviction must publish the surviving column");
+    };
+    assert_eq!(*pos, CENTRE);
+    assert_eq!(reopened.sky_at(13, 4, 8), 12);
+    let expected = mc_world::light::compute_chunk_light_in(
+        &mut engine.workspace,
+        super::neighbours(&chunks, CENTRE),
+        &engine.table,
+    );
+    assert_eq!(reopened, &expected);
+    Arc::make_mut(chunks.get_mut(&CENTRE).unwrap()).set_baked_light(reopened);
+    chunks.insert(EAST, east);
+    assert_admission_matches_oracle(&mut engine, &mut chunks, &[EAST]);
+    assert_eq!(engine.cache.get(CENTRE).unwrap(), &joined);
+}
+
+#[test]
+fn eviction_seeds_only_exposed_faces_not_the_retained_ridge() {
+    let geometry = mc_world::ChunkGeometry::new(-16, 32).unwrap();
+    let mut engine = admission_engine();
+    let mut chunks = FxHashMap::default();
+    let mut loaded = Vec::new();
+    for x in -1..=1 {
+        for z in -1..=1 {
+            let pos = ChunkPos { x, z };
+            let mut chunk = admission_air(pos, geometry, 1);
+            // The underground galleries on retained real/real seams have
+            // lateral sky gradients. The east wall is solid on both sides.
+            if x <= 0 {
+                for x in 0..16 {
+                    for z in 0..16 {
+                        if pos.x < 0 || x < 15 {
+                            chunk.set_block(x, -2, z, BlockStateId(0));
+                        }
+                    }
+                }
+            }
+            chunks.insert(pos, admission_chunk(&mut engine, chunk));
+            loaded.push(pos);
+        }
+    }
+    assert_admission_matches_oracle(&mut engine, &mut chunks, &loaded);
+    for z in -1..=1 {
+        let pos = ChunkPos { x: 1, z };
+        chunks.remove(&pos);
+        engine.remove(pos);
+    }
+    let updates = engine.admit(&chunks, &[]);
+    assert!(updates.is_empty());
+    assert_eq!(engine.cache.len(), 6);
+    assert!(engine.dirty_seams.is_empty());
+    assert_eq!(engine.full_recomputes, 0);
+    assert_eq!(engine.admission_seed_cells, 0);
 }
 
 #[test]
@@ -453,6 +640,41 @@ fn admission_cached_dark_nonopaque_sections_relight_beside_missing_air() {
 }
 
 #[test]
+fn admission_mixed_hillside_reopens_both_tunnel_ends_on_return() {
+    let geometry = mc_world::ChunkGeometry::new(-16, 32).unwrap();
+    let west = ChunkPos { x: -1, z: 0 };
+    let mut engine = admission_engine();
+    let mut hill = admission_air(CENTRE, geometry, 1);
+    for x in 0..16 {
+        hill.set_block(x, 3, 8, BlockStateId(0));
+        for z in 0..16 {
+            hill.set_block(x, 15, z, BlockStateId(0));
+        }
+    }
+    let mut chunks = FxHashMap::default();
+    chunks.insert(CENTRE, admission_chunk(&mut engine, hill));
+    for (state, level) in [(1, 0), (0, 14), (1, 0)] {
+        // The same dark-to-open seam must work in either slot order, and
+        // only the tunnel mouths (not the adjacent rock) admit skylight.
+        for pos in [west, EAST] {
+            if chunks.remove(&pos).is_some() {
+                engine.remove(pos);
+            }
+            chunks.insert(
+                pos,
+                admission_chunk(&mut engine, admission_air(pos, geometry, state)),
+            );
+        }
+        assert_admission_matches_oracle(&mut engine, &mut chunks, &[EAST, west]);
+        let light = engine.cache.get(CENTRE).unwrap();
+        for x in [0, 15] {
+            assert_eq!(light.sky_at(x, 3, 8), level);
+            assert_eq!(light.sky_at(x, 3, 7), 0);
+        }
+    }
+}
+
+#[test]
 fn admission_uniform_new_chunk_receives_cached_diagonal_emitter_through_air() {
     let geometry = mc_world::ChunkGeometry::new(-16, 32).unwrap();
     let diagonal = ChunkPos { x: 1, z: 1 };
@@ -544,7 +766,7 @@ fn admission_evicted_emitter_decreases_resident_when_a_different_neighbour_arriv
 
     chunks.remove(&EAST);
     engine.remove(EAST);
-    assert!(engine.dirty_seams.contains(&CENTRE));
+    assert!(engine.dirty_seams.contains_key(&CENTRE));
     chunks.insert(
         west,
         admission_chunk(&mut engine, admission_air(west, geometry, 0)),
@@ -601,7 +823,7 @@ fn admission_increasing_residual_cannot_mask_stale_dirty_halo_support() {
     // is a dirty halo: its scratch correction to 7 must not enter its cache.
     assert_eq!(engine.cache.get(south).unwrap().block_at(15, -2, 0), 8);
     assert_eq!(engine.cache.get(CENTRE).unwrap().block_at(15, -2, 15), 5);
-    assert!(engine.dirty_seams.contains(&CENTRE));
+    assert!(engine.dirty_seams.contains_key(&CENTRE));
 
     chunks.remove(&EAST);
     engine.remove(EAST);

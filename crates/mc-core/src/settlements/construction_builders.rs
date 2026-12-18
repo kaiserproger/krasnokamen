@@ -27,9 +27,9 @@ pub(super) fn route_progress(state: &TickState, slot: EntitySlot, project: &Proj
     !crate::settlements::allocator::route_changed(state, v)
         && (v.navigation_path.len() < v.navigation_progress_len
             || (v.navigation_progress_next == Some(next)
-                && crate::settlements::allocator::distance(
+                && crate::tick::navigation::distance(
                     state.entities.pos(slot),
-                    crate::settlements::allocator::centre(next),
+                    crate::tick::navigation::centre(next),
                 ) < v.navigation_progress_dist_sq))
 }
 
@@ -142,7 +142,7 @@ pub(super) fn probe_storage(
     state: &mut TickState,
     id: SettlementId,
     slot: EntitySlot,
-    cache: &mut crate::settlements::allocator::PoiCache,
+    cache: &mut crate::tick::navigation::RouteScratch,
     path: &mut Vec<crate::boundary::BlockPos>,
 ) -> bool {
     let reached = reaches_storage(state, id, slot, cache, path);
@@ -330,15 +330,20 @@ fn available_builders_with(
     })
 }
 
-/// Bind an already-working native Builder to the first unbound project.
-fn bind_first_unbound(state: &mut TickState, id: SettlementId, slot: EntitySlot) {
-    let Some(target) = unbound_project(&state.settlements, id) else {
+/// All paid work is placed and the leftover carry was recorded by
+/// `finish_project`. Waiting for the landowner is not a change of career.
+pub(super) fn await_certificate(state: &mut TickState, project: &Project) {
+    let Some((_, borrowed)) = project.builder else {
         return;
     };
-    let binding = Some((state.entities.row(slot).uuid, None));
-    if let Some(record) = state.settlements.get_mut(id)
-        && access::bind_builder(record, &target, binding)
-    {
+    if borrowed.is_some() {
+        release_builder(state, project.settlement, project.builder);
+    }
+    let record = state
+        .settlements
+        .get_mut(project.settlement)
+        .expect("active settlement");
+    if access::bind_builder(record, &project.structure, None) {
         record.revision = record.revision.saturating_add(1);
     }
 }
@@ -353,16 +358,11 @@ pub(super) fn assign_builder(state: &mut TickState, id: SettlementId) -> bool {
         return false;
     }
     rebind_lost_builders(state, id);
-    let Some(target) = unbound_project(&state.settlements, id) else {
+    let Some(project) = unbound_project(state, id) else {
         return false;
     };
-    let project = state
-        .settlements
-        .get(id)
-        .and_then(|record| access::project_for_structure(record, &target));
-    // The wake reason belongs to the project being bound, not to whichever
-    // project happens to be first (D8 review R3-8).
-    let ordered = project.is_some_and(|project| project.ordered);
+    let target = project.structure.clone();
+    let ordered = project.ordered;
     // Extraction workers are lent to construction one at a time and only while
     // the settlement holds a single new building; from two projects on,
     // gathering keeps its workers and parallel sites recruit ordinary
@@ -372,8 +372,8 @@ pub(super) fn assign_builder(state: &mut TickState, id: SettlementId) -> bool {
     // adopted village: `lumber_camp:2` bound at 0% for 20,000 ticks, no
     // Storage ever, and the unbound `mason:2` behind it refused every
     // admission).
-    let may_borrow = project.is_none_or(|project| project.building.is_none())
-        && access::projects_of(&state.settlements, id).count() == 1;
+    let may_borrow =
+        project.building.is_none() && access::projects_of(&state.settlements, id).count() == 1;
     let protected = protected_gatherer(state, id, ordered);
     // A native Builder already on the settlement takes the first unbound
     // project directly, with no recruitment and no profession change; it must
@@ -417,7 +417,7 @@ pub(super) fn assign_builder(state: &mut TickState, id: SettlementId) -> bool {
     }
     // Stable: equal keys keep the resident order.
     candidates.sort_by_key(|&(shunned, group, priority, _)| (shunned, group, priority));
-    let mut cache = crate::settlements::allocator::PoiCache::default();
+    let mut cache = crate::tick::navigation::RouteScratch::default();
     let mut path = Vec::new();
     let mut tried = 0;
     let mut retrains = 0;
@@ -446,10 +446,6 @@ pub(super) fn assign_builder(state: &mut TickState, id: SettlementId) -> bool {
         .unwrap()
         .data
         .profession;
-    if profession == Profession::Builder {
-        bind_first_unbound(state, id, slot);
-        return false;
-    }
     // Ordinary recruits keep the authored builder career. Only extraction
     // workers are loaned to construction and restored on completion.
     let borrowed = match profession {
@@ -461,6 +457,9 @@ pub(super) fn assign_builder(state: &mut TickState, id: SettlementId) -> bool {
         && access::bind_builder(record, &target, binding)
     {
         record.revision = record.revision.saturating_add(1);
+    }
+    if profession == Profession::Builder {
+        return false;
     }
     let v = state
         .entities

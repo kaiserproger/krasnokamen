@@ -52,6 +52,9 @@ pub(crate) enum Broadcast {
 pub(crate) struct Globals {
     pub active: bool,
     pub roster: Arc<[RosterPlayer]>,
+    /// Dimension-local load demand derived from this tick's deferred remote
+    /// respawns. No simulation, durable tickets or player custody here.
+    pub respawn_centers: std::collections::HashSet<mc_world::ChunkPos>,
     /// Tick-local UUID custody, moved between worlds with the shared authorities.
     pub reserved_uuids: std::collections::HashSet<uuid::Uuid>,
     /// Household composition across every world this tick, counted once before
@@ -306,10 +309,15 @@ pub(crate) fn finish(
     roster(state);
     let snapshot = Arc::get_mut(&mut output.snapshot).expect("unpublished root snapshot");
     snapshot.player_roster = Arc::clone(&state.dimension_globals.roster);
+    // A command may have changed the rule after the root's local tick.
+    // Only the root holds global rules once the coordinator returns them.
+    if state.gamerules_dirty {
+        snapshot.day_time_rate = crate::tick_control::day_time_rate(state);
+    }
     for child in snapshot.dimensions.values_mut() {
-        Arc::get_mut(&mut child.snapshot)
-            .expect("unpublished child snapshot")
-            .player_roster = Arc::clone(&state.dimension_globals.roster);
+        let local = Arc::get_mut(&mut child.snapshot).expect("unpublished child snapshot");
+        local.player_roster = Arc::clone(&state.dimension_globals.roster);
+        local.day_time_rate = snapshot.day_time_rate;
     }
     snapshot.raining = state.weather.0 != Weather::Clear;
     snapshot.rain_level = state.rain_level;

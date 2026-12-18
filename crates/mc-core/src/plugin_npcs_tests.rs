@@ -1,6 +1,9 @@
 use super::*;
 use std::sync::Arc;
 
+#[path = "plugin_npcs/query_tests.rs"]
+mod query_tests;
+
 struct Empty(u32);
 impl mc_world::ChunkGenerator for Empty {
     fn generate(&self, pos: mc_world::ChunkPos) -> mc_world::Chunk {
@@ -1144,8 +1147,9 @@ impl PhysicalWorkFixture {
     fn new(kind: &str, hooked: bool, dimension: crate::dimensions::Dimension) -> Self {
         use mc_script::precommit::{HookFailurePolicy, HookKind, HookRegistration};
         let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
-        let world = crate::world::ChunkWorld::new(
+        let world = crate::world::ChunkWorld::in_dimension(
             42,
+            dimension,
             Arc::new(WorkEmpty {
                 air: registry.states.air,
                 dimension,
@@ -1153,7 +1157,6 @@ impl PhysicalWorkFixture {
             &registry,
             mc_world::BlockStateId(registry.states.air),
             [0, 64, 0],
-            dimension.geometry(),
         );
         let mut state = TickState::new(registry, world, 2, 512);
         state.dimension = dimension;

@@ -1,15 +1,15 @@
 //! Villager schedules and owner-thread transactions. Constants follow the local
 //! 26.1.2 villager brain, population, gossip, and village-defense oracle modules.
-use super::VillagerState;
+use super::{RouteOwner, VillagerState};
 use crate::boundary::{BlockPos, ChangeSet, ChunkPos, EntityEvent};
 use crate::entities::{EntityKind, EntitySlot};
 #[cfg(test)]
 use crate::registry::CoreRegistry;
 use crate::settlements::allocator::{
     self, JOB_SITE_REACH_SQUARED, PICKUP_REACH, POI_REFRESH_CHUNKS_PER_TICK, Poi, PoiCache,
-    PoiKind, active, at, capture_route, centre, distance, free_bed, poi_kind, route_changed,
-    standing, threat_range,
+    PoiKind, active, capture_route, free_bed, poi_kind, route_changed, threat_range,
 };
+use crate::tick::navigation::{self, at, centre, distance, standing};
 use crate::tick::{TickSampler, TickState};
 #[cfg(test)]
 use crate::tick_budget::DECISIONS_PER_TICK;
@@ -95,6 +95,7 @@ pub(crate) struct ResidentBrain {
     counted_near: bool,
     schedule_due: u64,
     last_full: u64,
+    courtship_due: bool,
 }
 
 impl ResidentBrain {
@@ -133,6 +134,7 @@ impl ResidentBrain {
             counted_near: false,
             schedule_due: u64::MAX,
             last_full: state.tick,
+            courtship_due: false,
         };
         let Some(v) = row.villager.as_ref() else {
             return brain;
@@ -505,7 +507,7 @@ fn night_shelter(
             .saturating_add(8)
             .clamp(48, 512);
         let vertical = from.y.abs_diff(poi.pos.y).saturating_add(4).clamp(16, 512);
-        let mut ctx = allocator::RouteCtx {
+        let mut ctx = navigation::RouteCtx {
             world: &state.world,
             registry: &state.registry,
             dimension: state.dimension,
@@ -513,8 +515,17 @@ fn night_shelter(
             budget: &mut state.tick_budget,
         };
         if allocator::find_path_ctx(
-            &mut ctx, cache, pos, poi.pos, width, height, &mut path, true, horizontal, vertical,
+            &mut ctx,
+            &mut state.route_scratch,
+            pos,
+            poi.pos,
+            width,
+            height,
+            &mut path,
             true,
+            horizontal,
+            vertical,
+            usize::MAX,
         ) {
             std::mem::swap(&mut path, &mut v.navigation_path);
             v.navigation_target = Some(poi.pos);
@@ -563,14 +574,14 @@ fn clear_step(state: &TickState, begin: [f64; 3], end: [f64; 3], width: f64, hei
     // A jump needs headroom over the starting column; a drop crosses the
     // edge horizontally before falling. Keep A* and short strolls identical.
     let travel_y = begin[1].max(end[1]);
-    allocator::clear_body_for_route(
+    navigation::clear_body_for_route(
         &(state).world,
         &(state).registry,
         [begin[0], travel_y, begin[2]],
         width,
         height,
         true,
-    ) && allocator::clear_body_for_route(
+    ) && navigation::clear_body_for_route(
         &(state).world,
         &(state).registry,
         [
@@ -626,6 +637,77 @@ fn village_bound_stroll(
     }
 }
 
+/// Only replace an unassigned stroll. A door can face either way and its
+/// doorstep can be under an eave, so compare the two sides one cell farther
+/// out. A gate or interior door with no clear outside is not an exit.
+fn doorway_stroll(
+    state: &TickState,
+    slot: EntitySlot,
+    origin: BlockPos,
+    (door, [dx, dz]): (BlockPos, [i32; 2]),
+    mut stroll: BlockPos,
+) -> (BlockPos, bool) {
+    let point = |along: i32, across: i32| BlockPos {
+        x: door.x + dx * along + dz * across,
+        z: door.z + dz * along - dx * across,
+        ..door
+    };
+    let sign = match (roofed(state, point(-2, 0)), roofed(state, point(2, 0))) {
+        (true, false) => 1,
+        (false, true) => -1,
+        _ => return (stroll, false),
+    };
+    let outward = |p: BlockPos| sign * ((p.x - door.x) * dx + (p.z - door.z) * dz);
+    let lateral = |p: BlockPos| (p.x - door.x) * dz - (p.z - door.z) * dx;
+    let side = outward(origin);
+    if side >= 2 {
+        // Don't pick the porch or a path back inside on the next stroll.
+        if outward(stroll) < 2 && lateral(stroll).abs() <= 2 {
+            if dx != 0 {
+                stroll.x = origin.x;
+            } else {
+                stroll.z = origin.z;
+            }
+        }
+        return (stroll, false);
+    }
+    if (side >= 0 && lateral(origin).abs() > 2) || (side < 0 && !roofed(state, origin)) {
+        return (stroll, false);
+    }
+    let body = state.entities.body(slot);
+    // Separate the destinations as well as the passage through the doorway.
+    // Only a real walkable, active, dry landing can replace the random stroll.
+    let offset = body.id.0.rem_euclid(5) - 2;
+    for across in [offset, 0] {
+        let target = point(sign * 3, across);
+        if state
+            .world
+            .is_active(target.x.div_euclid(16), target.z.div_euclid(16))
+            && let Some(p) = standing(
+                &state.world,
+                &state.registry,
+                target,
+                body.half_width,
+                body.height,
+            )
+            && state
+                .world
+                .block_at(target.x, p[1].floor() as i32, target.z)
+                .is_some_and(|id| {
+                    state.registry.materials.classify(id) != mc_physics::BlockMaterial::Water
+                })
+        {
+            return (target, side <= 0);
+        }
+    }
+    (stroll, false)
+}
+
+fn can_work_at(state: &TickState, pos: [f64; 3], job: BlockPos) -> bool {
+    distance(pos, centre(job)) <= JOB_SITE_REACH_SQUARED
+        && navigation::interaction_clear(&state.world, &state.registry, pos, job)
+}
+
 fn wander_to(
     state: &mut TickState,
     slot: EntitySlot,
@@ -636,7 +718,7 @@ fn wander_to(
     let pos = state.entities.pos(slot);
     let mut unchanged = false;
     if let Some(target) = target {
-        let new_target = v.navigation_target != Some(target);
+        let new_target = v.route_owner != RouteOwner::Stroll || v.navigation_target != Some(target);
         let due = state.tick >= v.navigation_repath_at;
         unchanged = !v.navigation_path.is_empty() && !route_changed(state, v);
         // Failed/exhausted strolls keep their deadline, even when an unknown
@@ -645,6 +727,9 @@ fn wander_to(
             let body = state.entities.body(slot);
             let (width, height) = (body.half_width, body.height);
             let start = at(pos);
+            let work_site = v.job_site.filter(|_| {
+                v.activity == Activity::Work && v.job_site_dimension == state.dimension.name()
+            });
             let mut cell = start;
             let nx = start.x.abs_diff(target.x);
             let nz = start.z.abs_diff(target.z);
@@ -664,7 +749,7 @@ fn wander_to(
                         walked_z += 1;
                         (0, (target.z - cell.z).signum())
                     };
-                    let begin = allocator::standing_for_route(
+                    let begin = navigation::standing_for_route(
                         &(state).world,
                         &(state).registry,
                         cell,
@@ -685,7 +770,7 @@ fn wander_to(
                         {
                             return None;
                         }
-                        let end = allocator::standing_for_route(
+                        let end = navigation::standing_for_route(
                             &(state).world,
                             &(state).registry,
                             next,
@@ -702,6 +787,10 @@ fn wander_to(
                         if state.registry.materials.classify(foot)
                             == mc_physics::BlockMaterial::Water
                         {
+                            return None;
+                        }
+                        // Don't plan a stroll that the next work decision must undo.
+                        if work_site.is_some_and(|job| !can_work_at(state, end, job)) {
                             return None;
                         }
                         clear_step(state, begin, end, width, height).then_some(next)
@@ -721,6 +810,8 @@ fn wander_to(
                 v.navigation_repath_at = state.tick + 40;
             }
             capture_route(state, v, pos, true);
+            v.route_owner = RouteOwner::Stroll;
+            v.navigation_search_failed = false;
             unchanged = !route_changed(state, v);
         }
     } else {
@@ -741,27 +832,40 @@ fn nearest_threat(
     let max_x = ((pos[0] + range).floor() as i32).div_euclid(16);
     let min_z = ((pos[2] - range).floor() as i32).div_euclid(16);
     let max_z = ((pos[2] + range).floor() as i32).div_euclid(16);
-    (min_x..=max_x)
+    let mut best = None;
+    for &index in (min_x..=max_x)
         .flat_map(|x| (min_z..=max_z).map(move |z| (x, z)))
         .filter_map(|chunk| cache.threat_chunks.get(&chunk))
         .flatten()
-        .filter_map(|&index| {
-            let (at, range) = cache.threats[index];
-            let d = distance(pos, at);
-            (d <= range * range).then_some((d, index, at))
-        })
-        .filter(|&(_, _, at)| visible(at))
-        // Chunk traversal must not change the original sensor-order tie break.
-        .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
-        .map(|(_, _, at)| at)
+    {
+        let (at, range) = cache.threats[index];
+        let d = distance(pos, at);
+        // Only visible candidates tighten the bound. At equal distance the
+        // original sensor index, not chunk traversal order, breaks the tie.
+        if d <= range * range
+            && best.as_ref().is_none_or(|(best_d, best_index, _)| {
+                d.total_cmp(best_d)
+                    .then_with(|| index.cmp(best_index))
+                    .is_lt()
+            })
+            && visible(at)
+        {
+            best = Some((d, index, at));
+        }
+    }
+    best.map(|(_, _, at)| at)
 }
-/// Recover an awake resident embedded in actual block collision geometry.
+/// Where the brain will start walking after resolving a block overlap.
+/// Route admission can project this same position without moving the resident.
 /// Unloaded cells do not authorize relocation; candidates are bounded to two
 /// blocks and must have the navigator's normal supported standing clearance.
 /// A suffocating block at eye height is vanilla's in-wall case: the resident
 /// takes suffocation damage there and is not moved; only geometry that cannot
 /// suffocate (stairs, slabs) is recovered from.
-fn recover_penetration(state: &mut TickState, slot: EntitySlot) {
+pub(crate) fn recovery_position(state: &TickState, slot: EntitySlot) -> Option<[f64; 3]> {
+    if state.entities.row(slot).villager.as_ref()?.sleeping {
+        return None;
+    }
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);
     let width = body.half_width;
@@ -773,7 +877,7 @@ fn recover_penetration(state: &mut TickState, slot: EntitySlot) {
         pos[2].floor() as i32,
     );
     if eye.is_some_and(|id| state.registry.light.suffocating(id) == Some(true)) {
-        return;
+        return None;
     }
     let bounds = [
         pos[0] - width,
@@ -787,12 +891,8 @@ fn recover_penetration(state: &mut TickState, slot: EntitySlot) {
     for x in bounds[0].floor() as i32..=bounds[3].floor() as i32 {
         for y in (bounds[1].floor() as i32 - 1)..=bounds[4].floor() as i32 {
             for z in bounds[2].floor() as i32..=bounds[5].floor() as i32 {
-                let Some(id) = state.world.block_at(x, y, z) else {
-                    return;
-                };
-                let Some(shapes) = state.registry.collision_boxes.get(id as usize) else {
-                    return;
-                };
+                let id = state.world.block_at(x, y, z)?;
+                let shapes = state.registry.collision_boxes.get(id as usize)?;
                 for shape in shapes.iter() {
                     let b = shape.as_blocks();
                     let obstacle = [
@@ -810,7 +910,7 @@ fn recover_penetration(state: &mut TickState, slot: EntitySlot) {
         }
     }
     if !embedded {
-        return;
+        return None;
     }
     let origin = at(pos);
     let mut best: Option<([f64; 3], f64)> = None;
@@ -831,15 +931,7 @@ fn recover_penetration(state: &mut TickState, slot: EntitySlot) {
             }
         }
     }
-    if let Some((point, _)) = best {
-        state.entities.set_pos(slot, point);
-        state.entities.set_vel(slot, [0.0; 3]);
-        let resident = state.entities.row_mut(slot).villager.as_mut().unwrap();
-        resident.seat = None;
-        resident.navigation_path.clear();
-        resident.navigation_chunks.clear();
-        resident.navigation_repath_at = 0;
-    }
+    best.map(|(point, _)| point)
 }
 
 /// Called after merge effects and conversion, before publication. No player
@@ -848,6 +940,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
     #[cfg(test)]
     let brain_start = std::time::Instant::now();
     if state.entities.villager_chunks().is_empty() && state.villager_pois.residents.is_empty() {
+        state.route_scratch.set_brain_floor_batch(false);
         state.tick_budget.finish(state.dimension, Consumer::Brain);
         return;
     }
@@ -875,6 +968,12 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
     let acquired = brain_start.elapsed().as_micros();
     #[cfg(test)]
     let mut full_ns = 0;
+    // Admission is finished. Expose the same sorted trade IDs to all motion
+    // paths (including motion-only ticks) without copying or scanning players.
+    std::mem::swap(&mut cache.merchants, &mut state.villager_pois.merchants);
+    // Share only terrain samples. Every expansion still spends a path node,
+    // bounding the batch by the same tick allowance as the ordered searches.
+    state.route_scratch.set_brain_floor_batch(true);
     for execution in 0..cache.execution_indices.len() {
         let index = cache.execution_indices[execution];
         if !cache.resident_data[index].active {
@@ -882,20 +981,26 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
         }
         let slot = cache.residents[index];
         let id = cache.resident_data[index].id;
+        let previous_errand = state
+            .entities
+            .row(slot)
+            .villager
+            .as_deref()
+            .and_then(PoiCache::errand_target);
         #[cfg(test)]
         if let Some(trace) = cache.execution_trace.as_mut() {
             trace.actual.push(state.entities.body(slot).id);
         }
-        if state
-            .entities
-            .row(slot)
-            .villager
-            .as_ref()
-            .is_some_and(|v| !v.sleeping)
-        {
-            recover_penetration(state, slot);
+        if let Some(point) = recovery_position(state, slot) {
+            state.entities.set_pos(slot, point);
+            state.entities.set_vel(slot, [0.0; 3]);
+            let resident = state.entities.row_mut(slot).villager.as_mut().unwrap();
+            resident.seat = None;
+            resident.navigation_path.clear();
+            resident.navigation_chunks.clear();
+            resident.navigation_repath_at = 0;
         }
-        let merchant_busy = cache.merchants.binary_search(&id).is_ok();
+        let merchant_busy = state.villager_pois.merchants.binary_search(&id).is_ok();
         let scheduled = cache.activity_for(
             if state.tick < cache.resident_data[index].baby_until {
                 -1
@@ -936,9 +1041,6 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                 .unwrap();
             super::doors::interact(state, slot, &mut v, changes);
             state.entities.row_mut_unmarked(slot).villager = Some(v);
-        }
-        if cache.admitted(slot) {
-            super::doors::clear_approaches(state, slot, changes);
         }
         if !cache.admitted(slot) {
             let brain = &mut cache.resident_data[index];
@@ -987,9 +1089,33 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                                 || !v.navigation_path.is_empty()))
                 });
             }
+            cache.sync_errand(
+                id,
+                previous_errand,
+                state
+                    .entities
+                    .row(slot)
+                    .villager
+                    .as_deref()
+                    .and_then(PoiCache::errand_target),
+            );
             cache.update_execution(index);
             continue;
         }
+        let resident = state.entities.row(slot).villager.as_ref().unwrap();
+        let next_age = resident.age - resident.age.signum();
+        let job_site = resident
+            .job_site
+            .filter(|_| resident.job_site_dimension == state.dimension.name());
+        // Only a jobless stroll consumes the nearest entrance. Use the age
+        // after this decision's clock step, including the last baby tick.
+        let may_stroll = !merchant_busy
+            && job_site.is_none()
+            && matches!(
+                schedule(next_age, resident.data.profession, state.day_time),
+                Activity::Work | Activity::Idle | Activity::Play
+            );
+        let doorway = super::doors::clear_approaches(state, slot, may_stroll, changes);
         #[cfg(test)]
         if cache.measure_decisions {
             cache.measure_actor = Some(id);
@@ -1037,7 +1163,8 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
         let ration_due = needs_ration
             && state.tick >= resident.ration_at
             && (storage_route.is_some_and(|target| {
-                resident.navigation_search_failed || super::mining::near(state, slot, target, 2.5)
+                resident.navigation_search_failed
+                    || super::mining::at_container(state, slot, target)
             }) || (storage_route.is_none() && state.tick >= resident.navigation_repath_at));
         let ration_admitted = if ration_due && storage_route.is_some() {
             true
@@ -1060,7 +1187,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
         let baby = v.age < 0;
         let old_data = v.data;
         let old_activity = v.activity;
-        v.age -= v.age.signum();
+        v.age = next_age;
         decay_gossip(&mut v, state.tick);
         // POI memories are allocator-owned (validated + acquired in the
         // allocator pass immediately before this tick): the brain only reads
@@ -1068,12 +1195,10 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
         let home = v
             .home
             .filter(|_| v.home_dimension == state.dimension.name());
-        let job_site = v
-            .job_site
-            .filter(|_| v.job_site_dimension == state.dimension.name());
         let meeting_point = v
             .meeting_point
             .filter(|_| v.meeting_point_dimension == state.dimension.name());
+        let at_job = job_site.is_some_and(|job| can_work_at(state, pos, job));
         let assigned_profession = job_site.and_then(|job| {
             if v.settlement.is_some() {
                 crate::settlements::buildings::job_profession(&state.settlements, v.settlement, job)
@@ -1091,7 +1216,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
             && v.age >= 0
             && !matches!(v.data.profession, Profession::Builder | Profession::Soldier)
             && !crate::settlements::allocator::traded(&v)
-            && distance(pos, centre(job)) <= JOB_SITE_REACH_SQUARED
+            && at_job
             && let Some(profession) = assigned_profession
             && v.data.profession != profession
             && crate::settlements::allocator::confirm_profession(
@@ -1204,7 +1329,11 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
             && !bed_bound
             && !changing_seated_activity
             && matches!(v.activity, Activity::Rest | Activity::Idle)
-            && v.navigation_path.is_empty();
+            && v.navigation_path.is_empty()
+            && !crate::settlements::charter::travelling(
+                &state.settlements,
+                state.entities.row(slot).uuid,
+            );
         if !can_sit
             || v.seat.is_some_and(|seat| {
                 distance(state.entities.pos(slot), centre(seat)) > 4.0
@@ -1258,41 +1387,65 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
             });
             let mut worker_exact = false;
             let mut builder_work_target = false;
-            let worker_target =
-                if merchant_busy || awaiting_profession || v.activity == Activity::Rest {
-                    None
-                } else if let Some(target) = super::smelting::work(state, slot, &mut v) {
+            let mut shared_work = false;
+            let worker_target = if merchant_busy
+                || awaiting_profession
+                || v.activity == Activity::Rest
+            {
+                None
+            } else if let Some(target) = super::smelting::work(state, slot, &mut v) {
+                // A free pickup is contested until debit. A carrier already
+                // committed to a furnace must keep its own delivery route.
+                shared_work = v.smelting.is_none();
+                target.filter(|p| !shared_work || cache.errand_available(*p, id))
+            } else {
+                let target = match v.data.profession {
+                    Profession::Miner => {
+                        let target = super::mining::work(state, slot, &mut v, changes);
+                        // A diagonal stop above the shaft can be outside
+                        // dig reach. Storage, unlike the open end, is solid.
+                        worker_exact = target
+                            .is_some_and(|p| v.mining_progress.last_open == Some([p.x, p.y, p.z]));
+                        target
+                    }
+                    Profession::Lumberjack => super::lumber::work(state, slot, &mut v, changes),
+                    Profession::Builder => {
+                        super::building::work(state, slot, &mut v, changes).map(|target| {
+                            worker_exact = target.exact;
+                            target.pos
+                        })
+                    }
+                    Profession::Soldier => {
+                        super::soldier::work(state, slot, &mut v).map(|(target, exact)| {
+                            worker_exact = exact;
+                            target
+                        })
+                    }
+                    Profession::Farmer => super::harvest::deposit(state, slot, &mut v)
+                        .or_else(|| super::harvest::target(&v)),
+                    _ => None,
+                };
+                if changes.blocks.len() != blocks_before_work
+                    || v.inventory
+                        .each_ref()
+                        .map(|stack| stack.as_ref().map(|stack| (stack.item_id, stack.count)))
+                        != carry_before_work
+                {
                     target
-                } else {
-                    let target = match v.data.profession {
-                        Profession::Miner => super::mining::work(state, slot, &mut v, changes),
-                        Profession::Lumberjack => super::lumber::work(state, slot, &mut v, changes),
-                        Profession::Builder => super::building::work(state, slot, &mut v, changes)
-                            .map(|target| {
-                                worker_exact = target.exact;
-                                target.pos
-                            }),
-                        Profession::Soldier => {
-                            super::soldier::work(state, slot, &mut v).map(|(target, exact)| {
-                                worker_exact = exact;
-                                target
-                            })
-                        }
-                        Profession::Farmer => super::harvest::deposit(state, slot, &mut v)
-                            .or_else(|| super::harvest::target(&v)),
-                        _ => None,
-                    };
-                    if changes.blocks.len() != blocks_before_work
-                        || v.inventory
-                            .each_ref()
-                            .map(|stack| stack.as_ref().map(|stack| (stack.item_id, stack.count)))
-                            != carry_before_work
-                    {
+                } else if let Some(shearing) = super::shepherd::work(state, slot, &mut v, &cache) {
+                    // Sheep and tools are filtered during selection. A wool
+                    // deposit can still name a contested shared container.
+                    if shearing.is_some_and(|p| !cache.errand_available(p, id)) {
                         target
                     } else {
-                        super::shepherd::work(state, slot, &mut v, changes).unwrap_or(target)
+                        worker_exact = false;
+                        shared_work = true;
+                        shearing
                     }
-                };
+                } else {
+                    target
+                }
+            };
             let food_target = if matches!(v.activity, Activity::Rest | Activity::Panic) {
                 None
             } else if ration_admitted {
@@ -1302,12 +1455,14 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                 cache.food = food;
                 target
             } else if !ration_due {
-                storage_route
+                storage_route.filter(|p| cache.errand_available(*p, id))
             } else {
                 None
             };
             let mut short_wander = false;
+            let mut exiting = false;
             let mut exact_target = false;
+            let mut errand = false;
             let outbound = (v.activity != Activity::Panic)
                 .then(|| {
                     crate::settlements::migration::target(state, state.entities.row(slot).uuid)
@@ -1343,10 +1498,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                         || food_target.is_some()
                         || (awaiting_profession && job_site.is_some())
                         || worker_target.is_some()
-                        || (v.activity == Activity::Work
-                            && job_site.is_some_and(|job| {
-                                distance(pos, centre(job)) > JOB_SITE_REACH_SQUARED
-                            }))
+                        || (v.activity == Activity::Work && job_site.is_some() && !at_job)
                 };
             let returning =
                 super::return_home::step(state, &mut cache, slot, &mut v, useful_target);
@@ -1406,6 +1558,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
             } else if let Some(partner) = v.partner.and_then(|id| state.entities.slot_of(id)) {
                 Some(at(state.entities.pos(partner)))
             } else if food_target.is_some() {
+                errand = true;
                 food_target
             } else if awaiting_profession {
                 job_site
@@ -1418,28 +1571,25 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
             {
                 // A one-cell arrival tolerance can leave a builder inside the
                 // future footprint despite its selected perimeter goal.
+                errand = shared_work && worker_target.is_some();
                 builder_work_target =
                     v.data.profession == Profession::Builder && worker_target.is_some();
                 exact_target = worker_exact;
                 // Nothing to work on yet (e.g. just woken, or between tree
                 // sweeps): walk to the job site like any vanilla worker in its
                 // work period instead of standing wherever the villager is.
-                worker_target
-                    .or(job_site.filter(|job| distance(pos, centre(*job)) > JOB_SITE_REACH_SQUARED))
+                worker_target.or(job_site.filter(|_| !at_job))
             } else {
                 match v.activity {
-                    Activity::Work
-                        if job_site.is_some_and(|job| {
-                            distance(pos, centre(job)) > JOB_SITE_REACH_SQUARED
-                        }) =>
-                    {
-                        job_site
-                    }
+                    Activity::Work if job_site.is_some() && !at_job => job_site,
                     Activity::Meet => meeting_point,
                     Activity::Rest => home,
                     Activity::Work | Activity::Idle | Activity::Play => {
                         short_wander = true;
-                        if state.tick >= v.navigation_repath_at || v.navigation_target.is_none() {
+                        if v.route_owner != RouteOwner::Stroll
+                            || state.tick >= v.navigation_repath_at
+                            || v.navigation_target.is_none()
+                        {
                             let mut seed =
                                 (state.tick / 40) ^ (id.0 as u64).wrapping_mul(0x9E3779B97F4A7C15);
                             // Vary both axes each attempt, including before the
@@ -1452,15 +1602,35 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                             // reach, and stay bound to the village.
                             let origin = at(pos);
                             let range = if v.activity == Activity::Work { 5 } else { 13 };
-                            let dx = (seed % range) as i32 - range as i32 / 2;
+                            let radius = range as i32 / 2;
+                            let dx = (seed % range) as i32 - radius;
                             let remaining = 6 - dx.abs();
-                            let dz = (((seed >> 16) % range) as i32 - range as i32 / 2)
+                            let dz = (((seed >> 16) % range) as i32 - radius)
                                 .clamp(-remaining, remaining);
-                            Some(village_bound_stroll(
+                            let mut stroll = village_bound_stroll(
                                 origin,
                                 (dx, dz),
                                 [meeting_point, home, job_site],
-                            ))
+                            );
+                            // Preserve a local stroll instead of always aiming across
+                            // the workstation. Keep its five-cell work area centred
+                            // on the job, including when starting right at the edge.
+                            if let Some(job) = job_site.filter(|_| v.activity == Activity::Work) {
+                                stroll.x = stroll.x.clamp(job.x - radius, job.x + radius);
+                                stroll.z = stroll.z.clamp(job.z - radius, job.z + radius);
+                            }
+                            if let Some(doorway) = doorway {
+                                let (goal, route_out) =
+                                    doorway_stroll(state, slot, origin, doorway, stroll);
+                                // The raster walk cannot turn around an interior
+                                // corner. Only egress uses a budgeted exact route.
+                                exiting = route_out;
+                                short_wander = !route_out;
+                                exact_target = route_out;
+                                Some(goal)
+                            } else {
+                                Some(stroll)
+                            }
                         } else {
                             v.navigation_target
                         }
@@ -1468,12 +1638,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                     Activity::Panic => None,
                 }
             };
-            if !merchant_busy
-                && v.activity == Activity::Work
-                && job_site.is_some_and(|p| {
-                    distance(state.entities.pos(slot), centre(p)) <= JOB_SITE_REACH_SQUARED
-                })
-            {
+            if !merchant_busy && v.activity == Activity::Work && at_job {
                 super::trades::ensure_seed(&mut v, state.entities.row(slot).uuid);
                 decision_phase!(
                     cache,
@@ -1507,11 +1672,22 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                     )
                 }
             );
+            // Keep the walk through the doorway for this stroll's normal
+            // duration, but never let it masquerade as a job or errand path.
+            if exiting && v.navigation_target == target {
+                v.route_owner = RouteOwner::Stroll;
+            }
+            // Only the winner of goal selection with a real route owns the
+            // approach. Failed searches, interruptions and arrivals release it.
+            if errand && !v.navigation_path.is_empty() && v.navigation_target.is_some() {
+                v.route_owner = RouteOwner::Errand;
+            }
             if !builder_work_target || v.navigation_target != worker_target {
                 v.work_navigation = None;
             }
         }
         super::doors::interact(state, slot, &mut v, changes);
+        cache.sync_errand(id, previous_errand, PoiCache::errand_target(&v));
         let appearance_changed =
             was_sleeping != v.sleeping || baby != (v.age < 0) || old_data != v.data;
         state.entities.row_mut(slot).villager = Some(v);
@@ -1532,6 +1708,8 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
             }
         }
     }
+    state.route_scratch.set_brain_floor_batch(false);
+    std::mem::swap(&mut cache.merchants, &mut state.villager_pois.merchants);
     #[cfg(test)]
     let evaluated = brain_start.elapsed().as_micros();
     interact_gossip(state, &cache);

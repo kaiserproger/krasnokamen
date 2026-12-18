@@ -122,6 +122,7 @@ impl Adoption {
                 .keys()
                 .chain(replay.block_entities.keys())
                 .chain(replay.opaque_block_entities.keys())
+                .chain(replay.crop_yields.keys())
                 .map(|(x, _, z)| [x.div_euclid(16), z.div_euclid(16)])
                 .collect();
             positions.extend(replay.block_ticks.chunks.iter().map(|image| image.chunk));

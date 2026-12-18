@@ -85,7 +85,7 @@ fn checkpoint(
 
 #[test]
 fn data_unopened_loot_metadata_preserves_single_and_double_chests_through_checkpoint_and_wal() {
-    for double in [false, true] {
+    for (double, empty_hopper) in [(false, false), (true, false), (false, true)] {
         for restart in ["live", "checkpoint", "wal"] {
             let directory = tempfile::tempdir().unwrap();
             let config = crate::CoreConfig::new(directory.path().to_owned(), 42);
@@ -150,6 +150,20 @@ fn data_unopened_loot_metadata_preserves_single_and_double_chests_through_checkp
             );
             state.refresh_active_chunks(state.tick);
             state.gamerules.insert("spawn_mobs".into(), "false".into());
+            if empty_hopper {
+                let pos = BlockPos { x: 3, y: 64, z: 4 };
+                let block = crate::crafter::tests::block(&state, "hopper", &[("facing", "east")]);
+                state.world.set_block(pos.x, pos.y, pos.z, block);
+                crate::redstone::containers::register(&mut state, pos);
+                crate::tick::run_tick(&mut state, &[]);
+                assert!(state.world.is_block_active(0, 0));
+                assert!(
+                    state.block_entities[&(3, 64, 4)]
+                        .slots
+                        .iter()
+                        .all(ItemStack::is_empty)
+                );
+            }
             if restart == "wal" {
                 checkpoint(&state, &store, &*generator);
             }
@@ -193,7 +207,7 @@ fn data_unopened_loot_metadata_preserves_single_and_double_chests_through_checkp
                 drop(state);
                 drop(store);
                 let mut recovered = crate::native_checkpoint::recover_offline(&config).unwrap();
-                let replay = recovered
+                let mut replay = recovered
                     .dimensions
                     .remove(&crate::dimensions::Dimension::Overworld)
                     .unwrap();
@@ -211,9 +225,20 @@ fn data_unopened_loot_metadata_preserves_single_and_double_chests_through_checkp
                     mc_world::OVERWORLD_GEOMETRY,
                 );
                 world.ensure_blocking(&want);
-                // Use the production replay postimage installer, never synthesize a typed loot shadow.
-                for ((x, y, z), bytes) in replay.opaque_block_entities {
-                    world.set_opaque_block_entity(BlockPos { x, y, z }, bytes);
+                for ((x, y, z), bytes) in std::mem::take(&mut replay.opaque_block_entities) {
+                    let column = crate::boundary::ChunkPos {
+                        x: x.div_euclid(16),
+                        z: z.div_euclid(16),
+                    };
+                    world
+                        .restore_opaque_block_entity(
+                            column,
+                            BlockPos { x, y, z },
+                            bytes,
+                            &replay,
+                            &registry,
+                        )
+                        .unwrap();
                 }
                 state = TickState::new(registry.clone(), world, 0, 512);
                 state.tick = tick;
@@ -239,7 +264,7 @@ fn data_unopened_loot_metadata_preserves_single_and_double_chests_through_checkp
                 cursor: [0.5; 3],
                 sequence: 1,
             };
-            crate::tick::run_tick(&mut state, &[input.clone()]);
+            crate::tick::run_tick(&mut state, std::slice::from_ref(&input));
             assert!(
                 state.players[&actor].open.is_some(),
                 "{double}/{restart}: native first open"

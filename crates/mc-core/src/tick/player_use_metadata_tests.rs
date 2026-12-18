@@ -1,5 +1,5 @@
 use super::{flat_player_fixture, run_tick};
-use crate::boundary::{PlayerInput, TickOutput};
+use crate::boundary::{PlayerChange, PlayerInput, TickOutput};
 use mc_data::{Identifier, ItemStack, entity_data_value::EntityDataValue};
 use mc_domain::{ConnectionId, EntityId, Hand};
 
@@ -48,31 +48,43 @@ fn food_completion_publishes_stop_then_can_begin_the_next_use() {
             .entities_appearance_changed
             .contains(&player)
     );
-    let mut stopped = None;
-    for _ in 0..64 {
-        let (out, _, _) = run_tick(&mut state, &[]);
-        if state.players[&player].inventory.slots[0].count == 2 {
-            stopped = Some(out);
-            break;
+    for remaining in [2, 1] {
+        for elapsed in 2..=32 {
+            let (out, messages, _) = run_tick(&mut state, &[]);
+            let done = elapsed == 32;
+            let actor = &state.players[&player];
+            assert_eq!(actor.inventory.slots[0].count, remaining + i32::from(!done));
+            assert_eq!(flags(&out, player) & 1, i8::from(!done));
+            let mut finishes = 0;
+            let mut slot_changed = false;
+            for (recipient, changes) in messages {
+                for change in changes {
+                    match change {
+                        PlayerChange::EntityStatus { entity, event: 9 } => {
+                            assert_eq!((recipient, entity), (ConnectionId(1), player));
+                            assert!(!slot_changed, "finish must precede the new held stack");
+                            finishes += 1;
+                        }
+                        PlayerChange::MenuSlot {
+                            window: 0,
+                            slot: 36,
+                            ..
+                        } => slot_changed = true,
+                        _ => {}
+                    }
+                }
+            }
+            assert_eq!(finishes, usize::from(done));
+            assert_eq!(slot_changed, done);
+            if done {
+                assert!(out.changes.entities_appearance_changed.contains(&player));
+            }
+        }
+        if remaining == 2 {
+            let (restarted, _, _) = run_tick(&mut state, &[input(Hand::Main)]);
+            assert_eq!(flags(&restarted, player) & 3, 1);
         }
     }
-    let stopped = stopped.expect("first apple must complete");
-    assert_eq!(flags(&stopped, player) & 1, 0);
-    assert!(
-        stopped
-            .changes
-            .entities_appearance_changed
-            .contains(&player)
-    );
-    let (restarted, _, _) = run_tick(&mut state, &[input(Hand::Main)]);
-    assert_eq!(flags(&restarted, player) & 3, 1);
-    for _ in 0..64 {
-        run_tick(&mut state, &[]);
-        if state.players[&player].inventory.slots[0].count == 1 {
-            return;
-        }
-    }
-    panic!("second apple never completed");
 }
 
 #[test]

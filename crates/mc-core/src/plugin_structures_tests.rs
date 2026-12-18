@@ -804,9 +804,12 @@ struct StructureBuildFixture {
 
 impl StructureBuildFixture {
     fn new(hooked: bool) -> Self {
+        Self::from_world(state(), hooked)
+    }
+
+    fn from_world(mut state: TickState, hooked: bool) -> Self {
         use mc_script::precommit::{HookFailurePolicy, HookKind, HookRegistration};
         use std::num::NonZeroUsize;
-        let mut state = state();
         let (boundary, host) = script_boundary_pair(
             NonZeroUsize::new(128).unwrap(),
             NonZeroUsize::new(128).unwrap(),
@@ -902,6 +905,207 @@ impl StructureBuildFixture {
                 }
             })
             .collect()
+    }
+}
+
+#[test]
+fn server_owned_build_keeps_displacement_inside_its_survey_before_charging() {
+    use crate::fluids::{Fluid, hydro};
+    for hooked in [false, true] {
+        let mut state = state();
+        let [x, y, z] = anchor(&state);
+        let from = BlockPos { x, y, z };
+        let south = BlockPos { z: z + 1, ..from };
+        let outside = BlockPos { y: y - 1, ..from };
+        // The first free face is outside the permit. South is one unit short
+        // and the other two permitted faces are solid.
+        state
+            .world
+            .set_block(x + 1, y, z, state.registry.states.stone);
+        state
+            .world
+            .set_block(x, y + 1, z, state.registry.states.stone);
+        hydro::write(&mut state, from, Fluid::Water, 5999, &mut Vec::new());
+        hydro::write(&mut state, south, Fluid::Water, 42002, &mut Vec::new());
+        let mut fixture = StructureBuildFixture::from_world(state, hooked);
+        let before = ledger_domain(&fixture.state);
+        let inventory = inventories::load(&fixture.state, "demo", &fixture.endpoint)
+            .unwrap()
+            .slots;
+        fixture.submit(fixture.request.clone());
+        crate::plugin::pump(&mut fixture.state);
+        assert_eq!(fixture.outcomes()[0].failure(), Some(Failure::Blocked));
+        assert_eq!(ledger_domain(&fixture.state), before);
+        assert_eq!(
+            inventories::load(&fixture.state, "demo", &fixture.endpoint)
+                .unwrap()
+                .slots,
+            inventory
+        );
+        assert!(fixture.state.plugin_block_writes.is_empty());
+        assert_eq!(hydro::free(&fixture.state, from, Fluid::Water), Some(5999));
+        assert_eq!(
+            hydro::free(&fixture.state, south, Fluid::Water),
+            Some(42002)
+        );
+        assert_eq!(hydro::free(&fixture.state, outside, Fluid::Water), Some(0));
+    }
+}
+
+#[test]
+fn server_owned_build_releases_only_the_kelp_stock_once() {
+    use crate::fluids::{Fluid, hydro};
+    use mc_script::precommit::HookDecision;
+    let mut state = state();
+    let [x, y, z] = anchor(&state);
+    let from = BlockPos { x, y, z };
+    let south = BlockPos { z: z + 1, ..from };
+    let kelp = crate::farming_tests::block(&state, "kelp", &[("age", "0")]);
+    hydro::write(&mut state, from, Fluid::Water, 12_000, &mut Vec::new());
+    state.world.set_block(x, y, z, kelp);
+    hydro::write(&mut state, south, Fluid::Water, 1, &mut Vec::new());
+    let mut fixture = StructureBuildFixture::from_world(state, true);
+    fixture.submit(fixture.request.clone());
+    crate::plugin::pump(&mut fixture.state);
+    assert!(fixture.outcomes().is_empty());
+    let question = fixture.question();
+    assert_eq!(
+        hydro::carried_water(&fixture.state, from, kelp),
+        Some(12_000)
+    );
+    assert_eq!(hydro::free(&fixture.state, south, Fluid::Water), Some(1));
+    question.answer(HookDecision::Keep, Vec::new()).unwrap();
+    crate::plugin::pump(&mut fixture.state);
+    let outcome = &fixture.outcomes()[0];
+    assert_eq!(outcome.state(), ScriptOperationState::Committed);
+    assert_eq!(
+        &crate::plugin::operation(&mut fixture.state, "demo", &fixture.request),
+        outcome
+    );
+    let state = &fixture.state;
+    assert_eq!(
+        state.world.block_at(x, y, z),
+        Some(state.registry.states.stone)
+    );
+    assert_eq!(state.world.hydro.cells.get(from), None);
+    assert_eq!(hydro::free(state, south, Fluid::Water), Some(12_001));
+    assert_eq!(
+        state
+            .plugin_block_writes
+            .iter()
+            .filter(|(p, _)| *p == south)
+            .count(),
+        1
+    );
+    assert!(
+        inventories::load(state, "demo", &fixture.endpoint)
+            .unwrap()
+            .slots
+            .values()
+            .all(|stack| stack.is_empty())
+    );
+}
+
+#[test]
+fn server_owned_build_fences_hidden_source_and_receiver_before_keep() {
+    use crate::fluids::{Fluid, hydro};
+    use mc_script::precommit::{HookContext, HookDecision};
+    for change in ["source", "receiver", "none"] {
+        let mut fixture = StructureBuildFixture::new(true);
+        let [x, y, z] = anchor(&fixture.state);
+        let from = BlockPos { x, y, z };
+        let south = BlockPos { z: z + 1, ..from };
+        let down = BlockPos { y: y - 1, ..from };
+        hydro::write(
+            &mut fixture.state,
+            from,
+            Fluid::Water,
+            4100,
+            &mut Vec::new(),
+        );
+        hydro::write(
+            &mut fixture.state,
+            south,
+            Fluid::Water,
+            3900,
+            &mut Vec::new(),
+        );
+        let before = ledger_domain(&fixture.state);
+        let inventory = inventories::load(&fixture.state, "demo", &fixture.endpoint)
+            .unwrap()
+            .slots;
+        fixture.submit(fixture.request.clone());
+        crate::plugin::pump(&mut fixture.state);
+        assert!(fixture.outcomes().is_empty());
+        let question = fixture.question();
+        let HookContext::Build(context) = question.context() else {
+            panic!("build")
+        };
+        assert!(
+            context
+                .edits()
+                .iter()
+                .any(|edit| [edit.x, edit.y, edit.z] == [x, y, z + 1]
+                    && edit.proposed_state == fixture.state.registry.states.water_levels[7])
+        );
+        match change {
+            "source" => hydro::write(
+                &mut fixture.state,
+                from,
+                Fluid::Water,
+                4101,
+                &mut Vec::new(),
+            ),
+            "receiver" => hydro::write(
+                &mut fixture.state,
+                south,
+                Fluid::Water,
+                3901,
+                &mut Vec::new(),
+            ),
+            _ => {}
+        }
+        question.answer(HookDecision::Keep, Vec::new()).unwrap();
+        crate::plugin::pump(&mut fixture.state);
+        assert_eq!(hydro::free(&fixture.state, down, Fluid::Water), Some(0));
+        let stock = inventories::load(&fixture.state, "demo", &fixture.endpoint)
+            .unwrap()
+            .slots;
+        if change != "none" {
+            assert_eq!(
+                fixture.outcomes()[0].failure(),
+                Some(Failure::StaleRevision)
+            );
+            assert_eq!(ledger_domain(&fixture.state), before);
+            assert_eq!(stock, inventory);
+            assert!(fixture.state.plugin_block_writes.is_empty());
+            assert_eq!(
+                hydro::free(&fixture.state, from, Fluid::Water),
+                Some(4100 + u16::from(change == "source"))
+            );
+            assert_eq!(
+                hydro::free(&fixture.state, south, Fluid::Water),
+                Some(3900 + u16::from(change == "receiver"))
+            );
+        } else {
+            assert_eq!(
+                fixture.outcomes()[0].state(),
+                ScriptOperationState::Committed
+            );
+            assert!(stock.values().all(|stack| stack.is_empty()));
+            assert_eq!(
+                fixture.state.world.block_at(x, y, z),
+                Some(fixture.state.registry.states.stone)
+            );
+            assert_eq!(fixture.state.world.hydro.cells.get(from), None);
+            assert_eq!(hydro::free(&fixture.state, south, Fluid::Water), Some(8000));
+            assert!(
+                fixture
+                    .state
+                    .plugin_block_writes
+                    .contains(&(south, fixture.state.registry.states.water_levels[7]))
+            );
+        }
     }
 }
 

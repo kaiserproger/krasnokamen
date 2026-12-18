@@ -719,6 +719,58 @@ async fn player_effects_route_to_child_world_with_one_global_plugin_authority() 
 }
 
 #[tokio::test]
+async fn returning_from_child_closes_the_global_plugin_menu_before_transfer() {
+    use crate::dimensions::Dimension;
+    let (mut root, _) = fixture();
+    let connection = ConnectionId(1);
+    crate::tick::run_tick(&mut root, &[PlayerInput::Leave { connection }]);
+    let (mut child, actor) = fixture();
+    child.dimension = Dimension::Nether;
+    root.other_dimensions
+        .insert(Dimension::Nether, Box::new(child));
+    let menu = ScriptInventoryMenu::try_new("child-shop", "Shop", vec![]).unwrap();
+    execute(
+        &mut root,
+        admit(
+            "shop",
+            ScriptCommand::OpenInventoryMenu {
+                player_id: ScriptPlayerId::new(1),
+                menu,
+            },
+        )
+        .await,
+    );
+    let window = root.other_dimensions[&Dimension::Nether].players[&actor]
+        .open
+        .as_ref()
+        .unwrap()
+        .window;
+    crate::dimensions::travel::change_dimension(
+        &mut root,
+        actor,
+        Dimension::Overworld,
+        [8.0, 150.0, 8.0],
+        crate::boundary::TravelRotation::Absolute([0.0; 2]),
+        &mut Default::default(),
+    )
+    .unwrap();
+    assert!(!root.plugin_players.menus.contains_key(&connection));
+    assert!(root.players[&actor].open.is_none());
+    let mut closes = root.outbox[&connection].iter().filter(|c| {
+        matches!(
+            c,
+            PlayerChange::MenuClosed { .. } | PlayerChange::DimensionChanged { .. }
+        )
+    });
+    assert_eq!(closes.next(), Some(&PlayerChange::MenuClosed { window }));
+    assert!(matches!(
+        closes.next(),
+        Some(PlayerChange::DimensionChanged { .. })
+    ));
+    assert_eq!(closes.next(), None);
+}
+
+#[tokio::test]
 async fn unlock_session_removes_the_lock_only_when_the_fence_is_enabled() {
     for required in [false, true] {
         let (mut state, _) = fixture();
@@ -783,6 +835,7 @@ async fn loader_block_grants_use_owned_carrier_items_atomically() {
             model: block.into(),
             carrier: carrier.into(),
             drop_item: item.into(),
+            redstone_conductor: false,
         },
     );
     registry.carrier_blocks = mc_carrier_blocks::CarrierBlocks::admit(

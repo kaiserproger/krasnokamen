@@ -1,8 +1,8 @@
 //! Deterministic navigation indexes generated from executable sources.
 //!
 //! This module owns generation only: `cargo run -p xtask -- architecture`
-//! writes `docs/generated/` from Cargo metadata, the WIT/command/event
-//! contract sources, and the harness scenario/profile catalog. Generated files
+//! writes `docs/generated/` from Cargo metadata, WIT/command/event sources,
+//! their mechanic and test anchors, and the harness catalog. Generated files
 //! never own semantics; `--check` fails when they are stale without mutating.
 //!
 //! Staleness is keyed on a deterministic fingerprint of the generator inputs,
@@ -375,6 +375,7 @@ fn contract_index_document(root: &Path) -> Result<String, String> {
     out.push_str("# Contract index\n\n");
     out.push_str("Grouped public WIT/command/event contract names with source links.\n");
     out.push_str("Semantics live in the linked sources and the owning ADR, never here.\n\n");
+    append_pickup_route(root, &groups, &mut out)?;
     for (group, items) in &groups {
         out.push_str(&format!("## {group}\n\n"));
         for item in items {
@@ -460,115 +461,219 @@ fn wit_items(source: &str, file: &str) -> Vec<ContractItem> {
     items
 }
 
+fn rust_items(root: &Path, source: &str) -> Result<Vec<syn::Item>, String> {
+    let text = fs::read_to_string(root.join(source)).map_err(|err| format!("{source}: {err}"))?;
+    syn::parse_file(&text)
+        .map(|file| file.items)
+        .map_err(|err| format!("{source}: {err}"))
+}
+
 fn append_rust_contract_items(
     root: &Path,
     groups: &mut BTreeMap<String, Vec<ContractItem>>,
 ) -> Result<(), String> {
-    let path = root.join("crates/mc-script/src/lib.rs");
-    let source = fs::read_to_string(&path)
-        .map_err(|_| "missing Rust contract source: crates/mc-script/src/lib.rs".to_owned())?;
-    let commands = rust_enum_variants(&source, "pub enum ScriptCommand");
-    if commands.is_empty() {
-        return Err(
-            "missing Rust contract source: `pub enum ScriptCommand` has no variants".to_owned(),
-        );
-    }
-    for variant in commands {
-        groups
-            .entry("rust:ScriptCommand".to_owned())
-            .or_default()
-            .push(ContractItem {
-                group: "rust:ScriptCommand".to_owned(),
-                name: variant,
-                source: "crates/mc-script/src/lib.rs".to_owned(),
+    for (name, source) in [
+        ("ScriptCommand", "crates/mc-script/src/commands.rs"),
+        ("ScriptEventKind", "crates/mc-script/src/events/kind.rs"),
+    ] {
+        let variants = rust_items(root, source)?
+            .into_iter()
+            .find_map(|item| match item {
+                syn::Item::Enum(item)
+                    if item.ident == name && matches!(item.vis, syn::Visibility::Public(_)) =>
+                {
+                    Some(item.variants)
+                }
+                _ => None,
+            })
+            .filter(|variants| !variants.is_empty())
+            .ok_or_else(|| format!("{source}: missing public {name} variants"))?;
+        let group = format!("rust:{name}");
+        let items = groups.entry(group.clone()).or_default();
+        for variant in variants {
+            items.push(ContractItem {
+                group: group.clone(),
+                name: variant.ident.to_string(),
+                source: source.to_owned(),
             });
-    }
-    let events = rust_enum_variants(&source, "pub enum ScriptEventKind");
-    if events.is_empty() {
-        return Err(
-            "missing Rust contract source: `pub enum ScriptEventKind` has no variants".to_owned(),
-        );
-    }
-    for variant in events {
-        groups
-            .entry("rust:ScriptEventKind".to_owned())
-            .or_default()
-            .push(ContractItem {
-                group: "rust:ScriptEventKind".to_owned(),
-                name: variant,
-                source: "crates/mc-script/src/lib.rs".to_owned(),
-            });
+        }
     }
     Ok(())
 }
 
-fn rust_enum_variants(source: &str, declaration: &str) -> Vec<String> {
-    let Some(start) = find_enum_declaration(source, declaration) else {
-        return Vec::new();
-    };
-    let rest = &source[start..];
-    let Some(body_start) = rest.find('{') else {
-        return Vec::new();
-    };
-    let body = &rest[body_start..];
-    let mut variants = Vec::new();
-    let mut depth = 0usize;
-    for line in body.lines().skip(1) {
-        let trimmed = line.trim();
-        if depth == 0 {
-            if trimmed.starts_with("///") || trimmed.starts_with("//!") || trimmed.is_empty() {
-                continue;
-            }
-            if trimmed.starts_with("#[") {
-                continue;
-            }
-            let mut name = String::new();
-            for next in trimmed.chars() {
-                if next.is_ascii_alphanumeric() || next == '_' {
-                    name.push(next);
-                } else {
-                    break;
+// Only the semantic edges are curated. Resolve anchors against the owning files;
+// a removed function or disabled direct test must not leave a green route.
+fn append_pickup_route(
+    root: &Path,
+    groups: &BTreeMap<String, Vec<ContractItem>>,
+    out: &mut String,
+) -> Result<(), String> {
+    out.push_str("## Mechanic: pickup\n\n");
+    let mut link = |label: &str, source: &str, names: &[&str]| -> Result<(), String> {
+        let items = rust_items(root, source)?;
+        let test = source.ends_with("_tests.rs");
+        out.push_str(&format!("- {label} ([{source}](../../{source})):"));
+        for &name in names {
+            let found = items.iter().any(|item| match item {
+                syn::Item::Fn(f) if f.sig.ident == name => {
+                    !test
+                        || (f.attrs.iter().any(|a| a.path().is_ident("test"))
+                            && !f.attrs.iter().any(|a| a.path().is_ident("ignore")))
                 }
+                syn::Item::Impl(block) if !test => block
+                    .items
+                    .iter()
+                    .any(|item| matches!(item, syn::ImplItem::Fn(f) if f.sig.ident == name)),
+                _ => false,
+            });
+            if !found {
+                return Err(format!("{source}: missing pickup anchor {name}"));
             }
-            if !name.is_empty() && name.chars().next().is_some_and(|next| next.is_uppercase()) {
-                variants.push(name);
-            }
-            if trimmed == "}" {
-                return variants;
-            }
+            out.push_str(&format!(" `{name}`"));
         }
-        for byte in line.bytes() {
-            if byte == b'{' {
-                depth += 1;
-            } else if byte == b'}' {
-                if depth == 0 {
-                    return variants;
-                }
-                depth -= 1;
-            }
-        }
+        out.push('\n');
+        Ok(())
+    };
+    link(
+        "Input → entity → merge → block → commit → publish",
+        "crates/mc-core/src/tick/dimension.rs",
+        &["run_dimension_tick_inner"],
+    )?;
+    link(
+        "Move and command inputs",
+        "crates/mc-core/src/tick/players.rs",
+        &["apply_inputs"],
+    )?;
+    link(
+        "After motion writeback and item merge",
+        "crates/mc-core/src/tick/entity_phase.rs",
+        &["run_entity_phase"],
+    )?;
+    link(
+        "Borrow bodies, positions and slot lanes; check session lock, life, delay, reach and capacity; emit first fit with actor sequence",
+        "crates/mc-core/src/tick/entity_phase/step.rs",
+        &["collect_pickup_intents", "collect_pickup_intents_from"],
+    )?;
+    link(
+        "Packed scan preserves item slot priority",
+        "crates/mc-core/src/tick/entity_phase/pickup_tiles.rs",
+        &["use_tiles", "in_reach", "collect"],
+    )?;
+    link(
+        "Contenders ordered by (actor ID, sequence), not arrival or player slot",
+        "crates/mc-core/src/intent.rs",
+        &["order_key", "sort_intents"],
+    )?;
+    link(
+        "TickState: reserve once, recheck capacity, credit actual count and PickedUp statistics; sync appearance and mark remainder or remove exhausted item",
+        "crates/mc-core/src/tick/merge.rs",
+        &[
+            "merge_ordered",
+            "footprint_valid_after",
+            "can_pickup_item",
+            "apply_intent",
+            "commit_merge_effects_observed",
+        ],
+    )?;
+    link(
+        "Inventory owner: component-sensitive fit and changed slots",
+        "crates/mc-inventory/src/lib.rs",
+        &["can_add", "add_tracking"],
+    )?;
+    link(
+        "Tests: liveness, compaction, capacity loss at both boundaries",
+        "crates/mc-core/src/entity_phase_tests.rs",
+        &[
+            "pickup_lanes_use_current_liveness_delay_and_post_move_slot_order",
+            "pickup_rechecks_capacity_at_merge_and_commit_after_player_compaction",
+        ],
+    )?;
+    link(
+        "Tests: tile tail, order and stale slots",
+        "crates/mc-core/src/tick/entity_phase/vector_edge_tests.rs",
+        &[
+            "vector_pickup_retains_slot_priority_strict_edges_capacity_and_tail_after_compaction",
+            "vector_pickup_mask_matches_callback_order_and_rejects_a_disappeared_slot",
+        ],
+    )?;
+    link(
+        "Test: both request orders and same-tick publication",
+        "crates/mc-core/src/tick/entity_phase/vector_commit_tests.rs",
+        &["vector_move_and_command_commit_same_tick_in_both_request_orders"],
+    )?;
+    link(
+        "Test: partial stack and motion in one WAL tail",
+        "crates/mc-core/src/journal_item_motion_tests.rs",
+        &["partial_pickup_and_motion_replay_preserve_inventory_plus_exact_ground_remainder"],
+    )?;
+    link(
+        "Test: independent worlds, negative Move control, checkpoint + WAL",
+        "crates/mc-core/src/journal_pickup_tests.rs",
+        &["pickup_contest_preserves_components_and_balance_through_checkpoint_and_wal"],
+    )?;
+    link(
+        "Reliable inventory changes",
+        "crates/mc-core/src/player.rs",
+        &["pickup_changes"],
+    )?;
+    link(
+        "EntityEvent::Pickup → ClientboundTakeItemEntity",
+        "crates/mc-edge/src/plan/entity_events.rs",
+        &["push_entity_event"],
+    )?;
+    link(
+        "Consumer tests: event before removal and hidden inventory packet",
+        "crates/mc-edge/src/plan_tests.rs",
+        &[
+            "pickup_and_death_precede_removal_and_are_not_replayed_after_a_drop",
+            "hidden_pickup_plans_player_inventory_packet",
+        ],
+    )?;
+    link(
+        "With a plugin runtime: committed count → player.item_picked_up",
+        "crates/mc-core/src/plugin/events.rs",
+        &["pickup_event"],
+    )?;
+    link(
+        "Script tests: immutable context and positive count",
+        "crates/mc-script/src/item_pickup_tests.rs",
+        &[
+            "event_is_a_validated_snapshot_without_integer_caps",
+            "event_rejects_invalid_ids_and_zero_count",
+        ],
+    )?;
+    link(
+        "Host projects the script event into the guest observation",
+        "crates/mc-plugin-host/src/world_events.rs",
+        &["map_event"],
+    )?;
+    link(
+        "WAL: players, entity images and tombstones",
+        "crates/mc-core/src/core/journal.rs",
+        &["journal_entries_for_tick", "journal_dimension"],
+    )?;
+    link(
+        "Entity images: touched rows, appearance marks and motion",
+        "crates/mc-core/src/journal_touched.rs",
+        &["entity_images"],
+    )?;
+    link(
+        "Checkpoint + WAL consumer",
+        "crates/mc-core/src/native_checkpoint.rs",
+        &["recover_offline"],
+    )?;
+    for (group, name) in [
+        ("rust:ScriptEventKind", "PlayerItemPickedUp"),
+        ("wit:world-events", "player-item-picked-up"),
+    ] {
+        let event = groups
+            .get(group)
+            .and_then(|items| items.iter().find(|item| item.name == name))
+            .ok_or_else(|| format!("missing pickup contract {group} {name}"))?;
+        out.push_str(&format!("- {group}: [`{name}`](../../{})\n", event.source));
     }
-    variants
-}
-
-fn find_enum_declaration(source: &str, declaration: &str) -> Option<usize> {
-    // `str::find` alone also matches longer identifiers
-    // (`ScriptCommandSubmissionError` contains `ScriptCommand`). Only accept
-    // the declaration when the next character ends the identifier.
-    let mut search = 0;
-    while let Some(relative) = source[search..].find(declaration) {
-        let start = search + relative;
-        let end = start + declaration.len();
-        let boundary = source[end..]
-            .chars()
-            .next()
-            .is_none_or(|next| next.is_whitespace() || next == '{');
-        if boundary {
-            return Some(start);
-        }
-        search = end;
-    }
-    None
+    out.push_str("- [First divergence: tick, phase, ordinal, key, field and input](../AGENT_TOOLING.md#pickup)\n\n");
+    Ok(())
 }
 
 fn scenario_index_document(root: &Path) -> Result<String, String> {

@@ -120,16 +120,14 @@ fn flow_into_refuses_plants_and_still_washes_tagged_decoration() {
 }
 
 #[test]
-fn lava_bucket_can_replace_aquatic_plants_that_refuse_spread() {
+fn lava_bucket_cannot_displace_water_carried_by_aquatic_plants() {
     let (mut state, _, centre) = setup();
     for name in ["kelp", "kelp_plant", "seagrass", "tall_seagrass"] {
         for plant in column(&state, name) {
             place(&mut state, centre, plant);
             assert!(
-                matches!(
-                    crate::fluids::flow_into(&state, centre, crate::fluids::Fluid::Lava),
-                    Some(crate::fluids::Flow::Wash(id)) if id == plant
-                ),
+                crate::fluids::bucket_previous(&state, centre, crate::fluids::Fluid::Lava)
+                    .is_none(),
                 "{name}"
             );
         }

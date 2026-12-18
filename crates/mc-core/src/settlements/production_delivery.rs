@@ -5,8 +5,7 @@ use mc_script::ScriptOperationFailure as Failure;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Job, RETRY_TICKS, SettlementId, TickState, inventory, park, plan_store, reach, supply_stand,
-    worker_pos,
+    EntitySlot, Job, RETRY_TICKS, SettlementId, TickState, access, inventory, park, plan_store,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -158,6 +157,7 @@ fn kept_for_delivery(delivery: &Delivery, carry: &[ItemStack]) -> [u32; 8] {
 pub(super) fn store(
     world: &mut TickState,
     settlement: SettlementId,
+    slot: EntitySlot,
     job: &mut Job,
 ) -> Result<bool, Failure> {
     let retry = world
@@ -175,16 +175,14 @@ pub(super) fn store(
         return Ok(park(job, "delivery cargo changed; cancel required", retry));
     }
     let kept = kept_for_delivery(delivery, &carry.slots);
-    let pos = worker_pos(world, job.worker).ok_or(Failure::NotFound)?;
-    let mut walk: Option<([i32; 3], f64)> = None;
+    let mut route = access::StorageRoute::default();
     for (position, target) in inventory::town_storage(world, settlement) {
         let Some((target_after, carry_after)) =
             plan_store(world, &carry.slots, &kept, &target.slots)
         else {
             continue;
         };
-        let distance = reach(pos, position);
-        if distance <= 6.25 {
+        if route.reached(world, slot, position) {
             let mut after = job.delivery.as_ref().expect("delivery checked").clone();
             after.sequence = after.sequence.checked_add(1).ok_or(Failure::Capacity)?;
             for lot in &mut after.lots {
@@ -229,16 +227,11 @@ pub(super) fn store(
             }
             return Ok(true);
         }
-        if walk.is_none_or(|(_, nearest)| distance < nearest)
-            && let Some(stand) = supply_stand(world, job.worker, position)
-        {
-            walk = Some((stand, distance));
-        }
     }
-    let Some((stand, _)) = walk else {
-        job.fetch_at = None;
-        return Ok(park(job, "no output storage", retry));
-    };
-    job.fetch_at = Some(stand);
-    Ok(park(job, "awaiting output storage reach", retry))
+    Ok(route.wait(
+        job,
+        retry,
+        "no output storage",
+        "awaiting output storage reach",
+    ))
 }

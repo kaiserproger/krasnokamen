@@ -14,6 +14,7 @@ use std::path::Path;
 use super::Finding;
 use super::core_ast::{self, CoreFacts, Counter};
 use super::module_graph;
+use super::{Analysis, Input};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Ceilings {
@@ -305,9 +306,14 @@ struct Limit {
 
 /// Measures `root`'s `mc-core` (and the crates split from it), prints the
 /// report and pushes a finding for every ratchet above its ceiling.
-pub(super) fn check(root: &Path, ceilings: &Ceilings, findings: &mut Vec<Finding>) {
+pub(super) fn check(
+    root: &Path,
+    ceilings: &Ceilings,
+    findings: &mut Vec<Finding>,
+    input: &mut Input,
+) -> Analysis {
     let src = root.join("crates/mc-core/src");
-    let facts = match core_ast::collect(&src) {
+    let mut facts = match core_ast::collect(&src, input) {
         Ok(facts) => facts,
         Err(err) => {
             findings.push(Finding {
@@ -315,14 +321,14 @@ pub(super) fn check(root: &Path, ceilings: &Ceilings, findings: &mut Vec<Finding
                 line: 0,
                 message: format!("cannot read mc-core structure: {err}"),
             });
-            return;
+            return Analysis::default();
         }
     };
-    super::domain_boundary::check(&src, &facts.domain_refs, findings);
+    super::domain_boundary::check(&src, &facts.domain_refs, findings, input.text);
     let mut split = Vec::new();
     for &name in ceilings.split_crates {
         let crate_src = root.join("crates").join(name).join("src");
-        match core_ast::collect(&crate_src) {
+        match core_ast::collect(&crate_src, input) {
             Ok(crate_facts) => split.push((name, crate_facts)),
             Err(err) => {
                 findings.push(Finding {
@@ -330,38 +336,40 @@ pub(super) fn check(root: &Path, ceilings: &Ceilings, findings: &mut Vec<Finding
                     line: 0,
                     message: format!("cannot read split crate {name}: {err}"),
                 });
-                return;
+                return Analysis::default();
             }
         }
     }
-    println!("mc-core coherence ratchets (syn, production code; above a ceiling fails):");
-    let total_lines: usize =
-        facts.modules.iter().map(|m| m.lines).sum::<usize>() + facts.root.lines;
-    println!(
-        "  {} top-level modules, {total_lines} production lines (lib.rs {})",
-        facts.modules.len(),
-        facts.root.lines
-    );
-
     let edges = facts.edges();
     let cycle = module_graph::largest_component(&edges);
-    let cycle_lines: usize = cycle.iter().map(|&m| facts.modules[m].lines).sum();
-    println!(
-        "  largest module cycle: {} modules (ceiling {}); {cycle_lines} production lines \
+    if input.text {
+        println!("mc-core coherence ratchets (syn, production code; above a ceiling fails):");
+        let total_lines: usize =
+            facts.modules.iter().map(|m| m.lines).sum::<usize>() + facts.root.lines;
+        println!(
+            "  {} top-level modules, {total_lines} production lines (lib.rs {})",
+            facts.modules.len(),
+            facts.root.lines
+        );
+
+        let cycle_lines: usize = cycle.iter().map(|&m| facts.modules[m].lines).sum();
+        println!(
+            "  largest module cycle: {} modules (ceiling {}); {cycle_lines} production lines \
          (diagnostic trend, {} on {})",
-        cycle.len(),
-        ceilings.cycle_modules,
-        CYCLE_LINES_REFERENCE.0,
-        CYCLE_LINES_REFERENCE.1
-    );
-    if cycle.len() > 1 {
-        report_cycle(&facts, &edges, &cycle);
+            cycle.len(),
+            ceilings.cycle_modules,
+            CYCLE_LINES_REFERENCE.0,
+            CYCLE_LINES_REFERENCE.1
+        );
+        if cycle.len() > 1 {
+            report_cycle(&facts, &edges, &cycle);
+        }
+        let outside: Vec<&str> = (0..facts.modules.len())
+            .filter(|module| cycle.binary_search(module).is_err())
+            .map(|module| facts.modules[module].name.as_str())
+            .collect();
+        println!("    outside it ({}): {}", outside.len(), outside.join(", "));
     }
-    let outside: Vec<&str> = (0..facts.modules.len())
-        .filter(|module| cycle.binary_search(module).is_err())
-        .map(|module| facts.modules[module].name.as_str())
-        .collect();
-    println!("    outside it ({}): {}", outside.len(), outside.join(", "));
 
     let mut limits = vec![Limit {
         name: "largest module cycle (modules)",
@@ -378,19 +386,21 @@ pub(super) fn check(root: &Path, ceilings: &Ceilings, findings: &mut Vec<Finding
             .collect();
         let measured =
             facts.total(counter) + split_counts.iter().map(|&(_, count)| count).sum::<usize>();
-        println!(
-            "  {name}: {measured} (ceiling {}) - {why}",
-            ceilings.counter(counter)
-        );
-        println!("    by module: {}", breakdown(&facts, counter));
-        if !split_counts.is_empty() {
-            let listed: Vec<String> = split_counts
-                .iter()
-                .map(|(crate_name, count)| format!("{crate_name} {count}"))
-                .collect();
-            println!("    split crates: {}", listed.join(", "));
+        if input.text {
+            println!(
+                "  {name}: {measured} (ceiling {}) - {why}",
+                ceilings.counter(counter)
+            );
+            println!("    by module: {}", breakdown(&facts, counter));
+            if !split_counts.is_empty() {
+                let listed: Vec<String> = split_counts
+                    .iter()
+                    .map(|(crate_name, count)| format!("{crate_name} {count}"))
+                    .collect();
+                println!("    split crates: {}", listed.join(", "));
+            }
+            println!("    false positives: {false_positives}");
         }
-        println!("    false positives: {false_positives}");
         limits.push(Limit {
             name,
             measured,
@@ -400,7 +410,11 @@ pub(super) fn check(root: &Path, ceilings: &Ceilings, findings: &mut Vec<Finding
     }
     for &(path, ceiling) in ceilings.hot_files {
         let measured = facts.files.get(&src.join(path)).copied().unwrap_or(0);
-        println!("  hot file {path}: {measured} production items/statements (ceiling {ceiling})");
+        if input.text {
+            println!(
+                "  hot file {path}: {measured} production items/statements (ceiling {ceiling})"
+            );
+        }
         limits.push(Limit {
             name: path,
             measured,
@@ -408,9 +422,11 @@ pub(super) fn check(root: &Path, ceilings: &Ceilings, findings: &mut Vec<Finding
             fix: "hot-file growth; extract code into its owning module",
         });
     }
-    println!("  not seen by these counts (no structural form):");
-    for line in NOT_SEEN {
-        println!("    - {line}");
+    if input.text {
+        println!("  not seen by these counts (no structural form):");
+        for line in NOT_SEEN {
+            println!("    - {line}");
+        }
     }
 
     for limit in limits {
@@ -428,7 +444,7 @@ pub(super) fn check(root: &Path, ceilings: &Ceilings, findings: &mut Vec<Finding
                     limit.fix
                 ),
             });
-        } else if limit.measured < limit.ceiling {
+        } else if input.text && limit.measured < limit.ceiling {
             println!(
                 "  {}: ceiling can drop to {} (now {}); lower it in \
                  crates/xtask/src/code_health/ratchet.rs",
@@ -436,7 +452,33 @@ pub(super) fn check(root: &Path, ceilings: &Ceilings, findings: &mut Vec<Finding
             );
         }
     }
-    println!();
+    if input.text {
+        println!();
+    }
+    let mut diagnostics = Vec::new();
+    let architecture = if input.structure {
+        for krate in std::iter::once(&mut facts).chain(split.iter_mut().map(|(_, k)| k)) {
+            for module in krate.modules.iter_mut().chain([&mut krate.root]) {
+                diagnostics.append(&mut module.metrics.warnings);
+            }
+        }
+        super::structure::report(&facts, &edges, &cycle, &split)
+    } else {
+        serde_json::Value::Null
+    };
+    let mut warnings = facts.warnings;
+    for (_, split_facts) in split {
+        warnings.extend(split_facts.warnings);
+    }
+    warnings.sort_unstable();
+    for warning in warnings {
+        warning.report(root, &mut diagnostics);
+    }
+    Analysis {
+        complete: true,
+        diagnostics,
+        architecture,
+    }
 }
 
 fn report_cycle(facts: &CoreFacts, edges: &[Vec<usize>], cycle: &[usize]) {

@@ -117,6 +117,7 @@ pub(crate) fn checkpoint_rows(
 ) -> Result<BTreeMap<String, NativeDomainRecord>, CoreError> {
     let mut rows = BTreeMap::new();
     super::starter_chest::checkpoint_rows(state, tick, &mut rows)?;
+    super::charter::store::checkpoint_rows(state, tick, &mut rows)?;
     for world in std::iter::once(state).chain(state.other_dimensions.values().map(|world| &**world))
     {
         for record in world.settlements.records() {
@@ -183,6 +184,7 @@ pub(crate) fn journal_entries(state: &mut TickState, tick: u64, entries: &mut Ve
         });
     }
     super::transit::journal_entries(state, tick, entries);
+    super::charter::store::journal_entries(state, entries);
 }
 
 /// Hydrate one dimension's registry from the global checkpoint rows folded
@@ -271,6 +273,7 @@ pub(crate) fn hydrate_dimension(
     state.settlement_sequence = state.settlement_sequence.max(water);
     super::transit::hydrate(state, checkpoint, replay)?;
     super::starter_chest::hydrate(state, checkpoint, replay)?;
+    super::charter::store::hydrate(state, checkpoint, replay)?;
     // Drained: hydration images must not re-enter the next tick's WAL.
     let _ = state.settlements.take_images();
     Ok(())

@@ -15,6 +15,8 @@ pub struct EncodeInputs<'a> {
     pub biomes: &'a Registry,
     /// Block table.
     pub blocks: &'a BlockRegistry,
+    /// Rain-blocking states from the same tags sent at Configuration.
+    pub motion_blocking: &'a mc_world::wire::MotionBlocking,
     /// Block-entity type table.
     pub block_entity_types: &'a mc_data::block_entity_types::BlockEntityTypeRegistry,
 }
@@ -42,10 +44,11 @@ pub fn encode_chunk_packet_with_sections(
     let EncodeInputs {
         biomes,
         blocks,
+        motion_blocking,
         block_entity_types,
     } = inputs;
     let data = mc_world::wire::encode_chunk_data_with_sections(chunk, biomes, blocks, sections)?;
-    let heightmaps: Vec<ChunkHeightmap> = mc_world::wire::client_heightmaps(chunk)
+    let heightmaps = mc_world::wire::client_heightmaps(chunk, motion_blocking, sections)
         .into_iter()
         .map(|h| ChunkHeightmap {
             type_id: h.type_id,
@@ -89,6 +92,17 @@ pub fn test_biome_registry(names: &[&str]) -> Registry {
             .collect(),
     }
 }
+
+#[cfg(test)]
+pub(crate) static TEST_MOTION_BLOCKING: std::sync::LazyLock<mc_world::wire::MotionBlocking> =
+    std::sync::LazyLock::new(|| {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+        let data = mc_data::load(&root).unwrap();
+        let tags = mc_data::tags::load(&root, &data).unwrap();
+        let report = mc_data::blocks::krasnokamen_required_blocks_report();
+        let blocks = BlockRegistry::from_report(&report).unwrap();
+        mc_world::wire::MotionBlocking::new(&blocks, &tags).unwrap()
+    });
 
 #[cfg(test)]
 #[path = "chunks_tests.rs"]

@@ -16,6 +16,17 @@ pub(crate) const GROWTH_PER_RESIDENT: u32 = 4;
 #[serde(transparent)]
 pub struct SettlementId(pub u64);
 
+pub(super) struct AvailableIdentity {
+    id: SettlementId,
+    name: String,
+}
+
+impl AvailableIdentity {
+    pub(super) fn id(&self) -> SettlementId {
+        self.id
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettlementRecord {
@@ -25,6 +36,10 @@ pub struct SettlementRecord {
     /// Last authenticated display name; UUID `owner` remains the authority.
     #[serde(default)]
     pub owner_name: Option<String>,
+    /// All invitations and accepted player roles share this village's original
+    /// manager list. The founder stays separate and is never a grantee.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) managers: Vec<super::management::Grant>,
     pub anchor: [i32; 3],
     pub radius: u32,
     pub revision: u64,
@@ -89,10 +104,15 @@ pub struct RecordImage {
 pub struct Registry {
     records: BTreeMap<SettlementId, SettlementRecord>,
     touched: BTreeSet<SettlementId>,
+    // Runtime presentation inputs, independent of economic revisions and WAL drains.
+    pub(super) label_buildings: BTreeSet<super::buildings::BuildingId>,
+    pub(super) bell_records_changed: bool,
+    owner_sessions: Option<(u64, std::sync::Arc<[crate::dimensions::RosterPlayer]>)>,
     high_water: u64,
     /// Global, append-only grants; swapped through dimension ticks with the
     /// other global authorities, never removed with settlement records.
     pub(super) starter_chests: super::starter_chest::Grants,
+    pub(super) charters: super::charter::Book,
     /// Derived and rebuilt after hydration; never serialized or journaled.
     counts: BTreeMap<SettlementId, usize>,
     /// Derived occupancy index: last counted settlement per entity.
@@ -153,9 +173,8 @@ pub struct Registry {
     pub(super) site_orders: BTreeMap<SettlementId, u64>,
     /// The settlement the last order turn served.
     pub(super) site_turn: Option<SettlementId>,
-    /// The site lots this tick's site work left for the replanting proofs;
-    /// runtime only, never persisted (`construction::site_turn`).
-    pub(super) site_budget: super::construction::site_turn::SiteBudget,
+    /// Dimension-local replanting proof scratch; runtime only, never persisted.
+    pub(super) site_proofs: super::construction::site_turn::SiteProofs,
     /// Migration transit custody (ADR 0023), owned and encoded by the transit
     /// module: `transit/<uuid>` rows and Transit WAL images.
     pub(super) transit: super::transit::Ledger,
@@ -168,17 +187,50 @@ impl SettlementRecord {
     /// Autonomous settlements must be claimed before even an operator may
     /// mutate them through player management commands or dialogs.
     pub(crate) fn can_manage(&self, actor: &str, operator: bool) -> bool {
+        self.can_administer(actor, operator)
+            || (self.owner.is_some()
+                && !self.managers.is_empty()
+                && actor.parse::<uuid::Uuid>().is_ok_and(|uuid| {
+                    super::management::active_role(self, uuid)
+                        .is_some_and(super::management::Role::manages)
+                }))
+    }
+
+    /// Dissolution and personal inventory custody are not delegable.
+    pub(crate) fn can_administer(&self, actor: &str, operator: bool) -> bool {
         self.owner
             .as_deref()
             .is_some_and(|owner| owner == actor || operator)
     }
 
     pub(crate) fn contains(&self, at: [i32; 3]) -> bool {
+        self.within_radius(at, self.radius)
+    }
+
+    /// Geometry only. A forecast never grants property rights outside `contains`.
+    pub(super) fn within_radius(&self, at: [i32; 3], radius: u32) -> bool {
         at.iter()
             .zip(self.anchor)
             .map(|(a, b)| (i64::from(*a) - i64::from(b)).pow(2))
             .sum::<i64>()
-            <= i64::from(self.radius).pow(2)
+            <= i64::from(radius).pow(2)
+    }
+
+    /// In a sphere it suffices to test the farthest corner, on all three axes.
+    pub(super) fn encloses(&self, bounds: mc_script::ScriptWorldBounds, radius: u32) -> bool {
+        let far: [i32; 3] = std::array::from_fn(|axis| {
+            let (lo, hi) = (bounds.min[axis], bounds.max[axis]);
+            if lo.abs_diff(self.anchor[axis]) > hi.abs_diff(self.anchor[axis]) {
+                lo
+            } else {
+                hi
+            }
+        });
+        far.iter()
+            .zip(self.anchor)
+            .map(|(a, b)| (i128::from(*a) - i128::from(b)).pow(2))
+            .sum::<i128>()
+            <= i128::from(radius).pow(2)
     }
     /// Cheap overestimate of the heap this record owns, for the journal
     /// queue's byte budget: map element counts times element size, string
@@ -329,6 +381,12 @@ impl SettlementRecord {
             + opt(&self.owner)
             + opt(&self.village_source)
             + opt(&self.owner_name)
+            + self.managers.capacity() * size_of::<super::management::Grant>()
+            + self
+                .managers
+                .iter()
+                .map(|grant| grant.name.capacity())
+                .sum::<usize>()
             + opt(&self.furnace_workstation)
             + super::construction::record_heap_bytes(self)
             + self
@@ -383,6 +441,7 @@ pub fn validate_record(record: &SettlementRecord) -> Result<(), &'static str> {
     }) {
         return Err("planted sapling origin outside settlement radius");
     }
+    super::management::validate(record)?;
     super::construction::validate_record(record)?;
     super::construction::founding::validate_record(record)?;
     super::households::validate_record(record)?;
@@ -398,10 +457,20 @@ impl Registry {
     pub fn records(&self) -> impl Iterator<Item = &SettlementRecord> {
         self.records.values()
     }
-    pub(crate) fn refresh_owner_names<'a>(
+    pub(super) fn refresh_owner_names(
         &mut self,
-        name_of: impl Fn(uuid::Uuid) -> Option<&'a str>,
+        connections: &crate::tick::Connections,
+        roster: &std::sync::Arc<[crate::dimensions::RosterPlayer]>,
     ) {
+        let generation = connections.membership_generation();
+        if self
+            .owner_sessions
+            .as_ref()
+            .is_some_and(|(seen, old)| *seen == generation && std::sync::Arc::ptr_eq(old, roster))
+        {
+            return;
+        }
+        self.owner_sessions = Some((generation, std::sync::Arc::clone(roster)));
         for record in self.records.values_mut() {
             let Some(owner) = record
                 .owner
@@ -410,13 +479,16 @@ impl Registry {
             else {
                 continue;
             };
-            let Some(name) = name_of(owner) else {
+            let Some(name) = super::presentation::connected_name(connections, owner)
+                .or_else(|| super::presentation::roster_name(roster, owner))
+            else {
                 continue;
             };
             if record.owner_name.as_deref() != Some(name) {
                 record.owner_name = Some(name.to_owned());
                 // Display-only: do not invalidate economic/command revisions.
                 self.touched.insert(record.id);
+                self.bell_records_changed = true;
             }
         }
     }
@@ -504,7 +576,30 @@ impl Registry {
             .ok_or("settlement identity exhausted")
     }
 
-    fn claim_available(&self, id: SettlementId, anchor: [i32; 3], radius: u32) -> bool {
+    /// Select an unused generated name without spending the sequence. The
+    /// matching ID is published only if the caller admits the settlement.
+    pub(super) fn next_generated_identity(
+        &self,
+        sequence: u64,
+        limit: u64,
+        name_for: impl Fn(u64) -> String,
+    ) -> Result<AvailableIdentity, &'static str> {
+        for next in self.next_id(sequence)?.0..=limit {
+            let name = name_for(next);
+            if self.find(&name).is_none() && !self.charters.named(&name) {
+                return Ok(AvailableIdentity {
+                    id: SettlementId(next),
+                    name,
+                });
+            }
+        }
+        Err("settlement identity exhausted")
+    }
+
+    pub(super) fn claim_available(&self, id: SettlementId, anchor: [i32; 3], radius: u32) -> bool {
+        if self.charters.overlaps(anchor, radius) {
+            return false;
+        }
         self.records.values().all(|other| {
             other.id == id
                 || other.founding.as_ref().is_none_or(|site| {
@@ -523,7 +618,10 @@ impl Registry {
         let record = self.records.get_mut(&id).unwrap();
         record.radius = radius;
         record.revision = record.revision.saturating_add(1);
+        self.site_sweep.remove(&id);
+        self.site_watch.remove(&id);
         self.touched.insert(id);
+        self.bell_records_changed = true;
     }
 
     pub fn create(
@@ -537,13 +635,32 @@ impl Registry {
         if self.find(&name).is_some() {
             return Err("settlement name already exists");
         }
-        let id = self.next_id(*sequence)?;
+        let identity = AvailableIdentity {
+            id: self.next_id(*sequence)?,
+            name,
+        };
+        self.create_owned(sequence, identity, owner, anchor, radius)
+    }
+
+    pub(super) fn create_owned(
+        &mut self,
+        sequence: &mut u64,
+        identity: AvailableIdentity,
+        owner: String,
+        anchor: [i32; 3],
+        radius: u32,
+    ) -> Result<SettlementId, &'static str> {
+        let AvailableIdentity { id, name } = identity;
+        if self.charters.named(&name) {
+            return Err("settlement name reserved for a paid charter");
+        }
         let record = SettlementRecord {
             order_seq: 0,
             id,
             name,
             owner: Some(owner),
             owner_name: None,
+            managers: Vec::new(),
             anchor,
             radius,
             revision: 1,
@@ -570,6 +687,8 @@ impl Registry {
         self.records.insert(id, record);
         self.economic_active.insert(id);
         self.touched.insert(id);
+        self.bell_records_changed = true;
+        self.owner_sessions = None;
         self.high_water = id.0;
         *sequence = id.0;
         Ok(id)
@@ -586,17 +705,17 @@ impl Registry {
         if let Some(record) = self.find_village(source) {
             return Ok(record.id);
         }
-        let id = self.next_id(*sequence)?;
-        let name = format!("village_{:08x}", id.0);
-        if self.find(&name).is_some() {
-            return Err("generated village name already exists");
-        }
+        let AvailableIdentity { id, name } =
+            self.next_generated_identity(*sequence, u64::MAX, |next| {
+                format!("village_{next:08x}")
+            })?;
         let record = SettlementRecord {
             order_seq: 0,
             id,
             name,
             owner: None,
             owner_name: None,
+            managers: Vec::new(),
             anchor,
             radius: super::commands::DEFAULT_RADIUS,
             revision: 1,
@@ -623,6 +742,8 @@ impl Registry {
         self.records.insert(id, record);
         self.economic_active.insert(id);
         self.touched.insert(id);
+        self.bell_records_changed = true;
+        self.owner_sessions = None;
         self.high_water = id.0;
         *sequence = id.0;
         Ok(id)
@@ -652,6 +773,8 @@ impl Registry {
         record.owner_name = None;
         record.revision = revision;
         self.touched.insert(id);
+        self.bell_records_changed = true;
+        self.owner_sessions = None;
         Ok(())
     }
 
@@ -659,7 +782,7 @@ impl Registry {
         if !valid_name(&name) {
             return Err("invalid settlement name");
         }
-        if self.find(&name).is_some_and(|record| record.id != id) {
+        if self.charters.named(&name) || self.find(&name).is_some_and(|record| record.id != id) {
             return Err("settlement name already exists");
         }
         let record = self.records.get_mut(&id).ok_or("settlement not found")?;
@@ -673,6 +796,7 @@ impl Registry {
         record.name = name;
         record.revision = revision;
         self.touched.insert(id);
+        self.bell_records_changed = true;
         Ok(())
     }
 
@@ -680,6 +804,9 @@ impl Registry {
         let Some(record) = self.records.remove(&id) else {
             return false;
         };
+        self.bell_records_changed = true;
+        self.label_buildings
+            .extend(record.buildings.keys().copied());
         for household in record.households.keys() {
             self.household_sizes.remove(household);
         }
@@ -732,6 +859,35 @@ impl Registry {
     /// The persistence boundary validates the row before applying it.
     pub fn apply_image(&mut self, image: RecordImage) {
         self.high_water = self.high_water.max(image.id.0);
+        let old = self.records.get(&image.id);
+        let new = image.value.as_ref();
+        // A replay can replace a certificate without increasing its revision.
+        // Keep the unchanged-map fast path; a single edit must not resurvey
+        // every other building in the town.
+        if old.map(|r| &r.buildings) != new.map(|r| &r.buildings) {
+            if let Some(previous) = old {
+                self.label_buildings.extend(
+                    previous
+                        .buildings
+                        .keys()
+                        .copied()
+                        .filter(|id| new.is_none_or(|r| !r.buildings.contains_key(id))),
+                );
+            }
+            if let Some(next) = new {
+                self.label_buildings
+                    .extend(next.buildings.iter().filter_map(|(&id, building)| {
+                        (old.and_then(|r| r.buildings.get(&id)) != Some(building)).then_some(id)
+                    }));
+            }
+        }
+        if !matches!((old, new), (Some(a), Some(b)) if a.name == b.name
+            && a.owner == b.owner && a.owner_name == b.owner_name
+            && a.radius == b.radius && a.anchor == b.anchor)
+        {
+            self.bell_records_changed = true;
+            self.owner_sessions = None;
+        }
         if let Some(mut record) = image.value {
             record.economy.refresh_routes();
             if super::economy::active(&record.economy) {

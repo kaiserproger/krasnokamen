@@ -1,7 +1,9 @@
 //! First-open loot resolves on the existing locate worker; only tick completion
 //! can publish maps and inventory. No map ids are allocated by pending requests.
 use crate::boundary::PlayerInput;
+use crate::command_locate::SubmitError;
 use crate::dimensions::Dimension;
+use crate::redstone::containers::deposit::Deposit;
 use crate::tick::{BlockEntityState, TickState};
 use mc_data::loot::chest_26_1_2::{ChestLootContext, ChestRng, ExplorationMap};
 use mc_data::{Identifier, ItemStack};
@@ -10,6 +12,13 @@ use mc_world::{BlockPos, ChunkPos};
 use std::sync::Arc;
 
 type Key = (Dimension, [i32; 3]);
+pub(crate) struct WaitingOpen {
+    actor: mc_domain::EntityId,
+    key: Key,
+    revision: u64,
+    input: PlayerInput,
+}
+
 #[derive(Debug)]
 pub(crate) struct Pending {
     revision: u64,
@@ -19,6 +28,92 @@ pub(crate) struct Pending {
     specs: Vec<ExplorationMap>,
     hits: Vec<Option<BlockPos>>,
     openers: Vec<(ConnectionId, PlayerInput)>,
+    deposits: Vec<Deposit>,
+    transferred: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Access<'a> {
+    Open(ConnectionId, &'a PlayerInput),
+    Insert(Deposit),
+}
+
+impl Pending {
+    fn attach(&mut self, access: Access<'_>) {
+        match access {
+            Access::Open(connection, input) => {
+                if !self.openers.iter().any(|(id, _)| *id == connection) {
+                    self.openers.push((connection, input.clone()));
+                }
+            }
+            Access::Insert(deposit) => {
+                if !self.deposits.contains(&deposit) {
+                    self.deposits.push(deposit);
+                }
+            }
+        }
+    }
+
+    // Capacity is transient. Keep the last click per session, without polling
+    // the worker or taking anything from the source device.
+    fn refused(self, state: &mut TickState, key: Key, busy: bool) {
+        // Never move an intent into another dimension's device map.
+        if key.0 == state.dimension {
+            for deposit in self.deposits {
+                deposit.defer(state, position(key));
+            }
+        }
+        for (connection, input) in self.openers {
+            let Some(actor) = state.connections.entity_of(connection) else {
+                continue;
+            };
+            if busy {
+                state.locate.waiting_opens.insert(
+                    connection,
+                    WaitingOpen {
+                        actor,
+                        key,
+                        revision: self.revision,
+                        input,
+                    },
+                );
+            } else {
+                state.push_player(
+                    connection,
+                    crate::boundary::PlayerChange::Chat {
+                        message: "Cannot open container: loot lookup failed".into(),
+                    },
+                );
+            }
+        }
+    }
+}
+/// Re-enter the normal interaction preflight; a disconnected owner or a
+/// replaced chest must not receive a late lookup's contents.
+pub(crate) fn slot_released(state: &mut TickState) {
+    while let Some((connection, waiting)) = state.locate.next_waiting_open() {
+        if state.connections.entity_of(connection) != Some(waiting.actor) {
+            continue;
+        }
+        let pos = position(waiting.key);
+        if state
+            .world
+            .chunk_revision(pos.x.div_euclid(16), pos.z.div_euclid(16))
+            != waiting.revision
+            || source(state, waiting.key).is_none()
+        {
+            state.push_player(
+                connection,
+                crate::boundary::PlayerChange::Chat {
+                    message: "Container changed while waiting for loot".into(),
+                },
+            );
+            continue;
+        }
+        state.deferred_uses.push(waiting.input);
+        break;
+    }
+    crate::redstone::containers::deposit::slot_released(state);
 }
 fn position(key: Key) -> BlockPos {
     let [x, y, z] = key.1;
@@ -62,13 +157,21 @@ pub(crate) fn before_open(
     input: &PlayerInput,
     cells: &[(i32, i32, i32)],
 ) -> bool {
+    state.locate.waiting_opens.remove(&connection);
+    before_access(state, Access::Open(connection, input), cells)
+}
+
+/// True stops the operation before debit, even on a terminal refusal.
+pub(crate) fn before_insert(state: &mut TickState, pos: BlockPos, deposit: Deposit) -> bool {
+    before_access(state, Access::Insert(deposit), &[(pos.x, pos.y, pos.z)])
+}
+
+fn before_access(state: &mut TickState, access: Access<'_>, cells: &[(i32, i32, i32)]) -> bool {
     let mut waiting = false;
     for &(x, y, z) in cells {
         let key = (state.dimension, [x, y, z]);
         if let Some(pending) = state.maps.pending_loot.get_mut(&key) {
-            if !pending.openers.iter().any(|(id, _)| *id == connection) {
-                pending.openers.push((connection, input.clone()));
-            }
+            pending.attach(access);
             waiting = true;
             continue;
         }
@@ -104,26 +207,26 @@ pub(crate) fn before_open(
                 .map_or_else(Vec::new, |compiled| compiled.exploration_maps().to_vec()),
             table,
             hits: Vec::new(),
-            openers: vec![(connection, input.clone())],
+            openers: Vec::new(),
+            deposits: Vec::new(),
+            transferred: false,
         };
         if pending.specs.is_empty() {
-            pending.openers.clear();
-            if let Err(error) = resolve(state, key, pending) {
+            if let Err(error) = resolve(state, key, &mut pending) {
+                pending.attach(access);
+                pending.refused(state, key, false);
                 tracing::warn!(%error, x, y, z, "Container loot roll refused; unresolved table retained");
                 waiting = true;
             }
         } else {
-            state.maps.pending_loot.insert(key, pending);
-            if !submit(state, key) {
-                state.maps.pending_loot.remove(&key);
-            }
+            pending.attach(access);
+            submit(state, key, pending);
             waiting = true;
         }
     }
     waiting
 }
-fn submit(state: &mut TickState, key: Key) -> bool {
-    let pending = &state.maps.pending_loot[&key];
+fn submit(state: &mut TickState, key: Key, pending: Pending) {
     let spec = &pending.specs[pending.hits.len()];
     let referenced = state
         .maps
@@ -132,27 +235,75 @@ fn submit(state: &mut TickState, key: Key) -> bool {
         .filter(|map| map.dimension == key.0)
         .filter_map(|map| map.destination.map(|[x, y, z]| BlockPos { x, y, z }))
         .collect();
-    crate::command_locate::submit_structure_lookup(
+    let result = crate::command_locate::submit_structure_lookup(
         state,
         crate::command_locate::StructureLookupRequest {
-            connection: pending.openers[0].0,
+            // Deposits without a player share the server's bounded locate allowance.
+            connection: pending
+                .openers
+                .first()
+                .map_or(crate::command_console::CONNECTION, |entry| entry.0),
             origin: (key.1[0], key.1[1], key.1[2]),
             destination: spec.destination.clone(),
             search_radius_rings: spec.search_radius_rings,
             skip_existing_chunks: spec.skip_existing_chunks,
             referenced,
             reply: Box::new(move |state, hit| completed(state, key, hit)),
-            on_failure: Some(Box::new(move |state| {
-                state.maps.pending_loot.remove(&key);
+            on_failure: Some(Box::new(move |state, cause| {
+                let Some(mut pending) = state.maps.pending_loot.remove(&key) else {
+                    return;
+                };
+                // A lost lane never produced a result. Transfer the original
+                // click or unpaid pulse once, never loop on loss or bad data.
+                if cause == crate::command_locate::LookupFailure::WorkerLost
+                    && !pending.transferred
+                    && current(state, key, &pending)
+                {
+                    pending.deposits.retain(|d| d.current(state, position(key)));
+                    pending
+                        .openers
+                        .retain(|(id, _)| state.connections.entity_of(*id).is_some());
+                    if !pending.deposits.is_empty() || !pending.openers.is_empty() {
+                        pending.transferred = true;
+                        submit(state, key, pending);
+                        return;
+                    }
+                }
+                pending.refused(state, key, false);
             })),
         },
-    )
+    );
+    match result {
+        Ok(()) => {
+            state.maps.pending_loot.insert(key, pending);
+        }
+        Err(SubmitError::Busy) => pending.refused(state, key, true),
+        Err(SubmitError::Unavailable) => {
+            pending.refused(state, key, false);
+            tracing::warn!(
+                ?key,
+                "Container lookup unavailable; unresolved table retained"
+            );
+        }
+    }
 }
 fn completed(state: &mut TickState, key: Key, hit: Option<BlockPos>) {
     let Some(mut pending) = state.maps.pending_loot.remove(&key) else {
         return;
     };
+    let pos = position(key);
+    pending
+        .deposits
+        .retain(|deposit| deposit.current(state, pos));
+    if pending.openers.is_empty() && pending.deposits.is_empty() {
+        return;
+    }
     if !current(state, key, &pending) {
+        // A neighbouring edit invalidates a column search. Re-evaluate the
+        // original device, never publish a map using the stale result.
+        for deposit in pending.deposits {
+            deposit.resume(state);
+        }
         return;
     }
     if pending.specs[pending.hits.len()].skip_existing_chunks
@@ -164,24 +315,21 @@ fn completed(state: &mut TickState, key: Key, hit: Option<BlockPos>) {
                 .any(|map| map.dimension == key.0 && map.destination == Some([pos.x, pos.y, pos.z]))
         })
     {
-        state.maps.pending_loot.insert(key, pending);
-        if !submit(state, key) {
-            state.maps.pending_loot.remove(&key);
-        }
+        submit(state, key, pending);
         return;
     }
     pending.hits.push(hit);
     if pending.hits.len() < pending.specs.len() {
-        state.maps.pending_loot.insert(key, pending);
-        if !submit(state, key) {
-            state.maps.pending_loot.remove(&key);
-        }
+        submit(state, key, pending);
         return;
     }
-    let _ = resolve(state, key, pending);
+    if let Err(error) = resolve(state, key, &mut pending) {
+        pending.refused(state, key, false);
+        tracing::warn!(%error, ?pos, "Container loot roll refused; unresolved table retained");
+    }
 }
-fn resolve(state: &mut TickState, key: Key, pending: Pending) -> Result<(), String> {
-    if !current(state, key, &pending) {
+fn resolve(state: &mut TickState, key: Key, pending: &mut Pending) -> Result<(), String> {
+    if !current(state, key, pending) {
         return Err("stale unopened container".into());
     }
     let registry = Arc::clone(&state.registry);
@@ -269,7 +417,11 @@ fn resolve(state: &mut TickState, key: Key, pending: Pending) -> Result<(), Stri
         },
         Some(bytes),
     ));
-    for (connection, input) in pending.openers {
+    crate::redstone::containers::inventory_changed(&mut state.redstone_containers, pos);
+    for deposit in pending.deposits.drain(..) {
+        deposit.resume(state);
+    }
+    for (connection, input) in pending.openers.drain(..) {
         if state.connections.entity_of(connection).is_some() {
             state.deferred_uses.push(input);
         }

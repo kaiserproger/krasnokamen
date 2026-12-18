@@ -2,6 +2,7 @@
 //! and checkpoints; block-state changes use the ordinary published block writes.
 pub(crate) mod big_dripleaf;
 mod blocks;
+mod cables;
 pub(crate) mod containers;
 pub(crate) mod custody;
 #[cfg(test)]
@@ -46,6 +47,7 @@ pub(crate) struct RedstoneState {
     #[cfg(test)]
     signal_recomputes: usize,
     settled_wires: HashSet<BlockPos>,
+    cables: cables::CablePower,
     entity_query: entity_query::EntityQuery,
     event_viewers: Vec<mc_domain::ConnectionId>,
     piston_entities: Vec<crate::entities::EntitySlot>,
@@ -140,13 +142,6 @@ pub(crate) fn conducts(block: &BlockState) -> bool {
 pub(crate) fn output(state: &TickState, source: BlockPos, target: BlockPos) -> u8 {
     signal::received(state, source, target, true)
 }
-fn weak_output(state: &TickState, source: BlockPos, target: BlockPos) -> u8 {
-    let Some(block) = at(state, source) else {
-        return 0;
-    };
-    weak_output_of(state, block, source, target)
-}
-
 /// Weak output of one explicit block state, independent of the world's current
 /// state at `source` (the pre-write state may no longer be resident there).
 fn weak_output_of(state: &TickState, block: &BlockState, source: BlockPos, target: BlockPos) -> u8 {
@@ -254,6 +249,12 @@ impl BlockPlanningRead for Read<'_> {
     fn emission(&self, source: BlockPos, target: BlockPos) -> u8 {
         signal::received(self.0, source, target, false)
     }
+    fn is_cable(&self, id: BlockStateId) -> bool {
+        self.0.registry.carrier_blocks.redstone_conductor(id.0)
+    }
+    fn cable_power(&self, pos: BlockPos) -> u8 {
+        self.0.redstone.cables.level(pos)
+    }
     fn protection_allows(&self, pos: BlockPos) -> bool {
         // Pistons have no player identity: use the same environmental zone
         // admission as fire/explosions, including public-use protected claims.
@@ -264,13 +265,18 @@ pub(crate) fn schedule_cell(state: &mut TickState, pos: BlockPos, delay: u64, pr
     let Some(block) = at(state, pos) else {
         return;
     };
-    if !reactive(block.block.id.path()) {
+    let cable = state.registry.carrier_blocks.redstone_conductor(block.id.0);
+    if !cable && !reactive(block.block.id.path()) {
         return;
     }
-    let id = block.block.id.clone();
-    if state.block_ticks.contains(pos, &id, priority) {
-        return;
+    let queued = state.block_ticks.contains(pos, &block.block.id, priority);
+    let id = (!queued).then(|| block.block.id.clone());
+    if cable {
+        state.redstone.cables.register_border(pos);
     }
+    let Some(id) = id else {
+        return;
+    };
     state.block_ticks.schedule(ScheduledBlockTick::new(
         pos,
         id,
@@ -344,6 +350,22 @@ fn strong_relay(
     signal::strong_of(state, old, pos, cell, true) != signal::strong_of(state, new, pos, cell, true)
 }
 
+/// Signal changes are not physical writes: do not pulse observers or arm buttons.
+fn wake_consumer(state: &mut TickState, pos: BlockPos) {
+    crate::tnt::changed(state, pos);
+    big_dripleaf::changed(state, pos);
+    if at(state, pos).is_some_and(|block| {
+        let path = block.block.id.path();
+        state.registry.carrier_blocks.redstone_conductor(block.id.0)
+            || (reactive(path)
+                && path != "observer"
+                && !path.ends_with("_button")
+                && !path.ends_with("lightning_rod"))
+    }) {
+        schedule_cell(state, pos, 1, 0);
+    }
+}
+
 pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
     for (pos, written) in writes {
         rails::wake_diagonals(state, *pos);
@@ -357,6 +379,11 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
             .world
             .block_at(pos.x, pos.y, pos.z)
             .unwrap_or(*written);
+        if previous.is_some_and(|id| state.registry.carrier_blocks.redstone_conductor(id))
+            && !state.registry.carrier_blocks.redstone_conductor(current)
+        {
+            state.redstone.cables.remove(*pos);
+        }
         for d in std::iter::once((0, 0, 0)).chain(NEIGHBOURS) {
             let Some(cell) = offset(*pos, d) else {
                 continue;
@@ -367,7 +394,14 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
             big_dripleaf::changed(state, cell);
             crate::command_blocks::changed(state, cell);
             crate::enchantment_locations::changed(state, cell);
-            if at(state, cell).is_some_and(conducts) {
+            let Some(block) = at(state, cell) else {
+                continue;
+            };
+            if state.registry.carrier_blocks.redstone_conductor(block.id.0) {
+                schedule_cell(state, cell, 1, 0);
+                continue;
+            }
+            if conducts(block) {
                 let relay = cell == *pos || strong_relay(state, *pos, current, previous, cell);
                 for direction in NEIGHBOURS {
                     let Some(consumer) = offset(cell, direction) else {
@@ -390,17 +424,7 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
                         }
                         continue;
                     }
-                    crate::tnt::changed(state, consumer);
-                    big_dripleaf::changed(state, consumer);
-                    if at(state, consumer).is_some_and(|block| {
-                        let path = block.block.id.path();
-                        reactive(path)
-                            && path != "observer"
-                            && !path.ends_with("_button")
-                            && !path.ends_with("lightning_rod")
-                    }) {
-                        schedule_cell(state, consumer, 1, 0);
-                    }
+                    wake_consumer(state, consumer);
                 }
             }
             let Some(block) = at(state, cell) else {
@@ -636,39 +660,39 @@ fn refresh_signals(state: &mut TickState, writes: &[(BlockPos, u32)], wake: &mut
 }
 
 fn hydrate(state: &mut TickState) {
-    // `active_revision` advances on every resident insert/remove, so an
-    // unchanged stamp means every resident chunk is already in
-    // `signal_residents` and `loaded`. Scheduled ticks can still change in
-    // place, so that hydration runs every pass; block-entity storage changes
-    // mark the chunk for the single owner in `tick/hydration.rs`.
     let stamp = (state.world.active_revision(), state.world.resident_count());
-    let settled = state.redstone.hydrated == Some(stamp);
-    if !settled {
-        state.redstone.signal_residents.retain(|cp| {
-            if state.world.has_chunk(cp.x, cp.z) {
-                true
-            } else {
-                state.block_entities.mark_chunk_dirty(*cp);
-                false
-            }
-        });
+    if state.redstone.hydrated == Some(stamp) {
+        // Every resident was scanned. The storage owner imports scheduled ticks
+        // when draining hydration; only edits since that drain can add work.
+        // Keep the old column order for the scheduler's sequence numbers.
+        let mut pending: Vec<_> = state
+            .world
+            .pending_hydration_chunks()
+            .filter(|chunk| !chunk.scheduled_block_ticks().is_empty())
+            .collect();
+        pending.sort_unstable_by_key(|chunk| (chunk.pos.x, chunk.pos.z));
+        for chunk in pending {
+            state.block_ticks.hydrate_chunk(chunk, state.tick);
+        }
+        return;
     }
-    // Bottleneck: collecting, sorting and visiting every resident chunk (about
-    // 5,400 on native-100) each tick, though a chunk with no vanilla block
-    // ticks and already registered here is a no-op. Boundary: the candidates
-    // are exactly the chunks that can do work (vanilla ticks to import; while
-    // residency moved, chunks missing from `signal_residents` or `loaded`),
-    // visited in the same (x, z) order with the same body. Effect: the settled
-    // pass reads one length per resident chunk and sorts only the candidates.
-    // Removal: iterate the sorted `resident_positions()` again.
+    let mut boundary_updates = Vec::new();
+    state.redstone.signal_residents.retain(|cp| {
+        if state.world.has_chunk(cp.x, cp.z) {
+            true
+        } else {
+            state.redstone.cables.evict(*cp, &mut boundary_updates);
+            state.block_entities.mark_chunk_dirty(*cp);
+            false
+        }
+    });
     let mut pending: Vec<ChunkPos> = state
         .world
         .chunks()
         .filter(|chunk| {
             !chunk.scheduled_block_ticks().is_empty()
-                || (!settled
-                    && !(state.redstone.signal_residents.contains(&chunk.pos)
-                        && state.redstone.loaded.contains(&chunk.pos)))
+                || !(state.redstone.signal_residents.contains(&chunk.pos)
+                    && state.redstone.loaded.contains(&chunk.pos))
         })
         .map(|chunk| chunk.pos)
         .collect();
@@ -680,7 +704,10 @@ fn hydrate(state: &mut TickState) {
             .states()
             .map(|block| {
                 let path = block.block.id.path();
-                reactive(path) || path == "tnt" || crate::command_blocks::is_block(path)
+                reactive(path)
+                    || path == "tnt"
+                    || crate::command_blocks::is_block(path)
+                    || state.registry.carrier_blocks.redstone_conductor(block.id.0)
             })
             .collect();
     }
@@ -689,13 +716,14 @@ fn hydrate(state: &mut TickState) {
             continue;
         };
         state.block_ticks.hydrate_chunk(chunk, state.tick);
-        if settled {
-            continue;
-        }
-        if state.redstone.signal_residents.insert(cp) {
+        let admitted = state.redstone.signal_residents.insert(cp);
+        if admitted {
             state.block_entities.mark_chunk_dirty(cp);
+            state.redstone.cables.boundary(cp, &mut boundary_updates);
         }
-        if !state.redstone.loaded.insert(cp) {
+        let first = state.redstone.loaded.insert(cp);
+        let carriers = &state.registry.carrier_blocks;
+        if !(first || admitted && carriers.has_redstone_conductors()) {
             continue;
         }
         // One initial scan at residency acquisition; steady-state is event driven.
@@ -710,7 +738,15 @@ fn hydrate(state: &mut TickState) {
         // scan reads one palette per section instead of every cell. Removal:
         // resolve `by_id(id)` and match its path per cell again.
         let scan = &state.redstone.scan_states;
-        let wanted = |id: BlockStateId| scan.get(id.0 as usize).copied().unwrap_or(false);
+        // On readmission only rebuild transient cable power, never replay the
+        // lifetime reactive scan or the other components' initial ticks.
+        let wanted = |id: BlockStateId| {
+            if first {
+                scan.get(id.0 as usize).copied().unwrap_or(false)
+            } else {
+                carriers.redstone_conductor(id.0)
+            }
+        };
         let mut cells = Vec::new();
         for (index, section) in chunk.sections.iter().enumerate() {
             let holds = match section.palette() {
@@ -735,11 +771,22 @@ fn hydrate(state: &mut TickState) {
             }
         }
         for cell in cells {
-            crate::tnt::changed(state, cell);
-            crate::command_blocks::changed(state, cell);
-            containers::register(state, cell);
+            if first {
+                crate::tnt::changed(state, cell);
+                crate::command_blocks::changed(state, cell);
+                containers::register(state, cell);
+            } else {
+                // An adjacent consumer may still be lit from before eviction,
+                // even when the rebuilt cable stays at zero.
+                cables::wake_outputs(state, cell);
+            }
             schedule_cell(state, cell, 1, 0);
         }
+    }
+    boundary_updates.sort_unstable_by_key(|p| (p.x, p.y, p.z));
+    boundary_updates.dedup();
+    for pos in boundary_updates {
+        cables::notify(state, pos);
     }
     state.redstone.hydrated = Some(stamp);
 }
@@ -771,7 +818,7 @@ fn tick_cell(
             }
         }
         "command_block" | "repeating_command_block" => state.command_blocks_due.push(pos),
-        "redstone_wire" => {
+        _ if path == "redstone_wire" || registry.carrier_blocks.redstone_conductor(id) => {
             if wires.settled.contains(&pos) {
                 return;
             }
@@ -781,14 +828,13 @@ fn tick_cell(
             }
             let read = Read(state);
             let mut plan = planning::Settle::new(&state.registry.blocks, &read);
-            let (cells, frontier) = plan.dust_component(pos, wires.remaining, &wires.settled);
-            wires.remaining -= cells.len();
-            wires.settled.extend(cells);
+            let (frontier, levels) = plan.wire_component(pos, wires);
             let edits = plan.into_edits();
-            let changed = !edits.is_empty();
+            let changed = !edits.is_empty() || !levels.is_empty();
             for edit in edits {
                 set(state, writes, edit.pos, edit.new_state.0);
             }
+            cables::publish(state, levels);
             if changed {
                 for cell in frontier {
                     schedule_cell(state, cell, 1, 0);
@@ -900,6 +946,17 @@ fn tick_cell(
             // (schedule priority 0) must never be swallowed by the queued
             // 20-tick recheck — weather changes resample promptly.
             schedule_cell(state, pos, 20, 1);
+        }
+        // PathBlock.tick converts unconditionally, even if the cover was
+        // removed. The due queue already checked that the path still exists.
+        "dirt_path" => set(state, writes, pos, registry.states.dirt),
+        "twisting_vines" | "twisting_vines_plant" => {
+            if !registry.plant_rules().can_stand(state, id, pos)
+                && !crate::plugin_player::protects_cell(state, pos)
+                && state.pop_block_loot(pos, id, spawned)
+            {
+                set(state, writes, pos, registry.states.air);
+            }
         }
         "composter" => {
             crate::composter::mature(state, pos, writes);
@@ -1175,8 +1232,8 @@ fn tick_cell(
                 "powered",
                 if powered { "true" } else { "false" },
             );
-            if rising {
-                play_note(state, pos);
+            if rising && let Some(block_state) = state.world.block_at(pos.x, pos.y, pos.z) {
+                try_play_note(state, pos, block_state, None);
             }
         }
         _ => {}
@@ -1190,11 +1247,21 @@ fn works_above(instrument: &str) -> bool {
     )
 }
 
-/// Vanilla queues action/parameter 0/0. NoteBlock.triggerEvent reads the note
-/// and instrument from the block state and performs both sound and particles.
-fn play_note(state: &mut TickState, pos: BlockPos) {
-    let Some(block) = at(state, pos) else {
-        return;
+/// Handles a note block even when its sound is blocked. Vanilla queues
+/// action/parameter 0/0; NoteBlock.triggerEvent reads the note and instrument.
+pub(crate) fn try_play_note(
+    state: &mut TickState,
+    pos: BlockPos,
+    block_state: u32,
+    source: Option<mc_domain::EntityId>,
+) -> bool {
+    let Some(block) = state
+        .registry
+        .blocks
+        .by_id(BlockStateId(block_state))
+        .filter(|block| block.block.id.path() == "note_block")
+    else {
+        return false;
     };
     let instrument = prop(block, "instrument").unwrap_or("harp");
     let above = offset(pos, (0, 1, 0)).and_then(|above| at(state, above));
@@ -1202,12 +1269,11 @@ fn play_note(state: &mut TickState, pos: BlockPos) {
         && above
             .is_none_or(|above| !matches!(above.block.id.path(), "air" | "cave_air" | "void_air"))
     {
-        return;
+        return true;
     }
     let Ok(block_id) = u32::try_from(block.block.raw_id) else {
-        return;
+        return true;
     };
-    let block_state = block.id.0;
     let mut viewers = std::mem::take(&mut state.redstone.event_viewers);
     viewers.clear();
     viewers.extend(state.players.iter().filter_map(|(id, player)| {
@@ -1236,8 +1302,9 @@ fn play_note(state: &mut TickState, pos: BlockPos) {
         state,
         crate::vibration::centre(pos),
         crate::vibration::GameEvent::NoteBlockPlay,
-        None,
+        source,
     );
+    true
 }
 
 /// Queues the vanilla bell block action and positional sound for nearby players.

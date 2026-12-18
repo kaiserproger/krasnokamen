@@ -2,10 +2,13 @@ use super::mining_tests::{fixture, storage};
 use super::{VillagerState, mining, shepherd};
 use crate::boundary::ChangeSet;
 use crate::entities::EntitySlot;
-use crate::settlements::buildings::BuildingKind;
+use crate::settlements::{allocator::PoiCache, buildings::BuildingKind};
 use crate::tick::TickState;
 use mc_data::ItemStack;
 use mc_villager::VillagerProfession;
+
+#[path = "shepherd_retarget_tests.rs"]
+mod retarget;
 
 fn setup() -> (TickState, EntitySlot, Box<VillagerState>) {
     let (state, slot, mut v) = fixture(BuildingKind::Mine);
@@ -46,7 +49,7 @@ fn unemployed_resident_never_shears_without_tool_or_iron() {
     v.inventory = std::array::from_fn(|_| None);
     let sheep_slot = sheep(&mut state, [3.5, 201.0, 3.5], 0);
     state.tick = 20;
-    shepherd::work(&mut state, slot, &mut v, &mut ChangeSet::default());
+    shepherd::work(&mut state, slot, &mut v, &PoiCache::default());
     assert_eq!(
         crate::tick::wool_of(&state.entities.row(sheep_slot).appearance),
         0
@@ -67,10 +70,10 @@ fn unemployed_worker_crafts_shears_from_stock_and_deposits_real_wool() {
     state.block_entities.get_mut(&(4, 201, 3)).unwrap().slots[0] = ItemStack::new(iron, 2);
     let sheep_slot = sheep(&mut state, [3.5, 201.0, 3.5], 0);
     state.entities.set_pos(slot, [3.5, 201.0, 3.5]);
-    let mut changes = ChangeSet::default();
+    let cache = PoiCache::default();
     state.tick = 20;
     for _ in 0..5 {
-        shepherd::work(&mut state, slot, &mut v, &mut changes);
+        shepherd::work(&mut state, slot, &mut v, &cache);
     }
     assert_eq!(
         crate::tick::wool_of(&state.entities.row(sheep_slot).appearance),
@@ -286,7 +289,7 @@ fn colored_sheep_and_iron_supply_the_pending_house_bed() {
         waiting
             .iter()
             .flat_map(|kind| &kind.needs)
-            .any(|need| need.item == "minecraft:red_bed" && need.no_source.is_none())
+            .any(|need| need.item == "minecraft:red_bed" && need.source_reason.is_none())
     );
     for _ in 0..2_000 {
         crate::tick::run_tick(&mut state, &[]);
@@ -420,7 +423,7 @@ fn excluded_roles_and_children_never_shear_even_with_tools() {
         let sheep_slot = sheep(&mut state, [3.5, 201.0, 3.5], 0);
         let before = v.inventory.clone();
         state.tick = 20;
-        shepherd::work(&mut state, slot, &mut v, &mut ChangeSet::default());
+        shepherd::work(&mut state, slot, &mut v, &PoiCache::default());
         assert_eq!(
             crate::tick::wool_of(&state.entities.row(sheep_slot).appearance),
             0
@@ -446,7 +449,7 @@ fn employed_worker_does_not_shear_when_wool_bill_is_satisfied() {
     let before = v.inventory.clone();
     v.harvest_at = 10;
     state.tick = 20;
-    shepherd::work(&mut state, slot, &mut v, &mut ChangeSet::default());
+    shepherd::work(&mut state, slot, &mut v, &PoiCache::default());
     assert_eq!(
         crate::tick::wool_of(&state.entities.row(sheep_slot).appearance),
         0
@@ -456,6 +459,33 @@ fn employed_worker_does_not_shear_when_wool_bill_is_satisfied() {
         v.harvest_at, 10,
         "wool demand must not delay the miner's own work"
     );
+}
+
+#[test]
+fn same_tick_stock_changes_redirect_then_release_a_working_miner() {
+    use crate::boundary::BlockPos;
+    let (mut state, slot, mut v) = setup();
+    v.data.profession = VillagerProfession::Miner;
+    storage(&mut state, &v, [4, 201, 3]);
+    let red = mining::item_id(&state, "red_wool").unwrap();
+    let blue = mining::item_id(&state, "blue_wool").unwrap();
+    sheep(&mut state, [10.5, 201.0, 3.5], 14);
+    sheep(&mut state, [8.5, 201.0, 3.5], 11);
+    crate::settlements::construction::request_build(&mut state, v.settlement.unwrap(), "house")
+        .unwrap();
+    state.tick = 20;
+    let before = v.inventory.clone();
+    for (red_count, blue_count, target) in [(2, 1, Some(10)), (1, 2, Some(8)), (1, 3, None)] {
+        let stock = &mut state.block_entities.get_mut(&(4, 201, 3)).unwrap().slots;
+        stock[0] = ItemStack::new(red, red_count);
+        stock[1] = ItemStack::new(blue, blue_count);
+        assert_eq!(
+            shepherd::work(&mut state, slot, &mut v, &PoiCache::default()),
+            target.map(|x| Some(BlockPos { x, y: 201, z: 3 }))
+        );
+        assert_eq!(v.inventory, before, "routing never charges the tool");
+    }
+    assert_eq!(v.shepherd_at, 120);
 }
 
 #[test]
@@ -500,7 +530,7 @@ fn economy_reserved_farmer_cannot_shear() {
     let mut v = state.entities.row_mut(slot).villager.take().unwrap();
     let before = v.inventory.clone();
     state.tick = 20;
-    shepherd::work(&mut state, slot, &mut v, &mut ChangeSet::default());
+    shepherd::work(&mut state, slot, &mut v, &PoiCache::default());
     assert_eq!(
         crate::tick::wool_of(&state.entities.row(sheep_slot).appearance),
         0
@@ -513,12 +543,9 @@ fn shepherd_shears_adult_sheep_for_matching_wool_once() {
     let (mut state, slot, mut v) = setup();
     let sheep_slot = sheep(&mut state, [3.5, 201.0, 3.5], 14);
     state.entities.set_pos(slot, [3.5, 201.0, 3.5]);
-    let mut changes = ChangeSet::default();
+    let cache = PoiCache::default();
     state.tick = 20;
-    assert_eq!(
-        shepherd::work(&mut state, slot, &mut v, &mut changes),
-        Some(None)
-    );
+    assert_eq!(shepherd::work(&mut state, slot, &mut v, &cache), Some(None));
     let red = mining::item_id(&state, "red_wool").unwrap();
     let yield_count = carried(&v, red);
     assert!(
@@ -538,10 +565,7 @@ fn shepherd_shears_adult_sheep_for_matching_wool_once() {
     );
     // A sheared sheep pays nothing until native grazing regrows the wool.
     state.tick = 120;
-    assert_eq!(
-        shepherd::work(&mut state, slot, &mut v, &mut changes),
-        Some(None)
-    );
+    assert_eq!(shepherd::work(&mut state, slot, &mut v, &cache), Some(None));
     assert_eq!(carried(&v, red), yield_count);
     assert_eq!(
         crate::tick::wool_of(&state.entities.row(sheep_slot).appearance),
@@ -563,9 +587,9 @@ fn shepherd_refuses_baby_foreign_and_distant_sheep() {
     state.spawn_mob(cow_type, [3.5, 201.0, 4.5], 10.0);
     let far = sheep(&mut state, [108.5, 201.0, 108.5], 0);
     let appearances = state.appearance_changed.clone();
-    let mut changes = ChangeSet::default();
+    let cache = PoiCache::default();
     state.tick = 20;
-    assert_eq!(shepherd::work(&mut state, slot, &mut v, &mut changes), None);
+    assert_eq!(shepherd::work(&mut state, slot, &mut v, &cache), None);
     assert_eq!(v.inventory.iter().flatten().count(), 1);
     assert_eq!(
         crate::tick::wool_of(&state.entities.row(baby).appearance),
@@ -588,10 +612,10 @@ fn shepherd_full_carry_keeps_sheep_wool() {
     let cobble = mining::item_id(&state, "cobblestone").unwrap();
     v.inventory = std::array::from_fn(|_| Some(ItemStack::new(cobble, 64)));
     let before = v.inventory.clone();
-    let mut changes = ChangeSet::default();
+    let cache = PoiCache::default();
     state.tick = 20;
     // No storage certified: the deposit has nowhere to go.
-    assert_eq!(shepherd::work(&mut state, slot, &mut v, &mut changes), None);
+    assert_eq!(shepherd::work(&mut state, slot, &mut v, &cache), None);
     assert_eq!(
         crate::tick::wool_of(&state.entities.row(sheep_slot).appearance),
         0,
@@ -608,16 +632,85 @@ fn shepherd_stock_deposit_conserves_wool() {
     state.block_entities.get_mut(&(4, 201, 3)).unwrap().slots[0] = ItemStack::new(white, 10);
     v.inventory = std::array::from_fn(|_| Some(ItemStack::new(white, 64)));
     state.entities.set_pos(slot, [4.5, 201.0, 3.5]);
-    let mut changes = ChangeSet::default();
+    let cache = PoiCache::default();
     state.tick = 20;
-    assert_eq!(
-        shepherd::work(&mut state, slot, &mut v, &mut changes),
-        Some(None)
-    );
+    assert_eq!(shepherd::work(&mut state, slot, &mut v, &cache), Some(None));
     assert!(v.inventory.iter().all(Option::is_none));
     let chest = state.block_entities.get(&(4, 201, 3)).unwrap();
     let total: i32 = chest.slots.iter().map(|stack| stack.count).sum();
     assert_eq!(total, 10 + 8 * 64, "stock plus carry, nothing duplicated");
+}
+
+/// A working adult with a tool must leave the nearer, unsimulated sheep
+/// alone, reach the live one and bring the wool back across the chunk.
+#[test]
+fn employed_miner_walks_to_the_active_sheep_and_returns_wool_to_storage() {
+    let (mut state, slot, mut v) = setup();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    state.registry = std::sync::Arc::new(crate::registry::CoreRegistry::load(Some(&root)).unwrap());
+    let town = v.settlement.unwrap();
+    v.data.profession = VillagerProfession::Miner;
+    storage(&mut state, &v, [14, 201, 5]);
+    state.entities.set_pos(slot, [15.5, 201.0, 3.5]);
+    state.entities.row_mut(slot).villager = Some(v);
+    let outside = crate::boundary::ChunkPos { x: 1, z: 0 };
+    state
+        .world
+        .ensure_blocking(&rustc_hash::FxHashMap::from_iter([(outside, 0)]));
+    state
+        .world
+        .set_block(16, 200, 3, state.registry.states.stone);
+    for y in 201..=202 {
+        state.world.set_block(16, y, 3, state.registry.states.air);
+    }
+    let inactive = sheep(&mut state, [16.5, 201.0, 3.5], 0);
+    let active = sheep(&mut state, [6.5, 201.0, 3.5], 0);
+    for animal in [inactive, active] {
+        state.entities.row_mut(animal).controls.no_ai = true;
+    }
+    state.world.fold_overlay();
+    let wool = mining::item_id(&state, "white_wool").unwrap();
+    crate::settlements::construction::request_build(&mut state, town, "house").unwrap();
+    let mut load = 0;
+    for _ in 0..2_000 {
+        crate::tick::run_tick(&mut state, &[]);
+        assert!(state.world.has_chunk(1, 0) && !state.world.is_active(1, 0));
+        assert!(state.entities.pos(slot)[0] < 16.0);
+        let worker = state.entities.row(slot).villager.as_ref().unwrap();
+        assert_eq!(worker.data.profession, VillagerProfession::Miner);
+        if load == 0 && carried(worker, wool) > 0 {
+            assert!(state.entities.pos(slot)[0] < 10.0);
+            load = carried(worker, wool);
+        }
+        if state.block_entities[&(14, 201, 5)]
+            .slots
+            .iter()
+            .any(|stack| stack.item_id == wool && stack.count > 0)
+        {
+            break;
+        }
+    }
+    assert_eq!(
+        crate::tick::wool_of(&state.entities.row(inactive).appearance),
+        0
+    );
+    assert_eq!(
+        crate::tick::wool_of(&state.entities.row(active).appearance),
+        0x10
+    );
+    assert!((1..=3).contains(&load));
+    assert_eq!(
+        carried(state.entities.row(slot).villager.as_ref().unwrap(), wool),
+        0
+    );
+    let banked: i32 = state.block_entities[&(14, 201, 5)]
+        .slots
+        .iter()
+        .filter(|stack| stack.item_id == wool)
+        .map(|stack| stack.count)
+        .sum();
+    assert_eq!(banked, load);
+    assert!(state.entities.pos(slot)[0] > 10.0);
 }
 
 #[test]
@@ -633,7 +726,7 @@ fn shepherd_uses_a_simulated_sheep_not_a_closer_inactive_one() {
     let inactive = sheep(&mut state, [16.5, 201.0, 3.5], 0);
     let active = sheep(&mut state, [13.5, 201.0, 3.5], 0);
     state.tick = 20;
-    shepherd::work(&mut state, slot, &mut v, &mut ChangeSet::default());
+    shepherd::work(&mut state, slot, &mut v, &PoiCache::default());
     assert_eq!(
         crate::tick::wool_of(&state.entities.row(inactive).appearance),
         0,

@@ -20,6 +20,9 @@ use mc_domain::EntityId;
 use mc_survival::DamageKind;
 
 #[cfg(test)]
+#[path = "flight_height_tests.rs"]
+mod height_tests;
+#[cfg(test)]
 #[path = "flight_top100_h02_tests.rs"]
 mod top100_h02_tests;
 
@@ -441,6 +444,30 @@ struct ShotQuery {
     hook: bool,
 }
 
+// The broad phase and the sweep must cover the same motion. A pearl
+// applies gravity and drag before moving (Java 26.3), including the first
+// step from rest after a gateway. Do not commit motion on a cold refusal.
+fn flight_delta(
+    state: &TickState,
+    slot: EntitySlot,
+    kind: ProjectileKind,
+    pos: [f64; 3],
+) -> [f64; 3] {
+    let mut velocity = state.entities.vel(slot).map(|v| v / 20.0);
+    if kind == ProjectileKind::EnderPearl {
+        if !state.entities.row(slot).controls.no_gravity {
+            velocity[1] -= 0.03;
+        }
+        let drag = if crate::fluids::water_at_point(state, pos) {
+            0.8_f32
+        } else {
+            0.99_f32
+        };
+        velocity = velocity.map(|v| v * f64::from(drag));
+    }
+    velocity
+}
+
 fn shot_query(state: &TickState, id: EntityId) -> Option<ShotQuery> {
     let slot = state.entities.slot_of(id)?;
     let record = state.entities.row(slot).projectile.as_deref()?;
@@ -448,7 +475,7 @@ fn shot_query(state: &TickState, id: EntityId) -> Option<ShotQuery> {
         return None;
     }
     let pos = state.entities.pos(slot);
-    let velocity = state.entities.vel(slot).map(|v| v / 20.0);
+    let velocity = flight_delta(state, slot, record.kind, pos);
     let radius = crate::physical_attacks::projectile_profile(state, slot)
         .map_or(0.3, |profile| profile.collision_radius);
     if pos.iter().any(|v| !v.is_finite()) || !radius.is_finite() || !(0.0..=128.0).contains(&radius)
@@ -643,9 +670,19 @@ fn take_swept_cells() -> usize {
     SWEPT_CELLS.with(|cells| cells.replace(0))
 }
 
-/// The result is a function of the box's cells alone: `Err` when any cell is
-/// unloaded, outside the world height or unregistered, otherwise the
-/// earliest hit, ties to the first cell in y, z, x order.
+/// Physical melee requires an entirely readable block segment. Flying bodies
+/// instead see air beyond the build height of a *resident* column.
+enum SweepSpace {
+    Blocks,
+    Flight,
+}
+
+fn sweep(state: &TickState, from: [f64; 3], step: [f64; 3], radius: f64) -> Result<Sweep, ()> {
+    sweep_blocks(state, from, step, radius, SweepSpace::Blocks)
+}
+
+/// Refuse unloaded columns and unregistered states even after a possible
+/// hit. Otherwise choose the earliest hit, ties in y, z, x order.
 ///
 /// Measured narrow hack (BvArrowPerf receipts). Bottleneck: per-cell reads
 /// plus a second chunk-map probe for the water check, once per flying arrow
@@ -658,7 +695,13 @@ fn take_swept_cells() -> usize {
 /// (hits, ties, refusals, start cell). Effect, S2 battle micro: sweep and
 /// water probe 434 -> 228 profile samples. Removal: drop the `uniform`
 /// branch and let `step` read the start cell through `block_at`.
-fn sweep(state: &TickState, from: [f64; 3], step: [f64; 3], radius: f64) -> Result<Sweep, ()> {
+fn sweep_blocks(
+    state: &TickState,
+    from: [f64; 3],
+    step: [f64; 3],
+    radius: f64,
+    space: SweepSpace,
+) -> Result<Sweep, ()> {
     if from
         .iter()
         .chain(step.iter())
@@ -709,7 +752,11 @@ fn sweep(state: &TickState, from: [f64; 3], step: [f64; 3], radius: f64) -> Resu
         for y in low..=max[1] {
             for z in min[2]..=max[2] {
                 for x in min[0]..=max[0] {
-                    test(x, y, z, state.world.block_at(x, y, z).ok_or(())?)?;
+                    let block = match space {
+                        SweepSpace::Blocks => state.world.block_at(x, y, z),
+                        SweepSpace::Flight => state.world.physics_block_at(x, y, z),
+                    };
+                    test(x, y, z, block.ok_or(())?)?;
                     #[cfg(test)]
                     {
                         read += 1;
@@ -731,10 +778,9 @@ fn sweep(state: &TickState, from: [f64; 3], step: [f64; 3], radius: f64) -> Resu
     let mut column: Option<(crate::boundary::ChunkPos, &crate::boundary::Chunk)> = None;
     for y in low..=max[1] {
         for z in min[2]..=max[2] {
-            let mut x = min[0];
-            loop {
+            for cx in min[0].div_euclid(16)..=max[0].div_euclid(16) {
                 let at = crate::boundary::ChunkPos {
-                    x: x.div_euclid(16),
+                    x: cx,
                     z: z.div_euclid(16),
                 };
                 let chunk = match column {
@@ -745,11 +791,22 @@ fn sweep(state: &TickState, from: [f64; 3], step: [f64; 3], radius: f64) -> Resu
                         chunk
                     }
                 };
-                let (index, local_y) = chunk.geometry().world_y_to_section(y).ok_or(())?;
-                let section = &chunk.sections[index];
-                let last = max[0].min(at.x * 16 + 15);
+                let x = min[0].max(cx * 16);
+                let last = max[0].min(cx * 16 + 15);
                 let start_row =
                     y == start_cell[1] && z == start_cell[2] && (x..=last).contains(&start_cell[0]);
+                let Some((index, local_y)) = chunk.geometry().world_y_to_section(y) else {
+                    // Match physics_block_at only after the residency probe.
+                    // Keep testing in-height shapes against the original ray.
+                    if matches!(space, SweepSpace::Blocks) {
+                        return Err(());
+                    }
+                    if start_row {
+                        start = Some(state.registry.states.air);
+                    }
+                    continue;
+                };
+                let section = &chunk.sections[index];
                 let uniform = section.palette().is_none().then(|| section.get(0, 0, 0).0);
                 if let Some(block) = uniform
                     && state
@@ -776,10 +833,6 @@ fn sweep(state: &TickState, from: [f64; 3], step: [f64; 3], radius: f64) -> Resu
                         read += (last - x + 1) as usize;
                     }
                 }
-                if last == max[0] {
-                    break;
-                }
-                x = last + 1;
             }
         }
     }
@@ -811,7 +864,7 @@ fn should_fall(state: &TickState, pos: [f64; 3], collision_radius: f64) -> bool 
             for x in lower[0].floor() as i32..=upper[0].floor() as i32 {
                 let Some(boxes) = state
                     .world
-                    .block_at(x, y, z)
+                    .physics_block_at(x, y, z)
                     .and_then(|block| state.registry.collision_boxes.get(block as usize))
                 else {
                     return false;
@@ -1118,7 +1171,11 @@ fn run_shots<'a>(
             .row(slot)
             .projectile
             .as_deref()
-            .is_some_and(|record| crate::chunk_tickets::parked(state, record))
+            .is_some_and(|record| {
+                crate::chunk_tickets::parked(state, record)
+                    || (record.kind == ProjectileKind::EnderPearl
+                        && crate::portals::travel::waiting_at_gateway(state, slot))
+            })
         {
             continue;
         }
@@ -1330,14 +1387,23 @@ fn step(
             std::array::from_fn(|axis| (current[axis] + (aim[axis] - current[axis]) * 0.2) * 20.0),
         );
     }
-    let velocity = state.entities.vel(slot).map(|value| value / 20.0);
+    let velocity = flight_delta(state, slot, record.kind, pos);
     let collision_radius = authored.map_or(0.0, |profile| profile.collision_radius);
     let Ok(Sweep {
         hit: block_hit,
         start: start_block,
-    }) = sweep(state, pos, velocity, collision_radius)
+    }) = sweep_blocks(state, pos, velocity, collision_radius, SweepSpace::Flight)
     else {
         return false;
+    };
+    // Land the owner at the last free pearl position, not inside the
+    // shape touched by the sweep. Block reactions still use the actual hit.
+    let payload_position = |hit| {
+        if record.kind == ProjectileKind::EnderPearl {
+            pos
+        } else {
+            hit
+        }
     };
     let reach = block_hit.map_or(1.0, |(t, _)| t);
     let owner = super::owner_id(state, record);
@@ -1484,7 +1550,14 @@ fn step(
             }
             if !record.kind.arrow() {
                 state.entities.set_pos(slot, impact);
-                return super::payloads::impact(state, intents, id, record, Some(body.id), impact);
+                return super::payloads::impact(
+                    state,
+                    intents,
+                    id,
+                    record,
+                    Some(body.id),
+                    payload_position(impact),
+                );
             }
             record.hit.push(body.uuid);
             if let Some(physical) = physical_impact {
@@ -1606,7 +1679,14 @@ fn step(
             {
                 super::payloads::water_douse_blocks(state, block_position, face);
             }
-            return super::payloads::impact(state, intents, id, record, None, impact);
+            return super::payloads::impact(
+                state,
+                intents,
+                id,
+                record,
+                None,
+                payload_position(impact),
+            );
         }
         // Target blocks charge from projectile strikes (vanilla output).
         let arrows = record.kind.arrow();
@@ -1651,6 +1731,10 @@ fn step(
             next[1] -= profile.gravity;
         }
         super::set_flight(state, slot, next);
+        return false;
+    }
+    if record.kind == ProjectileKind::EnderPearl {
+        super::set_flight(state, slot, velocity);
         return false;
     }
     // Every write lands in the overlay: still empty, no write has replaced

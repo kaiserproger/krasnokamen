@@ -82,6 +82,91 @@ fn corrupt_listener_delay_and_selector_fail_closed() {
     );
 }
 
+#[test]
+fn hydration_discovers_only_live_listeners_in_mixed_sections() {
+    let mut state = crate::bees::tests::state(None);
+    let mut pos = crate::bees::tests::POS;
+    for (x, name) in [
+        (0, "minecraft:sculk_sensor"),
+        (1, "minecraft:sculk_shrieker"),
+        (2, "minecraft:calibrated_sculk_sensor"),
+        (3, "minecraft:sculk_sensor"),
+        (3, "minecraft:stone"),
+    ] {
+        pos.x = x;
+        crate::bees::tests::place(&mut state, pos, name);
+    }
+    tick(&mut state);
+    let expected = [8, 8, 16];
+    for (x, radius) in expected.into_iter().enumerate() {
+        pos.x = x as i32;
+        assert_eq!(state.vibrations.listeners[&pos].radius, radius);
+    }
+    pos.x = 3;
+    assert!(!state.vibrations.listeners.contains_key(&pos));
+}
+
+#[test]
+#[ignore = "paired fresh chunk listener scan microbenchmark"]
+fn friends_listener_scan_micro() {
+    let mut state = crate::bees::tests::state(None);
+    let pos = crate::bees::tests::POS;
+    crate::bees::tests::place(&mut state, pos, "minecraft:sculk_sensor");
+    let chunk = state
+        .world
+        .chunk(mc_world::ChunkPos { x: 0, z: 0 })
+        .unwrap();
+    let blocks = &state.registry.blocks;
+    let accepts = |name: &str| {
+        matches!(
+            name,
+            "sculk_sensor" | "calibrated_sculk_sensor" | "sculk_catalyst"
+        )
+    };
+    let mut elapsed = [std::time::Duration::ZERO; 2];
+    for round in 0..24 {
+        let mut results = [Vec::new(), Vec::new()];
+        for arm in [round % 2, 1 - round % 2] {
+            let start = std::time::Instant::now();
+            if arm == 0 {
+                for (index, section) in chunk.sections.iter().enumerate() {
+                    if section.is_empty() {
+                        continue;
+                    }
+                    for y in 0..16 {
+                        for z in 0..16 {
+                            for x in 0..16 {
+                                if blocks
+                                    .by_id(section.get(x, y, z))
+                                    .is_some_and(|b| accepts(b.block.id.path()))
+                                {
+                                    results[0].push(BlockPos {
+                                        x: i32::from(x),
+                                        y: chunk.geometry().min_y()
+                                            + index as i32 * 16
+                                            + i32::from(y),
+                                        z: i32::from(z),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                results[1] = listener_cells(chunk, blocks, accepts);
+            }
+            elapsed[arm] += start.elapsed();
+        }
+        assert!(results[0].contains(&pos));
+        assert_eq!(results[0], results[1]);
+    }
+    println!(
+        "listener_scan per chunk: before={:?} after={:?}",
+        elapsed[0] / 24,
+        elapsed[1] / 24
+    );
+}
+
 fn avoiding_player() -> (TickState, EntityId) {
     let mut state = crate::bees::tests::state(None);
     let player = crate::bees::tests::joined(&mut state);

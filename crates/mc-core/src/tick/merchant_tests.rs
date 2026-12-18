@@ -105,6 +105,118 @@ fn offer_uses(state: &TickState, merchant: EntityId) -> i32 {
         .uses
 }
 
+fn two_cost_merchant() -> (TickState, EntityId, EntityId) {
+    let (mut state, player, merchant) = fixture();
+    crate::item_identity_tests::register(&mut state, &["emerald", "paper"]);
+    let paper = crate::crafter::tests::stack(&state, "paper", 3);
+    let slot = state.entities.slot_of(merchant).unwrap();
+    let villager = state.entities.row_mut(slot).villager.as_mut().unwrap();
+    villager.offers[0].cost_b = Some(paper);
+    interact(&mut state, merchant);
+    (state, player, merchant)
+}
+
+fn trade_click(state: &mut TickState, player: EntityId, slot: i16, button: i8, mode: ClickMode) {
+    let menu = state.players[&player].open.as_ref().unwrap();
+    let input = PlayerInput::ContainerClick {
+        connection: ConnectionId(1),
+        window: menu.window,
+        state_id: menu.state_id,
+        slot,
+        button,
+        mode,
+    };
+    run_tick(state, &[input]);
+}
+
+#[test]
+fn item_identity_autofill_skips_custom_costs_and_spends_decorated_vanilla() {
+    use crate::crafter::tests::stack;
+    use crate::item_identity_tests::{custom, decorated};
+
+    let (mut state, player, merchant) = two_cost_merchant();
+    let reserved = [custom(&state, "emerald", 4), custom(&state, "paper", 6)];
+    let emerald = decorated(&state, "emerald", 4);
+    let paper = stack(&state, "paper", 5).with_custom_name("Letter");
+    let slots = &mut state.players.get_mut(&player).unwrap().inventory.slots;
+    slots[0] = ItemStack::EMPTY;
+    slots[9..11].clone_from_slice(&reserved);
+    slots[11] = emerald.clone();
+    slots[12] = paper.clone();
+    run_tick(
+        &mut state,
+        &[PlayerInput::SelectTrade {
+            connection: ConnectionId(1),
+            offer: 0,
+        }],
+    );
+    let p = &state.players[&player];
+    assert_eq!(p.open.as_ref().unwrap().grid, [emerald, paper]);
+    assert_eq!(p.inventory.slots[9..11], reserved);
+    assert!(p.inventory.slots[11..13].iter().all(ItemStack::is_empty));
+    trade_click(&mut state, player, 2, 0, ClickMode::Pickup);
+    let menu = state.players[&player].open.as_ref().unwrap();
+    assert_eq!(menu.carried, stack(&state, "bread", 3));
+    assert_eq!(menu.grid[0], decorated(&state, "emerald", 2));
+    assert_eq!(
+        menu.grid[1],
+        stack(&state, "paper", 2).with_custom_name("Letter")
+    );
+    assert_eq!(offer_uses(&state, merchant), 1);
+}
+
+#[test]
+fn item_identity_result_click_rechecks_both_swapped_costs_atomically() {
+    use crate::crafter::tests::stack;
+    use crate::item_identity_tests::custom;
+
+    let (mut state, player, merchant) = two_cost_merchant();
+    let payments = [
+        stack(&state, "paper", 4),
+        custom(&state, "emerald", 3),
+        custom(&state, "paper", 4),
+        stack(&state, "emerald", 3),
+        stack(&state, "paper", 4).with_item_model(Identifier::parse("test:emerald").unwrap()),
+    ];
+    state.players.get_mut(&player).unwrap().inventory.slots[..5].clone_from_slice(&payments);
+    trade_click(&mut state, player, 0, 0, ClickMode::Swap);
+    trade_click(&mut state, player, 1, 1, ClickMode::Swap);
+    for (b, a) in [(0, 1), (2, 3), (4, 3)] {
+        if b == 2 {
+            trade_click(&mut state, player, 0, b, ClickMode::Swap);
+            trade_click(&mut state, player, 1, a, ClickMode::Swap);
+        } else if b == 4 {
+            // A registered model on a wrong carrier has zero slot capacity.
+            trade_click(&mut state, player, 0, 5, ClickMode::Swap);
+            trade_click(&mut state, player, 0, b, ClickMode::Swap);
+            let p = state.players.get_mut(&player).unwrap();
+            let menu = p.open.as_mut().unwrap();
+            assert!(menu.grid[0].is_empty());
+            assert_eq!(menu.grid[1], payments[3]);
+            assert_eq!(p.inventory.slots[4], payments[4]);
+            // Independently exercise a malformed stack already in the open
+            // grid. It cannot get there via the rejected hotbar swap above.
+            std::mem::swap(&mut menu.grid[0], &mut p.inventory.slots[4]);
+        }
+        trade_click(&mut state, player, 2, 0, ClickMode::Pickup);
+        let menu = state.players[&player].open.as_ref().unwrap();
+        assert_eq!(menu.grid[0], payments[b as usize]);
+        assert_eq!(menu.grid[1], payments[a as usize]);
+        assert!(menu.result.is_empty() && menu.carried.is_empty());
+        assert_eq!(offer_uses(&state, merchant), 0);
+    }
+    // Slot 2 received the plain paper displaced by the first custom swap.
+    trade_click(&mut state, player, 0, 2, ClickMode::Swap);
+    trade_click(&mut state, player, 2, 0, ClickMode::Pickup);
+    let menu = state.players[&player].open.as_ref().unwrap();
+    assert_eq!(
+        menu.grid,
+        [stack(&state, "paper", 1), stack(&state, "emerald", 1)]
+    );
+    assert_eq!(menu.carried, stack(&state, "bread", 3));
+    assert_eq!(offer_uses(&state, merchant), 1);
+}
+
 #[test]
 fn spawned_farmers_sample_distinct_novice_offers() {
     let (mut state, player, merchant) = fixture();
@@ -357,6 +469,147 @@ fn merchant_stale_clicks_each_execute_against_current_payment_and_award_orbs_at_
             .slot_of(*id)
             .is_some_and(|slot| state.entities.row(slot).appearance.experience_orb.is_some())
     }));
+}
+
+#[test]
+fn wheat_demand_day_changes_second_players_merchant_price() {
+    for has_job in [true, false] {
+        let (mut state, first, merchant) = fixture();
+        state.tick = 1_000;
+        state.day_time = 6_000;
+        let wheat = state
+            .registry
+            .items
+            .id_of(&Identifier::parse("minecraft:wheat").unwrap())
+            .unwrap();
+        let emerald = state
+            .registry
+            .items
+            .id_of(&Identifier::parse("minecraft:emerald").unwrap())
+            .unwrap();
+        let slot = state.entities.slot_of(merchant).unwrap();
+        let offer = &mut state
+            .entities
+            .row_mut(slot)
+            .villager
+            .as_mut()
+            .unwrap()
+            .offers[0];
+        offer.cost_a = ItemStack::new(wheat, 20);
+        offer.result = ItemStack::new(emerald, 1);
+        offer.max_uses = 16;
+        offer.xp = 1;
+        for stack in &mut state.players.get_mut(&first).unwrap().inventory.slots[..6] {
+            *stack = ItemStack::new(wheat, 64);
+        }
+        interact(&mut state, merchant);
+        for _ in 0..6 {
+            run_tick(
+                &mut state,
+                &[PlayerInput::SelectTrade {
+                    connection: ConnectionId(1),
+                    offer: 0,
+                }],
+            );
+            trade_click(&mut state, first, 2, 0, ClickMode::QuickMove);
+        }
+        assert_eq!(offer_uses(&state, merchant), 16);
+        let window = state.players[&first].open.as_ref().unwrap().window;
+        run_tick(
+            &mut state,
+            &[PlayerInput::ContainerClose {
+                connection: ConnectionId(1),
+                window,
+            }],
+        );
+        let v = state.entities.row(slot).villager.as_ref().unwrap();
+        assert_eq!(v.offers[0].demand, 16);
+        assert_eq!(v.offers[0].uses, 0);
+        assert!(trades::reputation(v, uuid::Uuid::nil()) > 0);
+
+        run_tick(
+            &mut state,
+            &[PlayerInput::Join {
+                connection: ConnectionId(2),
+                uuid: uuid::Uuid::from_u128(2),
+                name: "Second".into(),
+                permission_level: 0,
+            }],
+        );
+        let second = state.connections.entity_of(ConnectionId(2)).unwrap();
+        let second_slot = state.entities.slot_of(second).unwrap();
+        let merchant_pos = state.entities.pos(slot);
+        state.entities.set_pos(
+            second_slot,
+            [merchant_pos[0] - 1.0, merchant_pos[1], merchant_pos[2]],
+        );
+        let (_, before, _) = run_tick(
+            &mut state,
+            &[PlayerInput::InteractEntity {
+                connection: ConnectionId(2),
+                target: merchant,
+                hand: Hand::Main,
+                location: [0.0; 3],
+            }],
+        );
+        let price = |changes: &Vec<(ConnectionId, Vec<PlayerChange>)>| {
+            changes
+                .iter()
+                .filter(|(id, _)| *id == ConnectionId(2))
+                .flat_map(|(_, changes)| changes)
+                .find_map(|change| match change {
+                    PlayerChange::MerchantOffers { offers, .. } => {
+                        Some(offers[0].customer_price(&state.registry.item_rules(), 0, None))
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(price(&before), 36);
+        let window = state.players[&second].open.as_ref().unwrap().window;
+        run_tick(
+            &mut state,
+            &[PlayerInput::ContainerClose {
+                connection: ConnectionId(2),
+                window,
+            }],
+        );
+        if !has_job {
+            let v = state.entities.row_mut(slot).villager.as_mut().unwrap();
+            let job = v.job_site.take().unwrap();
+            state
+                .world
+                .set_block(job.x, job.y, job.z, state.registry.states.air);
+            state.world.fold_overlay();
+        }
+        state.tick += 24_000;
+        state.day_time += 24_000;
+        run_tick(&mut state, &[]);
+        let v = state.entities.row(slot).villager.as_ref().unwrap();
+        assert_eq!(trades::reputation(v, uuid::Uuid::from_u128(2)), 0);
+        assert_eq!(v.offers[0].demand, if has_job { 0 } else { 16 });
+        let (_, after, _) = run_tick(
+            &mut state,
+            &[PlayerInput::InteractEntity {
+                connection: ConnectionId(2),
+                target: merchant,
+                hand: Hand::Main,
+                location: [0.0; 3],
+            }],
+        );
+        let shown = after
+            .iter()
+            .filter(|(id, _)| *id == ConnectionId(2))
+            .flat_map(|(_, changes)| changes)
+            .find_map(|change| match change {
+                PlayerChange::MerchantOffers { offers, .. } => {
+                    Some(offers[0].customer_price(&state.registry.item_rules(), 0, None))
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(shown, if has_job { 20 } else { 36 });
+    }
 }
 
 #[test]

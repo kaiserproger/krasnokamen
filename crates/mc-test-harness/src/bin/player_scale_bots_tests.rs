@@ -140,11 +140,11 @@ fn relative_position_sync_resolves_position_and_rotation() {
         pitch: -5.0,
         relative_flags: 31,
     });
-    assert_eq!([reply.x, reply.y, reply.z], [13.0, 65.0, -1.0]);
+    assert_eq!(reply.teleport_id, 7);
+    assert_eq!(reply.position, [13.0, 65.0, -1.0]);
     assert_eq!([reply.yaw, reply.pitch], [32.0, 35.0]);
     assert_eq!([bot.yaw, bot.pitch], [32.0, 35.0]);
     assert_eq!(bot.velocity_y, 0.0);
-    assert!(!reply.flags.on_ground);
     assert!(!bot.last_on_ground);
 }
 
@@ -178,6 +178,9 @@ async fn teleport_confirmation_reports_pose_without_offering_movement() -> Resul
         true,
     )
     .await?;
+    // Fence the reply with a real packet, so a second pose cannot be hidden
+    // by transport buffering or an early nonblocking read.
+    client.write_packet(&ServerboundClientTickEnd).await?;
     let mut frames = Vec::new();
     tokio::time::timeout(Duration::from_secs(5), async {
         while frames.len() < 2 {
@@ -195,18 +198,15 @@ async fn teleport_confirmation_reports_pose_without_offering_movement() -> Resul
     .await
     .context("teleport reply deadline")??;
     assert_eq!(frames[0].id, ConfirmTeleportation::ID);
-    assert_eq!(
-        ConfirmTeleportation::decode(&mut frames[0].body)?.teleport_id,
-        packet.teleport_id
-    );
-    assert_eq!(frames[1].id, ServerboundMovePlayerPosRot::ID);
-    let reply = ServerboundMovePlayerPosRot::decode(&mut frames[1].body)?;
-    assert_eq!([reply.x, reply.y, reply.z], [packet.x, packet.y, packet.z]);
+    let reply = ConfirmTeleportation::decode(&mut frames[0].body)?;
+    assert!(frames[0].body.is_empty());
+    assert_eq!(reply.teleport_id, packet.teleport_id);
+    assert_eq!(reply.position, [packet.x, packet.y, packet.z]);
     assert_eq!([reply.yaw, reply.pitch], [packet.yaw, packet.pitch]);
+    assert_eq!(frames[1].id, ServerboundClientTickEnd::ID);
     assert_eq!([bot.yaw, bot.pitch], [packet.yaw, packet.pitch]);
     assert_eq!(bot.metrics.teleports_confirmed, 1);
     assert_eq!(bot.metrics.movements_sent, 0);
-    assert!(!reply.flags.on_ground);
     Ok(())
 }
 

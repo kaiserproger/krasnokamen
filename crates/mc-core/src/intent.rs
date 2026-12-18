@@ -148,6 +148,26 @@ pub(crate) fn hit_type_id(
     mc_survival::damage_type_id(hit_type_name(kind, source, player_attack))
 }
 
+/// Liquid exchanges may have no wire delta (evaporation or fractional stock).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BucketAction {
+    Pickup,
+    Pour,
+    Evaporate,
+    DrainCauldron,
+    FillCauldron,
+    FillBottle {
+        cauldron: bool,
+    },
+    EmptyBottle,
+    /// Lava and powder snow return CONSUME instead of filling under water.
+    /// Keep the intended state so an earlier pickup can uncover the cauldron.
+    FillIfDry {
+        filled: u32,
+        submerged: bool,
+    },
+}
+
 /// What the intent does once its footprint validates.
 #[derive(Debug, Clone, PartialEq)]
 pub enum IntentKind {
@@ -221,12 +241,14 @@ pub enum IntentKind {
     MountInteract {
         plan: crate::mounts::Plan,
     },
-    /// Fill or empty a bucket: the footprint rewrites the fluid cell and
-    /// swaps the held bucket; `give` is the new bucket when the held
-    /// stack had more than one (it goes to the inventory instead).
+    /// The same hand, liquid preimage and complete product win or lose together.
     Bucket {
         pos: BlockPos,
-        give: Option<u32>,
+        /// BucketItem.use retains the initial placePos even when emptyContents
+        /// recurses onto the adjacent face.
+        trigger_pos: BlockPos,
+        action: BucketAction,
+        exchange: Box<crate::fluids::Exchange>,
     },
     /// Cultivation or shovel flattening, with held-tool wear on acceptance.
     Cultivate {

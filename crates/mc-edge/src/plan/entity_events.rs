@@ -52,6 +52,22 @@ fn push_swing(
     );
 }
 
+pub(super) fn damage_packet(
+    entity: EntityId,
+    source_type_id: i32,
+    cause: Option<EntityId>,
+    direct: Option<EntityId>,
+    source_position: Option<[f64; 3]>,
+) -> mc_protocol::packets::play::ClientboundDamageEvent {
+    mc_protocol::packets::play::ClientboundDamageEvent {
+        entity_id: entity.0,
+        source_type_id,
+        source_cause_id: cause.map_or(-1, |id| id.0),
+        source_direct_id: direct.map_or(-1, |id| id.0),
+        source_position,
+    }
+}
+
 pub(super) fn push_entity_event(
     out: &mut Vec<PlannedPacket>,
     conn: ConnectionId,
@@ -165,12 +181,13 @@ pub(super) fn push_entity_event(
             hand,
             animation,
             duration_ticks,
-        } => push_swing(out, conn, entity, hand, animation, duration_ticks),
-        EntityEvent::Punch {
+        }
+        | EntityEvent::PredictedSwing {
             entity,
+            hand,
             animation,
             duration_ticks,
-        } => push_swing(out, conn, entity, Hand::Main, animation, duration_ticks),
+        } => push_swing(out, conn, entity, hand, animation, duration_ticks),
         EntityEvent::Damage {
             entity,
             source_type_id,
@@ -181,13 +198,7 @@ pub(super) fn push_entity_event(
             push_best_effort(
                 out,
                 conn,
-                &mc_protocol::packets::play::ClientboundDamageEvent {
-                    entity_id: entity.0,
-                    source_type_id,
-                    source_cause_id: cause.map_or(-1, |id| id.0),
-                    source_direct_id: direct.map_or(-1, |id| id.0),
-                    source_position,
-                },
+                &damage_packet(entity, source_type_id, cause, direct, source_position),
             );
         }
         EntityEvent::Hurt { entity } => {

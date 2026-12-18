@@ -2,11 +2,15 @@
 //! thread, I/O, natural spawns or damage merge in the measurement boundary.
 use super::*;
 
+#[path = "tick/entity_phase/vector_commit_tests.rs"]
+mod vector_commit_tests;
+#[path = "tick/entity_phase/vector_tests.rs"]
+mod vector_tests;
+
 #[cfg(debug_assertions)]
 thread_local! {
     pub(super) static COUNTS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
-
 fn scene(players: u64) -> TickState {
     let registry = Arc::new(CoreRegistry::load(None).expect("registry"));
     let world = crate::horde_bench::flat_world(&registry);

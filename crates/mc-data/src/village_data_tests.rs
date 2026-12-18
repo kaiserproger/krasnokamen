@@ -182,6 +182,54 @@ fn write(root: &Path, relative: &str, body: &str) {
     std::fs::write(path, body).unwrap();
 }
 
+#[test]
+fn native_fortress_settings_read_both_spawner_codecs_and_refuse_missing_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let loader = loader(dir.path());
+    let path = "data/minecraft/worldgen/structure/fortress.json";
+    let id = identifier("minecraft:fortress");
+    assert!(loader.load_spawn_overrides(&id).is_err());
+    for malformed in [
+        r#"{"type":"minecraft:fortress"}"#,
+        r#"{"spawn_overrides":{"monster":{"bounding_box":"piece"}}}"#,
+        r#"{"spawn_overrides":{"monster":{"bounding_box":"unsupported","spawns":[]}}}"#,
+    ] {
+        write(dir.path(), path, malformed);
+        assert!(loader.load_spawn_overrides(&id).is_err(), "{malformed}");
+    }
+    write(
+        dir.path(),
+        path,
+        r#"{
+        "type":"minecraft:fortress",
+        "spawn_overrides":{"monster":{"bounding_box":"piece","spawns":[
+            {"type":"minecraft:wither_skeleton","weight":8,"count":5},
+            {"type":"minecraft:blaze","weight":10,"minCount":2,"maxCount":3}
+        ]}}
+    }"#,
+    );
+    let settings = loader.load_spawn_overrides(&id).unwrap();
+    assert_eq!(settings[0].category, MobCategory::Monster);
+    assert_eq!(settings[0].bounding_box, SpawnBoundingBox::Piece);
+    assert_eq!(
+        settings[0].spawns,
+        [
+            WeightedSpawn {
+                entity_type: identifier("minecraft:wither_skeleton"),
+                weight: 8,
+                min_count: 5,
+                max_count: 5
+            },
+            WeightedSpawn {
+                entity_type: identifier("minecraft:blaze"),
+                weight: 10,
+                min_count: 2,
+                max_count: 3
+            },
+        ]
+    );
+}
+
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::TempDir::new().unwrap();
     write(

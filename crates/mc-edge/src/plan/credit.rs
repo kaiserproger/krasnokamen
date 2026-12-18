@@ -8,8 +8,8 @@ use super::*;
 /// frame slots, a hard limit, and free bytes, a soft one. Any remaining byte
 /// credit admits one more packet group, so the queue overshoots its byte
 /// bound by at most one group and a group larger than the bound still goes
-/// out once the queue drains. Chunk cache misses are framed after planning
-/// and charged by the next publish's credit.
+/// out once the queue drains. Cache misses are charged after encoding,
+/// before the entity part of the same publish.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WorldCredit {
     pub(crate) frames: usize,
@@ -36,6 +36,15 @@ impl WorldCredit {
         self.bytes = self
             .bytes
             .saturating_sub(packets.iter().map(|packet| packet.data.len()).sum());
+    }
+
+    /// Threshold-256 framing: empty start = 3 bytes, one-byte count finish
+    /// = 4. The markers and first chunk consume a single soft byte allowance.
+    pub(super) fn charge_chunk(&mut self, packet: &PlannedPacket, first: bool) {
+        self.charge(std::slice::from_ref(packet));
+        if first {
+            self.bytes = self.bytes.saturating_sub(7);
+        }
     }
 }
 

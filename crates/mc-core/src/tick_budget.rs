@@ -9,6 +9,13 @@ pub(crate) const DECISIONS_PER_TICK: usize = 256;
 pub(crate) const PATH_NODES_PER_TICK: usize = 4_096;
 const LIMITS: [usize; 2] = [DECISIONS_PER_TICK, PATH_NODES_PER_TICK];
 
+/// D42: two whole construction/replanting slices, independent of decision and path work.
+pub(crate) const SITE_SLICES: u32 = 2;
+// A denied planner retries at its admission cadence (20 ticks); a lumberjack
+// can go 32 ticks between brain runs. Keep a reservation across those gaps,
+// but stop protecting a request that has gone away.
+const SITE_WAIT_TICKS: u64 = 64;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Decision,
@@ -49,9 +56,82 @@ const fn dimension_index(dimension: Dimension) -> usize {
 
 type Demand = [[[u64; 2]; 2]; 3];
 
+#[derive(Debug, Default)]
+pub(crate) struct SiteSlices {
+    remaining: u32,
+    tick: u64,
+    waiting_since: [Option<u64>; 3],
+    served: [bool; 3],
+    reserved: Option<Dimension>,
+}
+
+impl SiteSlices {
+    pub(crate) fn new() -> Self {
+        Self {
+            remaining: SITE_SLICES,
+            ..Self::default()
+        }
+    }
+
+    fn reset(&mut self, tick: u64) {
+        self.remaining = SITE_SLICES;
+        self.tick = tick;
+        self.served = [false; 3];
+        for waiting in &mut self.waiting_since {
+            if waiting.is_some_and(|since| tick.saturating_sub(since) > SITE_WAIT_TICKS) {
+                *waiting = None;
+            }
+        }
+        // Two indivisible slices cannot guarantee one to all three worlds.
+        // Protect one for the oldest dimension that got none on a request;
+        // the other is common. A world with no contenders keeps both slices.
+        self.reserved = Dimension::ALL
+            .into_iter()
+            .filter_map(|dimension| {
+                self.waiting_since[dimension_index(dimension)].map(|since| (since, dimension))
+            })
+            .min()
+            .map(|(_, dimension)| dimension);
+    }
+
+    pub(crate) fn allowance(&self, dimension: Dimension) -> u32 {
+        self.remaining - u32::from(self.reserved.is_some_and(|owner| owner != dimension))
+    }
+
+    pub(crate) fn request(&mut self, dimension: Dimension) -> bool {
+        if self.allowance(dimension) != 0 {
+            return true;
+        }
+        let index = dimension_index(dimension);
+        if !self.served[index] {
+            self.waiting_since[index].get_or_insert(self.tick);
+        }
+        false
+    }
+
+    pub(crate) fn take(&mut self, dimension: Dimension) -> bool {
+        if !self.request(dimension) {
+            return false;
+        }
+        let index = dimension_index(dimension);
+        self.served[index] = true;
+        self.waiting_since[index] = None;
+        self.finish(dimension);
+        self.remaining -= 1;
+        true
+    }
+
+    fn finish(&mut self, dimension: Dimension) {
+        if self.reserved == Some(dimension) {
+            self.reserved = None;
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Budget {
     tick: Option<u64>,
+    pub(crate) site_slices: SiteSlices,
     reserved: [[[usize; 2]; 2]; 3],
     shared: [[usize; 2]; 3],
     common: [usize; 2],
@@ -64,6 +144,7 @@ impl Default for Budget {
     fn default() -> Self {
         let mut budget = Self {
             tick: None,
+            site_slices: SiteSlices::new(),
             reserved: [[[0; 2]; 2]; 3],
             shared: [[0; 2]; 3],
             common: LIMITS,
@@ -96,6 +177,7 @@ impl Budget {
             })
         };
         self.tick = Some(tick);
+        self.site_slices.reset(tick);
         self.demand = [[[0; 2]; 2]; 3];
         self.announced = [[[0; 2]; 2]; 3];
         self.finished = [[false; 2]; 3];
@@ -193,6 +275,10 @@ impl Budget {
     /// dimension finish, its unused first-come share also becomes common.
     /// Late probes can still charge, but cannot reserve these units again.
     pub(crate) fn finish(&mut self, dimension: Dimension, consumer: Consumer) {
+        // Replanting is the last site-slice consumer in this dimension.
+        if consumer == Consumer::Brain {
+            self.site_slices.finish(dimension);
+        }
         let dimension = dimension_index(dimension);
         let consumer = consumer.index();
         if self.finished[dimension][consumer] {

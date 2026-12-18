@@ -541,7 +541,7 @@ fn move_to(state: &mut TickState, slot: EntitySlot, target: Option<[f64; 3]>) {
         world: &state.world,
         registry: &state.registry,
     };
-    if let Some(fixed) = mc_physics::resolve_collision_displacement(
+    if let Some(mut fixed) = mc_physics::resolve_collision_displacement(
         &sampler,
         mc_physics::Vec3::new(pos[0], pos[1], pos[2]),
         mc_physics::Aabb {
@@ -552,6 +552,7 @@ fn move_to(state: &mut TickState, slot: EntitySlot, target: Option<[f64; 3]>) {
         state.entities.ground(slot),
         mc_physics::STEP_HEIGHT,
     ) {
+        crate::tick::solid_contact::limit_delta(state, slot, &sampler, &mut fixed);
         state.entities.set_pos(
             slot,
             [

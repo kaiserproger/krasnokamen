@@ -153,7 +153,10 @@ fn destructive(state: &TickState, cell: &Cell) -> Result<bool, Failure> {
         .world
         .block_at(cell.at[0], cell.at[1], cell.at[2])
         .ok_or(Failure::Unloaded)?;
-    Ok(live != state.registry.states.air && live != cell.state)
+    let [x, y, z] = cell.at;
+    Ok(live != cell.state
+        && (live != state.registry.states.air
+            || state.world.hydro.cells.get(BlockPos { x, y, z }).is_some()))
 }
 
 #[cfg(test)]

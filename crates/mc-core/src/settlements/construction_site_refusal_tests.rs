@@ -283,6 +283,39 @@ fn outside_territory(
     result
 }
 
+#[test]
+fn capacity_rejects_a_low_corner_and_a_shallow_fill_even_with_the_roof_inside() {
+    let (mut state, id, _) = fixture();
+    open_plan(&mut state);
+    state.settlements.get_mut(id).unwrap().radius = 16;
+    for y in 198..=200 {
+        state.world.set_block(24, y, 8, state.registry.states.air);
+    }
+    state
+        .world
+        .set_block(24, 197, 8, state.registry.states.stone);
+    state.world.fold_overlay();
+    let town = state.settlements.get(id).unwrap();
+    for (origin, size, roof, outside) in [
+        ([21, 195, 8], [3, 6, 1], [23, 200, 8], [23, 195, 8]),
+        ([24, 201, 8], [1, 1, 1], [24, 201, 8], [24, 200, 8]),
+    ] {
+        assert!(town.contains(origin) && town.contains(roof) && !town.contains(outside));
+        assert_eq!(
+            check(
+                &state,
+                town,
+                origin,
+                size,
+                None,
+                &mut Survey::default(),
+                None
+            ),
+            Err(Reason::Territory)
+        );
+    }
+}
+
 /// The deep-fill allowance needs every fill cell inside the territory sphere: a
 /// column whose floor is inside but whose lower fill cells are outside keeps the
 /// four-block limit (review of a77b63253: radius 16, column 15 blocks out).

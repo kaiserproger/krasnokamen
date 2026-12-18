@@ -14,6 +14,33 @@ use mc_survival::{DamageKind, Difficulty};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+pub(crate) mod horse;
+
+pub(crate) fn apply_retained(
+    attributes: &mut [crate::boundary::PlayerAttribute],
+    retained: &[EntityAttribute],
+) {
+    for saved in retained {
+        if let Some(attribute) = attributes
+            .iter_mut()
+            .find(|attribute| saved.id.strip_prefix("minecraft:") == Some(attribute.kind))
+        {
+            attribute.base = saved.base;
+            attribute
+                .modifiers
+                .extend(saved.modifiers.iter().map(|modifier| {
+                    mc_data::item_components::ItemAttributeModifier {
+                        kind: saved.id.clone(),
+                        id: modifier.id.clone(),
+                        amount: modifier.amount,
+                        operation: modifier.operation.clone(),
+                        slot: None,
+                    }
+                }));
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EntityAttributeModifier {
     pub id: String,
@@ -271,7 +298,6 @@ pub(crate) fn death_cause(
             | DamageKind::OnFire
             | DamageKind::Lava
             | DamageKind::Fireball
-            | DamageKind::Lightning
             | DamageKind::HotFloor
             | DamageKind::Campfire
     ) {
@@ -349,6 +375,19 @@ pub(crate) fn death_experience(name: &str, row: &ColdRow, seed: u64) -> i32 {
     }
     xp
 }
+
+pub(crate) fn max_health(state: &TickState, body: &crate::entities::Body, row: &ColdRow) -> f32 {
+    let base = crate::mounts::type_id(body)
+        .and_then(|id| state.registry.blueprint(id))
+        .map_or(20.0, |blueprint| blueprint.params.max_health);
+    effective_attribute(
+        &state.registry.item_rules(),
+        row,
+        "max_health",
+        f64::from(base),
+    ) as f32
+}
+
 /// Evaluate retained bases/modifiers plus slot-matched equipment without heap scratch.
 pub fn effective_attribute(rules: &ItemRules<'_>, row: &ColdRow, name: &str, default: f64) -> f64 {
     effective_attribute_impl(rules, row, name, default, false)
@@ -447,6 +486,7 @@ fn effective_attribute_impl(
         "armor_toughness" => 20.0,
         "knockback_resistance" => 1.0,
         "max_health" | "movement_speed" => 1024.0,
+        "jump_strength" => 32.0,
         "attack_damage" => 2048.0,
         _ => f64::MAX,
     };
@@ -527,12 +567,9 @@ fn reduce_damage_impl(
             DamageKind::InFire
             | DamageKind::OnFire
             | DamageKind::Lava
-            | DamageKind::Lightning
             | DamageKind::HotFloor
             | DamageKind::Campfire => level("minecraft:fire_protection").saturating_mul(2),
-            DamageKind::Fall | DamageKind::Stalagmite => {
-                level("minecraft:feather_falling").saturating_mul(3)
-            }
+            kind if kind.is_fall() => level("minecraft:feather_falling").saturating_mul(3),
             DamageKind::Explosion => level("minecraft:blast_protection").saturating_mul(2),
             DamageKind::Fireball => level("minecraft:fire_protection")
                 .saturating_add(level("minecraft:projectile_protection"))
@@ -580,7 +617,7 @@ pub fn set_size(state: &mut TickState, slot: EntitySlot, size: u8, heal: bool) {
     state.appearance_changed.push(body.id);
     restore(state, slot);
 }
-fn set_base(state: &mut EntityLootState, name: &str, base: f64) {
+pub(crate) fn set_base(state: &mut EntityLootState, name: &str, base: f64) {
     if let Some(attribute) = state
         .attributes
         .iter_mut()
@@ -595,6 +632,27 @@ fn set_base(state: &mut EntityLootState, name: &str, base: f64) {
         });
     }
 }
+
+/// Only the attributes the client consumes for this species. Rebuild on
+/// changes and recovery; unchanged snapshots keep sharing the same slice.
+pub(crate) fn publish_attributes<const N: usize>(
+    row: &mut ColdRow,
+    defaults: [(&'static str, f64); N],
+) {
+    if row.loot.attributes.is_empty() && row.appearance.synced_attributes.is_none() {
+        return;
+    }
+    let mut attributes = defaults.map(|(kind, base)| crate::boundary::PlayerAttribute {
+        kind,
+        base,
+        modifiers: Vec::new(),
+    });
+    apply_retained(&mut attributes, &row.loot.attributes);
+    if row.appearance.synced_attributes.as_deref() != Some(&attributes) {
+        Arc::make_mut(&mut row.appearance).synced_attributes = Some(Arc::new(attributes));
+    }
+}
+
 pub(crate) fn restore(state: &mut TickState, slot: EntitySlot) {
     let EntityKind::Mob { type_id } = state.entities.body(slot).kind else {
         return;
@@ -642,6 +700,19 @@ pub(crate) fn restore(state: &mut TickState, slot: EntitySlot) {
     }
     let rules = state.registry.item_rules();
     row.speed = (effective_attribute(&rules, row, "movement_speed", speed) * 10.0) as f32;
+    if bp.name == mc_data::entity_types::HORSE {
+        // The local rider computes speed and charged jump and sends MoveVehicle.
+        publish_attributes(
+            row,
+            [
+                ("max_health", f64::from(bp.params.max_health)),
+                ("movement_speed", speed),
+                ("jump_strength", horse::DEFAULT_JUMP),
+            ],
+        );
+    } else if bp.capabilities.taming == mc_blueprint::TamingProfile::BonePet {
+        publish_attributes(row, [("max_health", f64::from(bp.params.max_health))]);
+    }
     if strider_cold {
         row.speed *= 0.66;
     }

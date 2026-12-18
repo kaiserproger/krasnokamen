@@ -1094,7 +1094,10 @@ fn higher_level_reuses_the_only_lane_with_ground_and_reaches_its_coal() {
             }
         }
     }
-    storage(&mut state, &v, [12, 201, 12]);
+    // Keep storage accessible along the one open surface lane. The other
+    // columns are solid through Y210, including the miner's eye position.
+    let chest = [0, 201, 3];
+    storage(&mut state, &v, chest);
     let coal = block(&state, "coal_ore");
     for y in [196, 197] {
         state.world.set_block(9, y, 6, coal);
@@ -1105,16 +1108,17 @@ fn higher_level_reuses_the_only_lane_with_ground_and_reaches_its_coal() {
     for step in 1..=6000 {
         state.tick = step * 20;
         if let Some(target) = mining::work(&mut state, slot, &mut v, &mut changes) {
-            state.entities.set_pos(
-                slot,
-                [
-                    f64::from(target.x) + 0.5,
-                    f64::from(target.y),
-                    f64::from(target.z) + 0.5,
-                ],
-            );
+            let mut stand = [
+                f64::from(target.x) + 0.5,
+                f64::from(target.y),
+                f64::from(target.z) + 0.5,
+            ];
+            if [target.x, target.y, target.z] == chest {
+                stand[0] += 1.0;
+            }
+            state.entities.set_pos(slot, stand);
         }
-        found = state.block_entities[&(12, 201, 12)]
+        found = state.block_entities[&(chest[0], chest[1], chest[2])]
             .slots
             .iter()
             .chain(v.inventory.iter().flatten())
@@ -1336,7 +1340,7 @@ fn miner_far_from_its_tunnel_walks_to_the_open_end_not_the_solid_cell() {
 /// walkable from the entrance.
 #[test]
 fn higher_level_cells_stay_walkable_from_the_entrance() {
-    use crate::settlements::allocator::{PoiCache, RouteCtx, find_path_exact_ctx};
+    use crate::tick::navigation::{RouteCtx, RouteScratch, find_path_exact_ctx};
     use crate::tick_budget::Consumer;
     let (mut state, slot, mut v) = fixture(BuildingKind::Mine);
     storage(&mut state, &v, [12, 201, 12]);
@@ -1361,7 +1365,7 @@ fn higher_level_cells_stay_walkable_from_the_entrance() {
     }
     let last = last.expect("the miner reaches level 1");
     state.tick_budget.reset(state.tick);
-    let mut cache = PoiCache::default();
+    let mut cache = RouteScratch::default();
     let mut path = Vec::new();
     let mut ctx = RouteCtx::tick(&mut state, Consumer::Brain);
     let found = find_path_exact_ctx(
@@ -1590,13 +1594,13 @@ fn miner_starts_a_deeper_flight_after_finishing_the_first() {
         if changes.blocks.iter().any(|c| c.position.y <= 187) {
             assert!(v.mining_progress.pass >= 1);
             let last = v.mining_progress.last_open.expect("an open cell");
-            use crate::settlements::allocator::{PoiCache, RouteCtx, find_path_exact_ctx};
+            use crate::tick::navigation::{RouteCtx, RouteScratch, find_path_exact_ctx};
             state.tick_budget.reset(state.tick);
             let mut path = Vec::new();
             let mut ctx = RouteCtx::tick(&mut state, crate::tick_budget::Consumer::Brain);
             let found = find_path_exact_ctx(
                 &mut ctx,
-                &mut PoiCache::default(),
+                &mut RouteScratch::default(),
                 [2.5, 201.0, 3.5],
                 BlockPos {
                     x: last[0],
@@ -1625,7 +1629,7 @@ fn miner_starts_a_deeper_flight_after_finishing_the_first() {
 /// as the settlement sphere allows, and every flight stays reachable.
 #[test]
 fn natural_mine_keeps_quarrying_below_its_certified_floor() {
-    use crate::settlements::allocator::{PoiCache, RouteCtx, find_path_exact_ctx};
+    use crate::tick::navigation::{RouteCtx, RouteScratch, find_path_exact_ctx};
     let (mut state, slot, mut v) = fixture(BuildingKind::Mine);
     state
         .settlements
@@ -1669,7 +1673,7 @@ fn natural_mine_keeps_quarrying_below_its_certified_floor() {
             let mut ctx = RouteCtx::tick(&mut state, crate::tick_budget::Consumer::Brain);
             let found = find_path_exact_ctx(
                 &mut ctx,
-                &mut PoiCache::default(),
+                &mut RouteScratch::default(),
                 [2.5, 201.0, 3.5],
                 BlockPos {
                     x: last[0],

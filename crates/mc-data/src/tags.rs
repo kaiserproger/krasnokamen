@@ -281,6 +281,47 @@ const INCORRECT_FOR_STONE_OR_COPPER_TOOL: &[&str] = &[
 ];
 
 const REQUIRED_BLOCK_TAGS: &[(&str, &[&str])] = &[
+    // Java 26.3 guarded_by_piglins, including copper_chests, shulker_boxes and gold_ores.
+    (
+        "minecraft:guarded_by_piglins",
+        &[
+            "minecraft:gold_block",
+            "minecraft:barrel",
+            "minecraft:chest",
+            "minecraft:ender_chest",
+            "minecraft:gilded_blackstone",
+            "minecraft:trapped_chest",
+            "minecraft:raw_gold_block",
+            "minecraft:gold_ore",
+            "minecraft:nether_gold_ore",
+            "minecraft:deepslate_gold_ore",
+            "minecraft:copper_chest",
+            "minecraft:exposed_copper_chest",
+            "minecraft:weathered_copper_chest",
+            "minecraft:oxidized_copper_chest",
+            "minecraft:waxed_copper_chest",
+            "minecraft:waxed_exposed_copper_chest",
+            "minecraft:waxed_weathered_copper_chest",
+            "minecraft:waxed_oxidized_copper_chest",
+            "minecraft:shulker_box",
+            "minecraft:black_shulker_box",
+            "minecraft:blue_shulker_box",
+            "minecraft:brown_shulker_box",
+            "minecraft:cyan_shulker_box",
+            "minecraft:gray_shulker_box",
+            "minecraft:green_shulker_box",
+            "minecraft:light_blue_shulker_box",
+            "minecraft:light_gray_shulker_box",
+            "minecraft:lime_shulker_box",
+            "minecraft:magenta_shulker_box",
+            "minecraft:orange_shulker_box",
+            "minecraft:pink_shulker_box",
+            "minecraft:purple_shulker_box",
+            "minecraft:red_shulker_box",
+            "minecraft:white_shulker_box",
+            "minecraft:yellow_shulker_box",
+        ],
+    ),
     // 26.3 `#minecraft:mob_interactable_doors`: `#wooden_doors` and the eight
     // copper doors. The settlement tick derives its villager door table from it.
     (

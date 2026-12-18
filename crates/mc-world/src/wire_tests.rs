@@ -221,7 +221,7 @@ fn custom_geometry_encodes_chunk_data_and_baked_light_sections() {
     chunk.section_lights[15].block = Some(crate::chunk::LightSection::uniform(0x0F));
     let light = ChunkLight::from_section_lights(&chunk.section_lights)
         .expect("rebuild baked custom-geometry light");
-    let wire = encode_chunk_light(&light);
+    let wire = encode_chunk_light(&light, true);
 
     assert_eq!(wire.block_y_mask, vec![1 << 16]);
     assert_eq!(wire.block_updates.len(), 1);
@@ -616,7 +616,22 @@ fn single_non_air_block_picks_up_promoted_palette() {
     assert_eq!(bytes.len(), want_len + 23 * 8);
 }
 
-// ---- client_heightmaps ordering ----
+// ---- client heightmaps ----
+
+fn motion_blocking() -> MotionBlocking {
+    let blocks = fluid_block_registry();
+    let stone = blocks
+        .block(&Identifier::parse("minecraft:stone").unwrap())
+        .unwrap();
+    let tags = mc_data::tags::TagsData::from_registries(BTreeMap::from([(
+        Identifier::parse("minecraft:block").unwrap(),
+        BTreeMap::from([(
+            Identifier::parse("minecraft:blocks_motion_in_heightmap").unwrap(),
+            vec![stone.raw_id],
+        )]),
+    )]));
+    MotionBlocking::new(&blocks, &tags).unwrap()
+}
 
 #[test]
 fn client_heightmaps_skip_worldgen_only_kinds() {
@@ -633,7 +648,7 @@ fn client_heightmaps_skip_worldgen_only_kinds() {
         .heightmaps
         .insert("WORLD_SURFACE".into(), Heightmap::zeroed());
 
-    let entries = client_heightmaps(&chunk);
+    let entries = client_heightmaps(&chunk, &motion_blocking(), &[]);
     assert_eq!(entries.len(), 2, "WG-only key excluded");
     // Output is in WORLD_SURFACE, MOTION_BLOCKING, … order
     // regardless of HashMap insertion order.
@@ -642,16 +657,43 @@ fn client_heightmaps_skip_worldgen_only_kinds() {
 }
 
 #[test]
-fn client_heightmaps_passes_long_array_through_unchanged() {
+fn client_heightmaps_replace_stale_rain_surface_in_both_directions() {
     let mut chunk = empty_chunk();
-    let mut hm = Heightmap::zeroed();
-    hm.set(3, 5, 42);
-    let expected = hm.to_long_array();
-    chunk.heightmaps.insert("MOTION_BLOCKING".into(), hm);
+    let mut stale = Heightmap::zeroed();
+    stale.set(3, 5, 129); // old floor at 64, now covered
+    stale.set(5, 3, 140); // old roof at 75, now gone
+    chunk.heightmaps.insert("MOTION_BLOCKING".into(), stale);
+    let stone = BlockStateId(5);
+    chunk.sections[7] = ChunkSection::filled(stone, AIR);
+    chunk.set_block(3, 64, 5, stone);
+    chunk.set_block(3, 75, 5, stone);
+    chunk.set_block(5, 64, 3, stone);
+    let entries = client_heightmaps(&chunk, &motion_blocking(), &[]);
+    let map = Heightmap::from_long_array(&entries[0].data);
+    assert_eq!(map.get(3, 5), 140);
+    assert_eq!(map.get(5, 3), 129);
+    assert_eq!(map.get(0, 0), 128);
+}
 
-    let entries = client_heightmaps(&chunk);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].data, expected);
+#[test]
+fn client_heightmaps_use_projected_fluids_and_dimension_offsets() {
+    let mut chunk = Chunk::empty_with_geometry(
+        ChunkPos { x: 0, z: 0 },
+        AIR,
+        Identifier::parse("minecraft:plains").unwrap(),
+        ChunkGeometry::new(16, 64).unwrap(),
+    );
+    chunk.set_block(0, 79, 0, BlockStateId(5));
+    chunk.set_block(1, 79, 0, BlockStateId(4));
+    chunk.set_block(2, 64, 0, BlockStateId(1));
+    // The fixture tag excludes the fence: only its waterlogged state stops rain.
+    let projected = chunk.sections[3].with_cells_replaced(&[(0, 15, 0, BlockStateId(3))]);
+    let overrides = [None, None, None, Some(projected)];
+    let entries = client_heightmaps(&chunk, &motion_blocking(), &overrides);
+    let data = &entries[0].data;
+    // 65 heights require seven bits, nine columns per word.
+    assert_eq!(data.len(), 29);
+    assert_eq!(data[0], (64 << 7) | (49 << 14));
 }
 
 // ---- error cases ----
@@ -693,7 +735,7 @@ fn write_varint_matches_known_encodings() {
 #[test]
 fn encodes_zero_chunk_as_all_empty_with_open_top() {
     let light = ChunkLight::zeroed();
-    let wire = encode_chunk_light(&light);
+    let wire = encode_chunk_light(&light, true);
 
     // Slot 25 (above world) is the only present sky slot;
     // everything else is empty in the sky channel.
@@ -762,7 +804,7 @@ fn encodes_non_empty_block_section_into_present_mask() {
     // slot 25 in the empty mask; one layer in block_updates.
     let mut light = ChunkLight::zeroed();
     light.set_block_local(8, 64, 8, 15); // section idx = 64/16 = 4
-    let wire = encode_chunk_light(&light);
+    let wire = encode_chunk_light(&light, true);
 
     assert_eq!(wire.block_updates.len(), 1, "single non-zero section");
     assert_eq!(wire.block_y_mask[0], 1 << 5);

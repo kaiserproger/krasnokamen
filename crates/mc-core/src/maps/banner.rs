@@ -66,11 +66,7 @@ pub(crate) fn use_on(state: &mut TickState, actor: EntityId, hand: Hand, pos: Bl
                 if let mc_nbt::Tag::Compound(fields) = tag {
                     fields.into_iter().find_map(|(key, value)| {
                         if key == "CustomName" {
-                            if let mc_nbt::Tag::String(name) = value {
-                                Some(name)
-                            } else {
-                                None
-                            }
+                            mc_data::text_component::component_text(&value, None)
                         } else {
                             None
                         }

@@ -17,8 +17,9 @@ use mc_script::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{SettlementId, inventory};
+use super::{SettlementId, buildings, inventory};
 use crate::boundary::BlockPos;
+use crate::entities::EntitySlot;
 use crate::tick::TickState;
 
 /// Manual-hold reason. Only this exact value hides job routing and skips
@@ -30,6 +31,9 @@ const RETRY_TICKS: u64 = 20;
 const MISSING_WORKER: &str = "missing worker";
 /// Largest autocraft chain one order may admit.
 pub(super) const MAX_ORDER_STEPS: usize = 32;
+
+#[path = "production_access.rs"]
+mod access;
 
 #[path = "production_delivery.rs"]
 mod delivery;
@@ -224,7 +228,7 @@ pub(super) fn worker_slot(
     world: &TickState,
     settlement: SettlementId,
     worker: Uuid,
-) -> Result<(), Failure> {
+) -> Result<EntitySlot, Failure> {
     let slot = world
         .entities
         .slot_of_uuid(worker)
@@ -246,16 +250,10 @@ pub(super) fn worker_slot(
         return Err(Failure::NotFound);
     }
     match row.villager.as_ref().map(|v| v.settlement) {
-        Some(Some(id)) if id == settlement => Ok(()),
+        Some(Some(id)) if id == settlement => Ok(slot),
         Some(_) => Err(Failure::Forbidden),
         None => Err(Failure::NotFound),
     }
-}
-
-fn worker_pos(world: &TickState, worker: Uuid) -> Option<[f64; 3]> {
-    let slot = world.entities.slot_of_uuid(worker)?;
-    world.entities.row(slot).villager.as_ref()?;
-    Some(world.entities.pos(slot))
 }
 
 /// Player-built certificate (`kind == "building"`): the live record's
@@ -320,35 +318,27 @@ fn building_facts(
     Ok(facts)
 }
 
-fn footprint_contains(facts: &crate::plugin_structures::BuildingFacts, at: [i32; 3]) -> bool {
-    (0..3)
-        .all(|axis| facts.footprint.min[axis] <= at[axis] && at[axis] <= facts.footprint.max[axis])
-}
-
 /// The requested station must be live recipe station inside the certified
 /// footprint; the stand post must sit next to it.
 fn station_live(
     world: &TickState,
     recipe: &WorkRecipe,
     facts: &crate::plugin_structures::BuildingFacts,
+    slot: EntitySlot,
     station: [i32; 3],
     stand_at: [i32; 3],
 ) -> Result<(), Failure> {
     if facts.dimension != world.dimension.name() {
         return Err(Failure::Unloaded);
     }
-    if !footprint_contains(facts, station) {
+    if !buildings::inside(facts.footprint, station) {
         return Err(Failure::Blocked);
     }
-    let near: i64 = station
-        .into_iter()
-        .zip(stand_at)
-        .map(|(a, b)| (i64::from(a) - i64::from(b)).pow(2))
-        .sum();
-    if near > 64 {
+    station_block(world, recipe, station)?;
+    if !access::valid_post(world, slot, station, stand_at) {
         return Err(Failure::InvalidRequest);
     }
-    station_block(world, recipe, station)
+    Ok(())
 }
 
 /// The live block at `station` is this recipe's station (a lit campfire).
@@ -378,37 +368,28 @@ pub(super) fn station_block(
     Ok(())
 }
 
-/// A free cell beside `station` to stand on: air at feet and head, support below.
-/// Cells inside the building win; order is fixed for determinism.
+/// Prefer a reachable post inside the workshop, in stable row order.
 pub(super) fn stand_at(
     state: &TickState,
+    slot: EntitySlot,
     station: [i32; 3],
     bounds: ScriptWorldBounds,
 ) -> Option<[i32; 3]> {
-    let air = state.registry.states.air;
-    let is_air = |at: [i32; 3]| state.world.block_at(at[0], at[1], at[2]) == Some(air);
-    let solid_below = |at: [i32; 3]| {
-        state
-            .world
-            .block_at(at[0], at[1] - 1, at[2])
-            .is_some_and(|block| block != air)
-    };
-    let inside = |at: [i32; 3]| (0..3).all(|i| bounds.min[i] <= at[i] && at[i] <= bounds.max[i]);
-    let mut candidates = Vec::new();
-    for dz in -1..=1 {
-        for dx in -1..=1 {
-            if (dx, dz) != (0, 0) {
-                candidates.push([station[0] + dx, station[1], station[2] + dz]);
+    let [x, y, z] = station;
+    for inside in [true, false] {
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let post = [x + dx, y, z + dz];
+                if buildings::inside(bounds, post) == inside
+                    && access::valid_post(state, slot, station, post)
+                    && access::walks_to(state, slot, post)
+                {
+                    return Some(post);
+                }
             }
         }
     }
-    let usable =
-        |at: &[i32; 3]| is_air(*at) && is_air([at[0], at[1] + 1, at[2]]) && solid_below(*at);
-    candidates
-        .iter()
-        .copied()
-        .find(|at| inside(*at) && usable(at))
-        .or_else(|| candidates.iter().copied().find(usable))
+    None
 }
 
 pub(super) fn resource<'a>(world: &'a TickState, stack: &ItemStack) -> Option<&'a str> {
@@ -817,48 +798,6 @@ fn plan_supply(
     Ok(Supply::Plan((source_after, carry_after)))
 }
 
-fn supply_stand(world: &TickState, worker: Uuid, chest: [i32; 3]) -> Option<[i32; 3]> {
-    let slot = world.entities.slot_of_uuid(worker)?;
-    let body = world.entities.body(slot);
-    let pos = world.entities.pos(slot);
-    let mut best = None;
-    for dy in [0, 1, -1] {
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let cell = BlockPos {
-                x: chest[0] + dx,
-                y: chest[1] + dy,
-                z: chest[2] + dz,
-            };
-            let Some(stand) = super::allocator::standing(
-                &world.world,
-                &world.registry,
-                cell,
-                body.half_width,
-                body.height,
-            ) else {
-                continue;
-            };
-            let distance: f64 = stand.iter().zip(pos).map(|(a, b)| (a - b).powi(2)).sum();
-            if best.is_none_or(|(_, nearest)| distance < nearest) {
-                best = Some(([cell.x, cell.y, cell.z], distance));
-            }
-        }
-    }
-    best.map(|(at, _)| at)
-}
-
-/// Squared distance from `pos` to the centre of block `at`; reach is 2.5.
-fn reach(pos: [f64; 3], at: [i32; 3]) -> f64 {
-    pos.into_iter()
-        .zip([
-            f64::from(at[0]) + 0.5,
-            f64::from(at[1]),
-            f64::from(at[2]) + 0.5,
-        ])
-        .map(|(a, b)| (a - b).powi(2))
-        .sum()
-}
-
 /// Native production tick owns the attached carry. Enumerate current native
 /// town storage again at every attempt, then use the existing fenced bridge;
 /// cached navigation never grants authority or bypasses reservation floors.
@@ -866,6 +805,7 @@ fn reach(pos: [f64; 3], at: [i32; 3]) -> f64 {
 fn fetch_inputs(
     world: &mut TickState,
     settlement: SettlementId,
+    slot: EntitySlot,
     job: &mut Job,
 ) -> Result<bool, Failure> {
     let recipe = recipe_of(world, &job.recipe)?;
@@ -882,6 +822,7 @@ fn fetch_inputs(
         .game_ticks(world.tick)
         .saturating_add(RETRY_TICKS);
     let mut crowded = false;
+    let mut route = access::StorageRoute::default();
     for (position, source) in inventory::town_storage(world, settlement) {
         let (source_after, carry_after) =
             match plan_supply(world, recipe, &carry, &equipment, &source)? {
@@ -892,13 +833,12 @@ fn fetch_inputs(
                 }
                 Supply::Empty => continue,
             };
-        let pos = worker_pos(world, job.worker).ok_or(Failure::NotFound)?;
-        if reach(pos, position) > 6.25 {
-            let Some(stand) = supply_stand(world, job.worker, position) else {
-                continue;
-            };
-            job.fetch_at = Some(stand);
-            return Ok(park(job, "awaiting input reach", retry));
+        if !route.reached(world, slot, position) {
+            // Preserve the storage-point order used to choose the next input.
+            if route.has_destination() {
+                break;
+            }
+            continue;
         }
         inventory::commit(
             world,
@@ -917,10 +857,10 @@ fn fetch_inputs(
         park(job, "awaiting reach", retry);
         return Ok(true);
     }
-    if crowded {
-        return store_surplus(world, settlement, job);
+    if crowded && !route.has_destination() {
+        return store_surplus(world, settlement, slot, job);
     }
-    Ok(park(job, "missing input", retry))
+    Ok(route.wait(job, retry, "missing input", "awaiting input reach"))
 }
 
 /// Carry units the next portion of `recipe` uses: its inputs, selected like
@@ -1011,6 +951,7 @@ fn plan_store(
 fn store_surplus(
     world: &mut TickState,
     settlement: SettlementId,
+    slot: EntitySlot,
     job: &mut Job,
 ) -> Result<bool, Failure> {
     let recipe = recipe_of(world, &job.recipe)?;
@@ -1023,20 +964,18 @@ fn store_surplus(
         &inventory::Endpoint::VillagerEquipment { uuid: job.worker },
     )?;
     let kept = kept_carry(world, recipe, &carry.slots, &equipment.slots);
-    let pos = worker_pos(world, job.worker).ok_or(Failure::NotFound)?;
     let retry = world
         .tick_control
         .game_ticks(world.tick)
         .saturating_add(RETRY_TICKS);
-    let mut walk: Option<([i32; 3], f64)> = None;
+    let mut route = access::StorageRoute::default();
     for (position, target) in inventory::town_storage(world, settlement) {
         let Some((target_after, carry_after)) =
             plan_store(world, &carry.slots, &kept, &target.slots)
         else {
             continue;
         };
-        let distance = reach(pos, position);
-        if distance <= 6.25 {
+        if route.reached(world, slot, position) {
             inventory::commit(
                 world,
                 vec![
@@ -1054,17 +993,8 @@ fn store_surplus(
             park(job, "awaiting reach", retry);
             return Ok(true);
         }
-        if walk.is_none_or(|(_, nearest)| distance < nearest)
-            && let Some(stand) = supply_stand(world, job.worker, position)
-        {
-            walk = Some((stand, distance));
-        }
     }
-    let Some((stand, _)) = walk else {
-        return Ok(park(job, "no storage", retry));
-    };
-    job.fetch_at = Some(stand);
-    Ok(park(job, "awaiting storage reach", retry))
+    Ok(route.wait(job, retry, "no storage", "awaiting storage reach"))
 }
 
 fn pause_reason(failure: Failure) -> &'static str {
@@ -1101,7 +1031,7 @@ fn admit(
     if record.owner.as_deref() != Some(owner) {
         return Err(Failure::Forbidden);
     }
-    worker_slot(world, settlement, worker)?;
+    let slot = worker_slot(world, settlement, worker)?;
     if let Some(existing) = state.jobs.get(&job) {
         let same = existing.worker == worker
             && existing.recipe == recipe_name
@@ -1126,7 +1056,10 @@ fn admit(
     }
     let facts = building_facts(world, settlement, &building)?;
     let recipe = recipe_of(world, &recipe_name)?;
-    station_live(world, recipe, &facts, station, stand_at)?;
+    station_live(world, recipe, &facts, slot, station, stand_at)?;
+    if !access::walks_to(world, slot, stand_at) {
+        return Err(Failure::Blocked);
+    }
     let duration = recipe.duration_ticks.max(1);
     let tick = world.tick;
     state.jobs.insert(
@@ -1190,7 +1123,7 @@ fn admit_order(
     if record.owner.as_deref() != Some(owner) {
         return Err(Failure::Forbidden);
     }
-    worker_slot(world, settlement, worker)?;
+    let slot = worker_slot(world, settlement, worker)?;
     if let Some(existing) = state.jobs.get(&order) {
         let same = existing.order.as_deref() == Some(order.as_str())
             && existing.worker == worker
@@ -1221,7 +1154,12 @@ fn admit_order(
     for (id, step) in ids.into_iter().zip(steps) {
         let facts = building_facts(world, settlement, &step.building)?;
         let recipe = recipe_of(world, &step.recipe)?;
-        station_live(world, recipe, &facts, step.station, step.stand_at)?;
+        station_live(world, recipe, &facts, slot, step.station, step.stand_at)?;
+        if !admitted.iter().any(|job| job.stand_at == step.stand_at)
+            && !access::walks_to(world, slot, step.stand_at)
+        {
+            return Err(Failure::Blocked);
+        }
         let duration = recipe.duration_ticks.max(1);
         let after = admitted.last().map(|previous| previous.id.clone());
         let delivery = (id == order).then(delivery::Delivery::default);
@@ -1363,22 +1301,6 @@ pub(crate) fn execute(
     }
 }
 
-fn reached(world: &TickState, job: &Job) -> bool {
-    let Some(pos) = worker_pos(world, job.worker) else {
-        return false;
-    };
-    let centre = [
-        f64::from(job.stand_at[0]) + 0.5,
-        f64::from(job.stand_at[1]),
-        f64::from(job.stand_at[2]) + 0.5,
-    ];
-    pos.iter()
-        .zip(centre)
-        .map(|(a, b)| (a - b).powi(2))
-        .sum::<f64>()
-        <= 6.25
-}
-
 fn park(job: &mut Job, reason: &str, retry_at: u64) -> bool {
     let changed = job.paused.as_deref() != Some(reason);
     if job.paused.as_deref() != Some(reason) {
@@ -1391,11 +1313,12 @@ fn park(job: &mut Job, reason: &str, retry_at: u64) -> bool {
 fn tick_job(
     world: &mut TickState,
     settlement: SettlementId,
+    slot: EntitySlot,
     job: &mut Job,
     portion_due: bool,
 ) -> Result<bool, Failure> {
     if job.delivery_pending() {
-        return delivery::store(world, settlement, job);
+        return delivery::store(world, settlement, slot, job);
     }
     let route_changed = job.fetch_at.take().is_some();
     // Resolve mutable physical evidence before borrowing the native recipe.
@@ -1412,18 +1335,20 @@ fn tick_job(
         .tick_control
         .game_ticks(world.tick)
         .saturating_add(RETRY_TICKS);
-    if let Err(reason) = station_live(world, recipe, &facts, job.station, job.stand_at) {
+    if let Err(reason) = station_live(world, recipe, &facts, slot, job.station, job.stand_at) {
         return Ok(park(job, pause_reason(reason), retry) | metadata_changed);
     }
     let plan = match plan_portion(world, job.worker, recipe) {
         Ok(plan) => plan,
-        Err(Shortage::Input) => return Ok(fetch_inputs(world, settlement, job)? | metadata_changed),
+        Err(Shortage::Input) => {
+            return Ok(fetch_inputs(world, settlement, slot, job)? | metadata_changed);
+        }
         Err(Shortage::Tool) => return Ok(park(job, "missing tool", retry) | metadata_changed),
         Err(Shortage::Storage) => {
-            return Ok(store_surplus(world, settlement, job)? | metadata_changed);
+            return Ok(store_surplus(world, settlement, slot, job)? | metadata_changed);
         }
     };
-    if !reached(world, job) {
+    if !access::reached_station(world, slot, job) {
         return Ok(park(job, "awaiting reach", retry) | metadata_changed);
     }
     if !portion_due {
@@ -1488,19 +1413,22 @@ pub(crate) fn tick(world: &mut TickState, settlement: SettlementId, state: &mut 
                 && offscreen::ready(job, tick_now)
         },
         |_, job| {
-            if let Err(failure) = worker_slot(world, settlement, job.worker) {
-                if matches!(failure, Failure::NotFound) && !gone.contains(&job.worker) {
-                    gone.push(job.worker);
+            let slot = match worker_slot(world, settlement, job.worker) {
+                Ok(slot) => slot,
+                Err(failure) => {
+                    if matches!(failure, Failure::NotFound) && !gone.contains(&job.worker) {
+                        gone.push(job.worker);
+                    }
+                    let advanced = offscreen::advance(job, tick_now) != 0;
+                    let deferred = std::mem::take(&mut job.deferred) != 0;
+                    return (park(job, MISSING_WORKER, tick_now.saturating_add(RETRY_TICKS))
+                        || advanced
+                        || deferred)
+                        .into();
                 }
-                let advanced = offscreen::advance(job, tick_now) != 0;
-                let deferred = std::mem::take(&mut job.deferred) != 0;
-                return (park(job, MISSING_WORKER, tick_now.saturating_add(RETRY_TICKS))
-                    || advanced
-                    || deferred)
-                    .into();
-            }
+            };
             let produced_before = job.done;
-            let changed = offscreen::visit(world, settlement, job, tick_now);
+            let changed = offscreen::visit(world, settlement, slot, job, tick_now);
             if produced_before < job.count && job.done >= job.count {
                 finished.push(job.id.clone());
             }
@@ -1556,7 +1484,7 @@ fn retake(world: &TickState, settlement: SettlementId, state: &mut State, gone: 
             })
             .map(|slot| {
                 (
-                    reach(world.entities.pos(slot), stand),
+                    access::distance(world.entities.pos(slot), stand),
                     world.entities.row(slot).uuid,
                 )
             })

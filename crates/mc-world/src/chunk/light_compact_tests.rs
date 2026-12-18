@@ -104,7 +104,10 @@ fn mixed_uniform_and_unknown_layers_preserve_disk_and_wire_values() {
     assert_eq!(decoded.section_lights[1].sky, None);
     assert!(decoded.section_lights[0].block.as_ref().unwrap().is_zero());
 
-    let wire = encode_chunk_light(&ChunkLight::from_chunk(&decoded).unwrap());
+    let wire = encode_chunk_light(
+        &ChunkLight::from_chunk(&decoded).unwrap(),
+        decoded.has_skylight,
+    );
     let top_slot = SECTION_COUNT + 1;
     let all_slots = (1_i64 << (SECTION_COUNT + 2)) - 1;
     assert_eq!(wire.sky_y_mask, vec![(1 << 1) | (1 << 3) | (1 << top_slot)]);

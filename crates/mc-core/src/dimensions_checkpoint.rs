@@ -16,7 +16,8 @@ pub(crate) struct Capture {
     pub border: crate::command_border::Border,
     pub tickets: BTreeMap<String, ([i32; 2], (u64, i32))>,
     pub block_ticks: crate::block_ticks::BlockTicksImage,
-    pub fluid_ticks: crate::fluids::FluidTicksImage,
+    pub fluid_ticks: crate::fluids::FluidTickCapture,
+    hydro: crate::fluids::hydro::Hydrology,
     pub inhabited_time: Vec<crate::journal::InhabitedTimeImage>,
     pub debt: Vec<crate::journal::SimDebtImage>,
     pub end_fight: Option<crate::end_fight::Fight>,
@@ -25,7 +26,7 @@ pub(crate) struct Capture {
 pub(crate) struct Ack {
     pub written: Vec<(crate::boundary::ChunkPos, u64)>,
     pub block_ticks: crate::block_ticks::BlockTicksImage,
-    pub fluid_ticks: crate::fluids::FluidTicksImage,
+    pub fluid_ticks: crate::fluids::FluidTickCapture,
 }
 
 pub(crate) type Written = BTreeMap<Dimension, Vec<(crate::boundary::ChunkPos, u64)>>;
@@ -48,14 +49,13 @@ pub(crate) fn capture(state: &mut TickState, tick: u64) -> BTreeMap<Dimension, C
             crate::redstone::containers::checkpoint(world);
             crate::end_portals::checkpoint(world);
             let absent_blocks = world.block_ticks.checkpoint(&mut world.world, tick);
-            let absent_fluids = world.fluid_ticks.checkpoint(&mut world.world, tick);
             let mut regions = world.world.capture_dirty(&block_entities);
             world
                 .world
                 .capture_scheduled_block_ticks(&mut regions, absent_blocks);
             world
                 .world
-                .capture_scheduled_fluid_ticks(&mut regions, absent_fluids);
+                .capture_scheduled_fluid_ticks(&mut regions, &world.fluid_ticks);
             (
                 dimension,
                 Capture {
@@ -68,7 +68,8 @@ pub(crate) fn capture(state: &mut TickState, tick: u64) -> BTreeMap<Dimension, C
                     border: world.border,
                     tickets: crate::core::checkpoint_tickets(world, tick),
                     block_ticks: world.block_ticks.image(),
-                    fluid_ticks: world.fluid_ticks.image(),
+                    fluid_ticks: world.fluid_ticks.capture(),
+                    hydro: world.world.hydro.capture(),
                     inhabited_time: world.world.inhabited_checkpoint(tick),
                     debt: world.world.debt_checkpoint(tick),
                     end_fight: (dimension == Dimension::End).then(|| world.end_fight.clone()),
@@ -81,7 +82,9 @@ pub(crate) fn capture(state: &mut TickState, tick: u64) -> BTreeMap<Dimension, C
 pub(crate) fn images(
     captures: &BTreeMap<Dimension, Capture>,
     tick: u64,
-) -> BTreeMap<Dimension, Box<CheckpointManifest>> {
+    held: u64,
+    globals: &mut BTreeMap<String, mc_world::native::NativeDomainRecord>,
+) -> Result<BTreeMap<Dimension, Box<CheckpointManifest>>, crate::CoreError> {
     let mut manifests = BTreeMap::new();
     for (&dimension, capture) in captures {
         manifests.insert(
@@ -96,7 +99,12 @@ pub(crate) fn images(
                 generated_entity_claims: capture.claims.clone(),
                 tickets: capture.tickets.clone(),
                 block_ticks: capture.block_ticks.clone(),
-                fluid_ticks: capture.fluid_ticks.clone(),
+                fluid_ticks: capture
+                    .fluid_ticks
+                    .image()
+                    .store(dimension, tick, held, globals)?,
+                hydro: capture.hydro.store(dimension, tick, globals)?,
+                unprojected_tick_chunks: capture.regions.unprojected_tick_chunks(),
                 inhabited_time: capture.inhabited_time.clone(),
                 debt: capture.debt.clone(),
                 climate: None,
@@ -113,7 +121,7 @@ pub(crate) fn images(
             }),
         );
     }
-    manifests
+    Ok(manifests)
 }
 
 pub(crate) fn acknowledge(state: &mut TickState, tick: u64, acks: BTreeMap<Dimension, Ack>) {

@@ -26,10 +26,12 @@ fn saturation_heals_fast_when_food_is_full() {
     };
     ticks(&mut v, 9, Difficulty::Normal);
     assert_eq!(v.health, 10.0);
-    ticks(&mut v, 1, Difficulty::Normal);
+    let heal = v.tick(Difficulty::Normal, false, true, true, true);
+    assert!(heal.health_changed);
     assert!((v.health - (10.0 + 5.0 / 6.0)).abs() < 1e-5);
     assert_eq!(v.saturation, 5.0);
-    ticks(&mut v, 1, Difficulty::Normal);
+    let spend = v.tick(Difficulty::Normal, false, true, true, true);
+    assert!(!spend.health_changed);
     assert_eq!(v.saturation, 4.0);
 }
 
@@ -130,8 +132,11 @@ fn exhaustion_spends_saturation_before_food() {
     };
     v.add_exhaustion(4.0);
     ticks(&mut v, 1, Difficulty::Normal);
+    assert_eq!((v.food, v.saturation, v.exhaustion), (20, 1.0, 4.0));
+    v.add_exhaustion(0.5);
+    ticks(&mut v, 1, Difficulty::Normal);
     assert_eq!((v.food, v.saturation), (20, 0.0));
-    v.add_exhaustion(8.5);
+    v.add_exhaustion(8.0);
     ticks(&mut v, 2, Difficulty::Normal);
     assert_eq!(v.food, 18);
     assert!((v.exhaustion - 0.5).abs() < 1e-6);
@@ -296,6 +301,34 @@ fn armor_reduces_melee_but_not_falls_while_feather_falling_does() {
     assert_eq!(
         reduce_damage(&rules, &with_boots, 10.0, DamageKind::Void),
         10.0
+    );
+}
+
+#[test]
+fn fire_protection_does_not_reduce_lightning_but_armor_and_fire_protection_still_work() {
+    let data = ArmorData::new();
+    let rules = data.rules();
+    let plain = [
+        ItemStack::EMPTY,
+        ItemStack::EMPTY,
+        ItemStack::new(1, 1),
+        ItemStack::EMPTY,
+    ];
+    let mut enchanted = plain.clone();
+    enchanted[2].enchantments.push(ItemEnchantment {
+        id: Identifier::parse("minecraft:fire_protection").unwrap(),
+        level: 4,
+    });
+    let lightning = reduce_damage(&rules, &plain, 10.0, DamageKind::Lightning);
+    assert!(lightning < 10.0, "ordinary armor must mitigate lightning");
+    assert_eq!(
+        reduce_damage(&rules, &enchanted, 10.0, DamageKind::Lightning),
+        lightning
+    );
+    assert!(
+        reduce_damage(&rules, &enchanted, 10.0, DamageKind::InFire)
+            < reduce_damage(&rules, &plain, 10.0, DamageKind::InFire),
+        "fire protection must still mitigate fire"
     );
 }
 

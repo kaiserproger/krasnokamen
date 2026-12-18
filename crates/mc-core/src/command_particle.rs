@@ -134,6 +134,52 @@ const PARTICLES: &[&str] = &[
     "sulfur_cube_goo",
 ];
 
+fn particle_id(name: &str) -> Option<i32> {
+    PARTICLES
+        .iter()
+        .position(|value| *value == name)
+        .map(|id| id as i32)
+}
+
+/// ServerLevel.sendParticles checks the centre of the listener's block
+/// against the exact emission point, excluding the radius itself.
+fn in_particle_range(listener: [f64; 3], position: [f64; 3], force: bool) -> bool {
+    let range = if force { 512.0 } else { 32.0 };
+    let squared: f64 = (0..3)
+        .map(|i| (listener[i].floor() + 0.5 - position[i]).powi(2))
+        .sum();
+    squared < range * range
+}
+
+/// BucketItem uses ServerLevel.sendParticles, even for the initiating player.
+/// Its ALTERNATIVE distribution starts at the block corner, not the centre.
+pub(crate) fn evaporation_smoke(state: &mut TickState, pos: crate::boundary::BlockPos) {
+    let position = [f64::from(pos.x), f64::from(pos.y), f64::from(pos.z)];
+    let particle_id = particle_id("large_smoke").expect("26.3 large_smoke");
+    let listeners: Vec<_> = state
+        .players
+        .iter()
+        .filter_map(|(id, player)| {
+            let at = state.entities.pos(state.entities.slot_of(*id)?);
+            in_particle_range(at, position, false).then_some(player.connection)
+        })
+        .collect();
+    for connection in listeners {
+        state.push_player(
+            connection,
+            crate::boundary::PlayerChange::CommandParticle {
+                particle_id,
+                position,
+                delta: [1.0; 3],
+                speed: 0.0,
+                count: 8,
+                force: false,
+                alternative: true,
+            },
+        );
+    }
+}
+
 pub(crate) fn execute(state: &mut TickState, context: Context, input: &str) -> CommandResult {
     match run(state, context, input) {
         Ok(count) => CommandResult::Success(count),
@@ -154,10 +200,7 @@ fn run(state: &mut TickState, context: Context, input: &str) -> Result<i32, Stri
         );
     }
     let name = words[1].strip_prefix("minecraft:").unwrap_or(words[1]);
-    let id = PARTICLES
-        .iter()
-        .position(|value| *value == name)
-        .ok_or("Unknown particle")?;
+    let id = particle_id(name).ok_or("Unknown particle")?;
     if matches!(
         name,
         "block"
@@ -189,7 +232,14 @@ fn run(state: &mut TickState, context: Context, input: &str) -> Result<i32, Stri
         if words.len() < 5 {
             return Err("Expected three particle coordinates".into());
         }
-        let coords = crate::commands::coords(&words[2..5]).ok_or("Invalid coordinates")?;
+        let mut coords = crate::commands::coords(&words[2..5]).ok_or("Invalid coordinates")?;
+        // ParticleCommand's Vec3Argument.vec3() centres absolute integer X/Z
+        // only for the position, not the delta (vec3(false)).
+        for axis in [0, 2] {
+            if !coords[axis].relative && !words[2 + axis].contains('.') {
+                coords[axis].value += 0.5;
+            }
+        }
         crate::commands::resolve_coords(
             coords,
             context.coordinate_origin(coords[0].local),
@@ -248,23 +298,19 @@ fn run(state: &mut TickState, context: Context, input: &str) -> Result<i32, Stri
         let Some(connection) = world.connections.entity_connection(entity) else {
             continue;
         };
-        let listener = world.entities.pos(slot);
-        let distance = (0..3)
-            .map(|i| (listener[i] - position[i]).powi(2))
-            .sum::<f64>();
-        let range: f64 = if force { 512.0 } else { 32.0 };
-        if distance > range * range {
+        if !in_particle_range(world.entities.pos(slot), position, force) {
             continue;
         }
         world.push_player(
             connection,
             crate::boundary::PlayerChange::CommandParticle {
-                particle_id: id as i32,
+                particle_id: id,
                 position,
                 delta,
                 speed,
                 count,
                 force,
+                alternative: false,
             },
         );
         sent += 1;

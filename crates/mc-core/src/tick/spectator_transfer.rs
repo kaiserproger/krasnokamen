@@ -91,7 +91,14 @@ pub(crate) fn execute(
             .unwrap();
         let position = target_world.entities.pos(slot);
         let [yaw, pitch, _] = viewer_world.entities.rot(viewer_slot);
-        travel::change_dimension(state, viewer, destination, position, [yaw, pitch], changes)?;
+        travel::change_dimension(
+            state,
+            viewer,
+            destination,
+            position,
+            crate::boundary::TravelRotation::Absolute([yaw, pitch]),
+            changes,
+        )?;
     }
     let world = world_mut(state, destination);
     // DimensionChanged already carries the cross-world position synchronization.

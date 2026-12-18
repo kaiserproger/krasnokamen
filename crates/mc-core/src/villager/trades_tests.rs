@@ -42,6 +42,66 @@ fn fixture(registry: &CoreRegistry) -> (VillagerState, Menu, PlayerInventory) {
 }
 
 #[test]
+fn wheat_demand_recovers_after_trade_free_workday_for_second_customer() {
+    let registry = registry();
+    let (mut villager, mut menu, mut inventory) = fixture(&registry);
+    let first = Uuid::from_u128(1);
+    let second = Uuid::from_u128(2);
+    villager.offers[0] = VillagerTradeOffer {
+        cost_a: item(&registry, "wheat", 20),
+        cost_b: None,
+        result: item(&registry, "emerald", 1),
+        uses: 0,
+        max_uses: 16,
+        reward_exp: true,
+        xp: 0,
+        special_price: 0,
+        demand: 0,
+        price_multiplier: 0.05,
+    };
+    villager.job_site = Some(crate::boundary::BlockPos { x: 0, y: 64, z: 0 });
+    menu.grid = vec![item(&registry, "wheat", 64), ItemStack::EMPTY];
+    for _ in 0..6 {
+        menu.grid[0] = item(&registry, "wheat", 64);
+        execute(
+            &mut menu,
+            &mut inventory,
+            &mut villager,
+            &registry,
+            first,
+            0,
+            ClickMode::QuickMove,
+        );
+    }
+    assert_eq!(villager.offers[0].uses, 16);
+    assert!(reputation(&villager, first) > 0);
+    assert_eq!(reputation(&villager, second), 0);
+    work(&mut villager, &registry, 2_000, 2_000);
+    assert_eq!(villager.offers[0].demand, 16);
+    assert_eq!(villager.offers[0].uses, 0);
+    let rules = registry.item_rules();
+    let expensive = villager.offers[0].customer_price(&rules, reputation(&villager, second), None);
+    assert_eq!(expensive, 36);
+    let mut without_job = villager.clone();
+    without_job.job_site = None;
+    // A full workday goes by without another sale.
+    work(&mut villager, &registry, 26_000, 26_000);
+    work(&mut without_job, &registry, 26_000, 26_000);
+    assert_eq!(without_job.offers[0].demand, 16);
+    assert_eq!(
+        without_job.offers[0].customer_price(&rules, reputation(&without_job, second), None),
+        expensive
+    );
+    assert_eq!(villager.offers[0].uses, 0);
+    assert_eq!(villager.offers[0].demand, 0);
+    assert_eq!(
+        villager.offers[0].customer_price(&rules, reputation(&villager, second), None),
+        20
+    );
+    assert_eq!(reputation(&villager, second), 0);
+}
+
+#[test]
 fn unused_offer_demand_recovers_on_work_restock() {
     // VILLAGER-DEMAND-RECOVERY: demand drops by maxUses even with uses=0.
     let registry = registry();
@@ -67,7 +127,7 @@ fn unused_offer_demand_recovers_on_work_restock() {
     villager.job_site = Some(crate::boundary::BlockPos { x: 0, y: 0, z: 0 });
     villager.restocks_today = 0;
     villager.last_restock = 0;
-    villager.last_restock_day = -1;
+    villager.last_restock_day = 1;
     work(&mut villager, &registry, 5000, 24_000);
     assert_eq!(villager.offers[0].uses, 0);
     assert_eq!(villager.offers[1].uses, 0);

@@ -1512,7 +1512,20 @@ fn java118_old_layout_import_anvil_upgrades_all_records_and_native_readback() {
     assert!(climate.advance_weather);
     assert_eq!(manifest.block_ticks.chunks[0].ticks[0].trigger_tick, 91);
     assert_eq!(manifest.block_ticks.chunks[0].ticks[0].priority, -1);
-    assert_eq!(manifest.fluid_ticks.due[0].deadline, 95);
+    let fluids = mc_core::fluids::FluidTicksImage::load(
+        manifest.fluid_ticks,
+        Dimension::Overworld,
+        checkpoint.tick,
+        &checkpoint.globals,
+    )
+    .unwrap();
+    assert_eq!(fluids.covered, [[0, 0]]);
+    assert_eq!(fluids.next_sequence, 1);
+    assert_eq!(fluids.due.len(), 1);
+    let fluid = &fluids.due[0];
+    assert_eq!(fluid.fluid.as_str(), "minecraft:flowing_water");
+    assert_eq!(fluid.pos, [2, 0, 1]);
+    assert_eq!((fluid.deadline, fluid.priority, fluid.sequence), (95, 1, 0));
     assert_eq!(manifest.border.size, 59_999_968.0);
     let metadata_tag =
         bridge::decode_tag(&checkpoint.globals["level_metadata"], "level_metadata").unwrap();
@@ -1592,10 +1605,10 @@ fn java118_old_layout_import_anvil_upgrades_all_records_and_native_readback() {
     );
     assert_eq!(chunk.scheduled_block_ticks[0].trigger_tick, 91);
     assert_eq!(
-        chunk.scheduled_fluid_ticks[0].fluid.to_string(),
-        "minecraft:flowing_water"
+        chunk.scheduled_fluid_ticks.len(),
+        0,
+        "covered imported terrain must not expose checkpoint-owned fluid ticks locally"
     );
-    assert_eq!(chunk.scheduled_fluid_ticks[0].trigger_tick, 95);
     let chest = &chunk.chests[&BlockPos { x: 1, y: 0, z: 1 }];
     assert_eq!(chest.slots[0].count, 1);
     let container = chest.slots[0]
@@ -2032,6 +2045,33 @@ fn non_full_empty_import_regenerates_but_non_air_import_keeps_terrain() {
             persisted, retained,
             "only retained terrain may bypass generation"
         );
+        let checkpoint = store
+            .checkpoint_reader()
+            .unwrap()
+            .read_checkpoint_metadata()
+            .unwrap();
+        let manifest: CheckpointManifest =
+            serde_json::from_slice(&checkpoint.globals["checkpoint"].payload).unwrap();
+        let fluids = mc_core::fluids::FluidTicksImage::load(
+            manifest.fluid_ticks,
+            Dimension::Overworld,
+            checkpoint.tick,
+            &checkpoint.globals,
+        )
+        .unwrap();
+        let expected_coverage: &[[i32; 2]] = if retained { &[[0, 0]] } else { &[] };
+        assert_eq!(fluids.covered, expected_coverage);
+        assert_eq!(fluids.next_sequence, u64::from(has_blocks));
+        assert_eq!(fluids.due.len(), usize::from(has_blocks));
+        if has_blocks {
+            let fluid = &fluids.due[0];
+            assert_eq!(fluid.fluid.as_str(), "minecraft:water");
+            assert_eq!(fluid.pos, [1, 0, 0]);
+            assert_eq!(
+                (fluid.deadline, fluid.priority, fluid.sequence),
+                (153, -2, 0)
+            );
+        }
         let generator = bridge::generator(
             &config,
             &registry,
@@ -2061,14 +2101,11 @@ fn non_full_empty_import_regenerates_but_non_air_import_keeps_terrain() {
                 Some(mc_world::BlockStateId(expected))
             );
             assert_eq!(loaded.chests.len(), usize::from(has_payload));
-            assert_eq!(loaded.scheduled_fluid_ticks.len(), usize::from(has_blocks));
-            if has_blocks {
-                assert_eq!(
-                    loaded.scheduled_fluid_ticks[0].fluid.as_str(),
-                    "minecraft:water"
-                );
-                assert_eq!(loaded.scheduled_fluid_ticks[0].priority, -2);
-            }
+            assert_eq!(
+                loaded.scheduled_fluid_ticks.len(),
+                0,
+                "covered non-full terrain must not expose checkpoint-owned fluid ticks locally"
+            );
             assert_eq!(loaded.status, "minecraft:empty");
             assert!(loaded.extras.iter().any(|(name, _)| name == "HeightMap"));
         } else {
@@ -2248,7 +2285,13 @@ fn foreign_scheduled_ticks_follow_vanilla_chunk_ownership() {
         let manifest: CheckpointManifest =
             serde_json::from_slice(&checkpoint.globals["checkpoint"].payload).unwrap();
         manifest.block_ticks.validate().unwrap();
-        manifest.fluid_ticks.validate().unwrap();
+        let fluids = mc_core::fluids::FluidTicksImage::load(
+            manifest.fluid_ticks,
+            Dimension::Overworld,
+            checkpoint.tick,
+            &checkpoint.globals,
+        )
+        .unwrap();
         assert_eq!(
             manifest
                 .block_ticks
@@ -2258,7 +2301,24 @@ fn foreign_scheduled_ticks_follow_vanilla_chunk_ownership() {
                 .sum::<usize>(),
             2 * usize::from(retained)
         );
-        assert_eq!(manifest.fluid_ticks.due.len(), 2 * usize::from(retained));
+        let expected_coverage: &[[i32; 2]] = if retained {
+            &[[0, 0], [1, 0]]
+        } else {
+            &[[1, 0]]
+        };
+        assert_eq!(fluids.covered, expected_coverage);
+        assert_eq!(fluids.next_sequence, 2 * u64::from(retained));
+        assert_eq!(fluids.due.len(), 2 * usize::from(retained));
+        if retained {
+            for (fluid, (deadline, sequence)) in fluids.due.iter().zip([(95, 0), (96, 1)]) {
+                assert_eq!(fluid.fluid.as_str(), "minecraft:water");
+                assert_eq!(fluid.pos, [1, 0, 0]);
+                assert_eq!(
+                    (fluid.deadline, fluid.priority, fluid.sequence),
+                    (deadline, 1, sequence)
+                );
+            }
+        }
         for pos in [ChunkPos { x: 0, z: 0 }, ChunkPos { x: 1, z: 0 }] {
             let loaded = store
                 .resolve_base(
@@ -2283,15 +2343,16 @@ fn foreign_scheduled_ticks_follow_vanilla_chunk_ownership() {
             let loaded = loaded.unwrap();
             let owned = 2 * usize::from(retained && pos.x == 0);
             assert_eq!(loaded.scheduled_block_ticks.len(), owned);
-            assert_eq!(loaded.scheduled_fluid_ticks.len(), owned);
             if owned != 0 {
                 assert_eq!(loaded.scheduled_block_ticks[0].trigger_tick, 91);
                 assert_eq!(loaded.scheduled_block_ticks[0].priority, -1);
-                assert_eq!(loaded.scheduled_fluid_ticks[0].trigger_tick, 95);
-                assert_eq!(loaded.scheduled_fluid_ticks[0].priority, 1);
                 assert_eq!(loaded.scheduled_block_ticks[1].trigger_tick, 92);
-                assert_eq!(loaded.scheduled_fluid_ticks[1].trigger_tick, 96);
             }
+            assert_eq!(
+                loaded.scheduled_fluid_ticks.len(),
+                0,
+                "{pos:?}: covered terrain must not expose checkpoint-owned fluid ticks locally"
+            );
         }
         assert_eq!(hashes(&source).unwrap(), original);
     }

@@ -253,7 +253,7 @@ fn value_shape(
     depth: usize,
 ) -> Result<(), &'static str> {
     match id {
-        ids::CUSTOM_DATA => {
+        ids::CUSTOM_DATA | ids::BUCKET_ENTITY_DATA => {
             compound(value)?;
         }
         ids::MAX_DAMAGE => crate::item_stack::validate_max_damage(

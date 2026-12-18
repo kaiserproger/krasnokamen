@@ -184,9 +184,46 @@ pub(crate) fn restore_fixture_clock(
     )
 }
 
+pub(crate) fn read_fluids(
+    config: &CoreConfig,
+    dimension: Dimension,
+) -> crate::fluids::FluidTicksImage {
+    let saved = fixture_store(config)
+        .unwrap()
+        .checkpoint_reader()
+        .unwrap()
+        .read_checkpoint_metadata()
+        .unwrap();
+    let manifest = manifest_of(&saved.globals).unwrap();
+    let image = if dimension == Dimension::Overworld {
+        &manifest
+    } else {
+        &manifest.dimensions[&dimension]
+    };
+    crate::fluids::FluidTicksImage::load(image.fluid_ticks, dimension, saved.tick, &saved.globals)
+        .unwrap()
+}
+
 pub(crate) fn write_manifest(
     config: &CoreConfig,
     manifest: &CheckpointManifest,
+) -> Result<(), CoreError> {
+    write_manifest_with_fluids(config, manifest, &[])
+}
+
+pub(crate) fn write_manifest_with_fluids(
+    config: &CoreConfig,
+    manifest: &CheckpointManifest,
+    queues: &[(Dimension, &crate::fluids::FluidTicksImage)],
+) -> Result<(), CoreError> {
+    write_capture_with_fluids(config, manifest, queues, None)
+}
+
+pub(crate) fn write_capture_with_fluids(
+    config: &CoreConfig,
+    manifest: &CheckpointManifest,
+    queues: &[(Dimension, &crate::fluids::FluidTicksImage)],
+    capture: Option<&crate::world::ChunkCapture>,
 ) -> Result<(), CoreError> {
     let store = fixture_store(config)?;
     let registry = crate::registry::CoreRegistry::load(config.vanilla_data_dir.as_deref())?;
@@ -212,6 +249,41 @@ pub(crate) fn write_manifest(
         child.tick = manifest.tick;
         child.domain_versions = domain_versions();
     }
+    for dimension in Dimension::ALL {
+        let owner = if dimension == Dimension::Overworld {
+            &mut manifest
+        } else {
+            manifest.dimensions.get_mut(&dimension).unwrap().as_mut()
+        };
+        let prior;
+        let queue = if let Some((_, queue)) = queues.iter().find(|(d, _)| *d == dimension) {
+            *queue
+        } else if image.tick != owner.tick && owner.fluid_ticks != Default::default() {
+            prior = crate::fluids::FluidTicksImage::load(
+                owner.fluid_ticks,
+                dimension,
+                image.tick,
+                &image.globals,
+            )?;
+            &prior
+        } else {
+            continue;
+        };
+        let prefix = format!("fluid_ticks/{}/", dimension.name());
+        image.globals.retain(|key, _| !key.starts_with(&prefix));
+        // These fixtures deliberately persist malformed scheduler inputs. Use
+        // the real page codec without the gameplay writer's preflight.
+        owner.fluid_ticks = mc_world::native::fluid_queue::Header::store(
+            dimension.name(),
+            owner.tick,
+            0,
+            queue.next_sequence,
+            &queue.due,
+            &queue.covered,
+            &mut image.globals,
+        )
+        .map_err(|e| CoreError::Storage(e.to_string()))?;
+    }
     for global in image.globals.values_mut() {
         global.captured_tick = manifest.tick;
     }
@@ -220,15 +292,26 @@ pub(crate) fn write_manifest(
         record(manifest.tick, serde_json::to_vec(&manifest).unwrap()),
     );
     store
-        .commit_checkpoint(
+        .commit_checkpoint_stream(
             NativeCheckpoint {
                 tick: manifest.tick,
                 previous_tick: image.tick,
                 chunks: &[],
-                entities: &image.entities,
-                players: &[],
+                entities: &[],
+                players: &image.players,
                 globals: &image.globals,
             },
+            |write| {
+                if let Some(capture) = capture {
+                    capture
+                        .visit_native(|snapshot| {
+                            write(snapshot).map_err(|e| CoreError::Storage(e.to_string()))
+                        })
+                        .map_err(|e| mc_world::native::NativeError::Source(e.to_string()))?;
+                }
+                Ok(())
+            },
+            image.entities.iter().map(Ok),
             &registry.blocks,
             &registry.items,
         )
@@ -1154,6 +1237,7 @@ fn statistics_native_checkpoint_restart_and_wal_postimage_restore() {
         current_impulse_impact_pos: player.current_impulse_impact_pos,
         fall_flying: player.fall_flying,
         burn_ticks: player.burn_ticks,
+        fire_contact_ticks: player.fire_contact_ticks,
         portal: player.portal,
         tick: 2,
     };
@@ -1515,6 +1599,26 @@ fn manifest_format_version_is_required_in_root_and_children() {
     }
     validate_manifest(&manifest).unwrap();
 
+    for dimension in Dimension::ALL {
+        let mut missing = manifest.clone();
+        let image = if dimension == Dimension::Overworld {
+            &mut missing
+        } else {
+            missing.dimensions.get_mut(&dimension).unwrap().as_mut()
+        };
+        image.domain_versions.remove("hydro");
+        assert!(validate_manifest(&missing).is_err(), "{dimension:?}");
+        for (key, old) in [("manifest", 2), ("fluid_ticks", 1), ("fluid_ticks", 2)] {
+            let mut stale = manifest.clone();
+            let image = if dimension == Dimension::Overworld {
+                &mut stale
+            } else {
+                stale.dimensions.get_mut(&dimension).unwrap().as_mut()
+            };
+            image.domain_versions.insert(key.into(), old);
+            assert!(validate_manifest(&stale).is_err(), "{dimension:?} {key}");
+        }
+    }
     let mut missing = manifest.clone();
     missing.domain_versions.remove("manifest");
     let error = validate_manifest(&missing).unwrap_err().to_string();
@@ -1533,7 +1637,7 @@ fn manifest_format_version_is_required_in_root_and_children() {
     assert!(validate_manifest(&child_missing).is_err());
 
     let mut wrong = manifest.clone();
-    wrong.domain_versions.insert("manifest".into(), 2);
+    wrong.domain_versions.insert("manifest".into(), 1);
     let error = validate_manifest(&wrong).unwrap_err().to_string();
     assert!(
         error.contains("unsupported required domain versions"),
@@ -1546,7 +1650,7 @@ fn manifest_format_version_is_required_in_root_and_children() {
         .get_mut(&Dimension::End)
         .unwrap()
         .domain_versions
-        .insert("manifest".into(), 2);
+        .insert("manifest".into(), 1);
     assert!(validate_manifest(&child_wrong).is_err());
 }
 
@@ -1563,12 +1667,15 @@ fn manifest_format_version_round_trips_through_the_writer() {
     )
     .unwrap();
     let persisted = read_manifest(&config).unwrap();
-    assert_eq!(persisted.domain_versions.get("manifest"), Some(&1));
+    assert_eq!(
+        persisted.domain_versions.get("manifest"),
+        Some(&MANIFEST_VERSION)
+    );
     assert_eq!(persisted.dimensions.len(), 2);
     for (dimension, child) in &persisted.dimensions {
         assert_eq!(
             child.domain_versions.get("manifest"),
-            Some(&1),
+            Some(&MANIFEST_VERSION),
             "{dimension:?}"
         );
     }

@@ -196,8 +196,7 @@ pub(crate) fn after_blocks(state: &mut TickState, writes: &[(BlockPos, u32)]) {
         if let Some(size) = kind.inventory_size() {
             state
                 .block_entities
-                .entry((pos.x, pos.y, pos.z))
-                .or_insert_with(|| BlockEntityState {
+                .get_or_insert_with((pos.x, pos.y, pos.z), || BlockEntityState {
                     slots: vec![ItemStack::EMPTY; size],
                     furnace: matches!(
                         kind,

@@ -147,7 +147,14 @@ fn ender_chest_same_player_shares_chests_but_never_other_players_or_block_storag
             .iter()
             .all(|stack| stack.item_id != item.item_id)
     );
-    player.respawn([8.0, 65.0, 8.0], 0.0, 0.0, Default::default());
+    player.respawn(
+        [8.0, 65.0, 8.0],
+        0.0,
+        0.0,
+        Default::default(),
+        &registry.item_rules(),
+        &[],
+    );
     assert_eq!(
         contents(&player.opaque_player_fields, &registry.items).unwrap()[0],
         item

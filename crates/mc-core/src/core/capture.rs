@@ -98,7 +98,7 @@ pub(crate) fn validate_variant_images(
     Ok(())
 }
 
-/// Restore sheep's canonical vanilla fields into its synchronized wool byte.
+/// Restore type-specific vanilla fields into synchronized entity metadata.
 pub(crate) fn appearance_from_vanilla_entity(
     record: &mc_data::entity_nbt::VanillaEntity,
 ) -> crate::journal::EntityAppearanceImage {
@@ -118,6 +118,12 @@ pub(crate) fn appearance_from_vanilla_entity(
             ("CustomName", _) => image.custom_name = mc_data::Name::from_nbt(tag),
             ("CustomNameVisible", mc_nbt::Tag::Byte(value)) => {
                 image.custom_name_visible = *value != 0;
+            }
+            ("Variant", mc_nbt::Tag::Int(value)) if record.id == mc_data::entity_types::HORSE => {
+                image.extra.push((
+                    crate::entity_loot::horse::VARIANT,
+                    crate::journal::EntityDataValueImage::VarInt(*value),
+                ));
             }
             ("Pumpkin", mc_nbt::Tag::Byte(value)) if record.id == "minecraft:snow_golem" => {
                 image.extra.push((
@@ -465,6 +471,15 @@ pub(super) fn entity_capture_record(
                 .expect("live villager state satisfies persistence invariants")
         })
         .unwrap_or_default();
+    if name == mc_data::entity_types::HORSE
+        && let Some((_, mc_data::entity_data_value::EntityDataValue::VarInt(variant))) = row
+            .appearance
+            .extra
+            .iter()
+            .find(|(index, _)| *index == crate::entity_loot::horse::VARIANT)
+    {
+        extra_fields.push(("Variant".into(), mc_nbt::Tag::Int(*variant)));
+    }
     if name == "minecraft:snow_golem" {
         extra_fields.push((
             "Pumpkin".into(),
@@ -715,6 +730,7 @@ pub(super) fn player_record(
         enchantment_offer_seed: player.enchantment_offer_seed,
         warden_warning: player.warden_warning,
         burn_ticks: state.entities.body(slot).burn_ticks,
+        fire_contact_ticks: player.fire_contact_ticks,
         portal: state.entities.row(slot).entity_life.portal,
         tick,
     })

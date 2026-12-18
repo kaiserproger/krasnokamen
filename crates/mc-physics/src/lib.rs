@@ -7,6 +7,7 @@
 use mth::{ceil_i32, floor_i32};
 use smallvec::SmallVec;
 
+pub mod body_contact;
 pub mod entity_collision_26_1_2;
 pub mod mth;
 
@@ -198,12 +199,24 @@ pub fn resolve_collision_displacement<S: BlockSampler>(
         step_height,
         &mut collision_boxes,
     )?;
-    let resolved = resolve_vanilla_collision_movement(
+    let resolved = resolve_movement_with(
         world_box,
         desired,
         &collision_boxes,
         was_on_ground,
         step_height,
+        resolve_horizontal_axes,
+        |delta, rise| {
+            if let Some(turn) = sampler.motion_turn() {
+                let mut point = [position.x, position.y + rise, position.z];
+                if desired.x.abs() < desired.z.abs() {
+                    point[2] += delta.z;
+                } else {
+                    point[0] += delta.x;
+                }
+                turn.set(point);
+            }
+        },
     );
     Some(CollisionResolvedDisplacement {
         delta: resolved.delta,
@@ -591,6 +604,9 @@ pub struct PhysicsConfig {
     pub gravity: f64,
     pub terminal_velocity: f64,
     pub ground_friction: f64,
+    /// Horizontal MoveControl input. The caller retains post-move drag;
+    /// zero keeps direct velocity integration, including ordinary water drag.
+    pub walk_input: [f64; 2],
     pub air_drag: f64,
     pub vertical_air_drag: f64,
     pub water_drag: f64,
@@ -610,6 +626,7 @@ impl Default for PhysicsConfig {
             gravity: GRAVITY_BLOCKS_PER_SECOND_SQUARED,
             terminal_velocity: TERMINAL_VELOCITY_BLOCKS_PER_SECOND,
             ground_friction: GROUND_FRICTION,
+            walk_input: [0.0; 2],
             air_drag: AIR_DRAG,
             vertical_air_drag: 1.0,
             water_drag: WATER_DRAG,
@@ -702,6 +719,14 @@ pub struct StepResult {
 pub trait BlockSampler {
     fn material_at(&self, x: i32, y: i32, z: i32) -> BlockMaterial;
 
+    /// Optional witness of the accepted path, for effects encountered en route.
+    /// Move vertically to the turn's Y, horizontally via the turn to the
+    /// resolved X/Z, then vertically to the final Y. A body slide replaces the
+    /// terrain turn. Never reports tentative steps or changes the solution.
+    fn motion_turn(&self) -> Option<&std::cell::Cell<[f64; 3]>> {
+        None
+    }
+
     /// Local fluid surface height in blocks, or zero in a dry cell. Samplers
     /// backed only by materials represent each liquid cell as full.
     fn fluid_height_at(&self, x: i32, y: i32, z: i32) -> f64 {
@@ -776,6 +801,22 @@ pub fn step_entity<S: BlockSampler>(
     }
 
     let in_fluid = body_overlaps_fluid(body, sampler);
+    let walking = config.walk_input != [0.0; 2];
+    if walking {
+        // Java 26.1.2/26.2: Mob.setSpeed supplies both the forward input
+        // and the speed. On ordinary ground moveRelative scales by speed;
+        // in water or off the ground it scales by 0.02 blocks per tick.
+        let [x, z] = config.walk_input;
+        let speed = mth::length2(x, z);
+        let acceleration = if was_on_ground && !in_fluid {
+            speed
+        } else {
+            0.02
+        };
+        let scale = acceleration / (speed.max(1.0) * config.tick_seconds);
+        body.velocity.x += x * scale;
+        body.velocity.z += z * scale;
+    }
     if config.stop_on_solid && body.on_ground && body.velocity == Vec3::ZERO {
         return StepResult {
             body,
@@ -834,9 +875,11 @@ pub fn step_entity<S: BlockSampler>(
             body.velocity.y += config.water_buoyancy * config.tick_seconds;
         }
         if !config.water_drag_after_move {
-            body.velocity.x *= config.water_drag;
+            if !walking {
+                body.velocity.x *= config.water_drag;
+                body.velocity.z *= config.water_drag;
+            }
             body.velocity.y *= config.water_drag;
-            body.velocity.z *= config.water_drag;
         }
     } else {
         body.velocity.y -= config.gravity * config.tick_seconds;
@@ -989,6 +1032,8 @@ fn valid_step_input(body: EntityBody, config: PhysicsConfig) -> bool {
         config.gravity,
         config.terminal_velocity,
         config.ground_friction,
+        config.walk_input[0],
+        config.walk_input[1],
         config.air_drag,
         config.vertical_air_drag,
         config.water_drag,
@@ -1391,10 +1436,18 @@ pub fn stationary_support_clip<S: BlockSampler>(
             sampler.collision_boxes_at(x, support_y, z, &mut |collision_box| {
                 let [x0, _, z0, x1, y1, z1] = collision_box.as_blocks();
                 supported |= f64::from(support_y) + y1 == body.min_y
-                    && body.max_x > f64::from(x) + x0
-                    && body.min_x < f64::from(x) + x1
-                    && body.max_z > f64::from(z) + z0
-                    && body.min_z < f64::from(z) + z1;
+                    && overlaps_across(
+                        body.min_x,
+                        body.max_x,
+                        f64::from(x) + x0,
+                        f64::from(x) + x1,
+                    )
+                    && overlaps_across(
+                        body.min_z,
+                        body.max_z,
+                        f64::from(z) + z0,
+                        f64::from(z) + z1,
+                    );
             });
             if supported {
                 return Some(0.0);
@@ -1420,23 +1473,7 @@ fn resolve_movement(
         was_on_ground,
         step_height,
         resolve_horizontal_sweep,
-    )
-}
-
-fn resolve_vanilla_collision_movement(
-    body: WorldAabb,
-    desired: Vec3,
-    collision_boxes: &[WorldAabb],
-    was_on_ground: bool,
-    step_height: f64,
-) -> ResolvedMovement {
-    resolve_movement_with(
-        body,
-        desired,
-        collision_boxes,
-        was_on_ground,
-        step_height,
-        resolve_horizontal_axes,
+        |_, _| {},
     )
 }
 
@@ -1447,12 +1484,14 @@ fn resolve_movement_with(
     was_on_ground: bool,
     step_height: f64,
     resolve_horizontal: HorizontalResolver,
+    accepted: impl FnOnce(Vec3, f64),
 ) -> ResolvedMovement {
     let base = resolve_axes(body, desired, collision_boxes, resolve_horizontal);
     let base_grounded = desired.y < 0.0 && axis_was_clipped(desired.y, base.y);
     let horizontal_clipped =
         axis_was_clipped(desired.x, base.x) || axis_was_clipped(desired.z, base.z);
     if step_height <= 0.0 || !horizontal_clipped || !(was_on_ground || base_grounded) {
+        accepted(base, base.y);
         return ResolvedMovement {
             delta: base,
             grounded: base_grounded,
@@ -1463,7 +1502,7 @@ fn resolve_movement_with(
         };
     }
 
-    let raised = clip_y(body, step_height, collision_boxes);
+    let mut raised = clip_y(body, step_height, collision_boxes);
     let mut stepped =
         resolve_step_candidate(body, desired, collision_boxes, resolve_horizontal, raised);
     if axis_was_clipped(desired.x, stepped.delta.x) || axis_was_clipped(desired.z, stepped.delta.z)
@@ -1496,6 +1535,7 @@ fn resolve_movement_with(
                 > horizontal_distance_squared(stepped.delta)
             {
                 stepped = candidate;
+                raised = height;
                 if !axis_was_clipped(desired.x, stepped.delta.x)
                     && !axis_was_clipped(desired.z, stepped.delta.z)
                 {
@@ -1506,6 +1546,7 @@ fn resolve_movement_with(
     }
 
     if horizontal_distance_squared(stepped.delta) <= horizontal_distance_squared(base) {
+        accepted(base, base.y);
         return ResolvedMovement {
             delta: base,
             grounded: base_grounded,
@@ -1514,6 +1555,7 @@ fn resolve_movement_with(
         };
     }
 
+    accepted(stepped.delta, raised);
     stepped
 }
 
@@ -1688,10 +1730,15 @@ fn clip_z(body: WorldAabb, mut dz: f64, collision_boxes: &[WorldAabb]) -> f64 {
     dz
 }
 
-fn resolve_horizontal_sweep(
+fn resolve_horizontal_sweep(body: WorldAabb, desired: Vec3, collision_boxes: &[WorldAabb]) -> Vec3 {
+    horizontal_slide(body, desired, collision_boxes, |_| {})
+}
+
+fn horizontal_slide(
     mut body: WorldAabb,
     desired: Vec3,
     collision_boxes: &[WorldAabb],
+    mut first_leg: impl FnMut(Vec3),
 ) -> Vec3 {
     let mut resolved = Vec3::ZERO;
     let mut remaining = desired;
@@ -1702,14 +1749,20 @@ fn resolve_horizontal_sweep(
 
     // At most two horizontal normals can be removed. A third pass only applies
     // the remaining tangent movement after the second contact.
-    for _ in 0..3 {
+    for leg in 0..3 {
         let Some(hit) = first_sweep_hit(body, remaining, collision_boxes) else {
+            if leg == 0 {
+                first_leg(remaining);
+            }
             resolved.x += remaining.x;
             resolved.z += remaining.z;
             break;
         };
 
         let travelled = Vec3::new(remaining.x * hit.time, 0.0, remaining.z * hit.time);
+        if leg == 0 {
+            first_leg(travelled);
+        }
         resolved.x += travelled.x;
         resolved.z += travelled.z;
         body = body.moved(travelled);

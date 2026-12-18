@@ -211,7 +211,7 @@ pub fn dimension_id(dimension: Dimension) -> u32 {
 
 /// The manifest format this build writes. `crates/mc-world/src/native/checkpoint.rs`
 /// carries the same constant for readers that open a store without mc-core.
-pub const MANIFEST_VERSION: u32 = 1;
+pub const MANIFEST_VERSION: u32 = 3;
 
 /// Required manifest image versions. `manifest` versions the manifest schema
 /// itself: it is the only gate against a binary opening a manifest it does not
@@ -222,7 +222,7 @@ pub fn domain_versions() -> BTreeMap<String, u32> {
         "climate",
         "gamerules",
         "block_ticks",
-        "fluid_ticks",
+        "hydro",
         "claims",
         "tickets",
         "raids",
@@ -234,6 +234,7 @@ pub fn domain_versions() -> BTreeMap<String, u32> {
     .map(|key| (key.into(), 1))
     .collect();
     versions.insert("manifest".into(), MANIFEST_VERSION);
+    versions.insert("fluid_ticks".into(), mc_world::native::fluid_queue::VERSION);
     versions
 }
 
@@ -433,7 +434,11 @@ pub fn validate_manifest(manifest: &CheckpointManifest) -> Result<(), CoreError>
             ));
         }
         image.block_ticks.validate()?;
-        image.fluid_ticks.validate()?;
+        image
+            .fluid_ticks
+            .validate()
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        image.hydro.validate(image.tick)?;
         image.border.validate()?;
         if let Some(raids) = &image.raids {
             raids.validate()?;
@@ -463,9 +468,31 @@ impl RecoveredWorld {
         &self,
         scratch: &std::path::Path,
     ) -> Result<BTreeMap<Dimension, Arc<dyn mc_world::ChunkGenerator>>, CoreError> {
+        let (config, opened) = self.open_worldgen(scratch)?;
+        Dimension::ALL
+            .into_iter()
+            .map(|dimension| {
+                Ok((
+                    dimension,
+                    Self::selected_generator(&config, &opened, dimension)?,
+                ))
+            })
+            .collect()
+    }
+
+    fn open_worldgen(
+        &self,
+        scratch: &std::path::Path,
+    ) -> Result<(CoreConfig, crate::datapacks::worldgen::Opened), CoreError> {
         // The normal native level-metadata image owns the saved identity.
         // Adoption here is in memory only; offline export never rewrites it.
-        let mut globals = self.checkpoint.globals.clone();
+        let mut globals = self
+            .checkpoint
+            .globals
+            .iter()
+            .filter(|(key, _)| !key.starts_with("fluid_ticks/") && !key.starts_with("hydro/"))
+            .map(|(key, record)| (key.clone(), record.clone()))
+            .collect();
         let opened = crate::datapacks::worldgen::open(
             &self.config.world_dir.join("datapacks"),
             scratch,
@@ -475,26 +502,25 @@ impl RecoveredWorld {
             &self.reader,
             &self.registry,
         )?;
-        let (inputs, registry) = (opened.inputs, opened.registry);
         let mut config = self.config.clone();
-        config.vanilla_data_dir = inputs.root().map(std::path::Path::to_path_buf);
-        let overworld = crate::core::overworld_terrain_from(&config, &registry, Some(&inputs))?;
-        let nether = crate::core::nether_terrain(&config, &registry, Some(&inputs))?;
-        let end = crate::core::end_terrain(&config, &registry)?;
-        Ok(BTreeMap::from([
-            (
-                Dimension::Overworld,
-                Arc::new(overworld) as Arc<dyn mc_world::ChunkGenerator>,
-            ),
-            (
-                Dimension::Nether,
-                Arc::new(nether) as Arc<dyn mc_world::ChunkGenerator>,
-            ),
-            (
-                Dimension::End,
-                Arc::new(end) as Arc<dyn mc_world::ChunkGenerator>,
-            ),
-        ]))
+        config.vanilla_data_dir = opened.inputs.root().map(std::path::Path::to_path_buf);
+        Ok((config, opened))
+    }
+
+    fn selected_generator(
+        config: &CoreConfig,
+        opened: &crate::datapacks::worldgen::Opened,
+        dimension: Dimension,
+    ) -> Result<Arc<dyn mc_world::ChunkGenerator>, CoreError> {
+        let inputs = Some(&opened.inputs);
+        let registry = &opened.registry;
+        Ok(match dimension {
+            Dimension::Overworld => Arc::new(crate::core::overworld_terrain_from(
+                config, registry, inputs,
+            )?),
+            Dimension::Nether => Arc::new(crate::core::nether_terrain(config, registry, inputs)?),
+            Dimension::End => Arc::new(crate::core::end_terrain(config, registry)?),
+        })
     }
 }
 
@@ -813,6 +839,85 @@ pub fn hydrate_visited_entity(
     })
 }
 
+type OwnerCells = Vec<((i32, i32, i32), crate::journal::OwnerTransition)>;
+
+/// Resolve the remaining native-to-WAL transitions once per column. The
+/// reducer has already checked every transition between known WAL states.
+fn resolve_prior_owners(
+    registry: &crate::registry::CoreRegistry,
+    reader: &NativeCheckpointReader,
+    dimension: Dimension,
+    replay: &mut Replay,
+) -> Result<Vec<(mc_world::ChunkPos, OwnerCells)>, CoreError> {
+    let mut needs_base = BTreeMap::<_, Vec<_>>::new();
+    for (cell @ (x, _, z), transition) in std::mem::take(&mut replay.prior_owner_blocks) {
+        needs_base
+            .entry((x.div_euclid(16), z.div_euclid(16)))
+            .or_default()
+            .push((cell, transition));
+    }
+    let mut missing = Vec::new();
+    for ((x, z), cells) in needs_base {
+        let pos = mc_world::ChunkPos { x, z };
+        match reader
+            .read_chunk(
+                dimension_id(dimension),
+                pos,
+                &registry.blocks,
+                &registry.items,
+                &registry.chest_loot,
+            )
+            .map_err(|e| {
+                CoreError::Storage(format!(
+                    "recover {dimension:?} container column ({x},{z}): {e}"
+                ))
+            })? {
+            Some(chunk) => resolve_owner_column(registry, dimension, replay, &chunk, cells)?,
+            None => missing.push((pos, cells)),
+        }
+    }
+    Ok(missing)
+}
+
+fn resolve_owner_column(
+    registry: &crate::registry::CoreRegistry,
+    dimension: Dimension,
+    replay: &mut Replay,
+    chunk: &mc_world::Chunk,
+    cells: OwnerCells,
+) -> Result<(), CoreError> {
+    for (cell @ (x, y, z), transition) in cells {
+        let old = chunk
+            .get_block(x.rem_euclid(16) as u8, y, z.rem_euclid(16) as u8)
+            .ok_or_else(|| {
+                CoreError::Storage(format!(
+                    "recover {dimension:?} container {cell:?}: outside column"
+                ))
+            })?;
+        replay.retire_replaced(&registry.blocks, cell, old.0, transition);
+    }
+    Ok(())
+}
+
+pub(crate) fn resolve_live_owners(
+    registry: &crate::registry::CoreRegistry,
+    store: &mc_world::native::NativeStore,
+    dimension: Dimension,
+    replay: &mut Replay,
+    generator: &dyn mc_world::ChunkGenerator,
+) -> Result<(), CoreError> {
+    if replay.prior_owner_blocks.is_empty() {
+        return Ok(());
+    }
+    let reader = store
+        .checkpoint_reader()
+        .map_err(|e| CoreError::Storage(format!("recover {dimension:?} container bases: {e}")))?;
+    for (pos, cells) in resolve_prior_owners(registry, &reader, dimension, replay)? {
+        resolve_owner_column(registry, dimension, replay, &generator.generate(pos), cells)?;
+    }
+    Ok(())
+}
+
 pub fn recover_with_reader(
     config: &CoreConfig,
     registry: Arc<crate::registry::CoreRegistry>,
@@ -821,9 +926,67 @@ pub fn recover_with_reader(
     recover_with_clock(config, registry, reader, false)
 }
 
+/// Live recovery resolves prior owners in `load_dimension_state`, using the
+/// same selected generator as the subsequent overlay fold.
+pub(crate) fn read_for_startup(
+    config: &CoreConfig,
+    registry: Arc<crate::registry::CoreRegistry>,
+    reader: NativeCheckpointReader,
+) -> Result<RecoveredWorld, CoreError> {
+    read_with_clock(config, registry, reader, false)
+}
+
 /// Only the explicit offline converter admits legacy missing clock anchors.
 /// Admission, export and ordinary recovery require the persisted current law.
 fn recover_with_clock(
+    config: &CoreConfig,
+    registry: Arc<crate::registry::CoreRegistry>,
+    reader: NativeCheckpointReader,
+    legacy: bool,
+) -> Result<RecoveredWorld, CoreError> {
+    let mut world = read_with_clock(config, registry, reader, legacy)?;
+    let mut selected = None;
+    for dimension in Dimension::ALL {
+        let missing = resolve_prior_owners(
+            &world.registry,
+            &world.reader,
+            dimension,
+            world
+                .dimensions
+                .get_mut(&dimension)
+                .expect("initialized dimension"),
+        )?;
+        if missing.is_empty() {
+            continue;
+        }
+        // A read-only replay may not stage pack files in the source. Open only
+        // on a genuine miss, after the entire WAL selection has been folded.
+        if selected.is_none() {
+            let scratch = tempfile::tempdir().map_err(|e| {
+                CoreError::Storage(format!("recover {dimension:?} worldgen scratch: {e}"))
+            })?;
+            selected = Some((world.open_worldgen(scratch.path())?, scratch));
+        }
+        let ((config, opened), _) = selected.as_ref().expect("selected inputs");
+        let generator = RecoveredWorld::selected_generator(config, opened, dimension)?;
+        let replay = world
+            .dimensions
+            .get_mut(&dimension)
+            .expect("initialized dimension");
+        for (pos, cells) in missing {
+            resolve_owner_column(
+                &opened.registry,
+                dimension,
+                replay,
+                &generator.generate(pos),
+                cells,
+            )?;
+        }
+    }
+    Ok(world)
+}
+
+fn read_with_clock(
     config: &CoreConfig,
     registry: Arc<crate::registry::CoreRegistry>,
     reader: NativeCheckpointReader,
@@ -884,6 +1047,7 @@ fn recover_with_clock(
             })?
         };
         let mut replay = Replay {
+            checkpoint_tick: manifest.tick,
             tick: manifest.tick,
             players: players.clone(),
             scoreboard: Some(scoreboard.clone()),
@@ -910,7 +1074,20 @@ fn recover_with_clock(
                 manifest.tick,
             )?,
             block_ticks: image.block_ticks.clone(),
-            fluid_ticks: image.fluid_ticks.clone(),
+            fluid_tail: crate::journal::fluid_ticks::Tail::from_checkpoint(
+                &image.unprojected_tick_chunks,
+            ),
+            fluid_ticks: crate::fluids::FluidTicksImage::load(
+                image.fluid_ticks,
+                dimension,
+                image.tick,
+                &checkpoint.globals,
+            )?,
+            hydro: Some(
+                image
+                    .hydro
+                    .load(dimension, image.tick, &checkpoint.globals)?,
+            ),
             inhabited_time: image
                 .inhabited_time
                 .iter()
@@ -1013,7 +1190,16 @@ fn recover_with_clock(
                     }
                 }
                 for (lo, hi, entries) in &routed {
+                    let mut hydro_batch = crate::journal::hydro::Batch::new(*lo, *hi);
+                    hydro_batch.bind_layers(entries, &registry.blocks);
                     for entry in entries {
+                        if let crate::journal::JournalEntry::Hydro { delta } = entry {
+                            delta.validate(
+                                dimension,
+                                replay.hydro.as_ref().expect("checkpoint hydro"),
+                                &mut hydro_batch,
+                            )?;
+                        }
                         if let crate::journal::JournalEntry::Player {
                             uuid,
                             opaque_player_fields,
@@ -1056,7 +1242,15 @@ fn recover_with_clock(
                     std::mem::take(replay),
                     &routed,
                     &game_clock,
+                    &registry.blocks,
+                    dimension,
                 );
+                if let Some(reason) = &replay.fluid_tail.fault {
+                    return Err(CoreError::Storage(format!(
+                        "native scheduler recovery dimension {dimension:?}, batch {}..{}: fluid_ticks: {reason}",
+                        batches[0].0, batches[0].1
+                    )));
+                }
             }
             Ok(())
         },
@@ -1071,6 +1265,9 @@ fn recover_with_clock(
     for (&dimension, replay) in &mut dimensions {
         crate::journal::advance_replay_clocks_with_clock(replay, &game_clock, held_ticks, legacy);
         replay.plugins.validate()?;
+        let hydro = replay.hydro.as_ref().expect("checkpoint hydro");
+        hydro.validate(dimension, replay.tick)?;
+        hydro.validate_tail(&registry, &replay.blocks)?;
         replay.block_ticks.validate().map_err(|error| {
             CoreError::Storage(format!(
                 "native scheduler recovery dimension {dimension:?}: {error}"
@@ -1082,6 +1279,7 @@ fn recover_with_clock(
             ))
         })?;
         crate::mounts::persistence::validate_replay(replay)?;
+        crate::vehicles::validate_wagons(&registry, replay)?;
         // Offline recovery is a shared entry point (export, conversion, census):
         // a compact entity record without its tail image must refuse here too,
         // not only in the live startup path.
@@ -1244,6 +1442,13 @@ pub fn generator(
 /// Encode the recovered WAL-tail image for offline conversion, without writes or ticks.
 pub fn encode_checkpoint(world: &RecoveredWorld) -> Result<NativeCheckpointImage, CoreError> {
     let mut manifest = world.manifest.clone();
+    let mut globals: BTreeMap<_, _> = world
+        .checkpoint
+        .globals
+        .iter()
+        .filter(|(key, _)| !key.starts_with("hydro/") && !key.starts_with("fluid_ticks/"))
+        .map(|(key, record)| (key.clone(), record.clone()))
+        .collect();
     let tick = world.dimensions[&Dimension::Overworld].tick;
     let held_ticks = world.dimensions[&Dimension::Overworld].recovered_held_ticks;
     let mut entities = Vec::new();
@@ -1260,7 +1465,14 @@ pub fn encode_checkpoint(world: &RecoveredWorld) -> Result<NativeCheckpointImage
         image.tick = tick;
         image.border = replay.border;
         image.block_ticks = replay.block_ticks.clone();
-        image.fluid_ticks = replay.fluid_ticks.clone();
+        image.fluid_ticks = replay.fluid_ticks.store(dimension, tick, 0, &mut globals)?;
+        image.hydro = replay
+            .hydro
+            .as_ref()
+            .ok_or_else(|| {
+                CoreError::Storage(format!("missing recovered hydro for {dimension:?}"))
+            })?
+            .store(dimension, tick, &mut globals)?;
         image.inhabited_time = replay
             .inhabited_time
             .values()
@@ -1288,13 +1500,13 @@ pub fn encode_checkpoint(world: &RecoveredWorld) -> Result<NativeCheckpointImage
             .datapack_selection
             .clone_from(&replay.datapack_selection);
         image.end_fight = replay.end_fight.clone();
-        let memory = crate::world::ChunkWorld::new(
+        let memory = crate::world::ChunkWorld::in_dimension(
             world.config.seed,
+            dimension,
             generator(&world.config, &world.registry, dimension)?,
             &world.registry,
             mc_world::BlockStateId(world.registry.states.air),
             image.world_spawn.unwrap_or([0, 80, 0]),
-            dimension.geometry(),
         );
         let mut state = crate::tick::TickState::new(Arc::clone(&world.registry), memory, 0, 1);
         state.dimension = dimension;
@@ -1337,7 +1549,6 @@ pub fn encode_checkpoint(world: &RecoveredWorld) -> Result<NativeCheckpointImage
         });
     }
     validate_manifest(&manifest)?;
-    let mut globals = world.checkpoint.globals.clone();
     crate::maps::checkpoint(&root.saved_maps, tick, &mut globals)?;
     // Battle and settlement owners project their existing images into globals.
     for (&dimension, replay) in &world.dimensions {

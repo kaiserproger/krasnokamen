@@ -10,10 +10,12 @@ use mc_data::{Identifier, ItemStack};
 use mc_nbt::{ListTag, Tag, tag_type};
 
 use crate::boundary::{BlockPos, ChunkPos};
-use crate::entities::{EntityKind, StackRow};
+use crate::entities::{EntityKind, EntitySlot, StackRow};
 use crate::registry::CoreRegistry;
 use crate::tick::{BlockEntityState, TickState, spawn_item_entity};
 use mc_domain::EntityId;
+
+pub(crate) mod deposit;
 
 #[derive(Debug, Default)]
 pub(crate) struct ContainerState {
@@ -26,6 +28,8 @@ pub(crate) struct ContainerState {
     /// destination. A local inventory or item-motion change wakes them.
     sleeping: BTreeSet<(i32, i32, i32)>,
     dirty: BTreeSet<(i32, i32, i32)>,
+    /// A refused admission holds only the source intent, not a loot plan or items.
+    waiting: BTreeMap<(i32, i32, i32), (BlockPos, deposit::Deposit)>,
     last_tick: u64,
 }
 
@@ -103,12 +107,16 @@ pub(crate) fn inventory_changed(containers: &mut ContainerState, pos: BlockPos) 
 /// Item movement wakes only hopper bowls which the item can enter, retaining
 /// vanilla suction without making unrelated sleeping hoppers poll each tick.
 pub(crate) fn item_moved(containers: &mut ContainerState, pos: [f64; 3]) {
-    let x = pos[0].floor() as i32;
+    // Dropped items have a 1/4-block-wide hitbox. A center just outside
+    // the cell can still overlap it, including across negative chunk seams.
+    const ITEM_HALF_WIDTH: f64 = 0.125;
+    let cells = |v: f64| (v - ITEM_HALF_WIDTH).floor() as i32..(v + ITEM_HALF_WIDTH).ceil() as i32;
+    let xs = cells(pos[0]);
+    let zs = cells(pos[2]);
     let y = pos[1].floor() as i32;
-    let z = pos[2].floor() as i32;
     for hopper_y in [y, y - 1] {
-        for hopper_z in [z - 1, z] {
-            for hopper_x in [x - 1, x] {
+        for hopper_z in zs.clone() {
+            for hopper_x in xs.clone() {
                 containers.sleeping.remove(&(hopper_x, hopper_y, hopper_z));
             }
         }
@@ -153,27 +161,43 @@ fn automated(name: &str) -> bool {
 /// Called for cells discovered by the runtime/placement pass. Loaded custody
 /// always wins over empty defaults, including when a hopper was never opened.
 pub(crate) fn register(state: &mut TickState, pos: BlockPos) {
-    let Some(name) = kind(state, pos) else { return };
+    register_unless_sealed(state, pos);
+}
+
+// Only a pending loot table can block a deposit. Air and ordinary blocks
+// still allow the crafter's normal ejection path.
+fn register_unless_sealed(state: &mut TickState, pos: BlockPos) -> bool {
+    let Some(name) = kind(state, pos) else {
+        return true;
+    };
     if name == "jukebox" {
         crate::jukebox::register(state, pos);
-        return;
+        return true;
     }
-    let Some(count) = size(name) else { return };
+    let Some(count) = size(name) else { return true };
     let hopper = name == "hopper";
     if state.block_entities.contains_key(&key(pos)) {
         if hopper {
             track_hopper(state, pos, state.tick);
         }
-        return;
+        return true;
     }
     let automation = automated(name);
     let furnace = matches!(name, "furnace" | "smoker" | "blast_furnace").then(Default::default);
-    let loaded = state
-        .world
-        .chunk(ChunkPos {
-            x: pos.x.div_euclid(16),
-            z: pos.z.div_euclid(16),
-        })
+    let chunk = state.world.chunk(ChunkPos {
+        x: pos.x.div_euclid(16),
+        z: pos.z.div_euclid(16),
+    });
+    // Discovery and empty transfers don't own unopened slots. An actual
+    // deposit must first obtain the same inventory as a player opening it.
+    if matches!(name, "chest" | "trapped_chest" | "barrel")
+        && chunk
+            .and_then(|c| c.chests.get(&pos))
+            .is_some_and(|chest| chest.loot_table.is_some())
+    {
+        return false;
+    }
+    let loaded = chunk
         .and_then(|chunk| chunk.block_entities.get(&pos))
         .and_then(|bytes| decode(bytes, &state.registry.items, count, state.tick));
     let (slots, cooldown) = loaded.unwrap_or_else(|| (vec![ItemStack::EMPTY; count], state.tick));
@@ -186,6 +210,7 @@ pub(crate) fn register(state: &mut TickState, pos: BlockPos) {
     if hopper {
         track_hopper(state, pos, cooldown);
     }
+    true
 }
 
 /// Opaque automated-container images of one chunk: (cell, is_hopper, slots,
@@ -545,22 +570,15 @@ fn insertion_slot(
         "blast_furnace" => Some(mc_data::recipes::CookingKind::BlastFurnace),
         _ => None,
     };
+    let rules = state.registry.item_rules();
+    // Vanilla furnace sided faces: up `[0]`, sides `[1]`, down `[2, 1]` with
+    // slot 2 rejecting placement, so side and bottom insertion both expose
+    // only the fuel slot.
     let permitted = if let Some(furnace) = furnace {
         if travel == (0, -1, 0) {
             Some(0)
-        } else if travel == (0, 1, 0) {
-            return None;
-        } else if mc_data::recipes::furnace_fuel_ticks(
-            &state.registry.tags,
-            furnace,
-            incoming.item_id,
-        )
-        .is_some()
-            || state
-                .registry
-                .items
-                .name_of(incoming.item_id)
-                .is_some_and(|id| id.path() == "bucket")
+        } else if mc_inventory::furnace::is_fuel(&rules, furnace, incoming)
+            || mc_inventory::furnace::is_empty_bucket(&rules, incoming)
         {
             Some(1)
         } else {
@@ -569,13 +587,22 @@ fn insertion_slot(
     } else {
         None
     };
-    let max = state.registry.item_rules().max_stack(incoming).min(99);
+    let max = rules.max_stack(incoming).min(99);
     for cell in cells(state, pos) {
         let Some(record) = state.block_entities.get(&key(cell)) else {
             continue;
         };
         for (index, slot) in record.slots.iter().enumerate() {
             if permitted.is_some_and(|allowed| index != allowed) {
+                continue;
+            }
+            // `canPlaceItem(1, bucket)` holds only while the fuel slot does
+            // not already hold an empty bucket; a second bucket stays put.
+            if furnace.is_some()
+                && index == 1
+                && mc_inventory::furnace::is_empty_bucket(&rules, incoming)
+                && mc_inventory::furnace::is_empty_bucket(&rules, slot)
+            {
                 continue;
             }
             if name == "jukebox" && !slot.is_empty() {
@@ -592,34 +619,15 @@ fn insertion_slot(
                 }
             }
             if name == "brewing_stand" {
-                let item = state
-                    .registry
-                    .items
-                    .name_of(incoming.item_id)
-                    .map(|id| id.path());
-                let bottle = matches!(
-                    item,
-                    Some("potion" | "splash_potion" | "lingering_potion" | "glass_bottle")
-                );
-                let allowed = match travel {
-                    (0, -1, 0) => {
-                        index == 3
-                            && mc_data::stations::brewing_ingredient(
-                                incoming,
-                                &state.registry.items,
-                            )
-                    }
-                    (0, 1, 0) => {
-                        (index < 3 && bottle)
-                            || (index == 3
-                                && mc_data::stations::brewing_ingredient(
-                                    incoming,
-                                    &state.registry.items,
-                                ))
-                    }
-                    _ => (index < 3 && bottle) || (index == 4 && item == Some("blaze_powder")),
+                let exposed = match travel {
+                    (0, -1, 0) => index == 3,
+                    (0, 1, 0) => index <= 3,
+                    _ => index < 3 || index == 4,
                 };
-                if !allowed || (index < 3 && !slot.is_empty()) {
+                if !exposed
+                    || (index < 3 && !slot.is_empty())
+                    || !rules.brewing_input_allowed(index, incoming)
+                {
                     continue;
                 }
             }
@@ -688,9 +696,6 @@ pub(crate) fn insert_stack(
     travel: (i32, i32, i32),
     moving: &mut ItemStack,
 ) {
-    for cell in cells(state, target) {
-        register(state, cell);
-    }
     while !moving.is_empty() {
         let Some((destination, slot)) = insertion_slot(state, target, moving, travel) else {
             break;
@@ -741,6 +746,32 @@ fn can_trigger(state: &TickState, pos: BlockPos, index: usize, target: BlockPos)
     !crate::plugin_inventories::below_block_floors(state, pos, &candidate)
 }
 
+/// Bottom extraction is shared by stationary and minecart hoppers.
+fn can_pull_from(
+    rules: &mc_inventory::ItemRules<'_>,
+    source: Option<&str>,
+    index: usize,
+    stack: &ItemStack,
+) -> bool {
+    match source {
+        Some("furnace" | "smoker" | "blast_furnace") => {
+            index == 2
+                || (index == 1
+                    && rules
+                        .vanilla_item(stack)
+                        .is_some_and(|id| matches!(id.path(), "bucket" | "water_bucket")))
+        }
+        Some("brewing_stand") => {
+            index < 3
+                || (index == 3
+                    && rules
+                        .vanilla_item(stack)
+                        .is_some_and(|id| id.path() == "glass_bottle"))
+        }
+        _ => true,
+    }
+}
+
 fn transfer_one(
     state: &mut TickState,
     source: BlockPos,
@@ -751,51 +782,27 @@ fn transfer_one(
     for cell in cells(state, source) {
         register(state, cell);
     }
-    for cell in cells(state, target) {
-        register(state, cell);
+    if pull {
+        register(state, target);
+    } else if !deposit::Deposit::hopper(source, target).prepare(state) {
+        return false;
     }
-    let source_furnace = matches!(
-        kind(state, source),
-        Some("furnace" | "smoker" | "blast_furnace")
-    );
+    let source_kind = if pull { kind(state, source) } else { None };
+    let rules = state.registry.item_rules();
     for cell in cells(state, source) {
         let length = state
             .block_entities
             .get(&key(cell))
             .map_or(0, |record| record.slots.len());
         for index in 0..length {
-            if pull && source_furnace && index != 2 && index != 1 {
-                continue;
-            }
-            let moving = state.block_entities[&key(cell)].slots[index].clone();
-            if moving.is_empty() {
-                continue;
-            }
-            if pull && kind(state, source) == Some("brewing_stand") {
-                let empty_bottle = state
-                    .registry
-                    .items
-                    .name_of(moving.item_id)
-                    .is_some_and(|id| id.path() == "glass_bottle");
-                if index >= 3 && !(index == 3 && empty_bottle) {
-                    continue;
-                }
-            }
-            if pull
-                && source_furnace
-                && index == 1
-                && !state
-                    .registry
-                    .items
-                    .name_of(moving.item_id)
-                    .is_some_and(|id| matches!(id.path(), "bucket" | "water_bucket"))
+            let moving = &state.block_entities[&key(cell)].slots[index];
+            if moving.is_empty()
+                || !can_pull_from(&rules, source_kind, index, moving)
+                || !can_debit(state, cell, index)
             {
                 continue;
             }
-            if !can_debit(state, cell, index) {
-                continue;
-            }
-            let Some((destination, slot)) = insertion_slot(state, target, &moving, travel) else {
+            let Some((destination, slot)) = insertion_slot(state, target, moving, travel) else {
                 continue;
             };
             if destination == cell {
@@ -805,6 +812,7 @@ fn transfer_one(
                 .slots
                 .iter()
                 .all(ItemStack::is_empty);
+            let moving = moving.clone();
             insert(state, destination, slot, &moving, 1);
             decrement_stack(
                 &mut state
@@ -832,37 +840,23 @@ pub(crate) fn take_for_vehicle(
     source: BlockPos,
     slots: &mut [ItemStack],
 ) -> bool {
-    let registry = Arc::clone(&state.registry);
-    let source_furnace = matches!(
-        kind(state, source),
-        Some("furnace" | "smoker" | "blast_furnace")
-    );
-    let brewing = kind(state, source) == Some("brewing_stand");
     for cell in cells(state, source) {
         register(state, cell);
+        let source_kind = kind(state, source);
+        let rules = state.registry.item_rules();
         let length = state
             .block_entities
             .get(&key(cell))
             .map_or(0, |r| r.slots.len());
         for index in 0..length {
-            if source_furnace && index != 2 && index != 1 {
+            let moving = &state.block_entities[&key(cell)].slots[index];
+            if moving.is_empty()
+                || !can_pull_from(&rules, source_kind, index, moving)
+                || !can_debit(state, cell, index)
+            {
                 continue;
             }
-            let moving = state.block_entities[&key(cell)].slots[index].clone();
-            if moving.is_empty() {
-                continue;
-            }
-            let name = registry.items.name_of(moving.item_id).map(|id| id.path());
-            if source_furnace && index == 1 && !matches!(name, Some("bucket" | "water_bucket")) {
-                continue;
-            }
-            if brewing && index >= 3 && !(index == 3 && name == Some("glass_bottle")) {
-                continue;
-            }
-            if !can_debit(state, cell, index) {
-                continue;
-            }
-            if crate::vehicles::insert_one(&registry.item_rules(), slots, &moving) {
+            if crate::vehicles::insert_one(&rules, slots, moving) {
                 decrement_stack(
                     &mut state.block_entities.get_mut(&key(cell)).unwrap().slots[index],
                 );
@@ -874,49 +868,90 @@ pub(crate) fn take_for_vehicle(
     false
 }
 
+/// Horizontal feet chunks intersecting a hopper cell expanded on both sides.
+/// Admission belongs to the hopper, not to the neighbour containing the feet.
+pub(crate) fn hopper_axis(cell: i32, margin: f64) -> std::ops::RangeInclusive<i32> {
+    let chunk = |v| mc_physics::mth::floor_i32(v).div_euclid(16);
+    chunk(f64::from(cell) - margin)..=chunk(f64::from(cell) + 1.0 + margin)
+}
+
+fn suction_items(state: &TickState, pos: BlockPos) -> impl Iterator<Item = EntitySlot> + use<> {
+    let mut candidates = Vec::new();
+    let mut visit = |slot| {
+        let body = state.entities.body(slot);
+        if !body.alive
+            || !matches!(body.kind, EntityKind::Item { .. })
+            || state.merge_consumed_items.contains(&slot)
+        {
+            return;
+        }
+        let at = state.entities.pos(slot);
+        let x = at[0] - f64::from(pos.x);
+        let y = at[1] - f64::from(pos.y);
+        let z = at[2] - f64::from(pos.z);
+        // Item positions are feet, not centers. Include the bowl floor
+        // (11/16) as well as the block above: a cooling hopper must still
+        // collect an item after it has fallen into its hollow interior.
+        if x + body.half_width > 0.0
+            && x - body.half_width < 1.0
+            && y + body.height > 11.0 / 16.0
+            && y < 2.0
+            && z + body.half_width > 0.0
+            && z - body.half_width < 1.0
+        {
+            candidates.push((state.entities.item_section_order(slot), slot));
+        }
+    };
+    #[cfg(test)]
+    let dense = hopper_radius_tests::DENSE.get();
+    #[cfg(not(test))]
+    let dense = false;
+    if dense {
+        state.entities.slots().for_each(visit);
+    } else {
+        // Any overlapping item has feet within its half-width of the full cell.
+        // Prefer the item index for sparse drops or a very wide old body.
+        let margin = state.entities.max_half_width();
+        let xs = hopper_axis(pos.x, margin);
+        let zs = hopper_axis(pos.z, margin);
+        let items = state.entities.item_slots();
+        if xs.size_hint().0.saturating_mul(zs.size_hint().0) >= items.size_hint().0 {
+            items.for_each(visit);
+        } else {
+            for z in zs {
+                for x in xs.clone() {
+                    state
+                        .entities
+                        .for_each_slot_in_chunk(ChunkPos { x, z }, &mut visit);
+                }
+            }
+        }
+    }
+    // Both candidate sources use the same gameplay order. A kind transition
+    // can leave a second chunk-index membership for a slot.
+    candidates.sort_unstable();
+    candidates.dedup();
+    candidates.into_iter().map(|(_, slot)| slot)
+}
+
 fn suction(state: &mut TickState, pos: BlockPos, above: BlockPos) -> bool {
     let Some(above_id) = state.world.block_at(above.x, above.y, above.z) else {
         return false;
     };
-    if state
+    // Vanilla 26.3 `suckInItems`: a full-collision block above a grid-aligned
+    // hopper blocks entity suction unless tagged `does_not_block_hoppers`;
+    // that tag is exactly `#beehives` (beehive + bee_nest), so harvested
+    // honeycomb inside a hive cell above the hopper is still collected.
+    let blocked = state
         .registry
         .collision_boxes
         .get(above_id as usize)
         .is_some_and(|boxes| boxes.contains(&mc_physics::BlockCollisionBox::FULL_BLOCK))
-    {
+        && !matches!(kind(state, above), Some("beehive" | "bee_nest"));
+    if blocked {
         return false;
     }
-    let candidates: Vec<_> = state
-        .entities
-        .slots()
-        .filter(|slot| {
-            let body = state.entities.body(*slot);
-            if !body.alive
-                || !matches!(body.kind, EntityKind::Item { .. })
-                || state.merge_consumed_items.contains(slot)
-            {
-                return false;
-            }
-            let at = state.entities.pos(*slot);
-            let x = at[0] - f64::from(pos.x);
-            let y = at[1] - f64::from(pos.y);
-            let z = at[2] - f64::from(pos.z);
-            // Item positions are feet, not centers. Include the bowl floor
-            // (11/16) as well as the block above: a cooling hopper must still
-            // collect an item after it has fallen into its hollow interior.
-            let overlaps = |min: [f64; 3], max: [f64; 3]| {
-                x + body.half_width > min[0]
-                    && x - body.half_width < max[0]
-                    && y + body.height > min[1]
-                    && y < max[1]
-                    && z + body.half_width > min[2]
-                    && z - body.half_width < max[2]
-            };
-            overlaps([0.0, 1.0, 0.0], [1.0, 2.0, 1.0])
-                || overlaps([0.125, 0.6875, 0.125], [0.875, 1.0, 0.875])
-        })
-        .collect();
-    for entity in candidates {
+    for entity in suction_items(state, pos) {
         let Some(item) = state.entities.row(entity).item.as_ref() else {
             continue;
         };
@@ -1237,34 +1272,7 @@ pub(super) fn trigger(
         return;
     }
     if dropper && kind(state, target).and_then(size).is_some() {
-        for cell in cells(state, target) {
-            register(state, cell);
-        }
-        let moving = state.block_entities[&key(pos)].slots[index].clone();
-        let Some((destination, slot)) = insertion_slot(state, target, &moving, travel) else {
-            return;
-        };
-        let empty = state.block_entities[&key(destination)]
-            .slots
-            .iter()
-            .all(ItemStack::is_empty);
-        insert(state, destination, slot, &moving, 1);
-        decrement_stack(
-            &mut state
-                .block_entities
-                .get_mut(&key(pos))
-                .expect("dropper custody")
-                .slots[index],
-        );
-        if empty && kind(state, destination) == Some("hopper") {
-            state
-                .redstone_containers
-                .set_cooldown(key(destination), 8, state.tick);
-        }
-        changed(state, pos);
-        changed(state, destination);
-        persist(state, pos);
-        persist(state, destination);
+        deposit::drop_into(state, pos, target, index);
         return;
     }
     let mut moving = state.block_entities[&key(pos)].slots[index].clone();
@@ -1423,20 +1431,20 @@ fn nonprojectile(
     }
     if name == "bone_meal" {
         let seed = selection_seed(state.tick, target);
-        let success = if let Some(grown) = crate::farming::bone_meal_state(state, target, seed) {
-            super::set(state, writes, target, grown);
-            true
-        } else if let Some(plan) = state.registry.plant_rules().bonemeal(state, target, seed)
+        let success = if let Some(plan) = crate::farming::meal_plan(state, target, seed)
             && plan
                 .expects
                 .iter()
                 .all(|(pos, expected)| state.world.block_at(pos.x, pos.y, pos.z) == Some(*expected))
+            && crate::farming::irrigation::Growth::plan(state, target, &plan.writes)
+                .is_some_and(|growth| growth.pay(state, None))
         {
             // Tree/grass/stem growth is one native-owner transaction: validate
             // the complete read fence before applying any of its output cells.
             for (pos, new) in plan.writes {
                 super::set(state, writes, pos, new);
             }
+            crate::farming::harvest::paid_meal(state, target, &held);
             true
         } else {
             false
@@ -1453,76 +1461,53 @@ fn nonprojectile(
         // Optional dispense behavior retains bone meal when it cannot grow.
         return true;
     }
-    let bucket = super::dispenser_blocks::bucket(state, target, name)
-        .and_then(|plan| item_id(state, plan.remainder).map(|remainder| (plan, remainder)));
-    if let Some((plan, remainder)) = bucket {
-        if crate::plugin_player::protects_cell(state, target) {
-            return true;
-        }
-        if let Some(washed) = plan.washed
+    let (plan, action) = match super::dispenser_blocks::bucket(state, pos, target, &held) {
+        Ok(Some(plan)) => plan,
+        Err(()) => return true,
+        Ok(None) => return false,
+    };
+    // Decide the complete disposition before publishing any side effect:
+    // replace the last input, insert alongside surviving inputs, or eject
+    // exactly one component-bearing overflow stack at the active target.
+    let destination = if held.count == 1 {
+        Some((pos, index))
+    } else {
+        insertion_slot(state, pos, &plan.product, (0, 0, 0))
+    };
+    if action == crate::intent::BucketAction::Evaporate {
+        state
+            .world
+            .hydro
+            .evaporate(u64::from(crate::fluids::hydro::BUCKET));
+    } else {
+        if let Some(washed) = plan.change.washed
             && !state.pop_block_loot(target, washed, spawned)
         {
             return true;
         }
-        if let Some(new) = plan.new {
-            super::set(state, writes, target, new);
-            crate::fluids::schedule(state, &[(target, new)]);
-        }
-        // Mob buckets release the captured entity into the placed water.
-        if let Some(mob) = super::dispenser_blocks::mob_bucket_mob(name)
-            && let Some(type_id) = state
-                .registry
-                .entity_types
-                .id_of(&mc_data::Identifier::parse(mob).expect("bucket mob id"))
-        {
-            let health = state
-                .registry
-                .blueprint(type_id)
-                .expect("bucket mob blueprint")
-                .params
-                .max_health;
-            let id = state.spawn_mob(
-                type_id,
-                [
-                    f64::from(target.x) + 0.5,
-                    f64::from(target.y) + 0.5,
-                    f64::from(target.z) + 0.5,
-                ],
-                health,
-            );
-            if let Some(slot) = state.entities.slot_of(id) {
-                Arc::make_mut(&mut state.entities.row_mut(slot).appearance).custom_name =
-                    held.custom_name_value();
-            }
-            spawned.push(id);
-        }
-        let slot = &mut state
-            .block_entities
-            .get_mut(&key(pos))
-            .expect("bucket custody")
-            .slots[index];
-        decrement_stack(slot);
-        let replacement = ItemStack::new(remainder, 1);
-        if slot.is_empty() {
-            *slot = replacement;
-        } else if let Some((destination, slot)) =
-            insertion_slot(state, pos, &replacement, (0, 0, 0))
-        {
-            insert(state, destination, slot, &replacement, 1);
-        } else {
-            spawned.push(spawn_item_entity(
-                state,
-                [
-                    f64::from(target.x) + 0.5,
-                    f64::from(target.y) + 0.5,
-                    f64::from(target.z) + 0.5,
-                ],
-                replacement,
-            ));
-        }
-        return true;
+        let start = writes.len();
+        plan.change.apply(state, writes);
+        crate::fluids::schedule(state, &writes[start..]);
     }
-    false
+    if let Some(mob) = plan.release {
+        spawned.push(mob.spawn(state, plan.change.pos, &held));
+    }
+    let slot = &mut state
+        .block_entities
+        .get_mut(&key(pos))
+        .expect("bucket custody")
+        .slots[index];
+    decrement_stack(slot);
+    if let Some((destination, slot)) = destination {
+        insert(state, destination, slot, &plan.product, 1);
+    } else {
+        spawned.push(spawn_item_entity(
+            state,
+            crate::vibration::centre(target),
+            plan.product,
+        ));
+    }
+    true
 }
 
 fn selection_seed(tick: u64, pos: BlockPos) -> u64 {
@@ -1538,3 +1523,7 @@ fn selection_seed(tick: u64, pos: BlockPos) -> u64 {
 #[cfg(test)]
 #[path = "containers_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hopper_radius_tests.rs"]
+pub(crate) mod hopper_radius_tests;

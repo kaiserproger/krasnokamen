@@ -31,6 +31,11 @@ pub enum BuildingKind {
     Gate,
 }
 impl BuildingKind {
+    /// Mines leave a shaft open. Walls are checked for continuity, not area.
+    pub(super) fn needs_floor(self) -> bool {
+        !matches!(self, Self::Mine | Self::Wall)
+    }
+
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name {
@@ -229,25 +234,36 @@ fn dimensions(bounds: ScriptWorldBounds) -> Option<[u32; 3]> {
     }
     (u64::from(dims[0]) * u64::from(dims[1]) * u64::from(dims[2]) <= 32768).then_some(dims)
 }
-fn inside(bounds: ScriptWorldBounds, pos: [i32; 3]) -> bool {
+impl Building {
+    /// Only a certified slot with a loaded endpoint can be used. Natural zones
+    /// have an entrance instead of a placed workstation.
+    pub(super) fn live_station(&self, state: &TickState, pos: BlockPos) -> bool {
+        state.world.block_at(pos.x, pos.y, pos.z).is_some_and(|id| {
+            self.natural_zone || workstation_matches(&state.registry, self.kind, id)
+        })
+    }
+}
+
+fn storage_block(name: &str) -> bool {
+    matches!(name, "chest" | "trapped_chest" | "barrel")
+}
+
+pub(super) fn is_chest_block(state: &TickState, at: [i32; 3]) -> bool {
+    state
+        .world
+        .block_at(at[0], at[1], at[2])
+        .and_then(|id| state.registry.blocks.by_id(mc_world::BlockStateId(id)))
+        .is_some_and(|block| storage_block(block.block.id.path()))
+}
+
+pub(super) fn inside(bounds: ScriptWorldBounds, pos: [i32; 3]) -> bool {
     (0..3).all(|i| pos[i] >= bounds.min[i] && pos[i] <= bounds.max[i])
 }
 fn overlaps(a: ScriptWorldBounds, b: ScriptWorldBounds) -> bool {
     (0..3).all(|i| a.min[i] <= b.max[i] && b.min[i] <= a.max[i])
 }
 fn within(record: &SettlementRecord, bounds: ScriptWorldBounds) -> bool {
-    [bounds.min[0], bounds.max[0]].into_iter().all(|x| {
-        [bounds.min[1], bounds.max[1]].into_iter().all(|y| {
-            [bounds.min[2], bounds.max[2]].into_iter().all(|z| {
-                [x, y, z]
-                    .into_iter()
-                    .zip(record.anchor)
-                    .map(|(v, a)| (i128::from(v) - i128::from(a)).pow(2))
-                    .sum::<i128>()
-                    <= i128::from(record.radius).pow(2)
-            })
-        })
-    })
+    record.encloses(bounds, record.radius)
 }
 /// Krasnokamen job stations: builder huts, mines and lumber camps are staffed at crafting
 /// tables or barrels. Resolved by building kind, so vanilla fishermen keep their barrels.
@@ -280,6 +296,11 @@ fn expected_station(kind: BuildingKind, p: Profession) -> bool {
 pub(crate) struct Inspection {
     pub(crate) requirements: Vec<Requirement>,
     points: BTreeSet<[i32; 3]>,
+}
+
+/// Use the certificate's collision rule, not the stricter liquid-retaining shell.
+pub(super) fn solid(state: &TickState, id: u32) -> bool {
+    !state.registry.collision_boxes[id as usize].is_empty()
 }
 
 #[allow(clippy::too_many_lines)]
@@ -322,7 +343,7 @@ pub(crate) fn assess(
                         .iter()
                         .any(|(k, v)| k == key && v == value)
                 };
-                let solid = !state.registry.collision_boxes[id as usize].is_empty();
+                let solid = solid(state, id);
                 let edge = x == bounds.min[0]
                     || x == bounds.max[0]
                     || z == bounds.min[2]
@@ -377,9 +398,7 @@ pub(crate) fn assess(
                 if name.ends_with("_door") && prop("half", "lower") {
                     entrances += 1;
                 }
-                if kind == BuildingKind::Storage
-                    && matches!(name, "chest" | "trapped_chest" | "barrel")
-                {
+                if kind == BuildingKind::Storage && storage_block(name) {
                     points.insert([x, y, z]);
                 }
                 if workstation_matches(&state.registry, kind, id) {
@@ -393,7 +412,7 @@ pub(crate) fn assess(
         .map(|mut r| {
             r.found = match r.description.as_str() {
                 "footprint" => {
-                    if floor || kind == BuildingKind::Mine {
+                    if floor || !kind.needs_floor() {
                         dims[0] * dims[2]
                     } else {
                         0
@@ -524,9 +543,7 @@ pub(crate) fn assess_generated(
                 {
                     entrances += 1;
                 }
-                if kind == BuildingKind::Storage
-                    && matches!(name, "chest" | "trapped_chest" | "barrel")
-                {
+                if kind == BuildingKind::Storage && storage_block(name) {
                     points.insert([x, y, z]);
                 }
                 if workstation_matches(&state.registry, kind, id) {
@@ -725,6 +742,7 @@ fn certify_impl(
             natural_zone: false,
         },
     );
+    state.settlements.label_buildings.insert(id);
     wake_residents(state, settlement);
     Ok(id)
 }
@@ -760,6 +778,7 @@ fn expand(
     building.work_points = points;
     building.natural_zone = false;
     building.revision = building.revision.saturating_add(1);
+    state.settlements.label_buildings.insert(id);
     wake_residents(state, settlement);
     Ok(id)
 }
@@ -788,6 +807,7 @@ pub(crate) fn upgrade(state: &mut TickState, id: BuildingId) -> Result<(), CertE
     building.revision = building.revision.saturating_add(1);
     building.work_points = points;
     building.natural_zone = false;
+    state.settlements.label_buildings.insert(id);
     wake_residents(state, settlement);
     Ok(())
 }
@@ -920,6 +940,7 @@ pub(crate) fn certify_zone(
             natural_zone: true,
         },
     );
+    state.settlements.label_buildings.insert(id);
     wake_residents(state, settlement);
     Ok(id)
 }
@@ -998,6 +1019,10 @@ pub(crate) fn follow_moved_stations(
     if moved.is_empty() {
         return;
     }
+    state
+        .settlements
+        .label_buildings
+        .extend(moved.iter().map(|(id, _)| *id));
     let record = state.settlements.get_mut(settlement).expect("read above");
     record.revision = record.revision.saturating_add(1);
     for (id, points) in moved {

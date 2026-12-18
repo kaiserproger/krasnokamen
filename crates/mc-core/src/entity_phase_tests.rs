@@ -47,6 +47,132 @@ fn resting_cow() -> (TickState, EntitySlot) {
     resting_mob("minecraft:cow")
 }
 
+#[path = "horse_look_tests.rs"]
+mod horse_look_tests;
+
+#[path = "tick/entity_phase/livestock_tests.rs"]
+mod livestock_tests;
+
+#[path = "tick/entity_phase/land_route_tests.rs"]
+mod land_route_tests;
+
+#[test]
+fn grounded_steps_use_the_species_method_and_current_footing() {
+    let (mut state, _, centre) = crate::hostile_tests::setup(4.0);
+    let [x, y, z] = centre;
+    let planks = state
+        .registry
+        .blocks
+        .block(&mc_data::Identifier::parse("minecraft:oak_planks").unwrap())
+        .unwrap()
+        .default
+        .0;
+    state
+        .world
+        .set_block(x as i32 + 4, y as i32 - 1, z as i32, planks);
+    state.world.fold_overlay();
+
+    for (species, expected) in [
+        (
+            "cat",
+            &[
+                ("minecraft:block.stone.step", 6),
+                ("minecraft:block.wood.step", 6),
+            ][..],
+        ),
+        ("cow", &[("minecraft:entity.cow.step", 6); 2][..]),
+        ("cave_spider", &[("minecraft:entity.spider.step", 5); 2][..]),
+        (
+            "zombified_piglin",
+            &[("minecraft:entity.zombie.step", 5); 2][..],
+        ),
+        ("bee", &[][..]),
+        ("silverfish", &[][..]),
+    ] {
+        let id = audio_test_mob(&mut state, species, centre);
+        let slot = state.entities.slot_of(id).unwrap();
+        sounds::after_step(&mut state, slot, centre, centre);
+        assert!(state.hostile.events.is_empty(), "stationary {species}");
+        let mut old = centre;
+        for offset in [2.0, 4.0] {
+            let next = [x + offset, y, z];
+            state.entities.set_pos(slot, next);
+            sounds::after_step(&mut state, slot, old, next);
+            old = next;
+        }
+        let cues = state
+            .hostile
+            .events
+            .drain(..)
+            .filter_map(|event| match event {
+                EntityEvent::Sound {
+                    entity,
+                    sound,
+                    source,
+                    ..
+                } if entity == id => Some((sound, source)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(cues, expected, "{species}");
+    }
+}
+
+fn audio_test_mob(state: &mut TickState, species: &str, pos: [f64; 3]) -> EntityId {
+    let name = mc_data::Identifier::parse(format!("minecraft:{species}")).unwrap();
+    let type_id = state.registry.entity_types.id_of(&name).unwrap();
+    state.spawn_mob(type_id, pos, 20.0)
+}
+
+#[test]
+fn stationary_mobs_vocalize_with_a_cooldown_and_silent_mobs_do_not() {
+    let (mut state, _, centre) = crate::hostile_tests::setup(4.0);
+    let cat = audio_test_mob(&mut state, "cat", centre);
+    let zombie = audio_test_mob(&mut state, "zombie", centre);
+    let silent = audio_test_mob(&mut state, "cow", centre);
+    let creeper = audio_test_mob(&mut state, "creeper", centre);
+    let listening = [cat, zombie, silent, creeper].map(|id| state.entities.slot_of(id).unwrap());
+    mc_nbt::write_named(
+        &mut state.entities.row_mut(listening[2]).opaque_entity_fields,
+        "",
+        &mc_nbt::Tag::Compound(vec![("Silent".into(), mc_nbt::Tag::Byte(1))]),
+    )
+    .unwrap();
+    let mut last = [None; 2];
+    for tick in 0..800 {
+        state.tick = tick;
+        for slot in listening {
+            sounds::tick_ambient(&mut state, slot);
+        }
+        for event in state.hostile.events.drain(..) {
+            let EntityEvent::Sound {
+                entity,
+                sound,
+                position,
+                source,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            let (index, expected, category, cooldown) = if entity == cat {
+                (0, "minecraft:entity.cat.stray_ambient", 6, 120)
+            } else {
+                assert_eq!(
+                    entity, zombie,
+                    "silent or non-vocalizing mob emitted {sound}"
+                );
+                (1, "minecraft:entity.zombie.ambient", 5, 80)
+            };
+            assert_eq!((sound, source, position), (expected, category, centre));
+            assert!(tick - last[index].unwrap_or(0) >= cooldown - 3);
+            last[index] = Some(tick);
+        }
+    }
+    assert!(last[0].is_some(), "a stationary cat never vocalized");
+    assert!(last[1].is_some(), "a stationary zombie never vocalized");
+}
+
 #[test]
 fn pickup_lanes_use_current_liveness_delay_and_post_move_slot_order() {
     let (mut state, player_slot) = resting_cow();
@@ -121,6 +247,116 @@ fn pickup_lanes_use_current_liveness_delay_and_post_move_slot_order() {
     intents.clear();
     collect(&state, &mut intents);
     assert!(intents.is_empty());
+}
+
+#[test]
+fn pickup_rechecks_capacity_at_merge_and_commit_after_player_compaction() {
+    use crate::crafter::tests::stack;
+
+    for compact in [false, true] {
+        for fill_after_merge in [false, true] {
+            let (mut state, anchor) = resting_cow();
+            let pos = state.entities.pos(anchor);
+            let stone = stack(&state, "stone", 64);
+            let named = |count| mc_data::ItemStack::new(stone.item_id, count).with_custom_name("A");
+            let [first, second] = [2, 1].map(|n| {
+                let connection = ConnectionId(n);
+                input::session::join(
+                    &mut state,
+                    (
+                        &connection,
+                        &uuid::Uuid::from_u128(n.into()),
+                        &format!("p{n}"),
+                        &0,
+                    ),
+                    &mut ChangeSet::default(),
+                );
+                let id = state.connections.entity_of(connection).unwrap();
+                let slot = state.entities.slot_of(id).unwrap();
+                state.entities.set_pos(slot, pos);
+                let slots = &mut state.players.get_mut(&id).unwrap().inventory.slots;
+                slots[..36].fill(stone.clone());
+                slots[0] = named(54);
+                id
+            });
+            assert!(first < second);
+            if compact {
+                // Move the later actor into the earliest slot without changing IDs.
+                state.remove_entity(anchor);
+            }
+            let item = spawn_item_entity(&mut state, pos, named(10));
+            let slot = state.entities.slot_of(item).unwrap();
+            state.entities.body_mut(slot).pickup_delay = 0;
+            state.outbox.clear();
+            let mut intents = Vec::new();
+            collect_pickup_intents(&state, &mut intents);
+            let mut order = [first, second];
+            if compact {
+                order.reverse();
+            }
+            assert_eq!(intents.iter().map(|i| i.actor).collect::<Vec<_>>(), order);
+            assert!(intents.iter().all(|i| i.footprint.item_take == Some(item)));
+
+            let fill = |state: &mut TickState| {
+                let mut incoming = named(10);
+                state
+                    .players
+                    .get_mut(&first)
+                    .unwrap()
+                    .inventory
+                    .add(&state.registry.item_rules(), &mut incoming);
+                assert!(incoming.is_empty());
+            };
+            if !fill_after_merge {
+                fill(&mut state);
+            }
+            assert_eq!(state.merge(&mut intents), 1);
+            let winner = if fill_after_merge { first } else { second };
+            assert_eq!(
+                state.merge_pickups,
+                [(slot, state.entities.slot_of(winner).unwrap(), i32::MAX)]
+            );
+            if fill_after_merge {
+                fill(&mut state);
+            }
+            let (_, events, _, removed) = state.commit_merge_effects();
+            assert!(state.merge_pickups.is_empty());
+            assert!(!state.appearance_changed.contains(&item));
+            assert_eq!(state.players[&first].inventory.slots[0], named(64));
+            let taken = if fill_after_merge { 0 } else { 10 };
+            assert_eq!(state.players[&second].inventory.slots[0], named(54 + taken));
+            for (actor, amount) in [(first, 0), (second, taken)] {
+                assert_eq!(
+                    state.players[&actor]
+                        .statistics
+                        .get(StatType::PickedUp, stone.item_id),
+                    amount
+                );
+            }
+            if fill_after_merge {
+                // Commit cannot award a rejected contender the reservation retroactively.
+                assert!(events.is_empty() && removed.is_empty());
+                let row = state.entities.row(state.entities.slot_of(item).unwrap());
+                assert_eq!(row.item.as_ref().unwrap().full_stack(), named(10));
+                assert_eq!(row.appearance.item, Some(named(10)));
+                assert!(!state.outbox.values().flatten().any(|change| matches!(
+                    change,
+                    PlayerChange::MenuSlot { .. } | PlayerChange::PlayerInventorySlot { .. }
+                )));
+            } else {
+                assert_eq!(removed, [item]);
+                assert!(state.entities.slot_of_any(item).is_none());
+                assert_eq!(
+                    events,
+                    [EntityEvent::Pickup {
+                        item,
+                        collector: second,
+                        count: 10
+                    }]
+                );
+            }
+        }
+    }
 }
 
 /// Vanilla `ItemEntity.tick` counts `pickupDelay` down only while it is above
@@ -212,6 +448,27 @@ fn early_rest_wakes_for_an_edit_in_the_neighboring_footprint_chunk() {
 }
 
 #[test]
+fn resting_cow_falls_when_only_a_sub_epsilon_rim_remains() {
+    let (mut state, slot) = resting_cow();
+    let body = state.entities.body(slot);
+    let start = [9.0 + body.half_width - 5e-8, 101.0, 8.5];
+    state.entities.set_pos(slot, start);
+    assert!(can_early_rest(&mut state, slot));
+
+    // Removing x=9 leaves a sliver of x=8 under the cow's west face.
+    state.world.set_block(9, 100, 8, state.registry.states.air);
+    state.world.fold_overlay();
+    let _ = run_entity_phase(&mut state, true);
+    let pos = state.entities.pos(slot);
+    let vel = state.entities.vel(slot);
+    let ground = state.entities.ground(slot);
+    assert!(
+        pos[1] < start[1] && vel[1] < 0.0 && !ground,
+        "expected to fall this tick: {start:?} -> {pos:?}, {vel:?}, ground={ground}"
+    );
+}
+
+#[test]
 fn early_rest_retains_breeding_partners_and_suppressed_ai_in_the_snapshot() {
     let (mut state, slot) = resting_cow();
     state.entities.row_mut(slot).love = 100;
@@ -246,6 +503,17 @@ fn column_cache_does_not_keep_inactive_clocks_frozen_after_reactivation() {
 fn targetless_idle_ranged_and_swell_skip_worker_and_serial_special_rows() {
     for name in ["minecraft:skeleton", "minecraft:creeper"] {
         let (mut state, slot) = resting_mob(name);
+        // Relative walking consumes the movement input even between sensor
+        // decisions. Exercise a real dwell, not the middle of a stroll.
+        let body = state.entities.body(slot);
+        state.tick = (1_u64..=120)
+            .find(|&tick| {
+                !tick
+                    .wrapping_add(body.id.0 as u64)
+                    .is_multiple_of(MOB_FAR_PERIOD)
+                    && mc_entity_motion::wander(body.movement, body.id.0, tick, 1.0) == [0.0; 3]
+            })
+            .unwrap();
         let pos = state.entities.pos(slot);
         assert!(run_entity_phase(&mut state, true).is_empty(), "{name}");
         assert_eq!(state.entities.pos(slot), pos, "{name}");
@@ -776,6 +1044,7 @@ fn parallel_row_prep_matches_the_serial_prep_including_rare_fixups() {
         villagers_empty: resident_villager_targets(&state.entities).is_empty(),
         unchanged_since: state.entity_phase_revision,
         rest_proofs: None,
+        passive: None,
     };
     let mut serial = PrepChunk::default();
     prepare_rows(&state, &periods, &env, false, &mut serial);
@@ -855,6 +1124,7 @@ fn admission_buffers_are_pooled_across_prepares() {
         villagers_empty: true,
         unchanged_since: state.entity_phase_revision,
         rest_proofs: None,
+        passive: None,
     };
     let mut out = PrepChunk::default();
     let _ = take_admission_parts_constructed();
@@ -919,6 +1189,7 @@ fn parallel_row_prep_algorithm_micro() {
         villagers_empty: true,
         unchanged_since: state.entity_phase_revision,
         rest_proofs: None,
+        passive: None,
     };
     let mut out = PrepChunk::default();
     let mut expected = None;
@@ -1008,25 +1279,27 @@ fn full_step_with_period(
     let flags = state.entities.motion_flags(slot);
     let row = read_row(&view, slot, flags, period, &RarePrep::of(state, slot)).0;
     let targets = [];
+    let players: Vec<_> = state
+        .entities
+        .player_slots()
+        .filter(|&slot| state.entities.body(slot).alive)
+        .map(|slot| (state.entities.body(slot).id, state.entities.pos(slot)))
+        .collect();
+    let passive_players = mc_target_grid::TargetGrid::linear(&players);
     let cow_cells = HashMap::default();
     let dolphin_targets = std::collections::HashMap::default();
     let world = &state.world;
     let loaded = |x: i32, z: i32| world.has_chunk(x.div_euclid(16), z.div_euclid(16));
     let revision = |x, z| world.chunk_revision(x, z);
     let ctx = StepCtx {
+        land_goals: &state.entity_phase_scratch.land_goals,
         dolphin_targets: &dolphin_targets,
         rows: std::slice::from_ref(&row),
         entities: &state.entities,
         retained_targets: &state.hostile.targets,
         battle: &state.hostile.battle,
         players: mc_target_grid::TargetGrid::for_consumers(&targets, 0),
-        passive: passive_follow::Context {
-            players: mc_target_grid::TargetGrid::for_consumers(&targets, 0),
-            states: &state.players,
-            locked: state
-                .require_plugin_login
-                .then_some(&*state.locked_sessions),
-        },
+        passive: passive_follow::Context::new(state, &passive_players),
         dolphin_toys: &[],
         villagers: mc_target_grid::TargetGrid::for_consumers(&targets, 0),
         golem_targets: mc_target_grid::TargetGrid::for_consumers(&targets, 0),
@@ -1380,8 +1653,14 @@ fn idle_wander_decision_rest_matches_full_step_for_two_episodes() {
                 body.pickup_delay.saturating_sub(1),
                 body.attack_cooldown.saturating_sub(1),
             );
+            let player_slot = state.entities.slot_of(player).unwrap();
+            let players = [(player, state.entities.pos(player_slot))];
+            let grid = mc_target_grid::TargetGrid::linear(&players);
+            let passive = passive_follow::Context::new(&state, &grid);
+            let mut view = PrepView::of(&state);
+            view.passive = Some(&passive);
             if early_entity_rest(
-                &PrepView::of(&state),
+                &view,
                 slot,
                 1,
                 state.entity_phase_revision,
@@ -1456,6 +1735,27 @@ fn far_idle_slime_does_not_rest_on_its_hop_tick() {
 }
 
 #[test]
+fn slime_contact_damage_respects_size_even_with_an_attack_bonus() {
+    for (size, should_damage) in [(1, false), (2, true)] {
+        let (mut state, player, centre) = crate::hostile_tests::setup(0.8);
+        let slime = audio_test_mob(&mut state, "slime", centre);
+        let slot = state.entities.slot_of(slime).unwrap();
+        state.entities.row_mut(slot).loot.slime_size = Some(size);
+        state.entities.row_mut(slot).attack_damage = 4.0;
+        state.entities.set_ground(slot, true);
+        let health = state.players[&player].vitals.health;
+        for _ in 0..4 {
+            crate::tick::run_tick(&mut state, &[]);
+        }
+        assert_eq!(
+            state.players[&player].vitals.health < health,
+            should_damage,
+            "slime size {size} with positive attack damage"
+        );
+    }
+}
+
+#[test]
 fn only_a_damaging_hopper_with_a_target_divides_its_delay() {
     // `SlimeAttackGoal` makes the move control aggressive only when a target
     // exists and `isDealsDamage` holds (slime size > 1, any magma size); an idle
@@ -1473,7 +1773,10 @@ fn only_a_damaging_hopper_with_a_target_divides_its_delay() {
         if target {
             state.hostile.targets.insert(
                 id,
-                ((mc_domain::EntityId(id.0 + 1), [8.0, 101.0, 8.0]), 1.5),
+                crate::hostile::ChaseTarget::seen(
+                    (mc_domain::EntityId(id.0 + 1), [8.0, 101.0, 8.0]),
+                    1.5,
+                ),
             );
         }
         state.entities.prepare_motion_hints(&state.registry);
@@ -1481,7 +1784,8 @@ fn only_a_damaging_hopper_with_a_target_divides_its_delay() {
         let view = PrepView::of(&state);
         let (row, _) = read_row(&view, slot, flags, 1, &RarePrep::of(&state, slot));
         assert_eq!(
-            row.hop_aggressive, expected,
+            row.has_ai_flag(ReadRow::HOP_AGGRESSIVE),
+            expected,
             "{name} size {size} target {target}"
         );
     }
@@ -1869,6 +2173,7 @@ fn phase_admitted(state: &mut TickState, slot: EntitySlot, period: u8) -> bool {
             villagers_empty: resident_villager_targets(&state.entities).is_empty(),
             unchanged_since: state.entity_phase_revision,
             rest_proofs: None,
+            passive: None,
         },
         &mut Vec::new(),
         &mut Vec::new(),
@@ -1986,6 +2291,15 @@ fn zombie_rest_rechecks_same_chunk_range_entry_and_remote_wall_opening() {
     let sight = f64::from(state.entities.row(slot).sight_range);
     let outside = [pos[0] + sight + 0.25, pos[1], pos[2]];
     let inside = [pos[0] + sight - 0.25, pos[1], pos[2]];
+    // The zombie's 35-block sight extends beyond resting_mob's two chunks.
+    // Run the range crossing on a resident, unobstructed sight line.
+    let far = ChunkPos {
+        x: (outside[0].floor() as i32).div_euclid(16),
+        z: 0,
+    };
+    state
+        .world
+        .ensure_blocking(&[(far, 0)].into_iter().collect());
     let player = join_zombie_target(&mut state, outside);
     let player_slot = state.entities.slot_of(player).unwrap();
     let chunk = state.entities.chunk_of(player_slot);
@@ -2189,6 +2503,7 @@ fn zombie_rest_release_probe_300_zombies_no_player() {
                 villagers_empty: true,
                 unchanged_since: state.entity_phase_revision,
                 rest_proofs: None,
+                passive: None,
             },
             false,
             &mut out,
@@ -2297,6 +2612,213 @@ fn second_sensor_player(state: &mut TickState, pos: [f64; 3]) -> EntityId {
 }
 
 #[test]
+fn creeper_walk_input_survives_activation_rings_and_stops() {
+    let (mut state, slot) = resting_mob("minecraft:creeper");
+    state.entities.prepare_motion_hints(&state.registry);
+    let mut walked = false;
+    let mut stopped = false;
+    for tick in 1..=240 {
+        state.tick = tick;
+        let (near, _) = full_step_with_period(&state, slot, 1);
+        let moved = near.pos != state.entities.pos(slot);
+        walked |= moved;
+        stopped |= !moved && walked;
+        for period in [2, 4] {
+            let (far, _) = full_step_with_period(&state, slot, period);
+            assert_eq!(far.pos, near.pos, "tick {tick}, period {period}");
+            assert_eq!(far.vel, near.vel, "tick {tick}, period {period}");
+            assert_eq!(far.horizontal_impulse, near.horizontal_impulse);
+            if moved {
+                assert!(phase_admitted(&mut state, slot, period));
+            }
+        }
+        if tick == 120 {
+            state.entities.set_vel(slot, [0.8, 0.0, 0.0]);
+            state.entities.set_horizontal_impulse(slot, [0.8, 0.0]);
+        } else {
+            // A fresh step from rest as well as the next integration with momentum.
+            state
+                .entities
+                .set_vel(slot, if tick % 5 == 0 { [0.0; 3] } else { near.vel });
+            state
+                .entities
+                .set_horizontal_impulse(slot, near.horizontal_impulse);
+        }
+    }
+    assert!(walked && stopped);
+}
+
+#[test]
+fn sensors_cannot_follow_player_reversals_through_either_side_of_a_floor() {
+    for species in ["minecraft:creeper", "minecraft:zombie"] {
+        for dy in [-5, 5] {
+            let (mut state, slot) = resting_mob(species);
+            state.day_time = 14_000;
+            let mob = state.entities.body(slot).id;
+            let player = join_zombie_target(&mut state, [8.5, 101.0, 8.5]);
+            let player = state.entities.slot_of(player).unwrap();
+            let y = if dy > 0 { 105 } else { 100 };
+            for x in 0..16 {
+                for z in 4..=12 {
+                    state.world.set_block(x, y, z, state.registry.states.stone);
+                }
+            }
+            state.world.fold_overlay();
+            for x in [4.5, 12.5, 4.5, 12.5] {
+                state
+                    .entities
+                    .set_pos(player, [x, 101.0 + f64::from(dy), 8.5]);
+                state.tick += 1;
+                let _ = run_entity_phase(&mut state, true);
+                assert!(
+                    !state.hostile.targets.contains_key(&mob),
+                    "{species} dy={dy} x={x}"
+                );
+                assert_eq!(state.hostile.fuse(mob), 0);
+            }
+            state.entities.set_pos(player, [12.5, 101.0, 8.5]);
+            let _ = run_entity_phase(&mut state, true);
+            assert_eq!(
+                state.hostile.targets[&mob].id,
+                state.entities.body(player).id
+            );
+        }
+    }
+}
+
+#[test]
+fn sensors_keep_only_the_last_sighting_and_expire_after_sixty_simulated_ticks() {
+    for species in ["minecraft:creeper", "minecraft:zombie"] {
+        let (mut state, slot) = resting_mob(species);
+        state.day_time = 14_000;
+        let mob = state.entities.body(slot).id;
+        let seen = [12.5, 101.0, 8.5];
+        let player = join_zombie_target(&mut state, seen);
+        let player = state.entities.slot_of(player).unwrap();
+        let _ = run_entity_phase(&mut state, true);
+        assert_eq!(state.hostile.targets[&mob].last_seen, seen);
+        for y in 101..=104 {
+            for z in 2..=14 {
+                state.world.set_block(10, y, z, state.registry.states.stone);
+            }
+        }
+        state.world.fold_overlay();
+        for tick in 1..=60 {
+            state.tick += 1;
+            state.entities.set_pos(
+                player,
+                [11.5, 101.0, if tick % 2 == 0 { 6.5 } else { 10.5 }],
+            );
+            let _ = run_entity_phase(&mut state, true);
+            let memory = state.hostile.targets[&mob];
+            assert_eq!(memory.last_seen, seen);
+            assert!(!memory.visible());
+            assert_eq!(state.hostile.fuse(mob), 0);
+        }
+        let _ = run_entity_phase(&mut state, false);
+        assert!(state.hostile.targets.contains_key(&mob));
+        state.tick += 1;
+        let _ = run_entity_phase(&mut state, true);
+        assert!(!state.hostile.targets.contains_key(&mob));
+        state.world.set_block(10, 102, 8, state.registry.states.air);
+        state.entities.set_pos(player, seen);
+        let _ = run_entity_phase(&mut state, true);
+        assert!(state.hostile.targets[&mob].visible());
+    }
+}
+
+#[test]
+fn sensors_choose_visible_player_over_nearer_hidden_player_and_respect_pose() {
+    let (mut state, slot) = resting_mob("minecraft:zombie");
+    let mob = state.entities.body(slot).id;
+    let near = join_zombie_target(&mut state, [11.5, 101.0, 8.5]);
+    let near_slot = state.entities.slot_of(near).unwrap();
+    let far = second_sensor_player(&mut state, [8.5, 101.0, 14.5]);
+    state
+        .world
+        .set_block(10, 101, 8, state.registry.states.stone);
+    Arc::make_mut(&mut state.entities.row_mut(near_slot).appearance).pose = 3;
+    let _ = run_entity_phase(&mut state, true);
+    assert_eq!(state.hostile.targets[&mob].id, far);
+    state.players.get_mut(&far).unwrap().game_mode = crate::commands::GameMode::Creative;
+    Arc::make_mut(&mut state.entities.row_mut(near_slot).appearance).pose = 0;
+    let _ = run_entity_phase(&mut state, true);
+    assert_eq!(state.hostile.targets[&mob].id, near);
+}
+
+#[test]
+fn unseen_retaliation_cannot_deliver_melee_through_cover() {
+    let (mut state, slot) = resting_mob("minecraft:zombie");
+    // Stand on adjacent sides of the corner: the stone cuts the eye ray,
+    // but both bodies are clear of it and already within melee reach.
+    state
+        .world
+        .set_block(9, 100, 9, state.registry.states.stone);
+    let target = join_zombie_target(&mut state, [9.8, 101.0, 9.4]);
+    state
+        .world
+        .set_block(9, 102, 8, state.registry.states.stone);
+    assert!(crate::hostile::mob_melee_in_range(
+        &state.registry,
+        &state.entities,
+        slot,
+        target
+    ));
+    crate::hostile::retaliate(&mut state, slot, target);
+    let actor = state.entities.body(slot).id;
+    let blocked = run_entity_phase(&mut state, true);
+    assert!(!state.hostile.targets[&actor].visible());
+    assert!(
+        !blocked
+            .iter()
+            .any(|i| i.actor == actor && matches!(i.kind, IntentKind::DamageEntity { .. }))
+    );
+    state.world.set_block(9, 102, 8, state.registry.states.air);
+    let clear = run_entity_phase(&mut state, true);
+    assert!(clear.iter().any(|i| i.actor == actor
+        && matches!(i.kind, IntentKind::DamageEntity { target: t, .. } if t == target)));
+}
+
+#[test]
+fn angry_warden_ignores_nearer_bystander_behind_wall() {
+    let (mut state, slot) = resting_mob("minecraft:warden");
+    let actor = state.entities.body(slot).id;
+    let suspect = join_zombie_target(&mut state, [15.5, 101.0, 8.5]);
+    let bystander = second_sensor_player(&mut state, [6.6, 101.0, 8.5]);
+    let uuid = state
+        .entities
+        .row(state.entities.slot_of(suspect).unwrap())
+        .uuid;
+    let Some(crate::special_mobs::Retained::Warden(value)) =
+        state.entities.row_mut(slot).special_mob.as_deref_mut()
+    else {
+        panic!("expected a warden")
+    };
+    value.anger.insert(uuid, 120);
+    value.roaring_target = Some(uuid);
+    value.pose = 0;
+    for y in 101..=104 {
+        state.world.set_block(7, y, 8, state.registry.states.stone);
+        state.world.set_block(11, y, 8, state.registry.states.stone);
+    }
+    let mut sonic = false;
+    for tick in 1..=50 {
+        state.tick = tick;
+        for intent in run_entity_phase(&mut state, true) {
+            if intent.actor == actor
+                && let IntentKind::DamageEntity { target, kind, .. } = intent.kind
+            {
+                assert_ne!(target, bystander, "melee selected an unrelated player");
+                assert_eq!(target, suspect);
+                sonic |= kind == mc_survival::DamageKind::SonicBoom;
+            }
+        }
+    }
+    assert!(state.entities.pos(slot)[0] > 8.5);
+    assert!(sonic, "the wall must not disable the sonic attack");
+}
+
+#[test]
 fn sensors_retain_target_until_range_death_removal_or_player_ineligibility() {
     for event in [
         "range",
@@ -2312,16 +2834,13 @@ fn sensors_retain_target_until_range_death_removal_or_player_ineligibility() {
         let first = join_zombie_target(&mut state, [12.5, 101.0, 8.5]);
         let second = second_sensor_player(&mut state, [15.5, 101.0, 8.5]);
         let _ = run_entity_phase(&mut state, true);
-        assert_eq!(state.hostile.targets[&actor].0.0, first);
+        assert_eq!(state.hostile.targets[&actor].id, first);
         let first_slot = state.entities.slot_of(first).unwrap();
         let second_slot = state.entities.slot_of(second).unwrap();
         // A closer candidate in the same cell is not a retarget event.
         state.entities.set_pos(second_slot, [9.5, 101.0, 8.5]);
         let _ = run_entity_phase(&mut state, true);
-        assert_eq!(
-            state.hostile.targets[&actor].0.0, first,
-            "{event}: retained"
-        );
+        assert_eq!(state.hostile.targets[&actor].id, first, "{event}: retained");
         match event {
             "range" => state.entities.set_pos(first_slot, [120.5, 101.0, 8.5]),
             "death" => state.entities.body_mut(first_slot).alive = false,
@@ -2346,7 +2865,7 @@ fn sensors_retain_target_until_range_death_removal_or_player_ineligibility() {
         }
         let _ = run_entity_phase(&mut state, true);
         assert_eq!(
-            state.hostile.targets[&actor].0.0, second,
+            state.hostile.targets[&actor].id, second,
             "{event}: reacquired"
         );
     }
@@ -2360,7 +2879,7 @@ fn sensors_damage_commit_replaces_target_with_attacker() {
     let first = join_zombie_target(&mut state, [12.5, 101.0, 8.5]);
     let second = second_sensor_player(&mut state, [15.5, 101.0, 8.5]);
     let _ = run_entity_phase(&mut state, true);
-    assert_eq!(state.hostile.targets[&actor].0.0, first);
+    assert_eq!(state.hostile.targets[&actor].id, first);
     state.merge_damage.push((
         mob,
         DamagePiece {
@@ -2381,12 +2900,12 @@ fn sensors_damage_commit_replaces_target_with_attacker() {
     ));
     let _ = state.commit_merge_effects();
     assert_eq!(
-        state.hostile.targets[&actor].0.0, second,
+        state.hostile.targets[&actor].id, second,
         "damage event wins"
     );
     let _ = run_entity_phase(&mut state, true);
     assert_eq!(
-        state.hostile.targets[&actor].0.0, second,
+        state.hostile.targets[&actor].id, second,
         "nearer old target does not override revenge"
     );
 }
@@ -2406,7 +2925,7 @@ fn sensors_mob_revenge_does_not_rest_without_player_targets() {
     crate::hostile::refresh_targets(&mut state);
     assert!(!can_early_rest(&mut state, mob));
     let _ = run_entity_phase(&mut state, true);
-    assert_eq!(state.hostile.targets[&actor].0.0, attacker);
+    assert_eq!(state.hostile.targets[&actor].id, attacker);
 }
 
 /// Negative control: dropping the footprint revision/pending check of a memo
@@ -2617,6 +3136,7 @@ fn read_row_reads_no_cold_row_for_plain_admitted_rows() {
             villagers_empty: true,
             unchanged_since: state.entity_phase_revision,
             rest_proofs: None,
+            passive: None,
         };
         let mut out = PrepChunk::default();
         let _ = crate::entities::take_cold_row_reads();
@@ -2762,6 +3282,7 @@ fn mutation_after_hint_refresh_reads_cold() {
         villagers_empty: true,
         unchanged_since: state.entity_phase_revision,
         rest_proofs: None,
+        passive: None,
     };
     let mut out = PrepChunk::default();
     let _ = crate::entities::take_cold_row_reads();

@@ -1674,6 +1674,133 @@ fn compact_ids(entries: &[JournalEntry], variant: fn(&JournalEntry) -> Option<i3
 }
 
 #[test]
+fn battle_arrow_crossing_after_eviction_reseeds_then_replays_flight_and_state() {
+    use crate::projectiles::{ProjectileKind, ProjectileState, launch};
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut drill = prepared(directory.path());
+    let roster = battle_identities(&drill.state);
+    let owner = roster.values().find(|(_, side)| *side == 1).unwrap().0;
+    let target = roster.values().find(|(_, side)| *side == 2).unwrap().0;
+    // Two successive crossings: (-1,0) -> (0,0) -> (0,1).
+    let arrow = launch(
+        &mut drill.state,
+        ProjectileState::new(
+            ProjectileKind::Arrow,
+            Some(owner),
+            mc_data::ItemStack::EMPTY,
+        ),
+        [-3.0, 205.0, 11.0],
+        [2.0, 0.0, 2.0],
+    )
+    .unwrap();
+    let full = |batch: &Batch| {
+        batch.entries.iter().any(|entry| {
+            matches!(entry, JournalEntry::Entity { id, projectile: Some(_), .. } if *id == arrow.0)
+        })
+    };
+    let chunk = |state: &TickState| {
+        let pos = state.entities.pos(state.entities.slot_of(arrow).unwrap());
+        [pos[0], pos[2]].map(|v| (v.floor() as i32).div_euclid(16))
+    };
+    let first = drill.capture_tick(&[]);
+    assert!(full(&first));
+    drill.append(&first).unwrap();
+    assert_eq!(chunk(&drill.state), [-1, 0]);
+
+    // Deactivation dirties the chunk. Only a real checkpoint ACK lets the
+    // next tick evict it, and that capture invalidates the launch image.
+    drill.state.tickets.get_mut("krasnokamen:battle").unwrap().1 = 0;
+    drill.run(&[]).unwrap();
+    drill.checkpoint();
+    drill.run(&[]).unwrap();
+    assert!(!drill.state.world.has_chunk(-1, 0));
+    assert!(!drill.state.world.has_chunk(0, 1));
+    assert_eq!(chunk(&drill.state), [-1, 0]);
+    drill.state.tickets.get_mut("krasnokamen:battle").unwrap().1 = 1;
+    hydrate_battle(&mut drill.state);
+    // A second flight crosses into the same chunk with a counter that would
+    // not, by itself, dirty EntityState. It must keep the crossing image.
+    let other = launch(
+        &mut drill.state,
+        ProjectileState::new(
+            ProjectileKind::Arrow,
+            Some(owner),
+            mc_data::ItemStack::EMPTY,
+        ),
+        [8.0, 208.0, 13.0],
+        [0.0, 0.0, 2.0],
+    )
+    .unwrap();
+    let seed = drill.capture_tick(&[]);
+    assert_eq!(chunk(&drill.state), [0, 0]);
+    assert!(full(&seed), "a checkpoint alone cannot seed flight deltas");
+    drill.append(&seed).unwrap();
+
+    // A retained payload change and a native protection deadline must both
+    // survive the same crossing as the new flight pose.
+    let slot = drill.state.entities.slot_of(arrow).unwrap();
+    let deadline = drill.state.tick + 20;
+    let row = drill.state.entities.row_mut(slot);
+    row.protected_until = deadline;
+    row.projectile.as_mut().unwrap().hit.push(target);
+    let other_slot = drill.state.entities.slot_of(other).unwrap();
+    assert!(drill.state.entities.pos(other_slot)[2] < 16.0);
+    drill.state.entities.set_no_action_time(other_slot, 17);
+    let crossing = drill.capture_tick(&[]);
+    assert_eq!(chunk(&drill.state), [0, 1]);
+    assert!(!full(&crossing));
+    assert!(crossing.entries.iter().any(|entry| matches!(
+        entry, JournalEntry::ProjectileFlight { id, state: Some(payload), .. }
+            if *id == arrow.0 && payload.hit == [target]
+    )));
+    assert!(crossing.entries.iter().any(|entry| matches!(
+        entry, JournalEntry::EntityState { id, state, .. }
+            if *id == arrow.0 && state.protected_until == deadline
+    )));
+    assert!(crossing.entries.iter().any(|entry| matches!(
+        entry, JournalEntry::Entity { id, pos, state, .. }
+            if *id == other.0 && pos[2] >= 16.0 && state.no_action_time == 17
+    )));
+    drill.append(&crossing).unwrap();
+
+    let snapshot = |state: &TickState| {
+        let slot = state.entities.slot_of(arrow).unwrap();
+        let row = state.entities.row(slot);
+        (
+            row.uuid,
+            state.entities.pos(slot),
+            state.entities.vel(slot),
+            state.entities.rot(slot),
+            state.entities.ground(slot),
+            row.age,
+            row.health,
+            row.protected_until,
+            row.projectile.clone(),
+        )
+    };
+    let expected = snapshot(&drill.state);
+    let roster = battle_identities(&drill.state);
+    let decisions = image(&drill.state);
+    let mut recovered = drill.crash();
+    assert_eq!(recovered.state.tick, crossing.tick);
+    assert_eq!(snapshot(&recovered.state), expected);
+    let other_slot = recovered.state.entities.slot_of(other).unwrap();
+    assert_eq!(recovered.state.entities.row(other_slot).no_action_time, 17);
+    assert_eq!(battle_identities(&recovered.state), roster);
+    assert_eq!(image(&recovered.state), decisions);
+    hydrate_battle(&mut recovered.state);
+    let next = recovered.capture_tick(&[]);
+    assert!(
+        full(&next),
+        "recovery starts without a writer-side tail base"
+    );
+    let slot = recovered.state.entities.slot_of(arrow).unwrap();
+    assert_ne!(recovered.state.entities.pos(slot), expected.1);
+    recovered.append(&next).unwrap();
+}
+
+#[test]
 fn compact_entity_records_survive_a_crash_after_the_published_batch() {
     let directory = tempfile::tempdir().unwrap();
     // `prepared` ends with a checkpoint, so the first change must be a full image.

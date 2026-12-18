@@ -218,7 +218,7 @@ async fn queued_op_is_rejected_after_initiator_is_deopped() {
 async fn moderation_selectors_reauthorize_after_deop_during_resolution() {
     use std::future::Future;
     for root in ["kick", "ban", "pardon"] {
-        let (server, dir) = fixture();
+        let (server, _dir) = fixture();
         let (operator, mut operator_rx) = register(&server, "Operator", true);
         let (victim, mut victim_rx) = register(&server, "Victim", false);
         let victim_uuid = crate::crypto::offline_uuid("Victim");
@@ -284,7 +284,6 @@ async fn moderation_selectors_reauthorize_after_deop_during_resolution() {
         assert!(server.connections.get(victim).is_some());
         assert_eq!(server.admin.bans().0.len(), usize::from(root == "pardon"));
         server.hub.shutdown();
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 
@@ -827,8 +826,16 @@ async fn back_to_back_save_all_commands_both_report_success() {
 
 #[tokio::test]
 async fn stop_drains_shutdown_disconnect_and_checkpoints() {
-    let (server, _dir) = fixture_in_temp_dir();
-    let (id, mut rx) = register(&server, "Operator", true);
+    use mc_vanilla::wire_client::Client;
+    use std::time::Duration;
+
+    let _dir = admin_temp_dir();
+    let server = crate::console::tests::server(_dir.path());
+    let operator = "Operator";
+    server
+        .admin
+        .set_op(crate::crypto::offline_uuid(operator), operator, true)
+        .unwrap();
     let captured_tick = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         server.hub.subscribe().recv(),
@@ -837,16 +844,45 @@ async fn stop_drains_shutdown_disconnect_and_checkpoints() {
     .unwrap()
     .unwrap()
     .tick;
-    assert!(server.handle_admin_command(id, "stop").await.unwrap());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(10), serve(listener, server))
+    let addr = listener.local_addr().unwrap();
+    let serving = tokio::spawn(serve(listener, server));
+    let mut client = Client::connect(addr).await.unwrap();
+    client.drive_login(addr, operator).await.unwrap();
+    client.drive_configuration().await.unwrap();
+    let wait = Duration::from_secs(10);
+    client
+        .wait_for_frame_id_with_timeout(ClientboundSystemChat::ID, wait)
+        .await
+        .expect("operator welcome");
+    client
+        .write_packet(&ServerboundChatCommand {
+            command: "stop".into(),
+        })
+        .await
+        .unwrap();
+    let feedback = client
+        .wait_for_frame_id_with_timeout(ClientboundSystemChat::ID, wait)
+        .await
+        .expect("stop feedback reaches the operator");
+    assert_eq!(feedback_text(&feedback), "Stopping the server");
+    let mut kick = client
+        .wait_for_frame_id_with_timeout(PlayDisconnect::ID, wait)
+        .await
+        .expect("disconnect reaches the operator");
+    let kick = PlayDisconnect::decode(&mut kick.body).unwrap();
+    assert_eq!(
+        mc_nbt::read_network(&mut kick.reason_nbt.as_slice()).unwrap(),
+        mc_nbt::Tag::Compound(vec![(
+            "translate".into(),
+            mc_nbt::Tag::String("multiplayer.disconnect.server_shutdown".into())
+        )])
+    );
+    tokio::time::timeout(wait, serving)
         .await
         .unwrap()
+        .unwrap()
         .unwrap();
-    let feedback = receive(&mut rx).await;
-    assert_eq!(feedback.id, ClientboundSystemChat::ID);
-    let kick = receive(&mut rx).await;
-    assert_eq!(kick.id, PlayDisconnect::ID);
     let stopped = mc_world::native::NativeReadOnlyStore::open_with_cache(
         &_dir.path().join("world/native/state.redb"),
         native_checkpoint_identity(),

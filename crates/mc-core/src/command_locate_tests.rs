@@ -851,7 +851,7 @@ fn a_full_background_lane_still_admits_an_interactive_open() {
                 referenced: Default::default(),
             },
         )
-        .is_none()
+        .is_err()
     );
     // The same state admits the interactive open on its own lane.
     assert!(
@@ -871,7 +871,7 @@ fn a_full_background_lane_still_admits_an_interactive_open() {
                 referenced: Default::default(),
             },
         )
-        .is_some(),
+        .is_ok(),
         "an open queues on the interactive lane while the background lane is full"
     );
     assert!(open_rx.try_recv().is_ok(), "the open took the lane slot");
@@ -904,7 +904,7 @@ fn an_open_does_not_wait_behind_a_parked_command_search() {
                 referenced: Default::default(),
             },
         )
-        .is_some(),
+        .is_ok(),
         "the command search queues"
     );
     entered_rx
@@ -930,7 +930,7 @@ fn an_open_does_not_wait_behind_a_parked_command_search() {
                 referenced: Default::default(),
             },
         )
-        .is_some(),
+        .is_ok(),
         "the open queues on the interactive lane"
     );
     // The interactive lane's worker answers while the background worker stays parked.
@@ -1038,7 +1038,7 @@ fn worker_loss_releases_a_map_loot_callback_so_the_container_opens_again() {
                 reply: Box::new(move |_, _| {
                     reply_flag.store(true, std::sync::atomic::Ordering::SeqCst);
                 }),
-                on_failure: Some(Box::new(move |_| {
+                on_failure: Some(Box::new(move |_, _| {
                     release_flag.store(true, std::sync::atomic::Ordering::SeqCst);
                 })),
             },
@@ -1048,7 +1048,7 @@ fn worker_loss_releases_a_map_loot_callback_so_the_container_opens_again() {
                 referenced: Default::default(),
             },
         )
-        .is_some(),
+        .is_ok(),
         "the open queues on the interactive lane"
     );
     entered_rx
@@ -1097,7 +1097,7 @@ fn worker_loss_releases_a_map_loot_callback_so_the_container_opens_again() {
                 referenced: Default::default(),
             },
         )
-        .is_some(),
+        .is_ok(),
         "a restarted lane accepts the next open"
     );
     assert!(
@@ -1133,7 +1133,7 @@ fn callback_plan(
             reply: Box::new(move |_, _| {
                 replied.store(true, std::sync::atomic::Ordering::SeqCst);
             }),
-            on_failure: Some(Box::new(move |_| {
+            on_failure: Some(Box::new(move |_, _| {
                 released.store(true, std::sync::atomic::Ordering::SeqCst);
             })),
         },
@@ -1278,7 +1278,7 @@ fn a_lost_worker_terminates_dolphin_and_command_jobs() {
                 referenced: Default::default(),
             },
         )
-        .is_some(),
+        .is_ok(),
         "the command queues behind the lead on the background lane"
     );
     entered_rx
@@ -1393,22 +1393,22 @@ fn structure_lookup_refuses_unknown_tags_radius_and_busy_connections_without_cha
         reply: Box::new(|_, _| panic!("rejected request must not complete")),
         on_failure: None,
     };
-    assert!(!super::submit_structure_lookup(
-        &mut state,
-        request("minecraft:not_a_tag", 50)
-    ));
-    assert!(!super::submit_structure_lookup(
-        &mut state,
-        request("minecraft:on_treasure_maps", 257)
-    ));
+    assert_eq!(
+        super::submit_structure_lookup(&mut state, request("minecraft:not_a_tag", 50)),
+        Err(super::SubmitError::Unavailable)
+    );
+    assert_eq!(
+        super::submit_structure_lookup(&mut state, request("minecraft:on_treasure_maps", 257)),
+        Err(super::SubmitError::Unavailable)
+    );
     state
         .locate
         .in_flight
         .insert(connection, super::MAX_JOBS_PER_PLAYER);
-    assert!(!super::submit_structure_lookup(
-        &mut state,
-        request("minecraft:on_treasure_maps", 50)
-    ));
+    assert_eq!(
+        super::submit_structure_lookup(&mut state, request("minecraft:on_treasure_maps", 50)),
+        Err(super::SubmitError::Busy)
+    );
     assert!(state.outbox.is_empty());
     assert!(!state.locate.has_job_lane());
 }

@@ -609,6 +609,7 @@ fn interact_parity_spawn_protection_with_operator() {
 #[test]
 fn interact_parity_sponge_capacity_and_radius() {
     let (mut state, _) = setup();
+    state.refresh_active_chunks(state.tick);
     let water = state.registry.states.water_levels[0];
     for x in -4..=4 {
         for y in Y + 1..=Y + 9 {
@@ -624,6 +625,7 @@ fn interact_parity_sponge_capacity_and_radius() {
     };
     let dry = block(&state, "sponge", &[]);
     put(&mut state, origin.x, origin.y, origin.z, dry);
+    let due = state.world.hydro.atmosphere.step + 1_200;
     let mut writes = vec![(origin, dry)];
     crate::sponge::after_blocks(&mut state, &mut writes, &mut Vec::new());
     assert_eq!(
@@ -638,7 +640,11 @@ fn interact_parity_sponge_capacity_and_radius() {
         Some(block(&state, "wet_sponge", &[]))
     );
 
+    assert_eq!(state.world.hydro.vapour.get(due), Some(63 * 48_000));
+    assert_eq!(state.world.hydro.vapour.rows.len(), 1);
+
     let (mut state, _) = setup();
+    state.refresh_active_chunks(state.tick);
     for x in 2..=8 {
         put(&mut state, x, POS.y, 0, water);
     }

@@ -25,6 +25,9 @@ pub(super) struct Palette {
     pub glowstone: BlockStateId,
     pub sprouts: BlockStateId,
     pub vines: [BlockStateId; 2],
+    vine_bodies: [BlockStateId; 2],
+    lantern_wood: BlockStateId,
+    exposed_ores: [BlockStateId; 2],
 }
 
 impl Palette {
@@ -57,6 +60,15 @@ impl Palette {
                 b("minecraft:weeping_vines")?,
                 b("minecraft:twisting_vines")?,
             ],
+            vine_bodies: [
+                b("minecraft:weeping_vines_plant")?,
+                b("minecraft:twisting_vines_plant")?,
+            ],
+            lantern_wood: b("minecraft:warped_hyphae")?,
+            exposed_ores: [
+                b("minecraft:nether_quartz_ore")?,
+                b("minecraft:nether_gold_ore")?,
+            ],
         })
     }
 }
@@ -71,90 +83,31 @@ impl NetherGenerator {
                 ^ salt,
         )
     }
+}
 
+#[path = "landscape_relief.rs"]
+mod relief;
+
+impl NetherGenerator {
     pub(super) fn biome_index(&self, x: i32, z: i32) -> usize {
-        let t = value_noise_2d(x as f64 / 180.0, z as f64 / 180.0, self.seed ^ 0x54454d50);
-        let h = value_noise_2d(x as f64 / 180.0, z as f64 / 180.0, self.seed ^ 0x48554d49);
-        // Five climate centres, with wastes around the neutral centre. These are
-        // Krasnokamen sampling scales, not a claim of bit-identical vanilla climate.
-        let centres = [
-            (0.0, 0.0),
-            (0.65, 0.1),
-            (-0.65, 0.1),
-            (0.0, -0.65),
-            (0.0, 0.65),
-        ];
-        centres
-            .iter()
-            .enumerate()
-            .min_by(|(_, a), (_, b)| {
-                ((t - a.0).powi(2) + (h - a.1).powi(2))
-                    .total_cmp(&((t - b.0).powi(2) + (h - b.1).powi(2)))
-            })
-            .expect("five climate centres")
-            .0
-    }
-
-    fn density_corner(&self, x: i32, y: i32, z: i32) -> f64 {
-        let broad = value_noise_3d(x as f64 / 54.0, y as f64 / 23.0, z as f64 / 54.0, self.seed);
-        let detail = value_noise_3d(
-            x as f64 / 23.0,
-            y as f64 / 13.0,
-            z as f64 / 23.0,
-            self.seed ^ 0x43415645,
-        );
-        let boundary = ((12 - y).max(0) as f64 / 10.0) + ((y - 108).max(0) as f64 / 12.0);
-        broad + detail * 0.32 + boundary - 0.12
+        relief::Climate::at(self.seed, f64::from(x), f64::from(z)).biome
     }
 
     pub(super) fn density_column(&self, x: i32, z: i32) -> [f64; 17] {
-        let gx = x.div_euclid(4) * 4;
-        let gz = z.div_euclid(4) * 4;
-        let tx = x.rem_euclid(4) as f64 / 4.0;
-        let tz = z.rem_euclid(4) as f64 / 4.0;
-        std::array::from_fn(|i| {
-            let y = i as i32 * 8;
-            lerp(
-                lerp(
-                    self.density_corner(gx, y, gz),
-                    self.density_corner(gx + 4, y, gz),
-                    tx,
-                ),
-                lerp(
-                    self.density_corner(gx, y, gz + 4),
-                    self.density_corner(gx + 4, y, gz + 4),
-                    tx,
-                ),
-                tz,
-            )
-        })
+        relief::Relief::at(self, x, z).column(self.seed)
     }
 
     pub(super) fn solid_at(&self, x: i32, y: i32, z: i32) -> bool {
         if !(1..123).contains(&y) {
             return true;
         }
-        let gx = x.div_euclid(4) * 4;
-        let gy = y.div_euclid(8) * 8;
-        let gz = z.div_euclid(4) * 4;
-        let tx = x.rem_euclid(4) as f64 / 4.0;
-        let tz = z.rem_euclid(4) as f64 / 4.0;
-        let sample = |y| {
-            lerp(
-                lerp(
-                    self.density_corner(gx, y, gz),
-                    self.density_corner(gx + 4, y, gz),
-                    tx,
-                ),
-                lerp(
-                    self.density_corner(gx, y, gz + 4),
-                    self.density_corner(gx + 4, y, gz + 4),
-                    tx,
-                ),
-                tz,
-            )
-        };
-        lerp(sample(gy), sample(gy + 8), y.rem_euclid(8) as f64 / 8.0) > 0.0
+        let profile = relief::Relief::at(self, x, z);
+        let base = f64::from(y / 8 * 8);
+        lerp(
+            profile.density(self.seed, base),
+            profile.density(self.seed, base + 8.0),
+            f64::from(y % 8) / 8.0,
+        ) > 0.0
     }
 
     pub(super) fn solid(column: &[f64; 17], y: i32) -> bool {
@@ -173,180 +126,223 @@ impl NetherGenerator {
     }
 
     pub(super) fn fill_landscape(&self, chunk: &mut Chunk) {
-        // 425 corner samples per chunk, rather than noise evaluation per block.
-        let mut lattice = [[[0.0; 17]; 5]; 5];
+        // Start rock-dominated sections in single-state storage. The middle
+        // galleries start empty; only deviations need individual palette writes.
+        for section in [0, 1, 6, 7] {
+            chunk.sections[section] = mc_world::ChunkSection::filled(self.netherrack, self.air);
+        }
+        // World-space columns are independent. Resolve them before applying
+        // any material rules: delta intrusions also need the four side masks.
         let ox = chunk.pos.x * 16;
         let oz = chunk.pos.z * 16;
-        for (x, plane) in lattice.iter_mut().enumerate() {
-            for (z, column) in plane.iter_mut().enumerate() {
-                for (y, value) in column.iter_mut().enumerate() {
-                    *value =
-                        self.density_corner(ox + x as i32 * 4, y as i32 * 8, oz + z as i32 * 4);
-                }
-            }
-        }
-        for x in 0..16u8 {
-            for z in 0..16u8 {
+        let profiles: [_; 256] = std::array::from_fn(|i| {
+            relief::Relief::at(self, ox + i as i32 % 16, oz + i as i32 / 16)
+        });
+        let masks = profiles.each_ref().map(|p| p.solid_mask(self.seed));
+        let mut quarts = [0; 16];
+        for z in 0..16u8 {
+            let wz = oz + i32::from(z);
+            for x in 0..16u8 {
                 let wx = ox + i32::from(x);
-                let wz = oz + i32::from(z);
-                let gx = usize::from(x / 4);
-                let gz = usize::from(z / 4);
-                let tx = f64::from(x % 4) / 4.0;
-                let tz = f64::from(z % 4) / 4.0;
-                let column: [f64; 17] = std::array::from_fn(|y| {
-                    lerp(
-                        lerp(lattice[gx][gz][y], lattice[gx + 1][gz][y], tx),
-                        lerp(lattice[gx][gz + 1][y], lattice[gx + 1][gz + 1][y], tx),
-                        tz,
-                    )
+                let index = usize::from(z * 16 + x);
+                let profile = &profiles[index];
+                if x % 4 == 2 && z % 4 == 2 {
+                    quarts[usize::from(z / 4 * 4 + x / 4)] = profile.biome;
+                }
+                let solid = masks[index];
+                let intrusion = profile.intrusion(self, |dx, dz| {
+                    if let Some((lx, lz)) = local_cell(chunk, wx + dx, 1, wz + dz) {
+                        masks[usize::from(lz * 16 + lx)]
+                    } else {
+                        relief::Relief::at(self, wx + dx, wz + dz).solid_mask(self.seed)
+                    }
                 });
-                let biome = self.biome_index(wx, wz);
-                for y in 0..=NETHER_CEILING_Y {
+                let mut depth = NETHER_CEILING_BAND + 1;
+                for y in (0..=NETHER_CEILING_Y).rev() {
                     let state = if y == 0 || (y >= 123 && self.ceiling_is_bedrock(wx, y, wz)) {
                         self.bedrock
-                    } else if Self::solid(&column, y) {
-                        if y < 123 && y > 31 && !Self::solid(&column, y + 1) {
-                            match biome {
-                                1 | 2 => self.palette.nylium[biome - 1],
-                                3 if self.hash(wx, y, wz, 1) & 1 == 0 => self.palette.soul_sand,
-                                3 => self.palette.soul_soil,
-                                4 => self.palette.basalt,
-                                _ => self.netherrack,
-                            }
-                        } else if biome == 4 && y < 123 && !Self::solid(&column, (y + 3).min(127)) {
-                            self.palette.blackstone
-                        } else {
-                            self.netherrack
-                        }
-                    } else if y < NETHER_LAVA_LEVEL {
-                        self.lava
+                    } else if y >= 123 {
+                        self.netherrack
+                    } else if solid & (1 << y) != 0 {
+                        let underside = solid & (1 << (y - 1)) == 0;
+                        let rock = profile.rock(self, y, depth, underside, intrusion.as_ref());
+                        depth += 1;
+                        rock
                     } else {
-                        self.air
+                        depth = 0;
+                        if y < NETHER_LAVA_LEVEL {
+                            self.lava
+                        } else {
+                            self.air
+                        }
                     };
-                    if state != self.air {
+                    let initial = if (32..96).contains(&y) {
+                        self.air
+                    } else {
+                        self.netherrack
+                    };
+                    if state != initial {
                         let _ = chunk.set_block(x, y, z, state);
                     }
                 }
             }
         }
-        // Quart biome cells and locate queries share the exact climate source.
-        let mut indices = PackedBitArray::zeroed(3, 64);
-        for y in 0..4 {
-            for z in 0..4 {
-                for x in 0..4 {
-                    indices.set(
-                        (y * 4 + z) * 4 + x,
-                        self.biome_index(ox + x as i32 * 4 + 2, oz + z as i32 * 4 + 2) as u32,
-                    );
-                }
+        // The column climate is shared by every height, including above the cap.
+        let section = if quarts.iter().all(|&b| b == quarts[0]) {
+            BiomeSection::filled(self.biomes[quarts[0]].clone())
+        } else {
+            let mut indices = PackedBitArray::zeroed(3, 64);
+            for i in 0..64 {
+                indices.set(i, quarts[i % 16] as u32);
             }
-        }
-        for section in &mut chunk.biomes {
-            *section = BiomeSection::from_indirect(self.biomes.to_vec(), indices.clone());
-        }
+            BiomeSection::from_indirect(self.biomes.to_vec(), indices)
+        };
+        chunk.biomes.fill(section);
     }
 
-    pub(super) fn decorate(&self, chunk: &mut Chunk) {
-        let ox = chunk.pos.x * 16;
-        let oz = chunk.pos.z * 16;
-        // Rooted plants and basalt spikes on every exposed cave floor, not just
-        // a top-down heightmap (the bedrock roof is not a vegetation surface).
+    // Include structure approaches and cleared air, not just their solid walls.
+    // A plan can touch this chunk at one tip and a reservation at the opposite
+    // tip: the caller supplies inclusive world rectangles with an eight-block halo.
+    pub(super) fn decorate_reserved(&self, chunk: &mut Chunk, reserved: &[Reservation]) {
+        let sites = Sites::new(chunk.pos, reserved);
+        self.decorate_overhangs(chunk, &sites);
         for x in 0..16u8 {
+            let wx = chunk.pos.x * 16 + i32::from(x);
             for z in 0..16u8 {
-                let biome = self.biome_index(ox + i32::from(x), oz + i32::from(z));
-                for y in 33..117 {
-                    if chunk.get_block(x, y + 1, z) != Some(self.air) {
+                let wz = chunk.pos.z * 16 + i32::from(z);
+                if sites.contains(wx, wz) {
+                    continue;
+                }
+                let biome = self.biome_index(wx, wz);
+                let ground = match biome {
+                    1 | 2 => self.palette.nylium[biome - 1],
+                    4 => self.palette.basalt,
+                    _ => continue,
+                };
+                // Descending so a new basalt tip cannot seed another spike.
+                for y in (33..117).rev() {
+                    if chunk.get_block(x, y, z) != Some(ground)
+                        || chunk.get_block(x, y + 1, z) != Some(self.air)
+                    {
                         continue;
                     }
-                    let ground = chunk.get_block(x, y, z);
-                    let hash = self.hash(ox + i32::from(x), y, oz + i32::from(z), 0x504c414e54);
-                    if (1..=2).contains(&biome) && ground == Some(self.palette.nylium[biome - 1]) {
+                    // Only clear the open spine. Retain cover on thin ledges
+                    // and in sheltered pockets beneath the next overhang.
+                    if matches!(y, 34..=50 | 64..=90)
+                        && relief::bank(self.seed, f64::from(wx), f64::from(wz)) >= 1.0
+                        && chunk.get_block(x, y - 1, z) != Some(self.air)
+                        && (2..=4).all(|dy| chunk.get_block(x, y + dy, z) == Some(self.air))
+                    {
+                        continue;
+                    }
+                    let hash = self.hash(wx, y, wz, 0x504c414e54);
+                    if biome != 4 {
                         let state = match hash % 13 {
+                            0 if (hash >> 8).is_multiple_of(11) => self.palette.fungi[2 - biome],
                             0 => self.palette.fungi[biome - 1],
                             1..=4 => self.palette.roots[biome - 1],
                             5 if biome == 2 => self.palette.sprouts,
-                            6 if biome == 2 => self.palette.vines[1],
+                            6 if biome == 2 => {
+                                self.vine(chunk, (x, y, z), 1, 1 + ((hash >> 12) & 3) as i32);
+                                continue;
+                            }
                             _ => continue,
                         };
                         let _ = chunk.set_block(x, y + 1, z, state);
-                    } else if biome == 4
-                        && ground == Some(self.palette.basalt)
-                        && hash.is_multiple_of(5)
-                    {
-                        for dy in 1..=2 + (hash % 6) as i32 {
-                            if chunk.get_block(x, y + dy, z) != Some(self.air) {
-                                break;
-                            }
-                            let _ = chunk.set_block(x, y + dy, z, self.palette.basalt);
-                        }
-                    } else if biome == 4
-                        && y < 38
-                        && ground == Some(self.palette.basalt)
-                        && hash.is_multiple_of(3)
-                    {
+                    } else if hash.is_multiple_of(5) {
+                        self.basalt_spike(chunk, x, y, z, 2 + (hash % 6) as i32);
+                    } else if y < 38 && hash.is_multiple_of(3) {
                         let _ = chunk.set_block(x, y, z, self.palette.magma);
                     }
                 }
             }
         }
-        // Halo anchors reproduce overlapping caps in the adjacent chunk without
-        // reading or mutating a neighbour: generation order cannot truncate fungi.
-        for gx in (ox - 8).div_euclid(8)..=(ox + 23).div_euclid(8) {
-            for gz in (oz - 8).div_euclid(8)..=(oz + 23).div_euclid(8) {
-                let hash = self.hash(gx, 0, gz, 0x46554e475553);
-                let x = gx * 8 + (hash % 5) as i32;
-                let z = gz * 8 + ((hash >> 8) % 5) as i32;
-                let biome = self.biome_index(x, z);
-                if (1..=2).contains(&biome)
-                    && hash & 1 == 0
-                    && let Some(y) = self.floor(x, z)
-                {
-                    let kind = biome - 1;
-                    let height = 5 + ((hash >> 16) % 4) as i32;
-                    for dy in 1..=height {
-                        put(chunk, x, y + dy, z, self.palette.stems[kind]);
-                    }
-                    for dx in -2i32..=2 {
-                        for dz in -2i32..=2 {
-                            for dy in height - 2..=height + 1 {
-                                if dx.abs() + dz.abs() > 3 || (dx == 0 && dz == 0 && dy <= height) {
-                                    continue;
-                                }
-                                let block = if dy == height - 2 && (dx.abs() + dz.abs()) == 2 {
-                                    self.palette.shroomlight
-                                } else {
-                                    self.palette.wart[kind]
-                                };
-                                put(chunk, x + dx, y + dy, z + dz, block);
-                            }
-                        }
-                    }
-                    if kind == 0 {
-                        put(chunk, x + 2, y + height - 3, z, self.palette.vines[0]);
-                    }
-                }
-                if hash.is_multiple_of(3) {
-                    let column = self.density_column(x, z);
-                    if let Some(y) = (45..120).find(|&y| {
-                        Self::solid(&column, y) && !(1..=5).any(|dy| Self::solid(&column, y - dy))
-                    }) {
-                        for dy in 1..=5 {
-                            let radius = if dy < 4 { 1 } else { 0 };
-                            for dx in -radius..=radius {
-                                for dz in -radius..=radius {
-                                    put(chunk, x + dx, y - dy, z + dz, self.palette.glowstone);
-                                }
-                            }
-                        }
-                    }
-                }
+    }
+
+    fn basalt_spike(&self, chunk: &mut Chunk, x: u8, y: i32, z: u8, limit: i32) {
+        // Stop at the first obstacle. Leave two blocks of clearance if it
+        // is a pendant or a forest branch crossing the biome seam.
+        let p = &self.palette;
+        let mut height = limit;
+        for dy in 1..=limit + 2 {
+            let b = chunk
+                .get_block(x, y + dy, z)
+                .expect("Nether spike headroom");
+            if b != self.air {
+                let canopy = p.stems.contains(&b)
+                    || p.wart.contains(&b)
+                    || [p.shroomlight, p.glowstone, p.lantern_wood, p.vines[0]].contains(&b);
+                height = limit.min(dy - 1 - if canopy { 2 } else { 0 });
+                break;
             }
+        }
+        for dy in 1..=height {
+            let _ = chunk.set_block(x, y + dy, z, p.basalt);
+        }
+    }
+
+    fn vine(&self, chunk: &mut Chunk, (x, y, z): (u8, i32, u8), kind: usize, limit: i32) {
+        let step = if kind == 0 { -1 } else { 1 };
+        // Do not weld a twisting vine to a hanging tassel or a lower canopy
+        // to a ledge. The open interval is shared by both growth directions.
+        let gap = (1..=limit + 2)
+            .take_while(|i| chunk.get_block(x, y + step * i, z) == Some(self.air))
+            .count() as i32;
+        let len = gap - 2;
+        for i in 1..=len {
+            let state = if i == len {
+                self.palette.vines[kind]
+            } else {
+                self.palette.vine_bodies[kind]
+            };
+            let _ = chunk.set_block(x, y + step * i, z, state);
         }
     }
 }
 
+mod canopy;
+
+type Reservation = ([i32; 2], [i32; 2]);
+
+// A plot spans at most eight blocks between its farthest occupied columns.
+// Rasterize only the caller's actual footprints, not their query halo.
+struct Sites {
+    x: i32,
+    z: i32,
+    rows: [u32; 32],
+}
+
+impl Sites {
+    fn new(pos: ChunkPos, reserved: &[Reservation]) -> Self {
+        let x = pos.x * 16 - 8;
+        let z = pos.z * 16 - 8;
+        let mut rows = [0; 32];
+        for &([x0, z0], [x1, z1]) in reserved {
+            let left = x0.max(x);
+            let right = x1.min(x + 31);
+            if left > right {
+                continue;
+            }
+            let bits = (u32::MAX << (left - x)) & (u32::MAX >> (x + 31 - right));
+            for wz in z0.max(z)..=z1.min(z + 31) {
+                rows[(wz - z) as usize] |= bits;
+            }
+        }
+        Self { x, z, rows }
+    }
+
+    fn contains(&self, x: i32, z: i32) -> bool {
+        self.rows[(z - self.z) as usize] & (1 << (x - self.x)) != 0
+    }
+}
+
+fn local_cell(chunk: &Chunk, x: i32, y: i32, z: i32) -> Option<(u8, u8)> {
+    (x.div_euclid(16) == chunk.pos.x && z.div_euclid(16) == chunk.pos.z && (1..123).contains(&y))
+        .then_some((x.rem_euclid(16) as u8, z.rem_euclid(16) as u8))
+}
+
 pub(super) fn put(chunk: &mut Chunk, x: i32, y: i32, z: i32, block: BlockStateId) {
-    if x.div_euclid(16) == chunk.pos.x && z.div_euclid(16) == chunk.pos.z && (1..123).contains(&y) {
-        let _ = chunk.set_block(x.rem_euclid(16) as u8, y, z.rem_euclid(16) as u8, block);
+    if let Some((x, z)) = local_cell(chunk, x, y, z) {
+        let _ = chunk.set_block(x, y, z, block);
     }
 }

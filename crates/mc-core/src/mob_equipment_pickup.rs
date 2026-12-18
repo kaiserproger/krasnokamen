@@ -225,8 +225,7 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
     if collectors.is_empty() {
         return;
     }
-    crate::natural_spawn::census(state, &[]);
-    let mut candidates = Vec::new();
+    let mut items = None;
     // Immutable startup data: one handle outlives the mutable state borrows below.
     let registry = std::sync::Arc::clone(&state.registry);
     for collector in collectors {
@@ -247,9 +246,9 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
             continue;
         };
         let capabilities = registry.blueprint(type_id).unwrap().capabilities;
-        candidates.clear();
-        candidates.extend(state.spawn_census.nearby_entities(p, reach + 1.0));
-        for item in candidates.iter().copied() {
+        let items =
+            items.get_or_insert_with(|| crate::natural_spawn::PickupItems::ground(&state.entities));
+        for item in items.nearby(p, reach + 1.0) {
             // A previous full pickup may have swap-removed the collector's
             // row into another slot; IDs, never cached slots, own custody.
             let Some(collector_slot) = state.entities.slot_of(collector) else {

@@ -162,6 +162,9 @@ pub(crate) fn entity_type_name(state: &TickState, entity: EntityId) -> Option<&'
     let body = state.entities.body(state.entities.slot_of(entity)?);
     match body.kind {
         EntityKind::Player { .. } => Some("minecraft:player"),
+        EntityKind::Mob { type_id } if type_id == *crate::vehicles::carriage::TYPE_ID => {
+            Some(crate::vehicles::carriage::WAGON)
+        }
         EntityKind::Mob { type_id }
         | EntityKind::Item { type_id }
         | EntityKind::ExperienceOrb { type_id } => {
@@ -812,7 +815,9 @@ pub(crate) fn execute(
                     .entities
                     .set_rot(slot, wrap(yaw), wrap(pitch).clamp(-90.0, 90.0));
                 crate::mounts::dismount(state, target);
+                let old_pos = state.entities.pos(slot);
                 state.entities.set_pos(slot, to);
+                crate::maps::evict_moved_frame(state, slot, old_pos);
                 state.entities.set_ground(slot, false);
                 if let Some(player) = state.players.get_mut(&target) {
                     player.fall_distance = 0.0;
@@ -872,10 +877,10 @@ pub(crate) fn execute(
             return Success(1);
         }
         Command::TimeQuery(query) => {
-            // Inputs run before the frame number advances; a held frame has
-            // already counted itself, so read the age the last frame published.
-            let frame = state.tick + u64::from(!state.tick_control.runs_normally());
-            let value = query.value(state.tick_control.game_ticks(frame), state.day_time);
+            // Local inputs run before the tick advances; cross-world commands
+            // can run after it. Subtract only holds through this world's boundary.
+            let age = state.tick - state.tick_control.held_ticks_at(state.tick);
+            let value = query.value(age, state.day_time);
             success_feedback(state, connection, "commands.time.query", vec![text(value)]);
             return Success((value % i64::from(i32::MAX)) as i32);
         }
@@ -952,12 +957,8 @@ pub(crate) fn execute(
                 state.gamerules_dirty = true;
                 crate::command_rules::publish_command_feedback(state);
             }
-            let value = state
-                .gamerules
-                .get(name)
-                .map(String::as_str)
-                .or_else(|| crate::command_rules::default_value(name))
-                .unwrap_or("")
+            let value = crate::command_rules::effective(&state.gamerules, name)
+                .expect("parsed game rule")
                 .to_owned();
             let result = match value.as_str() {
                 "true" => Success(1),

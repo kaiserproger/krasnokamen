@@ -10,9 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 
-/// Serve the dashboard on `addr:port` until the process exits. Binding
-/// refuses a non-loopback address unless `allow_remote` is set; bind
-/// failure is logged and the task returns.
+/// Serve the dashboard on a loopback `addr:port` until the process exits.
 pub async fn serve(addr: String, port: u16, state: Arc<DashboardState>) {
     serve_inner(addr, port, state, false).await;
 }
@@ -30,7 +28,7 @@ async fn serve_inner(addr: String, port: u16, state: Arc<DashboardState>, report
         return false;
     };
     if !sock.ip().is_loopback() {
-        tracing::warn!(target = %target, "dashboard: non-loopback bind refused without allow_remote");
+        tracing::warn!(target = %target, "dashboard: non-loopback bind refused");
         return false;
     }
     let Ok(listener) = TcpListener::bind(sock).await else {
@@ -71,9 +69,13 @@ where
         let _ = write_response(stream, "400 Bad Request", "text/plain", body).await;
         return;
     };
+    if request.path == "/profiler" || request.path.starts_with("/profiler/") {
+        profiler::serve(stream, state, &request).await;
+        return;
+    }
     if request.method != "GET" {
         let body = b"method not allowed";
-        let _ = write_response_allow(stream, "405 Method Not Allowed", body).await;
+        let _ = write_response_allow(stream, "GET", body).await;
         return;
     }
     match request.path.as_str() {
@@ -254,7 +256,9 @@ where
     S: AsyncWrite + Unpin,
 {
     let head = format!(
-        "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\
+         cache-control: no-store\r\nx-content-type-options: nosniff\r\nreferrer-policy: no-referrer\r\n\
+         content-security-policy: default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\n\r\n",
         body.len()
     );
     stream.write_all(head.as_bytes()).await?;
@@ -262,12 +266,16 @@ where
     stream.flush().await
 }
 
-async fn write_response_allow<S>(stream: &mut S, status: &str, body: &[u8]) -> std::io::Result<()>
+pub(super) async fn write_response_allow<S>(
+    stream: &mut S,
+    method: &str,
+    body: &[u8],
+) -> std::io::Result<()>
 where
     S: AsyncWrite + Unpin,
 {
     let head = format!(
-        "HTTP/1.1 {status}\r\nallow: GET\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        "HTTP/1.1 405 Method Not Allowed\r\nallow: {method}\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(head.as_bytes()).await?;

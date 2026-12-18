@@ -455,6 +455,23 @@ fn independently_sourced_attributes_and_loot(
             },
             static_id(&format!("minecraft:entities/{}", id.path())),
         ),
+        // Java 26.3: PiglinBrute.createAttributes; ZombifiedPiglin inherits
+        // Zombie's FOLLOW_RANGE but replaces its ATTACK_DAMAGE.
+        "minecraft:piglin_brute" => (
+            EntityAttributeFacts {
+                follow_range: Some(12.0),
+                ..EntityAttributeFacts::default()
+            },
+            None,
+        ),
+        "minecraft:zombified_piglin" => (
+            EntityAttributeFacts {
+                follow_range: Some(35.0),
+                attack_damage: Some(5.0),
+                ..EntityAttributeFacts::default()
+            },
+            None,
+        ),
         // 26.1.2 `createAttributes` FOLLOW_RANGE (javap): the raiders' target
         // search radius; every other raider keeps the generic 16.
         "minecraft:vindicator" | "minecraft:evoker" => (

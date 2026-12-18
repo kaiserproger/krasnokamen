@@ -1,7 +1,7 @@
 //! Bounded one-block conduction. Weak power operates a consumer; only strong
 //! power is relayed by a solid block. Wires suppress wire sources while settling
 //! so a previously powered wire cannot sustain itself through its support.
-use super::{at, blocks, containers, offset, prop, weak_output};
+use super::{at, blocks, containers, offset, prop, weak_output_of};
 use crate::tick::TickState;
 use mc_world::{BlockPos, BlockState};
 
@@ -73,7 +73,7 @@ pub(super) fn strong_of(
     wires: bool,
 ) -> u8 {
     if strong_directed(block, source, target, wires) {
-        super::weak_output_of(state, block, source, target)
+        weak_output_of(state, block, source, target)
     } else {
         0
     }
@@ -122,10 +122,19 @@ pub(super) fn received(state: &TickState, source: BlockPos, target: BlockPos, wi
     let Some(block) = at(state, source) else {
         return 0;
     };
+    // A carrier wire is not a vanilla full-cube relay. In particular its old
+    // level must never seed a new solve of the same dust/cable component.
+    if state.registry.carrier_blocks.redstone_conductor(block.id.0) {
+        return if wires {
+            state.redstone.cables.level(source)
+        } else {
+            0
+        };
+    }
     let weak = if !wires && block.block.id.path() == "redstone_wire" {
         0
     } else {
-        weak_output(state, source, target)
+        weak_output_of(state, block, source, target)
     };
     if weak == 15 || !conductor(block) {
         return weak;
@@ -218,7 +227,9 @@ pub(super) fn comparator_input(state: &TickState, pos: BlockPos, d: (i32, i32, i
     }
     let direct = diode_input(state, back, pos);
     if direct < 15
-        && at(state, back).is_some_and(conductor)
+        && at(state, back).is_some_and(|block| {
+            !state.registry.carrier_blocks.redstone_conductor(block.id.0) && conductor(block)
+        })
         && let Some(value) = offset(back, d).and_then(|far| {
             analog(state, far).or_else(|| {
                 let face = match d {
@@ -313,7 +324,10 @@ pub(super) fn comparator_side(state: &TickState, source: BlockPos, target: Block
         "redstone_wire" => prop(block, "power")
             .and_then(|v| v.parse().ok())
             .unwrap_or(0),
-        "repeater" | "comparator" => weak_output(state, source, target),
+        "repeater" | "comparator" => weak_output_of(state, block, source, target),
+        _ if state.registry.carrier_blocks.redstone_conductor(block.id.0) => {
+            state.redstone.cables.level(source)
+        }
         _ => 0,
     }
 }

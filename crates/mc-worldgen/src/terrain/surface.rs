@@ -66,6 +66,10 @@ impl TerrainGenerator {
         } else {
             height
         };
+        // Only an exposed floor receives the island's mycelium cap.
+        if height < top_non_air && biome.as_str() == mushrooms::FIELDS {
+            surface = fill;
+        }
         let minimum_fill_y =
             checked_y_offset(self.geometry.min_y(), 1).unwrap_or(self.geometry.min_y());
         ColumnPlan {
@@ -115,6 +119,10 @@ impl TerrainGenerator {
     }
 
     pub(super) fn surface_materials(&self, biome: &Identifier) -> (BlockStateId, BlockStateId) {
+        if biome.as_str() == mushrooms::FIELDS {
+            let surface = self.decorations.mushrooms.mycelium.unwrap_or(self.dirt);
+            return (surface, self.dirt);
+        }
         let path = biome.path();
         if path == "stony_shore" {
             return (self.gravel, self.stone);

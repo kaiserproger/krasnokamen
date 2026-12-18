@@ -572,8 +572,21 @@ fn already_air_cells_pay_zero_and_a_cleared_cell_is_never_recredited() {
     );
     set(&mut s, 6, "minecraft:air");
     let air = s.state.registry.states.air;
+    use crate::fluids::{Fluid, hydro};
+    let pos = crate::boundary::BlockPos { x: 5, y: Y, z: Z };
+    hydro::write(&mut s.state, pos, Fluid::Water, 3100, &mut Vec::new());
     step(&mut s).unwrap();
     assert_eq!(total_stock(&s.state), 0, "an air cell pays zero");
+    assert_eq!(hydro::free(&s.state, pos, Fluid::Water), Some(3100));
+    assert_eq!(
+        hydro::free(
+            &s.state,
+            crate::boundary::BlockPos { z: Z - 1, ..pos },
+            Fluid::Water
+        ),
+        Some(0),
+        "a clear that leaves the film in place cannot also displace a copy"
+    );
     step(&mut s).unwrap();
     assert_eq!(
         total_stock(&s.state),
@@ -945,6 +958,37 @@ fn outside_territory_natural_drift_proceeds_but_player_history_blocks_without_a_
     assert_eq!(stock(&s.state, "minecraft:dirt"), 0);
 }
 
+#[test]
+fn a_founding_build_cannot_move_a_players_film_or_use_their_cell_as_a_receiver() {
+    use crate::boundary::BlockPos;
+    use crate::fluids::{Fluid, hydro};
+    let mut s = scene(
+        None,
+        &[],
+        &[],
+        &[
+            (Build, 5, "minecraft:oak_log", Some("minecraft:oak_log")),
+            (Build, 7, "minecraft:oak_log", Some("minecraft:oak_log")),
+        ],
+    );
+    s.state.settlements.get_mut(s.id).unwrap().radius = 1;
+    let from = BlockPos { x: 5, y: Y, z: Z };
+    let to = BlockPos { x: 6, ..from };
+    hydro::write(&mut s.state, from, Fluid::Water, 123, &mut Vec::new());
+    for x in [5, 6] {
+        let history = crate::settlements::forestry::tests::player_history(&s.state, [x, Y, Z], 0);
+        let clean = std::mem::replace(&mut s.state.block_log, history);
+        expect_refusal(&mut s, Failure::Blocked, "protected liquid transfer");
+        assert_eq!(hydro::free(&s.state, from, Fluid::Water), Some(123));
+        assert_eq!(hydro::free(&s.state, to, Fluid::Water), Some(0));
+        s.state.block_log = clean;
+    }
+    step(&mut s).unwrap();
+    assert_eq!(at(&s, 5), Some(named(&s.state, "minecraft:oak_log")));
+    assert_eq!(hydro::free(&s.state, to, Fluid::Water), Some(123));
+    assert_eq!(carried(&s, "minecraft:oak_log"), 15);
+}
+
 // --- 6. a non-empty container in a placement cell ---------------------------
 
 fn put_chest(s: &mut Scene, x: i32, contents: Option<&str>) {
@@ -1057,6 +1101,53 @@ fn put_entity(s: &mut Scene, at: [i32; 3]) {
 }
 
 #[test]
+fn a_paid_placement_releases_exact_kelp_stock_and_credits_only_one_drop() {
+    use crate::boundary::BlockPos;
+    use crate::fluids::{Fluid, hydro};
+    let mut s = scene(
+        None,
+        &[],
+        &[],
+        &[
+            (Build, 5, "minecraft:oak_log", Some("minecraft:oak_log")),
+            (Build, 7, "minecraft:oak_log", Some("minecraft:oak_log")),
+        ],
+    );
+    // The only authorized receiver lacks one unit. Refusal must precede
+    // both the material debit and the income from clearing the plant.
+    s.state.settlements.get_mut(s.id).unwrap().radius = 1;
+    let from = BlockPos { x: 5, y: Y, z: Z };
+    let to = BlockPos { x: 6, ..from };
+    hydro::write(&mut s.state, from, Fluid::Water, 47_999, &mut Vec::new());
+    set(&mut s, 5, "minecraft:kelp");
+    hydro::write(&mut s.state, to, Fluid::Water, 2, &mut Vec::new());
+    expect_refusal(
+        &mut s,
+        Failure::Blocked,
+        "not enough space for the kelp stock",
+    );
+    assert_eq!(
+        hydro::carried_water(&s.state, from, at(&s, 5).unwrap()),
+        Some(47_999)
+    );
+    assert_eq!(hydro::free(&s.state, to, Fluid::Water), Some(2));
+    assert_eq!(total_stock(&s.state), 0);
+    hydro::write(&mut s.state, to, Fluid::Water, 1, &mut Vec::new());
+    step(&mut s).unwrap();
+    assert_eq!(at(&s, 5), Some(named(&s.state, "minecraft:oak_log")));
+    assert_eq!(carried(&s, "minecraft:oak_log"), 15);
+    assert_eq!(s.state.world.hydro.cells.get(from), None);
+    assert_eq!(hydro::free(&s.state, to, Fluid::Water), Some(hydro::BUCKET));
+    step(&mut s).unwrap();
+    assert_eq!(
+        (stock(&s.state, "minecraft:kelp"), total_stock(&s.state)),
+        (1, 1)
+    );
+    assert_eq!(carried(&s, "minecraft:oak_log"), 14);
+    assert_eq!(hydro::free(&s.state, to, Fluid::Water), Some(hydro::BUCKET));
+}
+
+#[test]
 fn waterlogged_blocks_under_a_placement_credit_their_normal_drop() {
     let mut failures = Vec::new();
     for (block, drop) in [
@@ -1088,6 +1179,16 @@ fn waterlogged_blocks_under_a_placement_credit_their_normal_drop() {
                 step(&mut s).map_err(|e| format!("{label}: waterlogged cell {e:?}"))?;
                 if at(&s, 6) != Some(log) {
                     return Err(format!("{label}: not replaced"));
+                }
+                let water = crate::boundary::BlockPos {
+                    x: 6,
+                    y: Y,
+                    z: Z - 1,
+                };
+                if crate::fluids::hydro::free(&s.state, water, crate::fluids::Fluid::Water)
+                    != Some(crate::fluids::hydro::BUCKET)
+                {
+                    return Err(format!("{label}: missing released bucket"));
                 }
                 if (stock(&s.state, drop), total_stock(&s.state)) != (1, 1) {
                     return Err(format!(

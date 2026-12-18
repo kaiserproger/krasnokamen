@@ -349,6 +349,37 @@ pub(crate) fn emit(
     flush(state);
     crate::warden::vibration(state, pos, source);
 }
+/// Hydration reads the stored chunk, not pending edits. Palette hits can be
+/// stale after replacements, but a miss rules out all 4096 cells at once.
+pub(crate) fn listener_cells(
+    chunk: &mc_world::Chunk,
+    blocks: &mc_world::BlockRegistry,
+    accepts: impl Fn(&str) -> bool,
+) -> Vec<BlockPos> {
+    let mut matches = |id| blocks.by_id(id).is_some_and(|b| accepts(b.block.id.path()));
+    let mut cells = Vec::new();
+    for (index, section) in chunk.sections.iter().enumerate() {
+        if section.is_empty() || !crate::world::section_matches(section, &mut matches) {
+            continue;
+        }
+        let base_y = chunk.geometry().min_y() + index as i32 * 16;
+        for y in 0..16 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    if matches(section.get(x, y, z)) {
+                        cells.push(BlockPos {
+                            x: chunk.pos.x * 16 + i32::from(x),
+                            y: base_y + i32::from(y),
+                            z: chunk.pos.z * 16 + i32::from(z),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    cells
+}
+
 pub(crate) fn tick(state: &mut TickState) {
     crate::sculk::hydrate(state);
     crate::shrieker::hydrate(state);
@@ -393,8 +424,31 @@ pub(crate) fn intent(state: &mut TickState, intent: &crate::intent::Intent) {
             }
             (centre(*pos), GameEvent::BlockPlace)
         }
-        IntentKind::UseBlock { pos, .. } => (centre(*pos), GameEvent::BlockActivate),
-        IntentKind::Bucket { pos, .. } => (centre(*pos), GameEvent::FluidPlace),
+        IntentKind::UseBlock { pos, .. } => {
+            if let Some((_, tuned)) = intent
+                .footprint
+                .block_write
+                .iter()
+                .find(|(cell, _)| cell == pos)
+                && crate::redstone::try_play_note(state, *pos, *tuned, Some(intent.actor))
+            {
+                return;
+            }
+            (centre(*pos), GameEvent::BlockActivate)
+        }
+        IntentKind::Bucket { pos, action, .. } => {
+            if *action == crate::intent::BucketAction::Evaporate {
+                return;
+            }
+            let event = if action.pickup() {
+                GameEvent::FluidPickup
+            } else {
+                GameEvent::FluidPlace
+            };
+            // CauldronInteractions emits with a null source, unlike BucketItem.
+            let source = (!action.cauldron()).then_some(intent.actor);
+            return emit(state, centre(*pos), event, source);
+        }
         IntentKind::Cultivate { .. } | IntentKind::BlockTool { .. } => {
             let Some((pos, _)) = intent.footprint.block_write.first() else {
                 return;

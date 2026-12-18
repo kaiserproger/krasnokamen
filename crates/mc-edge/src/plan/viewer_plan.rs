@@ -51,14 +51,17 @@ pub(crate) fn plan_viewer(
     };
     let index = TickPlanIndex::with_previous(output, viewer.entity_interest.previous())
         .with_reveals(output, chunk_cache.anti_xray());
-    plan_viewer_indexed(
+    let mut packets = plan_viewer_indexed(
         output,
         viewer,
         view_distance,
         chunk_cache,
         &index,
         &registries,
-    )
+    );
+    // Pure planner tests inspect placeholders without encoding their chunks.
+    viewer.finish_cold_batch(output, &index, &registries, &mut packets);
+    packets
 }
 
 pub(crate) fn plan_viewer_indexed(
@@ -104,8 +107,15 @@ fn plan_viewer_inner(
         frames: viewer.world_credit,
         bytes: viewer.world_bytes,
     };
-    viewer.world_entities.clear();
-    viewer.world_removed.clear();
+    viewer.begin_entity_plan();
+    viewer.container_lids.begin_plan();
+    scratch.admissions.clear();
+    viewer.batch_start = None;
+    viewer.batch_repairs.clear();
+    scratch.forgets.clear();
+    scratch.respawn = viewer.forget_all;
+    scratch.border_at = None;
+    scratch.plan_start = 0;
     // Impulses are additive on the client. One reliable packet per recipient
     // preserves their sum without overflowing the FIFO on a large TNT burst.
     let impulse = index.knockback.get(&viewer.entity_id);
@@ -130,6 +140,44 @@ fn plan_viewer_inner(
     // Resolve the authoritative anchor before range-checking visual effects.
     if let Some(own) = own_entity(snapshot, viewer) {
         viewer.position = own.position;
+    }
+    let center = entity_chunk(viewer.position);
+    let radius = view_distance.max(0);
+    let (allowance, queued, terrain_credit) = {
+        let mut batches = viewer.chunk_batches.lock();
+        (
+            batches.allowance(),
+            batches.awaiting_writer(),
+            batches.terrain_credit(),
+        )
+    };
+    let stable = viewer.center_sent == Some(center) && viewer.radius_sent == Some(radius);
+    let mut yield_batch = false;
+    let reserve = if !stable || viewer.forget_all {
+        viewer.credit_turn = viewer::CreditTurn::Normal;
+        false
+    } else if credit.spent() {
+        false
+    } else {
+        match std::mem::take(&mut viewer.credit_turn) {
+            viewer::CreditTurn::Normal => false,
+            viewer::CreditTurn::Chunk(pos) => {
+                allowance > 0 && credit.frames >= 3 && find_chunk(&snapshot.chunks, pos).is_some()
+            }
+            viewer::CreditTurn::Entities => {
+                yield_batch = true;
+                true
+            }
+        }
+    };
+    // With a soft byte bound even one prefix frame can consume the entire
+    // grant. Defer that prefix for one turn, rather than overshooting twice.
+    let granted = credit;
+    if reserve {
+        credit = WorldCredit {
+            frames: 0,
+            bytes: 0,
+        };
     }
     index.explosions_near(viewer.position, &mut scratch.events);
     for &event in &scratch.events {
@@ -220,32 +268,8 @@ fn plan_viewer_inner(
             );
         })
     {
+        scratch.border_at = Some(out.len() - 1);
         viewer.border_baseline = Some(snapshot.border);
-    }
-    let center = entity_chunk(viewer.position);
-
-    // Center + radius (reliable: the client discards mis-anchored chunks).
-    if viewer.center_sent != Some(center) {
-        push_reliable(
-            &mut out,
-            conn,
-            &SetCenterChunk {
-                chunk_x: center.0,
-                chunk_z: center.1,
-            },
-        );
-        viewer.center_sent = Some(center);
-        viewer.radius_sent = None;
-    }
-    if viewer.radius_sent != Some(view_distance.max(0)) {
-        push_reliable(
-            &mut out,
-            conn,
-            &SetChunkCacheRadius {
-                radius: view_distance.max(0),
-            },
-        );
-        viewer.radius_sent = Some(view_distance.max(0));
     }
 
     // Chunk unloads: a chunk left without credit stays held and is
@@ -261,18 +285,19 @@ fn plan_viewer_inner(
     chunk_stat!(stats.plans += 1);
     chunk_stat!(stats.delta_plans += u64::from(fast));
     chunk_stat!(stats.full_walks += u64::from(!fast));
-    if !fast {
+    if !fast && !scratch.respawn {
         chunk_stat!(stats.visited += viewer.loaded_chunks.len());
         chunk_stat!(stats.probes += viewer.loaded_chunks.len());
-        scratch.chunks.clear();
-        scratch.chunks.extend(
+        scratch.forget_start = out.len();
+        scratch.forgets.extend(
             viewer
                 .loaded_chunks
-                .keys()
-                .filter(|pos| !viewer.window.want.contains(pos))
-                .copied(),
+                .iter()
+                .filter(|(pos, _)| !viewer.window.want.contains(*pos))
+                .map(|(&pos, &rev)| (pos, rev)),
         );
-        for &gone in &scratch.chunks {
+        for i in 0..scratch.forgets.len() {
+            let (gone, _) = scratch.forgets[i];
             let forgotten = try_push(&mut out, &mut credit, |out| {
                 push_best_effort(
                     out,
@@ -289,8 +314,37 @@ fn plan_viewer_inner(
                 viewer.block_entity_updates.remove(&gone);
                 viewer.light_baseline.forget(gone);
             } else {
+                scratch.forgets.truncate(i);
                 unload_debt = true;
+                break;
             }
+        }
+    }
+    // Reliable traffic can pass queued world groups. A shift or shrink
+    // must not make an older chunk out of range, or evict an unforgotten
+    // column which a quick return would otherwise count as still held.
+    // Stop extending the old batch tail; do not wait for ACK, unrelated
+    // world traffic, or a discarded generation after a level replacement.
+    let changing = viewer
+        .center_sent
+        .is_some_and(|old| old != center || viewer.radius_sent.is_some_and(|sent| radius < sent));
+    let window_blocked = changing && (queued || unload_debt);
+    if !window_blocked {
+        if scratch.respawn || viewer.center_sent != Some(center) {
+            push_reliable(
+                &mut out,
+                conn,
+                &SetCenterChunk {
+                    chunk_x: center.0,
+                    chunk_z: center.1,
+                },
+            );
+            viewer.center_sent = Some(center);
+            viewer.radius_sent = None;
+        }
+        if viewer.radius_sent != Some(radius) {
+            push_reliable(&mut out, conn, &SetChunkCacheRadius { radius });
+            viewer.radius_sent = Some(radius);
         }
     }
     // Public block-entity changes and non-skipped block changes
@@ -596,16 +650,24 @@ fn plan_viewer_inner(
 
     // Admit unseen chunks first, then repair held chunks. Both share the same
     // bounded send budget; a deferred repair remains owed across publishes.
-    let mut chunks_left = viewer.chunk_batches.lock().allowance();
+    if reserve {
+        credit = granted;
+    }
+    let eligible = !window_blocked && !yield_batch && allowance > 0;
+    let mut chunks_left = if eligible { allowance } else { 0 };
     // Two framing slots travel atomically with the chunks. Reserve them
     // before admission; unused reservations are returned below.
     let batch_credit = credit;
+    // The ACK window limits only terrain. Leave all unused world credit
+    // available to the ordered entity suffix, including on a cache miss.
+    let reserved_bytes = credit.bytes.saturating_sub(terrain_credit);
     if credit.frames >= 3 && credit.bytes > 0 {
         credit.frames -= 2;
     } else {
         chunks_left = 0;
     }
     let batch_start = out.len();
+    let mut cold = false;
     for repairs in [false, true] {
         if !admit {
             break;
@@ -620,7 +682,16 @@ fn plan_viewer_inner(
             } {
                 continue;
             }
-            if chunks_left == 0 || credit.spent() {
+            if chunks_left == 0 || credit.spent() || credit.bytes <= reserved_bytes {
+                if eligible && out.len() == batch_start && !granted.spent() {
+                    // A generation hole owes no turn or full-window retry.
+                    // A load delta will revisit it when it becomes resident.
+                    chunk_stat!(stats.probes += 1);
+                    if find_chunk(&snapshot.chunks, pos).is_none() {
+                        continue;
+                    }
+                    viewer.credit_turn = viewer::CreditTurn::Chunk(pos);
+                }
                 admission_debt = true;
                 break;
             }
@@ -638,6 +709,12 @@ fn plan_viewer_inner(
                 )
                 .cloned()
                 .unwrap_or_default();
+            cold |= data.is_empty();
+            if repairs {
+                viewer.batch_repairs.push(pos);
+            } else {
+                scratch.admissions.push(pos);
+            }
             out.push(PlannedPacket {
                 connection: conn,
                 id: mc_protocol::packets::play::LevelChunkWithLight::ID,
@@ -646,13 +723,7 @@ fn plan_viewer_inner(
                 chunk: Some(pos),
                 chunk_dimension: snapshot.dimension,
             });
-            credit.charge(&out[out.len() - 1..]);
-            if out.len() == batch_start + 1 {
-                // Threshold-256 framing: empty start = 3 bytes, one-byte count
-                // finish = 4. Charge with the first chunk so any remaining
-                // byte credit still admits one complete (possibly large) group.
-                credit.bytes = credit.bytes.saturating_sub(7);
-            }
+            credit.charge_chunk(&out[out.len() - 1], out.len() == batch_start + 1);
             viewer.loaded_chunks.insert(pos, resident.revision);
             viewer.chunk_repairs.remove(&pos);
             viewer
@@ -662,9 +733,12 @@ fn plan_viewer_inner(
     }
     if out.len() == batch_start {
         credit = batch_credit;
+    } else {
+        viewer.batch_start = Some(batch_start);
     }
     if let Some(delta) = delta {
-        let quiet = !unload_debt
+        let quiet = !window_blocked
+            && !unload_debt
             && !light_debt
             && !admission_debt
             && viewer.chunk_repairs.is_empty()
@@ -675,6 +749,76 @@ fn plan_viewer_inner(
     #[cfg(test)]
     viewer.chunk_stats.add(stats);
 
+    if cold {
+        // A placeholder has no size yet and may fail to encode. Do not
+        // advance any entity baseline against that tentative held set.
+        viewer.cold_batch = Some((batch_start, batch_credit, reserved_bytes));
+        return out;
+    }
+    plan_after_chunks(output, viewer, index, registries, scratch, out, credit)
+}
+
+impl ViewerState {
+    pub(crate) fn finish_cold_batch(
+        &mut self,
+        output: &TickOutput,
+        index: &TickPlanIndex,
+        registries: &PlanRegistries<'_>,
+        packets: &mut Vec<PlannedPacket>,
+    ) {
+        let Some((start, mut credit, reserved_bytes)) = self.cold_batch.take() else {
+            return;
+        };
+        // Only the contiguous chunk run follows `start`. Charge the actual
+        // bytes before planning the suffix, not per frame inside a spawn group.
+        let mut end = start;
+        for packet in &packets[start..] {
+            if credit.spent() || credit.bytes <= reserved_bytes {
+                self.defer_chunk(packet.chunk.expect("chunk batch"));
+                continue;
+            }
+            if end == start {
+                credit.frames -= 2;
+            }
+            credit.charge_chunk(packet, end == start);
+            end += 1;
+        }
+        packets.truncate(end);
+        let mut scratch = std::mem::take(&mut self.scratch);
+        *packets = plan_after_chunks(
+            output,
+            self,
+            index,
+            registries,
+            &mut scratch,
+            std::mem::take(packets),
+            credit,
+        );
+        self.scratch = scratch;
+    }
+}
+
+fn plan_after_chunks(
+    output: &TickOutput,
+    viewer: &mut ViewerState,
+    index: &TickPlanIndex,
+    registries: &PlanRegistries<'_>,
+    scratch: &mut PlanScratch,
+    mut out: Vec<PlannedPacket>,
+    mut credit: WorldCredit,
+) -> Vec<PlannedPacket> {
+    let snapshot = &output.snapshot;
+    let changes = &output.changes;
+    let conn = viewer.connection;
+    let batch_exhausted_credit = viewer.batch_start.is_some() && credit.spent();
+    container_lids::plan(
+        snapshot,
+        viewer,
+        registries.blocks,
+        !scratch.forgets.is_empty(),
+        &mut out,
+        &mut credit,
+    );
     // These are transient effects, not retained entity state. Send them while
     // the client has the subject, before the ordinary removal pass.
     index.events_for(
@@ -692,7 +836,9 @@ fn plan_viewer_inner(
         if subject == viewer.entity_id
             && matches!(
                 event,
-                EntityEvent::Punch { .. } | EntityEvent::EquipmentBroken { .. }
+                EntityEvent::PredictedSwing { .. }
+                    | EntityEvent::EquipmentBroken { .. }
+                    | EntityEvent::Damage { .. }
             )
         {
             continue;
@@ -700,16 +846,22 @@ fn plan_viewer_inner(
         if subject != viewer.entity_id && !viewer.tracked_entities.contains_key(&subject) {
             continue;
         }
-        if let EntityEvent::Sound { position, .. } = *event
-            && viewer
+        if let EntityEvent::Sound {
+            position, volume, ..
+        } = *event
+        {
+            // Variable-range vanilla sounds use 16 * max(1, volume).
+            let range = 16.0 * f64::from(volume.max(1.0));
+            if viewer
                 .position
                 .iter()
                 .zip(position)
                 .map(|(a, b)| (a - b).powi(2))
                 .sum::<f64>()
-                > 256.0
-        {
-            continue;
+                > range * range
+            {
+                continue;
+            }
         }
         if !try_push(&mut out, &mut credit, |out| {
             push_entity_event(out, conn, *event);
@@ -722,12 +874,15 @@ fn plan_viewer_inner(
     plan_entities(
         snapshot,
         viewer,
-        view_distance,
+        viewer.window.distance(),
         scratch,
         index,
         &mut out,
         &mut credit,
     );
+    if batch_exhausted_credit && viewer.deferred_updates != 0 {
+        viewer.credit_turn = viewer::CreditTurn::Entities;
+    }
     camera::reconcile(snapshot, viewer, &mut out, &mut credit);
     plan_seats(viewer, &mut out, &mut credit);
 

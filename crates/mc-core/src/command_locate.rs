@@ -696,6 +696,8 @@ pub struct LocateState {
     /// Accepted jobs not yet drained, keyed by run id. Their completions live
     /// here once, so a terminal outcome can be produced even without a worker.
     pending: HashMap<u64, PendingLocate>,
+    pub(crate) waiting_opens:
+        std::collections::BTreeMap<ConnectionId, crate::maps::loot::WaitingOpen>,
     /// Accepted jobs waiting or running (queue occupancy).
     queued: usize,
     /// Monotonic run id; a stale completion can never satisfy a newer run.
@@ -728,6 +730,15 @@ impl LocateState {
             .filter(|(_, nav)| nav.dimension == dimension)
             .filter_map(|(id, nav)| nav.target.map(|target| (*id, target)))
             .collect()
+    }
+
+    pub(crate) fn next_waiting_open(
+        &mut self,
+    ) -> Option<(ConnectionId, crate::maps::loot::WaitingOpen)> {
+        let id = self.waiting_opens.keys().copied().find(|&connection| {
+            self.busy(LocateOwner::Connection(connection)) < MAX_JOBS_PER_PLAYER
+        })?;
+        self.waiting_opens.remove_entry(&id)
     }
 
     /// In-flight search count for one owner.
@@ -843,7 +854,7 @@ impl LocateState {
     }
 
     /// Test seam: park the interactive lane's worker in `gate` before each search.
-    fn arm_interactive_gate(&mut self, gate: LaneGate) {
+    pub(crate) fn arm_interactive_gate(&mut self, gate: LaneGate) {
         self.lanes[LocateLane::Interactive as usize].gate = Some(gate);
     }
 }
@@ -1004,7 +1015,7 @@ fn execute_structure(
         LocateCompletion::Command(display),
         StructureSearchOptions::default(),
     )
-    .is_some()
+    .is_ok()
     {
         feedback(
             state,
@@ -1037,7 +1048,7 @@ fn execute_biome(
         LocateCompletion::Command(display),
         StructureSearchOptions::default(),
     )
-    .is_some()
+    .is_ok()
     {
         feedback(
             state,
@@ -1292,7 +1303,13 @@ type StructureLookupReply = Box<dyn FnOnce(&mut TickState, Option<mc_world::Bloc
 /// owner changed dimension). A loot/trade plan must release itself here: leaving
 /// the map/loot entry registered blocks every later open for the rest of the
 /// session.
-type StructureLookupFailure = Box<dyn FnOnce(&mut TickState) + Send>;
+/// Loss of a worker before it answered is distinct from a refused result.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LookupFailure {
+    WorkerLost,
+    Refused,
+}
+type StructureLookupFailure = Box<dyn FnOnce(&mut TickState, LookupFailure) + Send>;
 
 /// Deferred loot/trade lookup. Completion runs on the native tick, including
 /// disconnected requesters; the callback validates its own container/token.
@@ -1335,15 +1352,21 @@ impl Default for StructureSearchOptions {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SubmitError {
+    Busy,
+    Unavailable,
+}
+
 pub(crate) fn submit_structure_lookup(
     state: &mut TickState,
     request: StructureLookupRequest,
-) -> bool {
+) -> Result<(), SubmitError> {
     if request.search_radius_rings > 256 {
-        return false;
+        return Err(SubmitError::Unavailable);
     }
     let Some(targets) = resolve_structure_tag(&request.destination) else {
-        return false;
+        return Err(SubmitError::Unavailable);
     };
     submit(
         state,
@@ -1361,7 +1384,7 @@ pub(crate) fn submit_structure_lookup(
             referenced: request.referenced.into_iter().collect(),
         },
     )
-    .is_some()
+    .map(|_| ())
 }
 
 pub(crate) fn submit_eye(state: &mut TickState, request: crate::projectiles::eye::EyeUse) -> bool {
@@ -1379,7 +1402,7 @@ pub(crate) fn submit_eye(state: &mut TickState, request: crate::projectiles::eye
         LocateCompletion::Eye(request),
         StructureSearchOptions::default(),
     )
-    .is_some()
+    .is_ok()
 }
 
 /// Queue a worker search; refuses when the owner or the shared queue is full.
@@ -1392,7 +1415,7 @@ fn submit(
     targets: Vec<Identifier>,
     completion: LocateCompletion,
     options: StructureSearchOptions,
-) -> Option<u64> {
+) -> Result<u64, SubmitError> {
     let quiet = !matches!(completion, LocateCompletion::Command(_));
     let limit = match owner {
         LocateOwner::Connection(_) => MAX_JOBS_PER_PLAYER,
@@ -1405,7 +1428,7 @@ fn submit(
             quiet,
             "A locate search is already running; try again in a moment",
         );
-        return None;
+        return Err(SubmitError::Busy);
     }
     // One worker per lane: an interactive open never queues behind a `/locate` search or a
     // dolphin lead, so only the total work still needs a ceiling.
@@ -1418,7 +1441,7 @@ fn submit(
             quiet,
             "Too many locate searches are running; try again in a moment",
         );
-        return None;
+        return Err(SubmitError::Busy);
     }
     // Readiness before the expensive resident-chunk metadata snapshot.
     if let Err(error) = state.locate.worker(lane) {
@@ -1431,7 +1454,7 @@ fn submit(
                 },
             );
         }
-        return None;
+        return Err(SubmitError::Unavailable);
     }
     let id = state.locate.next_job;
     state.locate.next_job = id.wrapping_add(1);
@@ -1454,7 +1477,7 @@ fn submit(
             // A thread that cannot start is a command failure, not a tick panic.
             tracing::error!(%error, "locate worker thread could not start");
             report(state, owner, quiet, "Locate is unavailable right now");
-            return None;
+            return Err(SubmitError::Unavailable);
         }
     };
     match worker.try_send(job) {
@@ -1471,7 +1494,7 @@ fn submit(
                     completion,
                 },
             );
-            Some(id)
+            Ok(id)
         }
         Err(TrySendError::Full(_)) => {
             report(
@@ -1480,11 +1503,11 @@ fn submit(
                 quiet,
                 "Too many locate searches are running; try again in a moment",
             );
-            None
+            Err(SubmitError::Busy)
         }
         Err(TrySendError::Disconnected(_)) => {
             report(state, owner, quiet, "Locate is unavailable right now");
-            None
+            Err(SubmitError::Unavailable)
         }
     }
 }
@@ -1553,7 +1576,16 @@ fn deliver(state: &mut TickState, done: LocateDone) {
         return;
     };
     state.locate.queued = state.locate.queued.saturating_sub(1);
-    release(state, pending.owner);
+    state.locate.finish(pending.owner);
+    // Only wake older waiters. A failed completion can itself park a device;
+    // that device must not restart the same failed lookup on this signal.
+    if pending.dimension == state.dimension {
+        crate::maps::loot::slot_released(state);
+    }
+    finish_search(state, pending, done);
+}
+
+fn finish_search(state: &mut TickState, pending: PendingLocate, done: LocateDone) {
     if pending.dimension != state.dimension {
         terminal_wrong_dimension(state, pending);
         return;
@@ -1573,7 +1605,14 @@ fn deliver(state: &mut TickState, done: LocateDone) {
                     "locate callback refused: metadata unreadable; pending plan released"
                 );
                 if let Some(release) = on_failure {
-                    release(state);
+                    release(
+                        state,
+                        if done.worker_lost {
+                            LookupFailure::WorkerLost
+                        } else {
+                            LookupFailure::Refused
+                        },
+                    );
                 }
                 return;
             }
@@ -1737,7 +1776,7 @@ fn terminal_wrong_dimension(state: &mut TickState, pending: PendingLocate) {
             // Cross-world: the search cannot answer this dimension, so release
             // the pending plan; the container re-plans when reopened.
             if let Some(release) = on_failure {
-                release(state);
+                release(state, LookupFailure::Refused);
             }
         }
         LocateCompletion::Dolphin(dolphin) => {
@@ -1793,10 +1832,6 @@ fn fail_lane(state: &mut TickState, lane: LocateLane) {
     }
 }
 
-fn release(state: &mut TickState, owner: LocateOwner) {
-    state.locate.finish(owner);
-}
-
 /// Queue the vanilla `DOLPHIN_LOCATED` lookup for a fed dolphin
 /// (`Dolphin$DolphinSwimToTreasureGoal.start`: `findNearestMapStructure(tag,
 /// blockPosition, 50, false)`; 50 is the chunk search radius, the same ring
@@ -1821,7 +1856,7 @@ pub(crate) fn request_dolphin_treasure(
         origin[1].floor() as i32,
         origin[2].floor() as i32,
     );
-    let Some(run) = submit(
+    let Ok(run) = submit(
         state,
         LocateOwner::Entity(dolphin),
         LocateKind::Structure,

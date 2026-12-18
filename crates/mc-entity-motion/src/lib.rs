@@ -33,11 +33,14 @@ pub struct MotionInput {
     pub movement: MovementClass,
     /// Standing locomotion decision, separate from combat momentum.
     pub drive: [f64; 3],
+    /// Integrate a relative walk input (movement attribute × 10).
+    /// A zero input coasts; a goal that brakes uses standing velocity.
+    pub relative_walk: bool,
     pub impulse: [f64; 2],
     pub rotation: [f32; 3],
     pub look_target: Option<[f64; 3]>,
-    /// The rotation a battle row's facing projection publishes for this tick
-    /// (`battle::facing`, D36). It overrides every rule below.
+    /// A pre-travel facing projection (independent look control or battle).
+    /// It overrides the velocity-based facing rules below.
     pub facing: Option<Facing>,
     /// A battle body that is *eligible* for the hold: without a look target its
     /// facing follows [`battle_holds_facing`]. Standing rows never had the hold.
@@ -103,8 +106,8 @@ pub struct MotionResult {
     pub wall_climbing: bool,
 }
 
-/// A battle row's facing for one tick, published once by `battle::facing::project`
-/// and read by both the rest guard and the step, so the two never disagree.
+/// A facing projected before travel. Battle rows share their projection
+/// between the rest guard and the step (`battle::facing::project`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Facing {
     /// A projected row: the step writes `rotation`; on a tick the body really
@@ -155,11 +158,16 @@ pub fn unit(id: i32, epoch: u64) -> f64 {
 }
 
 pub fn wander(movement: MovementClass, id: i32, tick: u64, speed: f32) -> [f64; 3] {
+    wander_at_speed(movement, id, tick, f64::from(speed) * 0.25)
+}
+
+/// Same walk/dwell schedule with the stroll goal's own speed modifier applied.
+pub fn wander_at_speed(movement: MovementClass, id: i32, tick: u64, speed: f64) -> [f64; 3] {
     let phase = tick.wrapping_add((id as u64).wrapping_mul(0x9E37_79B9));
     if phase % WANDER_EPISODE >= WANDER_WALK {
         return [0.0; 3];
     }
-    wander_heading(movement, id, tick, speed)
+    heading(movement, id, phase / WANDER_EPISODE, speed)
 }
 
 /// [`wander`] without the walker walk/dwell phase: a hopping body has no ground
@@ -168,6 +176,16 @@ pub fn wander(movement: MovementClass, id: i32, tick: u64, speed: f32) -> [f64; 
 /// keeps a wanted direction for the whole stroll, so every hop of a strolling
 /// slime moves it.
 pub fn wander_heading(movement: MovementClass, id: i32, tick: u64, speed: f32) -> [f64; 3] {
+    let phase = tick.wrapping_add((id as u64).wrapping_mul(0x9E37_79B9));
+    heading(
+        movement,
+        id,
+        phase / WANDER_EPISODE,
+        f64::from(speed) * 0.25,
+    )
+}
+
+fn heading(movement: MovementClass, id: i32, epoch: u64, speed: f64) -> [f64; 3] {
     if matches!(
         movement,
         MovementClass::Stationary
@@ -177,10 +195,7 @@ pub fn wander_heading(movement: MovementClass, id: i32, tick: u64, speed: f32) -
     ) {
         return [0.0; 3];
     }
-    let phase = tick.wrapping_add((id as u64).wrapping_mul(0x9E37_79B9));
-    let epoch = phase / WANDER_EPISODE;
     let angle = unit(id, epoch) * std::f64::consts::TAU;
-    let speed = f64::from(speed) * 0.25;
     [
         f64::from(mth::cos(angle)) * speed,
         if matches!(
@@ -374,9 +389,8 @@ fn rotate(current: f32, wanted: f32, limit: f32) -> f32 {
     current + difference.clamp(-limit, limit)
 }
 
-/// Body yaw toward `direction`, at MoveControl's 90 deg/tick; a direction with
-/// no horizontal part cannot steer a body.
-fn yaw_toward(current: f32, direction: Vec3) -> f32 {
+/// A direction with no horizontal part supplies no new bearing.
+fn yaw_toward(current: f32, direction: Vec3, limit: f32) -> f32 {
     let horizontal = mth::length2(direction.x, direction.z);
     if horizontal <= EPSILON {
         return current;
@@ -384,8 +398,13 @@ fn yaw_toward(current: f32, direction: Vec3) -> f32 {
     rotate(
         current,
         -(mth::atan2(direction.x, direction.z) as f32) * mth::RAD_TO_DEG,
-        90.0,
+        limit,
     )
+}
+
+fn drive_yaw(current: f32, wanted: Vec3) -> Option<f32> {
+    (mth::length2(wanted.x, wanted.z) * mc_physics::TICK_SECONDS >= MIN_WANTED_STEP)
+        .then(|| yaw_toward(current, wanted, 90.0))
 }
 
 /// Pitch toward `direction`, at 40 deg/tick. `look`'s pitch axis, shared with
@@ -407,9 +426,46 @@ fn pitch_toward(current: f32, direction: Vec3) -> f32 {
 /// turns back toward the body at [`HEAD_TURN`] degrees per tick and never leaves
 /// a [`MAX_HEAD_YAW`] cone around it.
 fn follow_head(head: f32, yaw: f32) -> f32 {
-    let turned = rotate(head, yaw, HEAD_TURN);
-    let off = (turned - yaw + 180.0).rem_euclid(360.0) - 180.0;
-    yaw + off.clamp(-MAX_HEAD_YAW, MAX_HEAD_YAW)
+    rotate(yaw, rotate(head, yaw, HEAD_TURN), MAX_HEAD_YAW)
+}
+
+/// Independent LookControl input, relative to the observer's eyes before travel.
+/// Float, gravity and collision own translation, never a look request.
+pub enum Gaze {
+    Idle,
+    Watch(Vec3),
+    Tempt(Vec3),
+}
+
+impl Gaze {
+    pub fn facing(self, rotation: [f32; 3], drive: [f64; 3]) -> Facing {
+        let course = drive_yaw(rotation[0], Vec3::new(drive[0], 0.0, drive[2]));
+        let yaw = course.unwrap_or(rotation[0]);
+        // LookControl resets pitch *before* applying a request. In particular,
+        // a steep request cannot accumulate another 40 degrees on every tick.
+        let (pitch, head) = match self {
+            Self::Idle => (0.0, rotate(rotation[2], yaw, HEAD_TURN)),
+            Self::Watch(dir) => (
+                pitch_toward(0.0, dir),
+                yaw_toward(rotation[2], dir, HEAD_TURN),
+            ),
+            Self::Tempt(dir) => (
+                pitch_toward(0.0, dir),
+                yaw_toward(rotation[2], dir, MAX_HEAD_YAW + 20.0),
+            ),
+        };
+        // In motion the head stays in the navigation cone. At rest Java's
+        // BodyRotationControl turns the drawn body after the head, not vice versa.
+        let cone = if course.is_some() {
+            MAX_HEAD_YAW
+        } else {
+            180.0
+        };
+        Facing::Set {
+            rotation: [yaw, pitch, rotate(yaw, head, cone)],
+            body: yaw,
+        }
+    }
 }
 
 pub fn look(
@@ -429,7 +485,7 @@ pub fn look(
     if horizontal <= EPSILON && direction.y.abs() <= EPSILON {
         return rotation;
     }
-    let yaw = yaw_toward(rotation[0], direction);
+    let yaw = yaw_toward(rotation[0], direction, 90.0);
     [yaw, pitch_toward(rotation[1], direction), yaw]
 }
 
@@ -445,11 +501,7 @@ fn move_look(
     resolved: Vec3,
     head_follows_body: bool,
 ) -> [f32; 3] {
-    let yaw = if mth::length2(wanted.x, wanted.z) * mc_physics::TICK_SECONDS < MIN_WANTED_STEP {
-        rotation[0]
-    } else {
-        yaw_toward(rotation[0], wanted)
-    };
+    let yaw = drive_yaw(rotation[0], wanted).unwrap_or(rotation[0]);
     let head = if head_follows_body {
         yaw
     } else {
@@ -531,8 +583,14 @@ pub fn step<S: BlockSampler>(
         config.jump_speed = 0.0;
     }
     let carried = body.velocity;
-    body.velocity.x = input.drive[0] + impulse[0];
-    body.velocity.z = input.drive[2] + impulse[1];
+    let walking = input.relative_walk;
+    if walking {
+        // Carried velocity already includes the combat impulse.
+        config.walk_input = [input.drive[0] / 10.0, input.drive[2] / 10.0];
+    } else {
+        body.velocity.x = input.drive[0] + impulse[0];
+        body.velocity.z = input.drive[2] + impulse[1];
+    }
     if input.hops {
         if body.on_ground {
             if hop_due(
@@ -680,32 +738,41 @@ pub fn step<S: BlockSampler>(
         }
     }
     body = resolved.body;
+    // Relative travel retains the post-move velocity. Friction belongs to
+    // the medium at takeoff, not the block reached at the end of the step.
+    let grounded = if walking {
+        input.body.on_ground
+    } else {
+        body.on_ground
+    };
+    let drag = if walking && resolved.in_fluid {
+        config.water_drag
+    } else if water {
+        0.9
+    } else if grounded {
+        0.91 * mc_physics::GROUND_FRICTION
+    } else {
+        0.91
+    };
     for (axis, asked, actual) in [
-        (0, requested.x, body.velocity.x),
-        (1, requested.z, body.velocity.z),
+        (0, requested.x, &mut body.velocity.x),
+        (1, requested.z, &mut body.velocity.z),
     ] {
-        if actual.abs() < EPSILON && asked.abs() > EPSILON {
+        if actual.abs() < EPSILON && (walking || asked.abs() > EPSILON) {
             impulse[axis] = 0.0;
         } else {
-            let drag = if water {
-                0.9
-            } else if body.on_ground {
-                0.91 * 0.6
-            } else {
-                0.91
-            };
             let next = impulse[axis] * drag;
             let next = if next.abs() < 0.06 { 0.0 } else { next };
-            if axis == 0 {
-                body.velocity.x += next - impulse[axis];
+            if walking {
+                *actual = (*actual - impulse[axis]) * drag + next;
             } else {
-                body.velocity.z += next - impulse[axis];
+                *actual += next - impulse[axis];
             }
             impulse[axis] = next;
         }
     }
-    // A projected battle row writes its published facing (D36); other battle
-    // rows retain the displacement hold and the legacy look.
+    // Projected rows write the chosen facing. Other battle rows retain the
+    // displacement hold and the legacy look.
     let rotation = if let Some(rotation) = input
         .facing
         .and_then(|facing| facing.written(&input.body, &body))
@@ -720,7 +787,7 @@ pub fn step<S: BlockSampler>(
         .mount_yaw
         .and_then(|yaw| yaw.direction(wanted, resolved.horizontal_collision))
     {
-        let yaw = yaw_toward(input.rotation[0], heading);
+        let yaw = yaw_toward(input.rotation[0], heading, 90.0);
         let pitch = pitch_toward(input.rotation[1], body.velocity);
         recentred(input.rotation, [yaw, pitch, yaw])
     } else if input.legacy_facing {

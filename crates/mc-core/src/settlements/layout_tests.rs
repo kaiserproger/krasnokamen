@@ -202,9 +202,8 @@ fn lots_line_the_entrance_up_with_the_road_across_the_verge() {
     );
 }
 
-/// Owner 2026-11-17: the one-block step limit between road, verge and floor is
-/// lifted inside the settlement down to what a villager walks (up one, down
-/// three): a staircase down to the door is a lot, a rise of two is not.
+/// The descent alone does not establish access. Every door also needs a way
+/// back to the bell and a landing that clears the two-block lintel.
 #[test]
 fn road_verge_and_floor_steps_are_what_a_villager_walks() {
     let (mut state, id, _) = fixture();
@@ -224,10 +223,20 @@ fn road_verge_and_floor_steps_are_what_a_villager_walks() {
     let record = state.settlements.get(id).unwrap();
     let mut network = Network::walk(&state, record);
     assert!(network.frontage().contains(&([9, 200, 16], [1, 0])));
+    assert_eq!(
+        network.lot(blueprint, [9, 200, 16], [1, 0]),
+        None,
+        "two successive drops strand the returning villager"
+    );
+    for x in [10, 11] {
+        state.world.set_block(x, 199, 16, stone);
+    }
+    state.world.fold_overlay();
+    let mut network = Network::walk(&state, state.settlements.get(id).unwrap());
     let lot = network
         .lot(blueprint, [9, 200, 16], [1, 0])
-        .expect("a two-block staircase down is walkable");
-    assert_eq!((lot.origin, lot.rotation), ([11, 196, 13], 1));
+        .expect("a level landing one step down");
+    assert_eq!((lot.origin, lot.rotation), ([11, 199, 13], 1));
     // A two-block rise across the verge is not.
     let (mut state, id, _) = fixture();
     open_plan(&mut state);
@@ -240,6 +249,9 @@ fn road_verge_and_floor_steps_are_what_a_villager_walks() {
     let mut network = Network::walk(&state, record);
     assert_eq!(network.lot(blueprint, [9, 200, 16], [1, 0]), None);
 }
+
+#[path = "layout_road_tests.rs"]
+mod roads;
 
 /// A column beyond eight blocks of the bell's elevation is found from the
 /// reached column next to it: a hillside village's streets climb.
@@ -294,7 +306,11 @@ fn certified_house(state: &mut TickState, id: SettlementId) {
 /// plaza to a standing building, the unpaved stretches and missing lamps.
 #[test]
 fn street_features_owe_work_on_the_walks_to_standing_buildings() {
-    let (mut state, id, _) = fixture();
+    use construction::carry_release_tests::item;
+    use construction::tests::complete;
+    use mc_data::ItemStack;
+
+    let (mut state, id, builder) = fixture();
     open_plan(&mut state);
     let grass = block(&state, "minecraft:grass_block", &[]);
     for x in 7..=9 {
@@ -311,17 +327,58 @@ fn street_features_owe_work_on_the_walks_to_standing_buildings() {
     };
     assert!(features(&state).is_empty(), "no building, no street work");
     certified_house(&mut state, id);
-    // The house's west side faces the avenue's second stretch; its walk runs
-    // through the first. Stone needs no paving, so the road owed is exactly the
-    // grass columns (z 13..23), not the whole stretch (z 10..23); both lamps are owed.
+    // Only the grass columns need paving. The walk starts at the bell's
+    // crossing (its own corner post), then traverses both avenue stretches.
+    let owed = [
+        (ROAD, [7, 200, 13], [9, 200, 23]),
+        (LAMP, [10, 201, 10], [10, 203, 10]),
+        (LAMP, [10, 201, 19], [10, 203, 19]),
+        (LAMP, [10, 201, 28], [10, 203, 28]),
+    ];
+    assert_eq!(features(&state), owed);
+    // The opposite frontage owes the same work, and serving both at once
+    // must not charge for any post twice.
+    let town = state.settlements.get_mut(id).unwrap();
+    town.buildings.values_mut().next().unwrap().bounds =
+        ScriptWorldBounds::new([1, 200, 25], [5, 204, 30]).unwrap();
+    assert_eq!(features(&state), owed);
+    certified_house(&mut state, id);
+    assert_eq!(features(&state), owed);
+
+    // Pay for one post at a time. Each must disappear from the map only
+    // when built, leaving the other posts due on the same shared route.
+    construction::tick(&mut state);
     assert_eq!(
-        features(&state),
-        [
-            (ROAD, [7, 200, 13], [9, 200, 23]),
-            (LAMP, [10, 201, 19], [10, 203, 19]),
-            (LAMP, [10, 201, 28], [10, 203, 28]),
-        ]
+        state.settlements.get(id).unwrap().projects[0].blueprint,
+        ROAD
     );
+    complete(&mut state, id, builder);
+    let fence = item(&state, "minecraft:oak_fence");
+    let torch = item(&state, "minecraft:torch");
+    for i in 1..owed.len() {
+        assert_eq!(runs(&state, id, LAMP), owed[i..]);
+        let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+        slots[0] = ItemStack::new(fence, 2);
+        slots[1] = ItemStack::new(torch, 1);
+        // The direct-work driver may end outside the active chest chunk.
+        state.entities.set_pos(builder, [1.5, 201.0, 2.5]);
+        construction::tick(&mut state);
+        let project = &state.settlements.get(id).unwrap().projects[0];
+        assert_eq!(
+            (project.blueprint.as_str(), project.origin),
+            (LAMP, owed[i].1)
+        );
+        complete(&mut state, id, builder);
+        let slots = &state.block_entities[&(1, 201, 1)].slots;
+        assert!(slots[0].is_empty() && slots[1].is_empty());
+        let [x, y, z] = owed[i].1;
+        let post = |dy| block_path(&state, state.world.block_at(x, y + dy, z).unwrap()).unwrap();
+        assert_eq!(
+            [post(0), post(1), post(2)],
+            ["oak_fence", "oak_fence", "torch"]
+        );
+    }
+    assert_eq!(features(&state), [(PAVED, [7, 200, 13], [9, 200, 23])]);
 }
 
 /// The street features of one kind as `(kind, min, max)` rectangles (the

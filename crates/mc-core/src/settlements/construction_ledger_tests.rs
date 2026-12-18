@@ -5,8 +5,12 @@
 
 use super::*;
 use crate::plugin_structures::Replica;
+use crate::settlements::construction::floor_tests as farm;
 use crate::settlements::construction::tests::{attempt, fixture_in, open_plan, start};
 use std::collections::BTreeMap;
+
+#[path = "construction_ledger_forest_house_tests.rs"]
+mod forest_house;
 
 const OWNER: &str = "@native-structures";
 
@@ -482,6 +486,277 @@ fn native_fixture(
     );
     state.refresh_active_chunks(state.tick);
     fixture_in(state)
+}
+
+fn publish_farm_work(state: &mut TickState) {
+    state.tick_control.set_frozen(true);
+    let (output, _, _) = crate::tick::run_tick(state, &[]);
+    crate::core::journal_entries_for_tick(state, &output).unwrap();
+    state.tick_control.set_frozen(false);
+}
+
+/// A real save and dimension reopen. Compare physical materials, ledger,
+/// order identity and the untouched floor column outside the manifest.
+fn reopen_farm(mut state: TickState, id: SettlementId, dir: &std::path::Path) -> TickState {
+    state
+        .world
+        .mark_block_entity_dirty(crate::boundary::BlockPos { x: 1, y: 201, z: 1 });
+    publish_farm_work(&mut state);
+    checkpoint(&mut state, &CoreConfig::new(dir.to_path_buf(), 42));
+    let image = construction_image(&state, id);
+    let orders = state.settlements.get(id).unwrap().orders.clone();
+    let floor = farm::ground(&state, farm::GAP);
+    let registry = std::sync::Arc::clone(&state.registry);
+    drop(state);
+    let mut restored = reopen(dir).unwrap();
+    restored.registry = registry;
+    assert_eq!(construction_image(&restored, id), image);
+    assert_eq!(restored.settlements.get(id).unwrap().orders, orders);
+    assert_eq!(farm::ground(&restored, farm::GAP), floor);
+    restored.tick_control.set_frozen(false);
+    restored
+}
+
+#[test]
+fn a_farm_reopens_unpaid_then_paid_and_rehires_only_for_real_damage() {
+    let work = tempfile::tempdir().unwrap();
+    let (mut state, id, builder) = native_fixture(work.path());
+    let uuid = state.entities.row(builder).uuid;
+    let building = farm::build_farm(&mut state, id, builder);
+    let water = state.registry.states.water_levels[0];
+    let dirt = state.registry.states.dirt;
+    let air = state.registry.states.air;
+    let cobble = carry_release_tests::item(&state, "minecraft:cobblestone");
+    // A single spare for an actual break after the second reopen.
+    let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+    *slots.iter_mut().find(|s| s.is_empty()).unwrap() = mc_data::ItemStack::new(cobble, 1);
+    farm::replace_ground(&mut state, farm::GAP, water);
+    request_upgrade(&mut state, id, building).unwrap();
+    let order = head_order(state.settlements.get(id).unwrap())
+        .unwrap()
+        .clone();
+    let stock = state.block_entities[&(1, 201, 1)].slots.clone();
+    let mut state = reopen_farm(state, id, work.path());
+    assert_eq!(
+        pending_reason_at(&state, id, 0).as_deref(),
+        Some("missing_floor at 7,200,8")
+    );
+    crate::settlements::construction::plan(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(head_order(town), Some(&order));
+    assert!(state.settlements.order_refusal[&(id, order.seq)].contains("7,200,8"));
+    assert!(town.projects.is_empty());
+    assert_eq!(state.block_entities[&(1, 201, 1)].slots, stock);
+    assert_eq!(farm::ground(&state, farm::GAP), water);
+    farm::replace_ground(&mut state, farm::GAP, dirt);
+    assert_eq!(pending_reason_at(&state, id, 0).as_deref(), Some(READY));
+    crate::settlements::construction::plan(&mut state, id);
+    assert_eq!(
+        state
+            .settlements
+            .get(id)
+            .unwrap()
+            .projects
+            .first()
+            .and_then(|p| p.order_seq),
+        Some(order.seq),
+        "admission: {:?}",
+        state.settlements.order_refusal
+    );
+    let builder = state.entities.slot_of_uuid(uuid).unwrap();
+    let handle = farm::flood_paid(&mut state, id, builder);
+    let paid = snapshot(&state, id, &handle);
+    assert!(!bound_builder(&state.settlements, uuid));
+    let mut state = reopen_farm(state, id, work.path());
+    let builder = state.entities.slot_of_uuid(uuid).unwrap();
+    assign_builder(&mut state, id);
+    farm::admission(&mut state, id);
+    assert!(!bound_builder(&state.settlements, uuid));
+    assert_eq!(
+        state.settlements.get(id).unwrap().buildings[&building].level,
+        1
+    );
+    assert_eq!(farm::ground(&state, farm::GAP), water);
+    assert_eq!(snapshot(&state, id, &handle), paid);
+    let accounted = carry_release_tests::accounted(&state, id, &handle);
+    let support = farm::ground(&state, farm::POST);
+    assert_eq!(farm::name(&state, farm::POST), "cobblestone");
+    farm::replace_ground(&mut state, farm::POST, air);
+    farm::replace_ground(&mut state, farm::GAP, dirt);
+    farm::admission(&mut state, id);
+    assert_eq!(
+        executor::next_cell(&state, id, &handle),
+        Ok(Some(farm::POST))
+    );
+    assert_eq!(
+        snapshot(&state, id, &handle).state,
+        ScriptStructureState::Running
+    );
+    assign_builder(&mut state, id);
+    let town = state.settlements.get(id).unwrap();
+    assert_eq!(project_of_builder(town, uuid).unwrap().structure, handle);
+    let mut expected = paid.consumed;
+    expected
+        .iter_mut()
+        .find(|m| m.resource == "minecraft:cobblestone")
+        .unwrap()
+        .quantity += 1;
+    complete(&mut state, id, builder);
+    assert_eq!(farm::ground(&state, farm::POST), support);
+    assert_eq!(farm::ground(&state, farm::GAP), dirt);
+    assert_eq!(snapshot(&state, id, &handle).consumed, expected);
+    assert_eq!(
+        carry_release_tests::accounted(&state, id, &handle),
+        accounted
+    );
+    assert_eq!(
+        state.settlements.get(id).unwrap().buildings[&building].level,
+        2
+    );
+    crate::plugin_structures::validate(&state).unwrap();
+}
+
+#[test]
+fn a_saved_old_farm_retires_the_post_repair_but_still_tills_a_real_bed() {
+    saved_farm_repair(false);
+}
+
+#[test]
+fn a_paid_old_planting_with_a_real_bed_in_the_path_survives_reopen_and_repair() {
+    saved_farm_repair(true);
+}
+
+fn saved_farm_repair(path_tilled: bool) {
+    let work = tempfile::tempdir().unwrap();
+    let (mut state, id, builder) = native_fixture(work.path());
+    let uuid = state.entities.row(builder).uuid;
+    let building = farm::build_farm(&mut state, id, builder);
+    // attempt() advances the builder, not the block phase. Commit L1's
+    // cobblestone before the owner can change its support during L2.
+    publish_farm_work(&mut state);
+    let support = [6, 200, 9];
+    assert_eq!(farm::name(&state, support), "cobblestone");
+    let handle = farm::legacy_upgrade(&mut state, id, building, true);
+    for _ in 0..1024 {
+        if executor::next_cell(&state, id, &handle) == Ok(Some(farm::POST)) {
+            break;
+        }
+        attempt(&mut state, id, builder);
+    }
+    let paid = snapshot(&state, id, &handle);
+    assert_eq!(paid.state, ScriptStructureState::Running);
+    assert_eq!(
+        paid.stages[paid.current_stage_index as usize].stage,
+        "repair"
+    );
+    assert_eq!(
+        executor::next_cell(&state, id, &handle),
+        Ok(Some(farm::POST))
+    );
+    assert!(!paid.consumed.is_empty() && paid.remaining.is_empty());
+    let total: u64 = paid.stages.iter().map(|stage| stage.work_units).sum();
+    assert_eq!((paid.watermark, total), (95, 96));
+    let dirt = state.registry.states.dirt;
+    let water = state.registry.states.water_levels[0];
+    let bed = [4, 200, 9];
+    let crop = [4, 201, 9];
+    let farmland = farm::ground(&state, bed);
+    let wheat = farm::ground(&state, crop);
+    assert_eq!(farm::name(&state, crop), "wheat");
+    assert_eq!(farm::name(&state, [8, 201, 10]), "oak_fence");
+    farm::grass_update(&mut state);
+    assert_eq!(farm::ground(&state, farm::POST), dirt);
+    farm::replace_ground(&mut state, farm::GAP, water);
+    let path = [6, 201, 9];
+    assert_eq!(farm::ground(&state, path), wheat);
+    assert_eq!(farm::name(&state, support), "cobblestone");
+    // The owner may have supplied a real bed underneath the paid planting.
+    if path_tilled {
+        farm::replace_ground(&mut state, support, farmland);
+    }
+    let actual_support = farm::ground(&state, support);
+    let seed = carry_release_tests::item(&state, "minecraft:wheat_seeds");
+    let dropped = |state: &TickState| -> i32 {
+        state
+            .entities
+            .slots()
+            .filter_map(|slot| state.entities.row(slot).item.as_ref())
+            .filter(|stack| stack.item_id == seed)
+            .map(|stack| stack.count)
+            .sum()
+    };
+    let before = dropped(&state);
+    publish_farm_work(&mut state);
+    assert_eq!(farm::ground(&state, path), wheat);
+    assert_eq!(dropped(&state), before);
+    // Placing the crop does not update its own support. A moisture change
+    // on the adjacent bed makes the block phase recheck both plantings.
+    let adjacent = crate::boundary::BlockPos { x: 5, y: 200, z: 9 };
+    let drying = crate::settlements::allocator::tests::block(
+        &state,
+        "minecraft:farmland",
+        &[("moisture", "6")],
+    );
+    assert_eq!(farm::ground(&state, [5, 200, 9]), farmland);
+    state.merge_block_writes.push((adjacent, drying));
+    let mut state = reopen_farm(state, id, work.path());
+    let builder = state.entities.slot_of_uuid(uuid).unwrap();
+    assert_eq!(farm::ground(&state, [5, 200, 9]), drying);
+    assert_eq!(snapshot(&state, id, &handle), paid);
+    assert_eq!(farm::ground(&state, support), actual_support);
+    assert_eq!(farm::ground(&state, crop), wheat);
+    let path_after = if path_tilled {
+        wheat
+    } else {
+        state.registry.states.air
+    };
+    assert_eq!(farm::ground(&state, path), path_after);
+    assert_eq!(dropped(&state) - before, i32::from(!path_tilled));
+    let writes = state.plugin_block_writes.len();
+    attempt(&mut state, id, builder);
+    let committed = snapshot(&state, id, &handle);
+    assert_eq!(committed.state, ScriptStructureState::Committed);
+    assert_eq!(committed.watermark, 96);
+    assert_eq!(committed.consumed, paid.consumed);
+    assert_eq!(state.plugin_block_writes.len(), writes);
+    assert_eq!(farm::ground(&state, farm::POST), dirt);
+    assert_eq!(farm::ground(&state, farm::GAP), water);
+    assert_eq!(
+        state.settlements.get(id).unwrap().buildings[&building].level,
+        1
+    );
+    assert!(!bound_builder(&state.settlements, uuid));
+    farm::replace_ground(&mut state, bed, dirt);
+    farm::admission(&mut state, id);
+    assert_eq!(executor::next_cell(&state, id, &handle), Ok(Some(bed)));
+    farm::replace_ground(&mut state, farm::GAP, dirt);
+    assign_builder(&mut state, id);
+    assert!(bound_builder(&state.settlements, uuid));
+    complete(&mut state, id, builder);
+    assert_eq!(farm::ground(&state, bed), farmland);
+    assert_eq!(farm::ground(&state, crop), wheat);
+    assert_eq!(farm::ground(&state, support), actual_support);
+    assert_eq!(farm::ground(&state, path), path_after);
+    println!(
+        "legacy farm: {}/{} -> {}/{}; support={} crop={} dropped_seeds={}",
+        paid.watermark,
+        total,
+        committed.watermark,
+        total,
+        farm::name(&state, support),
+        farm::name(&state, path),
+        dropped(&state) - before
+    );
+    assert_eq!(dropped(&state) - before, i32::from(!path_tilled));
+    assert_eq!(farm::ground(&state, farm::POST), dirt);
+    assert_eq!(farm::name(&state, [8, 201, 10]), "oak_fence");
+    assert_eq!(state.plugin_block_writes.len(), writes + 1);
+    assert_eq!(snapshot(&state, id, &handle).consumed, paid.consumed);
+    assert_eq!(
+        state.settlements.get(id).unwrap().buildings[&building].level,
+        2
+    );
+    crate::plugin_structures::validate(&state).unwrap();
 }
 
 /// One builder attempt and the tick after it, journaled as one batch that

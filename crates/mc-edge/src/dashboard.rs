@@ -1,9 +1,9 @@
-//! Read-only operator dashboard for the v2 edge server.
+//! Loopback operator dashboard for the v2 edge server.
 //!
 //! A tiny tokio TCP HTTP/1.1 endpoint with a request-head cap,
 //! one-request-per-connection, `GET /stats`, `GET /profile`, streaming
 //! `GET /load-metrics`, `GET /telemetry.jsonl`, and Prometheus `GET /metrics`
-//! routes (404 elsewhere).
+//! routes, plus opt-in `/profiler` controls and a local viewer.
 //! Payloads stay edge-local.
 //!
 //! The existing `/stats` rolling 1200 samples remain independent of the
@@ -45,8 +45,10 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 
+mod cpu;
 mod http;
 mod latency;
+mod profiler;
 mod prometheus;
 mod routing;
 mod state;
@@ -108,6 +110,7 @@ pub type InputDropSource = Arc<dyn Fn() -> u64 + Send + Sync>;
 #[derive(Default)]
 pub(crate) struct PumpTick {
     pub tick: u64,
+    pub paused_for: Duration,
     pub core_us: u64,
     pub publish_us: u64,
     pub bytes_written: u64,
@@ -224,8 +227,8 @@ pub struct StatsSnapshot {
     pub world: DashboardWorld,
     /// Connected players.
     pub players: DashboardPlayers,
-    /// Core ticks per second over the sample window, from published tick
-    /// numbers, so ticks the pump skipped while lagging still count.
+    /// Core ticks per active second, excluding explicit world pauses.
+    /// Published tick numbers include ticks the pump skipped while lagging.
     pub tps: f64,
     /// Server-side tick cost (core `run_tick` + journal), from `TickOutput.times`.
     pub tick: TickLatency,
@@ -428,6 +431,7 @@ pub struct DashboardState {
     coreperf_visibility_requested: AtomicU8,
     coreperf_visibility_changed: Notify,
     metrics_bearer_token: OnceLock<String>,
+    profiler: Option<profiler::Profiler>,
 }
 
 #[derive(Debug)]
@@ -435,7 +439,7 @@ struct StateInner {
     world: DashboardWorld,
     players: DashboardPlayers,
     simulation_tick: u64,
-    /// Pump arrivals `(tick, at)` for TPS; ring buffer capped at 1200.
+    /// Pump arrivals on the active clock for TPS; ring buffer capped at 1200.
     arrivals: VecDeque<(u64, Instant)>,
     /// Core tick cost per tick, µs; ring buffer capped at 1200.
     tick_us: VecDeque<u64>,

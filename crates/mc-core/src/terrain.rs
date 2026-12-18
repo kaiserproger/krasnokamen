@@ -356,6 +356,7 @@ impl TerrainSource {
         let positions = section_positions(section_x, section_z)?;
         let mut chunks = Vec::with_capacity(TERRAIN_CHUNKS);
         let mut keys = [0; TERRAIN_CHUNKS];
+        let mut changed = [false; TERRAIN_CHUNKS];
         // Bounded: overlay writes outside this section's 6x6 footprint skip
         // all per-chunk work. `section_positions` already failed closed on
         // overflow, so the footprint bounds below cannot overflow.
@@ -405,7 +406,7 @@ impl TerrainSource {
                 None => match supplement.chunks.iter().find(|(p, _, _)| p == pos) {
                     Some((_, revision, chunk)) => (*revision, Arc::clone(chunk)),
                     None => {
-                        let (mut chunk, generated) = source
+                        let (chunk, generated) = source
                             .load_or_generate(*pos)
                             .map_err(|error| CoreError::Storage(error.to_string()))?;
                         let key = if generated {
@@ -420,7 +421,6 @@ impl TerrainSource {
                             // invalidates even if the resident edit was evicted.
                             native_key(&chunk)
                         };
-                        mc_light::bake_missing(&mut chunk, &source.light);
                         (key, Arc::new(chunk))
                     }
                 },
@@ -458,7 +458,6 @@ impl TerrainSource {
             }
             if !applied.is_empty() {
                 applied.sort_unstable();
-                let chunk = Arc::make_mut(&mut chunk);
                 for &((x, y, z), state) in &applied {
                     let geometry = chunk.geometry();
                     if geometry.world_y_to_section(y).is_none() {
@@ -466,14 +465,13 @@ impl TerrainSource {
                             "terrain section: pending write outside chunk geometry".into(),
                         ));
                     }
-                    chunk.set_block(
-                        x.rem_euclid(16) as u8,
-                        y,
-                        z.rem_euclid(16) as u8,
-                        mc_world::BlockStateId(state),
-                    );
+                    let next = mc_world::BlockStateId(state);
+                    let (lx, lz) = (x.rem_euclid(16) as u8, z.rem_euclid(16) as u8);
+                    if chunk.get_block(lx, y, lz) != Some(next) {
+                        Arc::make_mut(&mut chunk).set_block(lx, y, lz, next);
+                        changed[index] = true;
+                    }
                 }
-                mc_light::bake_missing(chunk, &source.light);
                 revision = fold_revision(&[revision, fold_pending(&applied)]);
             }
             if chunk.pos != *pos || chunk.geometry() != source.geometry {
@@ -483,6 +481,9 @@ impl TerrainSource {
             }
             keys[index] = revision;
             chunks.push(chunk);
+        }
+        if changed.contains(&true) {
+            relight_overlay(&mut chunks, &changed, &source);
         }
         // Fence moved while sampling: content may mix store reads from both
         // sides of the publication. Reject; the edge retries under the new
@@ -505,6 +506,35 @@ impl TerrainSource {
             modified_ms,
             epoch: self.epoch.clone(),
         })
+    }
+}
+
+/// Overlay writes are applied after the source's baked image. Recompute the
+/// affected leaf columns from final blocks, including edits in the halo.
+/// Each leaf has a complete 3×3 neighbourhood; the halo itself is not sent.
+fn relight_overlay(
+    chunks: &mut [Arc<Chunk>],
+    changed: &[bool; TERRAIN_CHUNKS],
+    source: &mc_chunk_loader::ChunkSource,
+) {
+    let mut scratch = mc_world::light::LightWorkspace::new();
+    for z in TERRAIN_HALO..TERRAIN_HALO + TERRAIN_LEAF {
+        for x in TERRAIN_HALO..TERRAIN_HALO + TERRAIN_LEAF {
+            let centre = z * TERRAIN_WIDTH + x;
+            let start = centre - TERRAIN_WIDTH - 1;
+            if !(0..3).any(|row| {
+                let i = start + row * TERRAIN_WIDTH;
+                changed[i..i + 3].contains(&true)
+            }) {
+                continue;
+            }
+            let neighbours = std::array::from_fn(|row| {
+                std::array::from_fn(|col| Some(chunks[start + row * TERRAIN_WIDTH + col].as_ref()))
+            });
+            let light =
+                mc_world::light::compute_chunk_light_in(&mut scratch, neighbours, &source.light);
+            crate::world::ChunkWorld::install_chunk_light(&mut chunks[centre], &light);
+        }
     }
 }
 

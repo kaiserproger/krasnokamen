@@ -3,6 +3,16 @@
 //! Ranged mobs launch into the shared retained projectile authority. Creeper
 //! fuses remain transient; projectile flight, ammunition and impacts are durable.
 
+mod avoidance;
+pub(crate) mod wolves;
+
+#[cfg(test)]
+mod creeper_avoidance_tests;
+#[cfg(test)]
+mod creeper_retaliation_tests;
+#[cfg(test)]
+mod skeleton_avoidance_tests;
+
 use mc_physics::mth;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -36,8 +46,8 @@ const BOW_DRAW_TICKS: u32 = 20;
 const BOW_INTERVAL: u32 = 40;
 const HARD_BOW_INTERVAL: u32 = 20;
 const BOW_UNSEEN_TIMEOUT: u32 = 60;
-/// Eye height of a player, the point a skeleton must see.
-const PLAYER_EYE: f64 = 1.62;
+/// TargetGoal's default unseen memory, in simulated ticks.
+pub(crate) const UNSEEN_MEMORY: u16 = 60;
 /// `Creeper.DATA_SWELL_DIR` (-1 idle, 1 swelling): the client animates the
 /// fuse from it. Indices counted on the 26.1.2 server jar: entity 0..7,
 /// living 8..14, mob 15, creeper 16..18.
@@ -71,16 +81,76 @@ struct BowDraw {
     unseen: u32,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ChaseTarget {
+    pub id: EntityId,
+    pub last_seen: [f64; 3],
+    pub distance: f64,
+    unseen: u16,
+    pub(crate) zombie: Option<crate::piglin::anger::ZombieGoal>,
+    wolf_goal: Option<wolves::Goal>,
+}
+
+impl ChaseTarget {
+    pub fn seen((id, last_seen): mc_target_grid::Target, distance: f64) -> Self {
+        Self {
+            id,
+            last_seen,
+            distance,
+            unseen: 0,
+            zombie: None,
+            wolf_goal: None,
+        }
+    }
+
+    pub(crate) fn wolf_pursuit(&self) -> bool {
+        self.wolf_goal.is_some()
+    }
+
+    pub fn visible(self) -> bool {
+        self.unseen == 0
+    }
+}
+
+pub(crate) fn sees(
+    world: &crate::world::ChunkWorld,
+    registry: &crate::registry::CoreRegistry,
+    entities: &crate::entities::EntityStore,
+    observer: EntitySlot,
+    target: EntitySlot,
+) -> bool {
+    let eye = |slot| {
+        let body = entities.body(slot);
+        let mut pos = entities.pos(slot);
+        pos[1] += crate::contact_hazards::eye_height(
+            body.kind,
+            entities.row(slot).appearance.pose,
+            body.height,
+        );
+        pos
+    };
+    crate::pov_ray::unobstructed(world, registry, eye(observer), eye(target))
+}
+
+/// SwellGoal owns MOVE while swelling, not while the remaining ticks decay.
+#[derive(Clone, Copy, Debug, Default)]
+struct Fuse {
+    ticks: u32,
+    swelling: bool,
+}
+
 /// Runtime state of the hostile systems plus what they stage for the
 /// tick's change set.
 #[derive(Debug, Default)]
 pub struct HostileState {
-    fuses: HashMap<EntityId, u32>,
+    fuses: HashMap<EntityId, Fuse>,
     // An engaged bow goal remains present between draws, until it loses its target or bow.
     bows: HashMap<EntityId, Option<BowDraw>>,
     /// Goal-based chase memory only; rebuilt from live rows each tick, never
     /// persisted or used as a wake subscription.
-    pub(crate) targets: rustc_hash::FxHashMap<EntityId, (mc_target_grid::Target, f64)>,
+    pub(crate) targets: rustc_hash::FxHashMap<EntityId, ChaseTarget>,
+    wolf_orders: rustc_hash::FxHashMap<EntityId, wolves::Orders>,
+    escapes: rustc_hash::FxHashMap<EntityId, avoidance::Escape>,
     /// Active LeapAtTargetGoal bodies, independent of their remaining momentum.
     pub(crate) spider_leaps: rustc_hash::FxHashSet<EntityId>,
     pub(crate) native: crate::special_mobs::Runtime,
@@ -152,9 +222,11 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
     } else {
         15
     };
+    crate::piglin::anger::sense(state);
     let mut targets = std::mem::take(&mut state.hostile.targets);
     let mut dropped = Vec::new();
-    targets.retain(|&actor, ((target, at), dist)| {
+    targets.retain(|&actor, memory| {
+        let target = memory.id;
         let keep = (|| {
             let Some(slot) = state.entities.slot_of(actor) else {
                 return false;
@@ -165,10 +237,18 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
             if crate::battle::battle_row(state.entities.body(slot).faction) {
                 return false; // BattleState is the sole battle target owner.
             }
+            let from = state.entities.pos(slot);
+            if !state.world.is_active(
+                (from[0].floor() as i32).div_euclid(16),
+                (from[2].floor() as i32).div_euclid(16),
+            ) {
+                // Neither sense nor spend simulated memory in a cold chunk.
+                return true;
+            }
             let Some(blueprint) = state.registry.blueprint(type_id) else {
                 return false;
             };
-            if !retains_target(blueprint)
+            if (!memory.wolf_pursuit() && !retains_target(blueprint))
                 || state.entities.row(slot).controls.no_ai
                 || (blueprint.capabilities.dark_aggro_only
                     && !state
@@ -194,17 +274,20 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
             {
                 return false;
             }
-            let Some(victim) = state.entities.slot_of(*target) else {
+            let Some(victim) = state.entities.slot_of(target) else {
                 return false;
             };
-            if actor == *target
+            if actor == target
                 || state.entities.row(victim).health <= 0.0
                 || crate::axolotl::playing_dead(state.entities.row(victim))
+                || memory
+                    .wolf_goal
+                    .is_some_and(|goal| !wolves::valid(state, slot, victim, goal))
             {
                 return false;
             }
             if matches!(state.entities.body(victim).kind, EntityKind::Player { .. }) {
-                let Some(player) = state.players.get(target) else {
+                let Some(player) = state.players.get(&target) else {
                     return false;
                 };
                 if !admits_target(player)
@@ -217,25 +300,61 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
                     return false;
                 }
             }
-            *at = state.entities.pos(victim);
-            *dist = mc_target_grid::distance(state.entities.pos(slot), *at);
-            *dist <= f64::from(state.entities.row(slot).sight_range)
+            if !crate::piglin::anger::keep(state, slot, victim, &blueprint.name) {
+                return false;
+            }
+            let at = state.entities.pos(victim);
+            let distance = mc_target_grid::distance(from, at);
+            if distance > f64::from(state.entities.row(slot).sight_range) {
+                return false;
+            }
+            if sees(&state.world, &state.registry, &state.entities, slot, victim) {
+                memory.last_seen = at;
+                memory.distance = distance;
+                memory.unseen = 0;
+            } else {
+                // Only an explicit grudge can override the visible-player
+                // sensor for either living piglin brain.
+                if matches!(
+                    blueprint.name.as_str(),
+                    "minecraft:piglin" | "minecraft:piglin_brute"
+                ) && !crate::piglin::anger::angry_at(state, slot, target)
+                {
+                    return false;
+                }
+                // Keep a route to the sighting, never a live fix through cover.
+                memory.unseen += 1;
+                let limit = if memory.zombie.is_some_and(|goal| goal.hurt_by)
+                    || memory.wolf_goal == Some(wolves::Goal::Retaliate)
+                {
+                    300 // HurtByTargetGoal.start, rather than NearestAttackableTargetGoal.
+                } else {
+                    UNSEEN_MEMORY
+                };
+                if memory.unseen > limit {
+                    return false;
+                }
+                memory.distance = mc_target_grid::distance(from, memory.last_seen);
+            }
+            true
         })();
         if !keep {
             dropped.push(actor);
         }
         keep
     });
+    wolves::select(state, &mut targets);
     state.hostile.targets = targets;
+    avoidance::prepare(state, sky_darken);
     for actor in dropped {
         if let Some(slot) = state.entities.slot_of(actor) {
+            crate::piglin::anger::lost_target(state, slot);
             set_zombie_aggressive(state, slot, false);
         }
     }
 }
 
-/// The damage commit, not a polling sensor, replaces a goal-based mob's target.
-/// Creepers and slimes do not have vanilla HurtByTargetGoal.
+/// The damage commit, not a polling sensor, offers the attacker as a target.
 pub(crate) fn retaliate(state: &mut TickState, victim: EntitySlot, attacker: EntityId) {
     let body = state.entities.body(victim);
     let EntityKind::Mob { type_id } = body.kind else {
@@ -251,7 +370,6 @@ pub(crate) fn retaliate(state: &mut TickState, victim: EntitySlot, attacker: Ent
         return;
     };
     if !retains_target(blueprint)
-        || blueprint.has_goal(GoalKind::Swell)
         || matches!(
             blueprint.name.as_str(),
             "minecraft:slime" | "minecraft:magma_cube"
@@ -262,16 +380,40 @@ pub(crate) fn retaliate(state: &mut TickState, victim: EntitySlot, attacker: Ent
     let Some(target) = state.entities.slot_of(attacker) else {
         return;
     };
+    // Java 26.3 Creeper.registerGoals: HurtByTargetGoal (2) cannot
+    // replace a running player goal (1) or another instance of itself.
+    // Creeper.setTarget also refuses goats. Custom Swell goals are unchanged.
+    if blueprint.has_goal(GoalKind::Swell)
+        && (blueprint.name != "minecraft:creeper"
+            || state.hostile.targets.contains_key(&body.id)
+            || state.entities.row(target).controls.invulnerable
+            || crate::statistics::living_type(state, attacker).is_none_or(crate::goat::is_goat)
+            || wolves::friendly(state, victim, target)
+            || (state.players.contains_key(&attacker)
+                && crate::command_rules::boolean(
+                    state,
+                    crate::command_rules::BoolRule::UNIVERSAL_ANGER,
+                )))
+    {
+        return;
+    }
     if attacker != body.id
         && matches!(
             state.entities.body(target).kind,
             EntityKind::Player { .. } | EntityKind::Mob { .. }
         )
     {
-        state
-            .hostile
-            .targets
-            .insert(body.id, ((attacker, state.entities.pos(target)), 0.0));
+        if matches!(
+            blueprint.name.as_str(),
+            "minecraft:piglin" | "minecraft:piglin_brute" | "minecraft:zombified_piglin"
+        ) {
+            crate::piglin::anger::hurt(state, victim, target);
+            return;
+        }
+        state.hostile.targets.insert(
+            body.id,
+            ChaseTarget::seen((attacker, state.entities.pos(target)), 0.0),
+        );
         set_zombie_aggressive(state, victim, true);
         if crate::llama::is_llama(type_id) {
             state.entities.body_mut(victim).attack_cooldown = 40;
@@ -282,7 +424,11 @@ pub(crate) fn retaliate(state: &mut TickState, victim: EntitySlot, attacker: Ent
 impl HostileState {
     /// Ticks a creeper's fuse has burned.
     pub(crate) fn fuse(&self, id: EntityId) -> u32 {
-        self.fuses.get(&id).copied().unwrap_or(0)
+        self.fuses.get(&id).map_or(0, |fuse| fuse.ticks)
+    }
+
+    pub(crate) fn swelling(&self, id: EntityId) -> bool {
+        self.fuses.get(&id).is_some_and(|fuse| fuse.swelling)
     }
 
     /// Whether a special mob with no live survival/adventure target can skip
@@ -448,21 +594,30 @@ fn nearest(
     targets: &TargetGrid<'_>,
     from: [f64; 3],
     reach: f64,
-) -> Option<([f64; 3], f64)> {
-    if let Some(slot) = state.entities.slot_of(actor)
-        && crate::battle::battle_row(state.entities.body(slot).faction)
-    {
+) -> Option<ChaseTarget> {
+    let slot = state.entities.slot_of(actor)?;
+    if crate::battle::battle_row(state.entities.body(slot).faction) {
         return None; // Battle archery owns faction shots and cadence.
     }
-    if let Some(&((target, _), _)) = state.hostile.targets.get(&actor) {
-        let slot = state.entities.slot_of(target)?;
-        let at = state.entities.pos(slot);
-        let dist = mc_target_grid::distance(from, at);
-        return (dist <= reach).then_some((at, dist));
+    // Specials run after motion, so check the new eye positions before acting.
+    let visible = |id| {
+        state.entities.slot_of(id).is_some_and(|victim| {
+            sees(&state.world, &state.registry, &state.entities, slot, victim)
+        })
+    };
+    if let Some(mut memory) = state.hostile.targets.get(&actor).copied() {
+        memory.distance = mc_target_grid::distance(from, memory.last_seen);
+        if memory.distance > reach {
+            return None;
+        }
+        if memory.visible() && !visible(memory.id) {
+            memory.unseen = 1;
+        }
+        return Some(memory);
     }
     targets
-        .nearest_within(from, reach, |_| true)
-        .map(|(index, distance)| (targets.table()[index].1, distance))
+        .nearest_within(from, reach, |(id, _)| visible(*id))
+        .map(|(index, distance)| ChaseTarget::seen(targets.table()[index], distance))
 }
 
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -482,18 +637,28 @@ pub(crate) fn sight_clear_in(
     from: [f64; 3],
     to: [f64; 3],
 ) -> bool {
+    ray_clear(from, to, |x, y, z| {
+        world
+            .block_at(x, y, z)
+            .is_some_and(|block| registry.materials.classify(block) != BlockMaterial::Solid)
+    })
+}
+
+pub(crate) fn ray_clear(
+    from: [f64; 3],
+    to: [f64; 3],
+    passable: impl Fn(i32, i32, i32) -> bool,
+) -> bool {
     let length = distance(from, to);
     let steps = (length / 0.25).ceil().max(1.0) as u32;
     (1..steps).all(|i| {
         let t = f64::from(i) / f64::from(steps);
         let at = |axis: usize| (from[axis] + (to[axis] - from[axis]) * t).floor() as i32;
-        world
-            .block_at(at(0), at(1), at(2))
-            .is_some_and(|block| registry.materials.classify(block) != BlockMaterial::Solid)
+        passable(at(0), at(1), at(2))
     })
 }
 
-fn rng_for(state: &TickState, id: EntityId) -> Rng {
+pub(crate) fn rng_for(state: &TickState, id: EntityId) -> Rng {
     Rng((state.world.seed() as u64)
         ^ state.tick.wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ (id.0 as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9))
@@ -635,6 +800,12 @@ fn shoot(state: &mut TickState, id: EntityId, targets: &TargetGrid<'_>) {
     let Some(slot) = state.entities.slot_of(id) else {
         return;
     };
+    // AvoidEntityGoal already owns MOVE. Stop the draw, even on the
+    // would-be release tick; a later bow goal starts a fresh draw.
+    if state.hostile.escaping(id) {
+        stop_bow(state, slot, id);
+        return;
+    }
     let body = state.entities.body(slot);
     let row = state.entities.row(slot);
     let Some(hand) = bow_hand(&state.registry, row) else {
@@ -644,7 +815,7 @@ fn shoot(state: &mut TickState, id: EntityId, targets: &TargetGrid<'_>) {
     let (reach, height, base_damage) =
         (f64::from(row.attack_reach), body.height, row.attack_damage);
     let pos = state.entities.pos(slot);
-    let Some((target, _)) = nearest(state, id, targets, pos, reach) else {
+    let Some(memory) = nearest(state, id, targets, pos, reach) else {
         stop_bow(state, slot, id);
         return;
     };
@@ -652,7 +823,8 @@ fn shoot(state: &mut TickState, id: EntityId, targets: &TargetGrid<'_>) {
         return;
     }
     let eye = [pos[0], pos[1] + height * 0.85, pos[2]];
-    let visible = sight_clear(state, eye, [target[0], target[1] + PLAYER_EYE, target[2]]);
+    let target = memory.last_seen;
+    let visible = memory.visible();
     let bow = state.hostile.bows.entry(id).or_default();
     if let Some(draw) = bow.as_mut().filter(|draw| draw.hand == hand) {
         draw.ticks = draw.ticks.saturating_add(1);
@@ -701,10 +873,13 @@ fn shoot(state: &mut TickState, id: EntityId, targets: &TargetGrid<'_>) {
     if launch_arrow(state, id, muzzle, velocity, base_damage).is_some() {
         state.hostile.bows.insert(id, None);
         set_bow_pose(state, slot, Some(MobBowPose::Ready));
-        state.entities.body_mut(slot).attack_cooldown = if state.difficulty == Difficulty::Hard {
-            HARD_BOW_INTERVAL
-        } else {
-            BOW_INTERVAL
+        let parched = matches!(state.entities.body(slot).kind, EntityKind::Mob { type_id }
+            if state.registry.blueprint(type_id).is_some_and(|bp| bp.capabilities.parched_bow));
+        state.entities.body_mut(slot).attack_cooldown = match (parched, state.difficulty) {
+            (true, Difficulty::Hard) => 50,
+            (true, _) => 70,
+            (false, Difficulty::Hard) => HARD_BOW_INTERVAL,
+            (false, _) => BOW_INTERVAL,
         };
     }
 }
@@ -718,10 +893,8 @@ pub(crate) fn launch_arrow(
     velocity: [f64; 3],
     base_damage: f32,
 ) -> Option<EntityId> {
-    let owner_uuid = state
-        .entities
-        .slot_of(owner)
-        .map(|slot| state.entities.row(slot).uuid);
+    let shooter = state.entities.slot_of(owner);
+    let owner_uuid = shooter.map(|slot| state.entities.row(slot).uuid);
     let mut record = crate::projectiles::ProjectileState::new(
         crate::projectiles::ProjectileKind::Arrow,
         owner_uuid,
@@ -729,10 +902,23 @@ pub(crate) fn launch_arrow(
     );
     record.damage = base_damage;
     record.mob_damage = true;
-    if state.entities.slot_of(owner).is_some_and(|slot| {
-        matches!(state.entities.body(slot).kind, crate::entities::EntityKind::Mob { type_id }
-            if state.registry.blueprint(type_id).is_some_and(|bp| bp.capabilities.poison_arrows))
-    }) {
+    let mob = shooter.and_then(|slot| {
+        let body = state.entities.body(slot);
+        let EntityKind::Mob { type_id } = body.kind else {
+            return None;
+        };
+        Some((state.registry.blueprint(type_id)?, body.faction))
+    });
+    let effect = mob.and_then(|(bp, _)| {
+        if bp.capabilities.poison_arrows {
+            Some(("minecraft:poison", 100))
+        } else if bp.capabilities.parched_bow {
+            Some(("minecraft:weakness", 600))
+        } else {
+            None
+        }
+    });
+    if let Some((effect, duration)) = effect {
         let item = mc_data::Identifier::parse("minecraft:tipped_arrow").expect("vanilla item");
         let item_id = state.registry.items.id_of(&item)?;
         record.stack = mc_data::ItemStack::new(item_id, 1);
@@ -741,14 +927,23 @@ pub(crate) fn launch_arrow(
             .extended_mut()
             .potion_custom_effects
             .push(mc_data::item_stack::PotionEffect {
-                id: mc_data::Identifier::parse("minecraft:poison").expect("vanilla effect"),
+                id: mc_data::Identifier::parse(effect).expect("vanilla effect"),
                 amplifier: 0,
-                duration: 100,
+                duration,
                 ambient: false,
                 show_particles: true,
                 show_icon: true,
                 hidden: None,
             });
+    } else if mob.is_some_and(|(bp, faction)| {
+        bp.name == "minecraft:skeleton" && !crate::battle::battle_row(faction)
+    }) {
+        // Server rule: an ordinary skeleton's arrow is recoverable once it sticks.
+        static ARROW: std::sync::LazyLock<mc_data::Identifier> = std::sync::LazyLock::new(|| {
+            mc_data::Identifier::parse("minecraft:arrow").expect("vanilla item")
+        });
+        record.stack = mc_data::ItemStack::new(state.registry.items.id_of(&ARROW)?, 1);
+        record.pickup = true;
     }
     crate::projectiles::launch(state, record, from, velocity)
 }
@@ -818,7 +1013,7 @@ pub(crate) fn ignite(
 }
 
 /// Advance a swell fuse (vanilla `SwellGoal`): it starts within the
-/// blueprint's reach of a visible player, keeps burning while the player
+/// blueprint's reach of a visible target, keeps burning while the target
 /// stays within 7 blocks in sight and loses a tick per tick otherwise. The
 /// fuse length and blast are the blueprint's [`Capabilities::explodes`](mc_blueprint::Capabilities::explodes).
 fn swell(
@@ -844,15 +1039,15 @@ fn swell(
     };
     let row = state.entities.row(slot);
     let charged = row.entity_life.charged_lightning;
-    let (start, height) = (f64::from(row.attack_reach), body.height);
+    let start = f64::from(row.attack_reach);
     let pos = state.entities.pos(slot);
-    let fuse = state.hostile.fuse(id);
-    let eye = [pos[0], pos[1] + height * 0.85, pos[2]];
+    let previous = state.hostile.fuses.get(&id).copied().unwrap_or_default();
+    let fuse = previous.ticks;
+    // The seven-block leash only sustains a positive direction. After
+    // losing the target, a nonzero remainder alone cannot restart SwellGoal.
     let swelling = row.controls.ignited
-        || nearest(state, id, targets, pos, FUSE_KEEP_DISTANCE).is_some_and(|(target, dist)| {
-            dist <= FUSE_KEEP_DISTANCE
-                && (fuse > 0 || dist < start)
-                && sight_clear(state, eye, [target[0], target[1] + PLAYER_EYE, target[2]])
+        || nearest(state, id, targets, pos, FUSE_KEEP_DISTANCE).is_some_and(|memory| {
+            memory.visible() && (previous.swelling || memory.distance < start)
         });
     let next = if swelling {
         fuse + 1
@@ -860,6 +1055,18 @@ fn swell(
         fuse.saturating_sub(1)
     };
     if Some(mc_blueprint::wire_type_id(type_id)) == *CREEPER_WIRE_TYPE {
+        // The swell direction animates the client. Like Creeper.tick, send a
+        // separate level sound only at zero, not when a decaying fuse resumes.
+        if swelling && fuse == 0 && !state.entities.sound_suppressed(slot) {
+            crate::command_sound::play_at(
+                state,
+                pos,
+                "minecraft:entity.creeper.primed",
+                crate::command_sound::HOSTILE,
+                1.0,
+                0.5,
+            );
+        }
         set_extra(
             state,
             slot,
@@ -891,6 +1098,12 @@ fn swell(
     } else if next == 0 {
         state.hostile.fuses.remove(&id);
     } else {
-        state.hostile.fuses.insert(id, next);
+        state.hostile.fuses.insert(
+            id,
+            Fuse {
+                ticks: next,
+                swelling,
+            },
+        );
     }
 }

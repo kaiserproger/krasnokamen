@@ -586,30 +586,65 @@ pub(crate) struct PluginRuntime {
     delivery_failed: bool,
 }
 
-/// The one package whose deployment declared native death-grave custody.
-///
-/// Two packages declaring it would be two owners of one death's drops, so the
-/// deployment is refused instead of picking one.
-fn death_graves_owner(
-    packages: &[mc_plugin_host::LoadedPackage],
-) -> Result<Option<String>, CoreError> {
-    let mut owner: Option<String> = None;
-    for package in packages {
-        if !package
-            .requested_capabilities()
-            .iter()
-            .any(|capability| capability == "death_graves")
-        {
-            continue;
+/// Directory-only native admission. Checking and starting consume the same
+/// selected packages; only startup may create a missing directory.
+pub struct PluginDeployment {
+    pub discovered: mc_plugin_host::DiscoveredDeployment,
+    pub limits: mc_plugin_host::PluginLimits,
+    pub death_graves: Option<String>,
+    pub required_auth_plugins: Vec<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PluginAdmissionError {
+    #[error(transparent)]
+    Discovery(#[from] mc_plugin_host::DiscoveryError),
+    #[error("{0}")]
+    Ownership(&'static str),
+}
+
+impl PluginDeployment {
+    pub fn discover(
+        directory: PathBuf,
+        require_plugin_login: bool,
+    ) -> Result<Self, PluginAdmissionError> {
+        let limits = mc_plugin_host::PluginLimits::default();
+        let discovered = mc_plugin_host::discover_directory(
+            directory,
+            &limits,
+            &[mc_script::precommit::HookKind::Build],
+        )?;
+        let mut death_graves = None;
+        let mut required_auth_plugins = Vec::new();
+        for package in discovered.packages() {
+            let id = package.manifest().plugin_id();
+            let capabilities = package.requested_capabilities();
+            // A death's drops have one owner, never a choice between packages.
+            if capabilities.iter().any(|name| name == "death_graves") {
+                if death_graves.is_some() {
+                    return Err(PluginAdmissionError::Ownership(
+                        "more than one package declares the death_graves capability",
+                    ));
+                }
+                death_graves = Some(id.to_owned());
+            }
+            // Every auth provider turns on the fence; the flag also demands one.
+            if capabilities.iter().any(|name| name == "auth") {
+                required_auth_plugins.push(id.to_owned());
+            }
         }
-        if owner.is_some() {
-            return Err(CoreError::Plugin(
-                "more than one package declares the death_graves capability".into(),
+        if require_plugin_login && required_auth_plugins.is_empty() {
+            return Err(PluginAdmissionError::Ownership(
+                "plugin login requires an auth-capable package; repair the deployment and restart",
             ));
         }
-        owner = Some(package.manifest().plugin_id().to_owned());
+        Ok(Self {
+            discovered,
+            limits,
+            death_graves,
+            required_auth_plugins,
+        })
     }
-    Ok(owner)
 }
 
 impl PluginRuntime {
@@ -629,37 +664,18 @@ impl PluginRuntime {
                 "plugin directory did not exist; created it empty (no plugins deployed)"
             );
         }
-        let limits = mc_plugin_host::PluginLimits::default();
-        let packages = mc_plugin_host::discover_directory(
-            directory.clone(),
-            &limits,
-            &[mc_script::precommit::HookKind::Build],
-        )
-        .map_err(|e| CoreError::Plugin(e.to_string()))?
-        .into_packages();
+        let PluginDeployment {
+            discovered,
+            limits,
+            death_graves,
+            required_auth_plugins,
+        } = PluginDeployment::discover(directory.clone(), config.require_plugin_login)
+            .map_err(|e| CoreError::Plugin(e.to_string()))?;
+        let packages = discovered.into_packages();
         let roots = packages
             .iter()
             .map(|p| (p.manifest().plugin_id().into(), p.root().to_owned()))
             .collect();
-        let death_graves = death_graves_owner(&packages)?;
-        // A deployed auth provider always turns the native login fence on
-        // (`Core::open` reads this list); the flag additionally demands one.
-        let required_auth_plugins: Vec<String> = packages
-            .iter()
-            .filter(|package| {
-                package
-                    .requested_capabilities()
-                    .iter()
-                    .any(|capability| capability == "auth")
-            })
-            .map(|package| package.manifest().plugin_id().to_owned())
-            .collect();
-        if config.require_plugin_login && required_auth_plugins.is_empty() {
-            return Err(CoreError::Plugin(
-                "plugin login requires an auth-capable package; repair the deployment and restart"
-                    .into(),
-            ));
-        }
         let sessions = Arc::new(Sessions::default());
         let queues = mc_plugin_host::host::HostQueues {
             defer_initial_timer_clock: true,
@@ -1549,6 +1565,12 @@ fn execute(
             position,
             ..
         } => {
+            // A wagon must consume a registered item and bind the placing owner.
+            if entity_type == crate::vehicles::carriage::WAGON {
+                return admitted
+                    .entity_spawn_result(Some(mc_script::ScriptEntitySpawnFailure::Rejected))
+                    .ok();
+            }
             let type_id = state.registry.entity_type_id(entity_type);
             if type_id.is_some_and(|key| custom_mob_cap_reached(state, key)) {
                 return admitted
@@ -1568,7 +1590,7 @@ fn execute(
                             ) =>
                         {
                             let health = blueprint.params.max_health;
-                            let clear = crate::settlements::allocator::clear_body(
+                            let clear = crate::tick::navigation::clear_body(
                                 &world.world,
                                 &world.registry,
                                 at,

@@ -221,6 +221,11 @@ pub enum PlayerInput {
     },
     /// Swing at air or a block; unlike Attack, this cannot damage an entity.
     Punch { connection: ConnectionId },
+    /// Client-predicted hand animation with no attack charge reset.
+    LegacySwing {
+        connection: ConnectionId,
+        hand: Hand,
+    },
     /// Jab with the main-hand piercing weapon (a spear) along its attack
     /// range: the client's attack with such an item, which names no target.
     Stab { connection: ConnectionId },
@@ -435,6 +440,7 @@ impl PlayerInput {
             | Self::EditBook { connection, .. }
             | Self::Attack { connection, .. }
             | Self::Punch { connection }
+            | Self::LegacySwing { connection, .. }
             | Self::Stab { connection }
             | Self::InteractEntity { connection, .. }
             | Self::InteractEntitySecondary { connection, .. }
@@ -547,6 +553,9 @@ pub struct TickTimes {
     /// for outputs constructed outside the live loop. Wall-clock steps may
     /// move this backwards; durations use a monotonic clock.
     pub wall_start_unix_ns: u64,
+    /// Cumulative monotonic time the owner actually suspended simulation.
+    /// Kept on every tick so lagging subscribers can miss a resume broadcast.
+    pub paused_for: std::time::Duration,
     /// Full active owner iteration including drains, outbox and checkpoint
     /// capture, excluding pacing. Available only from `subscribe_tick_times`;
     /// the earlier world publication carries zero because work is ongoing.
@@ -661,6 +670,9 @@ pub struct WorldSnapshot {
     /// is shared with earlier snapshots until residency or a revision
     /// changes; unchanged chunks share their `Arc` either way.
     pub chunks: Arc<Vec<SnapshotChunk>>,
+    /// Sparse animation targets for resident open container lids. No closed
+    /// containers, persistence data, or transient sound events live here.
+    pub container_lids: Arc<ContainerLids>,
     /// Persistent identity and chunk indices of every simulated entity.
     /// Unchanged rows and spatial membership are shared with earlier snapshots.
     pub entities: EntityViews,
@@ -681,6 +693,78 @@ pub struct WorldSnapshot {
     /// while they are unchanged. The edge never projects a faction team over
     /// one of these names.
     pub team_names: Arc<Vec<String>>,
+}
+
+/// One open half/cell. The block state also detects an open lid whose backing
+/// block was changed, for example by waxing a copper chest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenContainerLid {
+    pub position: BlockPos,
+    pub block_type: i32,
+    pub state: u32,
+    /// Block event 1 carries the total for both halves in a single byte.
+    pub openers: u8,
+}
+
+impl OpenContainerLid {
+    pub fn animated_kind(
+        state: &mc_world::BlockState,
+    ) -> Option<mc_data::block_entity_kinds::BlockEntityKind> {
+        use mc_data::block_entity_kinds::BlockEntityKind;
+        let kind = BlockEntityKind::for_block(state.block.id.path())?;
+        matches!(
+            kind,
+            BlockEntityKind::Chest | BlockEntityKind::TrappedChest | BlockEntityKind::ShulkerBox
+        )
+        .then_some(kind)
+    }
+}
+
+/// A dimension's open lids, ordered by chunk then position. Readers can look
+/// up a chunk without visiting other chunks or any closed containers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContainerLids(Vec<OpenContainerLid>);
+
+impl ContainerLids {
+    pub fn new(mut lids: Vec<OpenContainerLid>) -> Self {
+        lids.sort_unstable_by_key(|lid| Self::key(lid.position));
+        lids.dedup_by_key(|lid| lid.position);
+        Self(lids)
+    }
+
+    fn key(pos: BlockPos) -> ((i32, i32), i32, i32, i32) {
+        (
+            (pos.x.div_euclid(16), pos.z.div_euclid(16)),
+            pos.x,
+            pos.y,
+            pos.z,
+        )
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn in_chunk(&self, chunk: (i32, i32)) -> &[OpenContainerLid] {
+        let start = self
+            .0
+            .partition_point(|lid| Self::key(lid.position).0 < chunk);
+        let end = start + self.0[start..].partition_point(|lid| Self::key(lid.position).0 == chunk);
+        &self.0[start..end]
+    }
+
+    pub fn at(&self, pos: BlockPos) -> Option<OpenContainerLid> {
+        let index = self
+            .0
+            .binary_search_by_key(&Self::key(pos), |lid| Self::key(lid.position))
+            .ok()?;
+        Some(self.0[index])
+    }
+
+    pub(crate) fn clear_for_reuse(mut self) -> Vec<OpenContainerLid> {
+        self.0.clear();
+        self.0
+    }
 }
 
 /// One resident chunk in a snapshot.
@@ -731,6 +815,11 @@ pub struct EntityAppearance {
     pub saddle: Option<ItemStack>,
     pub passengers: Vec<EntityId>,
     pub leash_holder: Option<EntityId>,
+    /// This Interaction hitbox projects one native wagon at its ground center.
+    /// Its livestock travels at its own snapshot position, never SetPassengers.
+    pub wagon: bool,
+    /// This animal follows a wagon without a vanilla client mount attachment.
+    pub wagon_passenger: bool,
     /// Transient presentation-only stair seat; never part of entity persistence.
     pub villager_seat: Option<BlockPos>,
     /// Transient mob bow goal, absent when the goal is stopped.
@@ -741,6 +830,9 @@ pub struct EntityAppearance {
     /// Vanilla shared flags bit set (on fire, crouching, sprinting, ...).
     pub shared_flags: u8,
     pub health: f32,
+    /// Horse movement and the wolf tail use UpdateAttributes, not just metadata.
+    /// Derived from retained bases and modifiers, never a separate save image.
+    pub synced_attributes: Option<Arc<[PlayerAttribute]>>,
     /// Transient player incarnation; a respawn keeps the ID and UUID but replaces the peer entity.
     pub respawn_count: u32,
     /// Visible vanilla effect particles, including ambient alpha in ARGB colors.
@@ -821,9 +913,10 @@ pub enum EntityEvent {
         animation: SwingKind,
         duration_ticks: i32,
     },
-    /// A predicted main-hand swing; only trackers other than its actor see it.
-    Punch {
+    /// A client-predicted swing; only other players tracking the actor see it.
+    PredictedSwing {
         entity: EntityId,
+        hand: Hand,
         animation: SwingKind,
         duration_ticks: i32,
     },
@@ -896,7 +989,7 @@ pub struct BlockChange {
     pub state: u32,
 }
 
-/// Equipment-only player attributes; registry identity is resolved by the edge.
+/// Client-tracked attribute; registry identity is resolved by the edge.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerAttribute {
     pub kind: &'static str,
@@ -974,6 +1067,23 @@ impl std::fmt::Debug for RegistryReload {
 impl PartialEq for RegistryReload {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.registry, &other.registry)
+    }
+}
+
+/// An End portal turns the player west, retaining local pitch and rotating
+/// the movement vector. A teleport to that same pose is still absolute.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TravelRotation {
+    Absolute([f32; 2]),
+    EndPortal { pitch: f32 },
+}
+
+impl TravelRotation {
+    pub fn angles(self) -> [f32; 2] {
+        match self {
+            Self::Absolute(angles) => angles,
+            Self::EndPortal { pitch } => [90.0, pitch],
+        }
     }
 }
 
@@ -1078,6 +1188,8 @@ pub enum PlayerChange {
         yaw: f32,
         pitch: f32,
         game_mode: u8,
+        /// Selected hotbar index from the same restored player as the join inventory.
+        selected_slot: u8,
     },
     /// Server-authoritative position correction (teleport or rejected move).
     PositionCorrected {
@@ -1137,7 +1249,7 @@ pub enum PlayerChange {
         volume: f32,
         pitch: f32,
     },
-    /// Parameterless vanilla particle emitted by a command.
+    /// Parameterless vanilla level particles.
     CommandParticle {
         particle_id: i32,
         position: [f64; 3],
@@ -1145,6 +1257,8 @@ pub enum PlayerChange {
         speed: f32,
         count: i32,
         force: bool,
+        /// Java 26.3 `RandomizationType.ALTERNATIVE` instead of `DEFAULT`.
+        alternative: bool,
     },
     /// A menu opened for this player (window 0, the player inventory, is
     /// always open and never announced).
@@ -1169,7 +1283,7 @@ pub enum PlayerChange {
     MenuClosed {
         window: u8,
     },
-    /// The server selected a hotbar slot (pick item).
+    /// The server selected a hotbar slot (pick item or authenticated restore).
     HeldSlot {
         slot: u8,
     },
@@ -1256,6 +1370,14 @@ pub enum PlayerChange {
         id: Uuid,
         change: BossBarChange,
     },
+    /// Fresh hit on this connection's player, before its health or death update.
+    /// Other viewers get the transient EntityEvent::Damage instead.
+    Damage {
+        source_type_id: i32,
+        cause: Option<EntityId>,
+        direct: Option<EntityId>,
+        source_position: Option<[f64; 3]>,
+    },
     Health {
         health: f32,
         food: u8,
@@ -1280,8 +1402,7 @@ pub enum PlayerChange {
         teleport_id: i32,
         dimension: crate::dimensions::Dimension,
         position: [f64; 3],
-        yaw: f32,
-        pitch: f32,
+        rotation: TravelRotation,
         game_mode: u8,
         portal_cooldown: u16,
     },

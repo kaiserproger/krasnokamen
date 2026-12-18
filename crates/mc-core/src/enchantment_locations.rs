@@ -1,6 +1,7 @@
 //! Terrain-dependent equipment effects through canonical block intents and durable ticks.
 use crate::boundary::BlockPos;
 use crate::enchantments::random;
+use crate::fluids::{Fluid, hydro};
 use crate::intent::{Footprint, Intent, IntentKind};
 use crate::tick::TickState;
 use mc_domain::EntityId;
@@ -123,6 +124,9 @@ fn freeze(
             let above = BlockPos { x, y: y + 1, z };
             if state.world.block_at(x, y, z) != Some(water)
                 || state.world.block_at(x, y + 1, z) != Some(air)
+                || !hydro::active(state, cell)
+                || hydro::free(state, cell, Fluid::Water) != Some(hydro::BUCKET)
+                || state.world.hydro.cells.get(above).is_some()
             {
                 continue;
             }
@@ -167,6 +171,17 @@ pub(crate) fn changed(state: &mut TickState, pos: BlockPos) {
     }
 }
 
+/// Normal ice and temporary ice have the same single, full water payload.
+pub(crate) fn admit_melt(state: &mut TickState, pos: BlockPos) -> bool {
+    if !hydro::active(state, pos) {
+        return false;
+    }
+    if state.dimension.water_evaporates() {
+        state.world.hydro.evaporate(u64::from(hydro::BUCKET));
+    }
+    true
+}
+
 pub(crate) fn scheduled(state: &mut TickState, pos: BlockPos, writes: &mut Vec<(BlockPos, u32)>) {
     let Some(id) = state.world.block_at(pos.x, pos.y, pos.z) else {
         return;
@@ -184,8 +199,20 @@ pub(crate) fn scheduled(state: &mut TickState, pos: BlockPos, writes: &mut Vec<(
         .and_then(|(_, value)| value.parse::<u8>().ok())
         .unwrap_or(0);
     let next = if age >= 3 {
-        state.registry.states.water
+        if !admit_melt(state, pos) {
+            changed(state, pos);
+            return;
+        }
+        if state.dimension.water_evaporates() {
+            state.registry.states.air
+        } else {
+            state.registry.states.water
+        }
     } else {
+        if !hydro::active(state, pos) {
+            changed(state, pos);
+            return;
+        }
         let Some(next) = state
             .registry
             .blocks

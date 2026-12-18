@@ -1,5 +1,5 @@
 use super::*;
-use crate::farming_tests::{Y, block, put, setup};
+use crate::farming_tests::{Y, block, put, saturated, setup};
 
 fn pos(x: i32, y: i32, z: i32) -> BlockPos {
     BlockPos { x, y, z }
@@ -18,12 +18,13 @@ fn s9_torchflower_random_growth_and_bonemeal() {
     let grown = block(&state, "torchflower_crop", &[("age", "1")]);
     put(&mut state, 2, Y, 2, farm);
     put(&mut state, at.x, at.y, at.z, young);
+    saturated(&mut state, 2, 2);
     assert_eq!(state.registry.farming.kind(young), Kind::Crop);
     assert!((0..100).any(|seed| matches!(crop(&state, at, young, &mut Roll::new(seed)), Some(Outcome::Set(edits)) if edits.contains(&(at, grown)))));
-    assert_eq!(bone_meal_state(&state, at, 0), Some(grown));
+    assert_eq!(bone_meal_state(&state, young, 0), Some(grown));
     put(&mut state, at.x, at.y, at.z, grown);
     let flower = block(&state, "torchflower", &[]);
-    assert_eq!(bone_meal_state(&state, at, 0), Some(flower));
+    assert_eq!(bone_meal_state(&state, grown, 0), Some(flower));
     assert!((0..100).any(|seed| matches!(crop(&state, at, grown, &mut Roll::new(seed)), Some(Outcome::Set(edits)) if edits.contains(&(at, flower)))));
 }
 
@@ -35,7 +36,10 @@ fn s9_dry_farmland_under_torchflower_stays_farmland() {
     let crop = block(&state, "torchflower_crop", &[("age", "0")]);
     put(&mut state, at.x, at.y, at.z, dry);
     put(&mut state, at.x, at.y + 1, at.z, crop);
-    assert!(farmland(&state, at, dry).is_none());
+    state.refresh_active_chunks(state.tick);
+    assert!(crate::fluids::hydro::active(&state, at));
+    irrigation::tend(&mut state, at, dry, &mut Vec::new());
+    assert_eq!(state.world.block_at(at.x, at.y, at.z), Some(dry));
 }
 
 #[test]
@@ -46,7 +50,10 @@ fn s9_dry_farmland_under_pitcher_stays_farmland() {
     let crop = block(&state, "pitcher_crop", &[("age", "0"), ("half", "lower")]);
     put(&mut state, at.x, at.y, at.z, dry);
     put(&mut state, at.x, at.y + 1, at.z, crop);
-    assert!(farmland(&state, at, dry).is_none());
+    state.refresh_active_chunks(state.tick);
+    assert!(crate::fluids::hydro::active(&state, at));
+    irrigation::tend(&mut state, at, dry, &mut Vec::new());
+    assert_eq!(state.world.block_at(at.x, at.y, at.z), Some(dry));
 }
 
 #[test]
@@ -59,31 +66,119 @@ fn s9_pitcher_random_growth_creates_upper_half_at_age_three() {
     let upper = block(&state, "pitcher_crop", &[("age", "3"), ("half", "upper")]);
     put(&mut state, 2, Y, 2, farm);
     put(&mut state, at.x, at.y, at.z, young);
+    saturated(&mut state, 2, 2);
     assert_eq!(state.registry.farming.kind(young), Kind::Plant);
-    assert!((0..100).any(|seed| matches!(crop(&state, at, young, &mut Roll::new(seed)), Some(Outcome::Set(edits)) if edits.contains(&(at, lower)) && edits.contains(&(pos(at.x, at.y + 1, at.z), upper)))));
+    state.refresh_active_chunks(state.tick);
+    let outcome = (0..100)
+        .find_map(|seed| crop(&state, at, young, &mut Roll::new(seed)))
+        .unwrap();
+    let top = pos(at.x, at.y + 1, at.z);
+    assert!(matches!(&outcome, Outcome::Set(edits)
+        if edits.contains(&(at, lower)) && edits.contains(&(top, upper))));
+    let stone = state.registry.states.stone;
+    put(&mut state, top.x, top.y, top.z, stone);
+    let mut writes = Vec::new();
+    apply(
+        &mut state,
+        vec![Change {
+            at,
+            was: young,
+            outcome,
+        }],
+        &mut Vec::new(),
+        &mut writes,
+    );
+    assert!(writes.is_empty());
+    assert_eq!(state.world.block_at(top.x, top.y, top.z), Some(stone));
+    assert_eq!(state.world.block_at(at.x, at.y, at.z), Some(young));
+    assert_eq!(state.world.hydro.soil.get(pos(2, Y, 2)), Some(576));
+    assert!(state.world.hydro.vapour.rows.is_empty());
+    let air = state.registry.states.air;
+    put(&mut state, top.x, top.y, top.z, air);
+    let outcome = (0..100)
+        .find_map(|seed| crop(&state, at, young, &mut Roll::new(seed)))
+        .unwrap();
+    apply(
+        &mut state,
+        vec![Change {
+            at,
+            was: young,
+            outcome,
+        }],
+        &mut Vec::new(),
+        &mut writes,
+    );
+    assert_eq!(state.world.block_at(top.x, top.y, top.z), Some(upper));
+    assert_eq!(state.world.block_at(at.x, at.y, at.z), Some(lower));
+    assert_eq!(state.world.hydro.soil.get(pos(2, Y, 2)), Some(536));
+    assert_eq!(state.world.hydro.vapour.rows.values().sum::<u64>(), 40);
 }
 
 #[test]
-fn gap_waterlogged_irrigation_and_exposed_rain_hydrate_farmland() {
+fn only_paid_rain_not_waterlogged_slabs_or_weather_flags_hydrates_farmland() {
     let (mut state, _) = setup();
+    state.refresh_active_chunks(state.tick);
     let at = pos(-5, Y, -5);
     let dry = block(&state, "farmland", &[("moisture", "0")]);
     let wet = block(&state, "farmland", &[("moisture", "7")]);
-    put(&mut state, at.x, at.y, at.z, dry);
     let slab = block(
         &state,
         "oak_slab",
         &[("type", "bottom"), ("waterlogged", "true")],
     );
-    put(&mut state, -1, Y, -5, slab);
-    set_result(farmland(&state, at, dry), at, wet);
-    let air = state.registry.states.air;
-    put(&mut state, -1, Y, -5, air);
-    state.weather = (crate::commands::Weather::Rain, 1000);
-    set_result(farmland(&state, at, dry), at, wet);
-    let stone = state.registry.states.stone;
-    put(&mut state, -5, Y + 2, -5, stone);
-    set_result(farmland(&state, at, dry), at, state.registry.states.dirt);
+    put(&mut state, -4, Y, -5, slab);
+    for (weather, roof) in [
+        (crate::commands::Weather::Clear, state.registry.states.air),
+        (crate::commands::Weather::Rain, state.registry.states.air),
+        (crate::commands::Weather::Rain, state.registry.states.stone),
+    ] {
+        state.weather = (weather, 1000);
+        put(&mut state, at.x, at.y + 3, at.z, roof);
+        put(&mut state, at.x, at.y, at.z, dry);
+        irrigation::tend(&mut state, at, dry, &mut Vec::new());
+        assert_eq!(
+            state.world.block_at(at.x, at.y, at.z),
+            Some(state.registry.states.dirt)
+        );
+        assert_eq!(state.world.hydro.soil.get(at), None);
+    }
+    assert_eq!(state.world.block_at(-4, Y, -5), Some(slab));
+    put(&mut state, at.x, at.y, at.z, dry);
+    let young = block(&state, "wheat", &[("age", "0")]);
+    put(&mut state, at.x, at.y + 1, at.z, young);
+    saturated(&mut state, at.x, at.z);
+    irrigation::tend(&mut state, at, dry, &mut Vec::new());
+    assert_eq!(state.world.block_at(at.x, at.y, at.z), Some(wet));
+    assert_eq!(state.world.hydro.soil.get(at), Some(576));
+    assert!(state.world.hydro.vapour.rows.is_empty());
+}
+
+#[test]
+fn previously_paid_ten_litres_only_need_a_two_litre_top_up() {
+    use crate::fluids::{Fluid, hydro};
+
+    let (mut state, _) = setup();
+    state.refresh_active_chunks(state.tick);
+    let from = pos(5, Y, 2);
+    let bed = pos(2, Y, 2);
+    let dry = block(&state, "farmland", &[("moisture", "0")]);
+    let wet = block(&state, "farmland", &[("moisture", "7")]);
+    let young = block(&state, "wheat", &[("age", "0")]);
+    put(&mut state, bed.x, Y, bed.z, dry);
+    put(&mut state, bed.x, Y + 1, bed.z, young);
+    state.world.hydro.soil.put(bed, Some(480));
+    assert_eq!(hydro::free(&state, from, Fluid::Water), Some(48_000));
+    let mut writes = Vec::new();
+    irrigation::tend(&mut state, bed, dry, &mut writes);
+    assert_eq!(state.world.block_at(bed.x, Y, bed.z), Some(wet));
+    assert_eq!(hydro::free(&state, from, Fluid::Water), Some(47_880));
+    assert_eq!(state.world.hydro.soil.get(bed), Some(576));
+    writes.clear();
+    irrigation::tend(&mut state, bed, wet, &mut writes);
+    assert!(writes.is_empty());
+    assert_eq!(hydro::free(&state, from, Fluid::Water), Some(47_880));
+    assert_eq!(state.world.hydro.soil.get(bed), Some(576));
+    assert_eq!(state.world.hydro.vapour.rows.values().sum::<u64>(), 24);
 }
 
 #[test]

@@ -136,6 +136,366 @@ fn native_hive_keys_round_trip_and_corruption_fails_closed() {
             .contains("Beehive: trailing NBT bytes")
     );
 }
+fn suffocating(state: &mut TickState, id: EntityId) -> bool {
+    let mut intents = Vec::new();
+    crate::contact_hazards::run(state, &mut intents);
+    intents.iter().any(|intent| {
+        matches!(
+            intent.kind,
+            crate::intent::IntentKind::DamageEntity {
+                target,
+                kind: mc_survival::DamageKind::Suffocation,
+                ..
+            } if target == id
+        )
+    })
+}
+
+#[test]
+fn flight_sweeps_glass_bookshelf_floor_ceiling_and_corner() {
+    let mut state = state(None);
+    let id = mob(&mut state, "minecraft:bee", [3.5, 201.0, 4.5]);
+    let slot = state.entities.slot_of(id).unwrap();
+    for name in ["minecraft:glass", "minecraft:bookshelf"] {
+        place(&mut state, POS, name);
+        for (start, end) in [
+            ([3.7, 201.25, 4.5], [4.5, 201.25, 4.5]),
+            ([4.5, 200.45, 4.5], [4.5, 201.25, 4.5]),
+            ([4.5, 202.05, 4.5], [4.5, 201.25, 4.5]),
+        ] {
+            state.entities.set_pos(slot, start);
+            fly(&mut state, slot, end);
+            let at = state.entities.pos(slot);
+            assert!(
+                crate::spawn_egg::clear_body(&state, at, f64::from(0.55_f32) / 2.0, 0.5),
+                "{name} from {start:?} to {at:?}"
+            );
+            assert!(!suffocating(&mut state, id));
+        }
+        // Both endpoints fit, but the middle of the segment cuts the NW corner.
+        let start = [3.70, 201.25, 3.80];
+        state.entities.set_pos(slot, start);
+        fly(&mut state, slot, [3.80, 201.25, 3.70]);
+        let end = state.entities.pos(slot);
+        let middle = std::array::from_fn(|i| (start[i] + end[i]) * 0.5);
+        assert!(crate::spawn_egg::clear_body(&state, middle, 0.275, 0.5));
+        assert!(crate::spawn_egg::clear_body(&state, end, 0.275, 0.5));
+    }
+    // The detector is live: an actual eye embedded in the shelf still hurts.
+    state.entities.set_pos(slot, centre(POS));
+    assert!(suffocating(&mut state, id));
+}
+
+#[test]
+fn flight_detours_through_opening_to_flower_and_back_to_nest() {
+    let mut state = state(None);
+    let hive = BlockPos { x: 2, ..POS };
+    let flower = BlockPos { x: 7, ..POS };
+    place(&mut state, hive, "minecraft:bee_nest");
+    place(&mut state, flower, "minecraft:poppy");
+    for y in 198..=204 {
+        for z in 1..=7 {
+            if z != 5 {
+                let name = if y == 201 {
+                    "minecraft:glass"
+                } else {
+                    "minecraft:bookshelf"
+                };
+                place(&mut state, BlockPos { x: 5, y, z }, name);
+            }
+        }
+    }
+    let id = mob(&mut state, "minecraft:bee", [3.5, 201.6, 4.5]);
+    let slot = state.entities.slot_of(id).unwrap();
+    let bee = state.entities.row_mut(slot).bee.as_mut().unwrap();
+    bee.flower = Some(flower);
+    bee.hive = Some(hive);
+    bee.pollination = 399;
+    let mut changes = ChangeSet::default();
+    let mut crossed = [false; 2];
+    for tick in 1..=100 {
+        state.tick = tick;
+        run(&mut state, &mut Vec::new(), &mut changes);
+        let at = state.entities.pos(slot);
+        assert!(
+            crate::spawn_egg::clear_body(&state, at, 0.275, 0.5),
+            "{at:?}"
+        );
+        assert!(!suffocating(&mut state, id));
+        if (5.0..6.0).contains(&at[0]) {
+            assert!((5.275..=5.725).contains(&at[2]), "{at:?}");
+            crossed[usize::from(state.entities.row(slot).bee.as_ref().unwrap().nectar)] = true;
+        }
+        commit(&mut state, &mut changes);
+        if state.entities.slot_of(id).is_none() {
+            break;
+        }
+    }
+    assert_eq!(crossed, [true, true]);
+    assert_eq!(changes.entities_removed, [id]);
+    assert_eq!(inhabited_bees(&state, hive).unwrap(), Some(1));
+}
+
+#[test]
+fn flight_cannot_sting_pollinate_or_enter_through_a_sealed_corner() {
+    let mut state = state(None);
+    let actor = joined(&mut state);
+    let victim = state.entities.slot_of(actor).unwrap();
+    let target = BlockPos { x: 5, z: 5, ..POS };
+    state.entities.set_pos(victim, centre(target));
+    place(&mut state, BlockPos { x: 5, ..POS }, "minecraft:glass");
+    place(&mut state, BlockPos { z: 5, ..POS }, "minecraft:bookshelf");
+    let start = [4.85, 201.5, 4.85];
+    let id = mob(&mut state, "minecraft:bee", start);
+    crate::entity_life::make_child(&mut state, id);
+    let slot = state.entities.slot_of(id).unwrap();
+    let uuid = state.entities.row(victim).uuid;
+    let bee = state.entities.row_mut(slot).bee.as_mut().unwrap();
+    bee.angry_at = Some(uuid);
+    bee.anger_end = 2;
+    state.tick = 1;
+    let mut changes = ChangeSet::default();
+    run(&mut state, &mut Vec::new(), &mut changes);
+    assert!(state.merge_damage.is_empty());
+    assert!(crate::spawn_egg::clear_body(
+        &state,
+        state.entities.pos(slot),
+        0.1375,
+        0.25
+    ));
+
+    state.tick = 3;
+    state.entities.set_pos(slot, start);
+    place(&mut state, target, "minecraft:dandelion");
+    let bee = state.entities.row_mut(slot).bee.as_mut().unwrap();
+    bee.flower = Some(target);
+    bee.pollination = 399;
+    run(&mut state, &mut Vec::new(), &mut changes);
+    assert!(!state.entities.row(slot).bee.as_ref().unwrap().nectar);
+
+    place(&mut state, target, "minecraft:beehive");
+    state.entities.set_pos(slot, start);
+    let bee = state.entities.row_mut(slot).bee.as_mut().unwrap();
+    bee.hive = Some(target);
+    bee.nectar = true;
+    commit(&mut state, &mut changes);
+    assert!(state.entities.slot_of(id).is_some());
+    assert!(changes.entities_removed.is_empty());
+    place(&mut state, BlockPos { x: 5, ..POS }, "minecraft:air");
+    place(&mut state, BlockPos { z: 5, ..POS }, "minecraft:air");
+    commit(&mut state, &mut changes);
+    assert_eq!(changes.entities_removed, [id]);
+    assert_eq!(inhabited_bees(&state, target).unwrap(), Some(1));
+}
+
+#[test]
+fn flight_baby_fits_under_ceiling_and_allay_uses_its_own_height() {
+    let mut state = state(None);
+    place(&mut state, POS, "minecraft:bookshelf");
+    for (name, child, height) in [
+        ("minecraft:bee", false, 0.5),
+        ("minecraft:bee", true, 0.25),
+        ("minecraft:allay", false, f64::from(0.6_f32)),
+    ] {
+        let id = mob(&mut state, name, [4.5, 200.35, 4.5]);
+        if child {
+            crate::entity_life::make_child(&mut state, id);
+        }
+        let slot = state.entities.slot_of(id).unwrap();
+        for _ in 0..5 {
+            fly(&mut state, slot, [4.5, 201.5, 4.5]);
+        }
+        assert!(
+            (state.entities.pos(slot)[1] + height - 201.0).abs() < 1e-7,
+            "{name}"
+        );
+    }
+    place(&mut state, POS, "minecraft:stone_slab");
+    let id = mob(&mut state, "minecraft:bee", [4.5, 201.5, 4.5]);
+    let slot = state.entities.slot_of(id).unwrap();
+    fly(&mut state, slot, [4.8, 201.5, 4.5]);
+    assert!((state.entities.pos(slot)[0] - 4.65).abs() < 1e-7);
+}
+
+#[test]
+fn hive_exit_waits_for_clear_body_then_applies_vanilla_baby_bounds_to_consumers() {
+    let mut state = state(None);
+    let actor = joined(&mut state);
+    occupied_hive(&mut state);
+    let front = exit_cell(&state, POS);
+    let below = BlockPos {
+        y: front.y - 1,
+        ..front
+    };
+    place(&mut state, below, "minecraft:cobblestone_wall");
+    let occupant = &mut state.hives.get_mut(&key(POS)).unwrap().bees[0];
+    occupant.data.push(("Age".into(), Tag::Int(-5000)));
+    occupant.ticks = 2400;
+    let mut changes = ChangeSet::default();
+    run(&mut state, &mut Vec::new(), &mut changes);
+    assert!(changes.entities_spawned.is_empty());
+    assert_eq!(honey(&state, POS), Some(4));
+    assert_eq!(inhabited_bees(&state, POS).unwrap(), Some(1));
+    place(&mut state, below, "minecraft:air");
+    place(&mut state, front, "minecraft:glass");
+    release_for_dispenser(&mut state, POS, &mut changes.entities_spawned);
+    assert!(changes.entities_spawned.is_empty());
+    assert_eq!(inhabited_bees(&state, POS).unwrap(), Some(1));
+    place(&mut state, front, "minecraft:air");
+    release_for_dispenser(&mut state, POS, &mut changes.entities_spawned);
+    assert_eq!(changes.entities_spawned.len(), 1);
+    let id = changes.entities_spawned[0];
+    let slot = state.entities.slot_of(id).unwrap();
+    let at = state.entities.pos(slot);
+    assert!((at[1] - 201.375).abs() < 1e-7);
+    assert!(crate::spawn_egg::clear_body(&state, at, 0.1375, 0.25));
+    assert_eq!(state.entities.row(slot).entity_life.child_ticks, 2599);
+    assert!(state.entities.row(slot).appearance.baby);
+    let selector =
+        crate::commands::target_of("@e[type=minecraft:bee,x=9.7,y=202,z=6,dx=0,dy=0,dz=0]")
+            .unwrap();
+    // Player eyes at x=4.5; packet reach 6.0. The boundary at x=10.5
+    // intersects the adult only. Selector likewise ends at x=10.7.
+    for baby in [true, false] {
+        if !baby {
+            state.entities.row_mut(slot).entity_life.child_ticks = 1;
+            crate::entity_life::advance(&mut state);
+        }
+        state.entities.set_pos(slot, [10.9, 202.5, 6.5]);
+        assert_eq!(
+            crate::command_execution::resolve_target(&state, actor, &selector)
+                .unwrap()
+                .contains(&id),
+            !baby
+        );
+        state.entities.set_pos(slot, [10.7, 202.5, 6.5]);
+        state.entities.row_mut(slot).controls.no_ai = true;
+        let before = state.entities.row(slot).health;
+        crate::tick::run_tick(
+            &mut state,
+            &[PlayerInput::Attack {
+                connection: ConnectionId(1),
+                target: id,
+            }],
+        );
+        assert_eq!(state.entities.row(slot).health < before, !baby);
+    }
+}
+
+#[test]
+fn native_hive_exit_grows_occupant_unless_age_locked() {
+    let mut state = state(None);
+    place(&mut state, POS, "minecraft:bee_nest");
+    let mut changes = ChangeSet::default();
+    for locked in [false, true] {
+        let id = mob(&mut state, "minecraft:bee", [5.5, 201.5, 4.5]);
+        crate::entity_life::make_child(&mut state, id);
+        let slot = state.entities.slot_of(id).unwrap();
+        let row = state.entities.row_mut(slot);
+        row.entity_life.child_ticks = 10;
+        row.entity_life.age_lock.locked = locked;
+        let bee = row.bee.as_mut().unwrap();
+        bee.nectar = true;
+        bee.hive = Some(POS);
+    }
+    commit(&mut state, &mut changes);
+    assert_eq!(changes.entities_removed.len(), 2);
+    for bee in &mut state.hives.get_mut(&key(POS)).unwrap().bees {
+        bee.ticks = 2400;
+    }
+    state.tick = 1;
+    run(&mut state, &mut Vec::new(), &mut changes);
+    assert_eq!(changes.entities_spawned.len(), 2);
+    for (&id, baby) in changes.entities_spawned.iter().zip([false, true]) {
+        let slot = state.entities.slot_of(id).unwrap();
+        let row = state.entities.row(slot);
+        assert_eq!(row.appearance.baby, baby);
+        assert_eq!(row.entity_life.child_ticks, if baby { 10 } else { 0 });
+        let body = state.entities.body(slot);
+        let scale = if baby { 0.5 } else { 1.0 };
+        assert_eq!(body.half_width, f64::from(0.55_f32) * scale / 2.0);
+        assert_eq!(body.height, 0.5 * scale);
+        let at = state.entities.pos(slot);
+        assert_eq!(at[1] + body.height * 0.5, 201.5);
+        assert!(crate::spawn_egg::clear_body(
+            &state,
+            at,
+            body.half_width,
+            body.height
+        ));
+    }
+    assert_eq!(honey(&state, POS), Some(2));
+}
+
+#[test]
+fn summoned_forager_flies_straight_then_hovers_across_wander_cycles() {
+    for age in [0, -24000] {
+        let mut world = state(None);
+        let actor = joined(&mut world);
+        let flower = BlockPos { z: 12, ..POS };
+        place(&mut world, BlockPos { y: 200, ..flower }, "minecraft:dirt");
+        place(&mut world, flower, "minecraft:poppy");
+        // A nearer flower must not replace the authored destination.
+        place(
+            &mut world,
+            BlockPos {
+                x: 6,
+                y: 200,
+                ..POS
+            },
+            "minecraft:dirt",
+        );
+        place(&mut world, BlockPos { x: 6, ..POS }, "minecraft:dandelion");
+        let command = crate::commands::parse(
+            &format!(
+                "summon bee 4.5 201.5 4.5 {{Age:{age},Rotation:[90f,0f],flower_pos:[I;4,201,12]}}"
+            ),
+            true,
+        )
+        .unwrap();
+        let mut changes = ChangeSet::default();
+        crate::command_execution::execute(
+            &mut world,
+            ConnectionId(1),
+            actor,
+            &command,
+            &mut changes,
+        );
+        let [id] = changes.entities_spawned[..] else {
+            panic!("expected one summoned bee: {:?}", world.outbox);
+        };
+        let mut z = 4.5;
+        let keeper = world.entities.slot_of(actor).unwrap();
+        let mut cleared_keeper = false;
+        for _ in 0..125 {
+            crate::tick::run_tick(&mut world, &[]);
+            let slot = world.entities.slot_of(id).unwrap();
+            let p = world.entities.pos(slot);
+            assert!((p[0] - 4.5).abs() < 1e-8 && p[2] >= z, "age {age}: {p:?}");
+            let body = world.entities.body(keeper);
+            let at = world.entities.pos(keeper);
+            if (p[2] - at[2]).abs() < body.half_width + world.entities.body(slot).half_width - 1e-8
+            {
+                assert!(
+                    p[1] >= at[1] + body.height,
+                    "age {age}: crossed keeper at {p:?}"
+                );
+                cleared_keeper = true;
+            }
+            if p[2] > z {
+                let [body, _, head] = world.entities.rot(slot);
+                assert!(
+                    body.abs() < 0.01 && head.abs() < 0.01,
+                    "flying south: {body} {head}"
+                );
+            }
+            z = p[2];
+        }
+        assert!((z - 12.5).abs() < 0.01, "age {age}: stopped at {z}");
+        assert!(cleared_keeper, "age {age}: no flight above beekeeper");
+    }
+}
+
 #[test]
 fn pollination_enters_hive_then_exits_once_with_honey() {
     let mut state = state(None);
@@ -212,6 +572,160 @@ fn hive_checkpoint_preserves_occupation_and_single_release() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
+fn crafted_beehive_forager_survives_checkpoint_restart_and_exits_once() {
+    use crate::journal::{JournalWriter, Replay, replay_batches};
+    let dir =
+        std::env::temp_dir().join(format!("bees-crafted-checkpoint-{}", uuid::Uuid::new_v4()));
+    let mut original = state(Some(dir.clone()));
+    let actor = joined(&mut original);
+    place(
+        &mut original,
+        BlockPos {
+            y: POS.y - 1,
+            ..POS
+        },
+        "minecraft:stone",
+    );
+    let flower = BlockPos {
+        x: POS.x + 1,
+        ..POS
+    };
+    place(&mut original, flower, "minecraft:poppy");
+    // Plain recipe output for minecraft:beehive (6 planks + 3 honeycomb):
+    // no minecraft:bees or block_state component rides on the crafted item.
+    let crafted = item(&original, "minecraft:beehive", 1);
+    assert!(
+        item_component(&crafted, "minecraft:bees")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        item_component(&crafted, "minecraft:block_state")
+            .unwrap()
+            .is_none()
+    );
+    original.players.get_mut(&actor).unwrap().inventory.slots[0] = crafted;
+    let (output, _, _) = crate::tick::run_tick(&mut original, &[hive_place_input(1)]);
+    let entries = crate::core::journal_entries_for_tick(&mut original, &output).unwrap();
+    let mut writer = JournalWriter::open_test(&dir, 1).unwrap();
+    writer.append(1, output.tick, &entries).unwrap();
+    writer.flush().unwrap();
+    drop(writer);
+    // The placed block is exactly the crafted beehive, never a bee nest,
+    // in the live world and in the WAL replay of the placement tick.
+    assert_eq!(block(&original, POS).unwrap().block.id.path(), "beehive");
+    assert_eq!(honey(&original, POS), Some(0));
+    assert_eq!(inhabited_bees(&original, POS).unwrap(), Some(0));
+    assert!(original.hives[&key(POS)].bees.is_empty());
+    assert!(original.players[&actor].inventory.slots[0].is_empty());
+    let batches =
+        crate::journal::read_complete_batches_after_test(&dir.join("journal"), 0).unwrap();
+    let replay = replay_batches(Replay::default(), &batches);
+    let replay_block = original
+        .registry
+        .blocks
+        .by_id(mc_world::BlockStateId(replay.blocks[&key(POS)]))
+        .unwrap();
+    assert_eq!(replay_block.block.id.path(), "beehive");
+    let replay_hive =
+        Hive::decode(replay.opaque_block_entities[&key(POS)].as_ref().unwrap()).unwrap();
+    assert!(replay_hive.bees.is_empty());
+    // A wild forager finds the crafted hive and the flower on its own,
+    // feeds to nectar, returns, and enters that exact hive.
+    let id = mob(&mut original, "minecraft:bee", centre(flower));
+    let uuid = original
+        .entities
+        .row(original.entities.slot_of(id).unwrap())
+        .uuid;
+    let mut changes = ChangeSet::default();
+    let mut writes = Vec::new();
+    let (mut found, mut fed) = (false, false);
+    for _ in 0..2000 {
+        original.tick += 1;
+        run(&mut original, &mut writes, &mut changes);
+        if let Some(slot) = original.entities.slot_of(id) {
+            let bee = original.entities.row(slot).bee.as_ref().unwrap();
+            found |= bee.hive == Some(POS) && bee.flower == Some(flower);
+            fed |= bee.nectar;
+        }
+        commit(&mut original, &mut changes);
+        if original.entities.slot_of(id).is_none() {
+            break;
+        }
+    }
+    assert!(found, "forager never adopted the crafted hive and flower");
+    assert!(fed, "forager never collected nectar");
+    assert!(original.entities.slot_of_any(id).is_none());
+    assert_eq!(inhabited_bees(&original, POS).unwrap(), Some(1));
+    let hive_before = original.hives[&key(POS)].clone();
+    assert_eq!(hive_before.bees.len(), 1);
+    assert!(boolean(&hive_before.bees[0].data, "HasNectar").unwrap());
+    assert_eq!(block(&original, POS).unwrap().block.id.path(), "beehive");
+    assert_eq!(honey(&original, POS), Some(0));
+    assert!(
+        original
+            .entities
+            .slots()
+            .all(|slot| original.entities.row(slot).bee.is_none())
+    );
+    // Real local cycle: native server checkpoint, drop, restart. The saved
+    // occupant must come back at the placed beehive, not a substitute nest.
+    checkpoint(&mut original);
+    original
+        .world
+        .capture_dirty(&BTreeMap::new())
+        .write()
+        .unwrap();
+    let checkpoint_tick = original.tick;
+    drop(original);
+    let mut restored = state_at_tick(Some(dir.clone()), checkpoint_tick);
+    crate::tick::sync_chunk_block_entities(&mut restored);
+    assert_eq!(block(&restored, POS).unwrap().block.id.path(), "beehive");
+    assert_eq!(honey(&restored, POS), Some(0));
+    assert_eq!(restored.hives[&key(POS)], hive_before);
+    assert_eq!(inhabited_bees(&restored, POS).unwrap(), Some(1));
+    assert!(
+        restored
+            .entities
+            .slots()
+            .all(|slot| restored.entities.row(slot).bee.is_none())
+    );
+    // Exactly one exit after restart: nectar delivery raises honey once,
+    // and no duplicate occupant releases in the ticks that follow.
+    let mut changes = ChangeSet::default();
+    let mut writes = Vec::new();
+    let mut exited = false;
+    for _ in 0..3000 {
+        restored.tick += 1;
+        run(&mut restored, &mut writes, &mut changes);
+        commit(&mut restored, &mut changes);
+        if changes.entities_spawned.len() == 1 {
+            exited = true;
+            break;
+        }
+    }
+    assert!(exited, "saved occupant never exited after restart");
+    assert!(restored.hives[&key(POS)].bees.is_empty());
+    assert_eq!(honey(&restored, POS), Some(1));
+    let freed = changes.entities_spawned[0];
+    let slot = restored.entities.slot_of(freed).unwrap();
+    assert_ne!(restored.entities.row(slot).uuid, uuid);
+    assert!(
+        !restored.entities.row(slot).bee.as_ref().unwrap().nectar,
+        "delivery exit must clear nectar"
+    );
+    for _ in 0..300 {
+        restored.tick += 1;
+        run(&mut restored, &mut writes, &mut changes);
+        commit(&mut restored, &mut changes);
+    }
+    assert_eq!(changes.entities_spawned.len(), 1);
+    assert_eq!(honey(&restored, POS), Some(1));
+    assert!(restored.entities.slot_of(freed).is_some());
+    drop(restored);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+#[test]
 fn bottle_and_shears_harvest_and_smoke_prevents_anger() {
     let mut state = state(None);
     let actor = joined(&mut state);
@@ -283,14 +797,73 @@ fn bottle_and_shears_harvest_and_smoke_prevents_anger() {
 }
 
 #[test]
+fn bee_crop_growth_requires_nectar_valid_home_and_remaining_budget() {
+    let hive_pos = BlockPos { x: 8, y: 201, z: 4 };
+    for (home, destroyed, nectar, crops, expected_age) in [
+        (false, false, true, 0, "0"),
+        (true, true, true, 0, "0"),
+        (true, false, false, 0, "0"),
+        (true, false, true, 10, "0"),
+        (true, false, true, 0, "1"),
+    ] {
+        let mut state = state(None);
+        let bed = BlockPos {
+            y: POS.y - 1,
+            ..POS
+        };
+        place(&mut state, bed, "minecraft:farmland");
+        state.world.hydro.soil.put(bed, Some(40));
+        place(&mut state, POS, "minecraft:wheat");
+        if home {
+            place(&mut state, hive_pos, "minecraft:beehive");
+        }
+        let id = mob(&mut state, "minecraft:bee", [4.5, 202.5, 4.5]);
+        let slot = state.entities.slot_of(id).unwrap();
+        let bee = state.entities.row_mut(slot).bee.as_mut().unwrap();
+        bee.hive = home.then_some(hive_pos);
+        bee.nectar = nectar;
+        bee.crops = crops;
+        if destroyed {
+            place(&mut state, hive_pos, "minecraft:air");
+        }
+        state.tick = 20;
+        run(&mut state, &mut Vec::new(), &mut ChangeSet::default());
+        let crop = block(&state, POS).unwrap();
+        let age = crop
+            .properties
+            .iter()
+            .find(|(key, _)| key == "age")
+            .unwrap();
+        assert_eq!(
+            age.1, expected_age,
+            "home={home} destroyed={destroyed} nectar={nectar} crops={crops}"
+        );
+        assert_eq!(
+            state.world.hydro.soil.get(bed),
+            (expected_age == "0").then_some(40)
+        );
+    }
+}
+
+#[test]
 fn nectar_grows_crops_and_sting_poisons_then_bee_dies() {
     let mut state = state(None);
     let actor = joined(&mut state);
     state.difficulty = mc_survival::Difficulty::Normal;
+    let bed = BlockPos {
+        y: POS.y - 1,
+        ..POS
+    };
+    place(&mut state, bed, "minecraft:farmland");
+    state.world.hydro.soil.put(bed, Some(40));
     place(&mut state, POS, "minecraft:wheat");
+    let hive_pos = BlockPos { x: 8, y: 201, z: 4 };
+    place(&mut state, hive_pos, "minecraft:beehive");
     let id = mob(&mut state, "minecraft:bee", [4.5, 202.5, 4.5]);
     let slot = state.entities.slot_of(id).unwrap();
-    state.entities.row_mut(slot).bee.as_mut().unwrap().nectar = true;
+    let bee = state.entities.row_mut(slot).bee.as_mut().unwrap();
+    bee.nectar = true;
+    bee.hive = Some(hive_pos);
     state.tick = 20;
     run(&mut state, &mut Vec::new(), &mut ChangeSet::default());
     assert!(

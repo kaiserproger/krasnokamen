@@ -9,6 +9,8 @@ pub(super) struct EntityInterest {
     previous: Option<mc_core::boundary::EntityViews>,
     /// Prior immutable inputs to player eligibility, not a second mode authority.
     roster: Option<Arc<[mc_core::dimensions::RosterPlayer]>>,
+    /// Reliable profile changes can arrive without a snapshot revision.
+    profile_changes: Vec<EntityId>,
     cameras: Option<Arc<rustc_hash::FxHashMap<EntityId, EntityId>>>,
     position: Option<([u64; 2], i32)>,
     held: HashSet<(i32, i32)>,
@@ -41,6 +43,12 @@ impl EntityInterest {
 
     pub(super) fn previous(&self) -> Option<&mc_core::boundary::EntityViews> {
         self.previous.as_ref()
+    }
+
+    pub(super) fn profile_changed(&mut self, id: EntityId) {
+        if self.previous.is_some() {
+            self.profile_changes.push(id);
+        }
     }
 
     pub(super) fn prepare(
@@ -101,6 +109,7 @@ impl EntityInterest {
                 }
             }
             entity_candidates::collect(snapshot, viewer, distance, scratch, credit, spectators);
+            self.profile_changes.clear();
             viewer.rescans += 1;
             viewer.entities_scanned += scratch.visible.len() as u64;
             self.ranges.clear();
@@ -150,6 +159,7 @@ impl EntityInterest {
                 self.seeded = true;
             }
             scratch.visible.clear();
+            scratch.visible.append(&mut self.profile_changes);
             if roster_changed || cameras_changed {
                 // Modes and camera ownership can change without an entity-row
                 // revision. Revisit players only, including hidden/unpaired rows.
@@ -495,7 +505,8 @@ impl EntityInterest {
         }
         self.dirty.remove(&entity.id);
         self.ready.remove(&entity.id);
-        if !due || moved {
+        // Keep every part of a moving wagon on the same publication cadence.
+        if !due || (moved && !entities::wagon_motion(entity)) {
             let pending = !due
                 && (entity_movement(entity, tracked.baseline).is_some()
                     || tracked.head_yaw != pack_degrees(entity.head_yaw));

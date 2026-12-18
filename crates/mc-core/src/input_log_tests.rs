@@ -117,6 +117,12 @@ fn replay(state: &mut TickState, log: &ParsedLog) -> Result<(), String> {
         state.world.ensure_blocking(&want);
         let mut inputs = Vec::new();
         if let Some(record) = log.ticks.get(&tick) {
+            if let Some(extra) = record.flow_extra {
+                state
+                    .tick_control
+                    .replay_flow_allowance(extra)
+                    .map_err(|error| format!("tick {tick}: {error}"))?;
+            }
             for input in &record.inputs {
                 match input {
                     LoggedInput::Input(input) => inputs.push(input.clone()),
@@ -368,6 +374,70 @@ fn script(i: u64, state: &TickState) -> Vec<PlayerInput> {
 
 // ------------------------------------------------------------------- tests
 
+#[test]
+fn fluid_only_tick_replays_the_paid_fall_without_player_input() {
+    let source = BlockPos { x: 5, y: 200, z: 5 };
+    let prepare = || {
+        let registry = Arc::new(crate::tick_tests::full_registry());
+        let world = crate::horde_bench::flat_world(&registry);
+        let mut s = TickState::new(registry, world, 0, 512);
+        s.tickets.insert(
+            "test:fluid".into(),
+            (crate::boundary::ChunkPos { x: 0, z: 0 }, 0),
+        );
+        s.world.ensure_blocking(&s.desired_chunks());
+        s.refresh_active_chunks(0);
+        let water = mc_data::Identifier::parse("minecraft:water").unwrap();
+        // Earlier deadlines on dry cells still spend selection slots.
+        for i in 0..1024 {
+            let dry = BlockPos {
+                x: i % 16,
+                y: 100 + i / 256,
+                z: i / 16 % 16,
+            };
+            assert!(s.fluid_ticks.schedule(dry, &water, 0, 0));
+        }
+        s.world
+            .set_block(source.x, source.y, source.z, s.registry.states.water);
+        s.world
+            .set_block(source.x, source.y + 2, source.z, s.registry.states.stone);
+        s.world.fold_overlay();
+        assert!(s.fluid_ticks.schedule(source, &water, 0, 1));
+        s
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut log = InputLog::open(dir.path(), 0, Vec::new()).unwrap();
+    let mut live = prepare();
+    live.tick_control
+        .replay_flow_allowance([4096, 0, 0])
+        .unwrap();
+    let (out, ..) = run_tick(&mut live, &[]);
+    log.record(
+        out.tick,
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        live.tick_control.flow_allowance(),
+    );
+    log.finish(out.tick);
+    let mut parsed = read_log(&log_file(dir.path()));
+    let lower = |s: &TickState| s.world.block_at(source.x, source.y - 1, source.z);
+    assert_eq!(lower(&live), Some(live.registry.states.water));
+    let mut restored = prepare();
+    replay(&mut restored, &parsed).unwrap();
+    assert_eq!(lower(&restored), lower(&live));
+    assert_eq!(restored.fluid_ticks.image(), live.fluid_ticks.image());
+    parsed.ticks.clear();
+    let mut ordinary = prepare();
+    replay(&mut ordinary, &parsed).unwrap();
+    assert_eq!(lower(&ordinary), Some(ordinary.registry.states.air));
+    assert_eq!(
+        ordinary.world.block_at(source.x, source.y, source.z),
+        Some(ordinary.registry.states.water)
+    );
+}
+
 /// The headline: copy a checkpointed world, run the original session with the
 /// log on, then replay the log from the copy. Same canonical state.
 #[test]
@@ -398,7 +468,14 @@ fn replay_from_checkpoint_copy_reproduces_original_state() {
         state.world.ensure_blocking(&want);
         let inputs = script(i, &state);
         let (output, ..) = run_tick(&mut state, &inputs);
-        log.record(output.tick, inputs, Vec::new(), Vec::new(), Vec::new());
+        log.record(
+            output.tick,
+            inputs,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            state.tick_control.flow_allowance(),
+        );
     }
     log.finish(state.tick);
     let original = canonical(&state);
@@ -452,6 +529,7 @@ fn auth_command_text_never_reaches_the_log() {
         Vec::new(),
         Vec::new(),
         Vec::new(),
+        [0; 3],
     );
     log.finish(1);
     let path = log_file(&dir);
@@ -544,6 +622,7 @@ fn codec_round_trips_and_marks_unserializable_ticks() {
             radius: 3,
         }],
         Vec::new(),
+        [0; 3],
     );
     log.finish(tick);
     let parsed = read_log(&log_file(&dir));
@@ -605,6 +684,7 @@ fn locked_session_text_is_withheld() {
         Vec::new(),
         Vec::new(),
         vec![locked],
+        [0; 3],
     );
     log.finish(1);
     let path = log_file(&dir);
@@ -681,14 +761,14 @@ fn full_queue_drops_records_and_reports_a_gap() {
     let (mut log, rx) = InputLog::detached(1);
     let input = || vec![cmd(ConnectionId(1), "time query daytime")];
     for tick in 1..=3 {
-        log.record(tick, input(), Vec::new(), Vec::new(), Vec::new());
+        log.record(tick, input(), Vec::new(), Vec::new(), Vec::new(), [0; 3]);
     }
     let next =
         |rx: &std::sync::mpsc::Receiver<crate::input_log::Msg>| rx.try_recv().unwrap().describe();
     assert_eq!(next(&rx), "tick 1");
-    log.record(4, input(), Vec::new(), Vec::new(), Vec::new());
+    log.record(4, input(), Vec::new(), Vec::new(), Vec::new(), [0; 3]);
     assert_eq!(next(&rx), "gap 2..=3", "gap precedes later records");
-    log.record(5, input(), Vec::new(), Vec::new(), Vec::new());
+    log.record(5, input(), Vec::new(), Vec::new(), Vec::new(), [0; 3]);
     assert_eq!(
         next(&rx),
         "gap 4..=4",

@@ -6,6 +6,7 @@ use mc_world::{BlockRegistry, BlockState, BlockStateId, ScheduledBlockTick};
 
 use crate::boundary::{BlockPos, ChangeSet};
 use crate::config::CoreError;
+use crate::natural_spawn::Rng;
 use crate::tick::TickState;
 use mc_domain::{EntityId, Hand};
 use mc_placement::Face;
@@ -29,10 +30,9 @@ fn property<'a>(block: &'a BlockState, key: &str) -> Option<&'a str> {
 #[derive(Debug, Clone, Copy, Default)]
 struct FireFact {
     age: Option<u8>,
-    fuel: bool,
-    burn: bool,
+    ignite: u8,
+    burn: u8,
     air: bool,
-    water: bool,
     sturdy: bool,
     rain_blocking: bool,
     lit: Option<u32>,
@@ -79,7 +79,6 @@ impl FireStates {
             let wet = path == "water" || property(block, "waterlogged") == Some("true");
             let (ignite_odds, burn_odds) =
                 mc_data::fire_flammability::odds(block.block.id.as_str());
-            let fuel = !wet && ignite_odds != 0;
             let lightable = matches!(path, "campfire" | "soul_campfire" | "candle")
                 || path.ends_with("_candle")
                 || path.ends_with("_candle_cake")
@@ -98,11 +97,10 @@ impl FireStates {
                 .flatten();
             facts[block.id.0 as usize] = FireFact {
                 age,
-                fuel,
-                burn: !wet && burn_odds != 0,
+                ignite: if wet { 0 } else { ignite_odds },
+                burn: if wet { 0 } else { burn_odds },
                 air: matches!(path, "air" | "cave_air" | "void_air"),
-                water: wet,
-                rain_blocking: wet
+                rain_blocking: block.has_fluid()
                     || mc_data::collision_shapes::vanilla_collision_shapes()
                         .get_for_state(block.id.0, &block.block.id, &block.properties)
                         .is_some_and(|shape| !shape.is_empty()),
@@ -163,12 +161,15 @@ fn soul_support(state: &TickState, pos: BlockPos) -> bool {
         .is_some_and(|block| matches!(block.block.id.path(), "soul_sand" | "soul_soil"))
 }
 
+fn has_fuel(state: &TickState, pos: BlockPos) -> bool {
+    NEIGHBOURS
+        .into_iter()
+        .filter_map(|delta| offset(pos, delta))
+        .any(|next| fact(state, next).ignite != 0)
+}
+
 fn supported(state: &TickState, pos: BlockPos) -> bool {
-    offset(pos, [0, -1, 0]).is_some_and(|below| fact(state, below).sturdy)
-        || NEIGHBOURS
-            .into_iter()
-            .filter_map(|delta| offset(pos, delta))
-            .any(|next| fact(state, next).fuel)
+    offset(pos, [0, -1, 0]).is_some_and(|below| fact(state, below).sturdy) || has_fuel(state, pos)
 }
 
 fn eternal(state: &TickState, pos: BlockPos) -> bool {
@@ -186,12 +187,12 @@ fn normal_state(state: &TickState, pos: BlockPos, age: u8) -> u32 {
         .map(|below| fact(state, below))
         .unwrap_or_default();
     let mut shape = 0;
-    if !below.sturdy && !below.fuel {
+    if !below.sturdy && below.ignite == 0 {
         for (bit, delta) in [[0, 1, 0], [0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]]
             .into_iter()
             .enumerate()
         {
-            if offset(pos, delta).is_some_and(|next| fact(state, next).fuel) {
+            if offset(pos, delta).is_some_and(|next| fact(state, next).ignite != 0) {
                 shape |= 1 << bit;
             }
         }
@@ -218,7 +219,12 @@ fn schedule(state: &mut TickState, pos: BlockPos) {
         return;
     }
     let block = block.block.id.clone();
-    let deadline = state.tick.saturating_add(30 + seed(state, pos) % 10);
+    let mut rng = Rng(seed(state, pos));
+    queue(state, pos, block, &mut rng);
+}
+
+fn queue(state: &mut TickState, pos: BlockPos, block: Identifier, rng: &mut Rng) {
+    let deadline = state.tick.saturating_add(30 + rng.below(10));
     state
         .block_ticks
         .schedule(ScheduledBlockTick::new(pos, block, deadline, 0));
@@ -265,63 +271,70 @@ pub(crate) fn changed(state: &mut TickState, pos: BlockPos) {
     schedule(state, pos);
 }
 
-fn lava_target(state: &TickState, pos: BlockPos, roll: u64) -> Option<BlockPos> {
-    if at(state, pos)?.block.id.path() != "lava" {
+/// A random tick samples the liquid, not the fire or fluid deadline queue.
+/// Misses never enter the random-tick change list, including deep lava.
+pub(crate) fn lava_tick(
+    state: &TickState,
+    pos: BlockPos,
+    roll: &mut mc_plants::roll::Roll,
+    mut request: impl FnMut(BlockPos),
+) {
+    if !spread_enabled(state, pos) {
+        return;
+    }
+    let steps = roll.below(3);
+    let mut sample = |origin, dy| {
+        let dx = roll.below(3) as i32 - 1;
+        let dz = roll.below(3) as i32 - 1;
+        offset(origin, [dx, dy, dz])
+    };
+    if steps == 0 {
+        // Three independent samples at lava level may light more than one cell.
+        for _ in 0..3 {
+            let Some(base) = sample(pos, 0) else { return };
+            let Some(id) = state.world.block_at(base.x, base.y, base.z) else {
+                return;
+            };
+            if state.registry.fire_states.fact(id).ignite != 0
+                && let Some(target) = offset(base, [0, 1, 0])
+                && fact(state, target).air
+            {
+                request(target);
+            }
+        }
+        return;
+    }
+    // Each rising step starts from the previous one, including a diagonal.
+    let mut target = pos;
+    for _ in 0..steps {
+        let Some(next) = sample(target, 1) else {
+            return;
+        };
+        target = next;
+        let Some(id) = state.world.block_at(target.x, target.y, target.z) else {
+            return;
+        };
+        if state.registry.fire_states.fact(id).air {
+            if has_fuel(state, target) {
+                request(target);
+                return;
+            }
+        } else if state.registry.materials.classify(id).is_solid() {
+            return;
+        }
+    }
+}
+
+/// A previous sample may have changed the target or removed its fuel.
+pub(crate) fn ignite_lava_air(state: &mut TickState, target: BlockPos) -> Option<u32> {
+    if !fact(state, target).air || !has_fuel(state, target) || !spread_into_enabled(state, target) {
         return None;
     }
-    let start = roll as usize % NEIGHBOURS.len();
-    for index in 0..NEIGHBOURS.len() {
-        let Some(target) = offset(pos, NEIGHBOURS[(start + index) % NEIGHBOURS.len()]) else {
-            continue;
-        };
-        if !at(state, target)
-            .is_some_and(|block| matches!(block.block.id.path(), "air" | "cave_air" | "void_air"))
-        {
-            continue;
-        }
-        if NEIGHBOURS
-            .into_iter()
-            .filter_map(|delta| offset(target, delta))
-            .any(|fuel| fuel != pos && fact(state, fuel).fuel)
-        {
-            return Some(target);
-        }
+    // Rain acts at the new fire's scheduled tick, not during lava ignition.
+    if !ignite_block(state, target) {
+        return None;
     }
-    None
-}
-
-/// Seed-independent old B08 admission: stable lava only keeps ticking when
-/// an air cell beside it has fuel. This does not consult the transient roll.
-pub(crate) fn has_lava_fuel(state: &TickState, pos: BlockPos) -> bool {
-    lava_target(state, pos, 0).is_some()
-}
-
-/// The native fluid owner calls this for due lava and owns requeueing lava.
-/// Successful ignition publishes the fire post-image in this block phase.
-pub(crate) fn lava_tick(
-    state: &mut TickState,
-    pos: BlockPos,
-    writes: &mut Vec<(BlockPos, u32)>,
-) -> bool {
-    let roll = seed(state, pos);
-    if roll == 0 || !roll.is_multiple_of(3) || !spread_enabled(state, pos) {
-        return false;
-    }
-    let Some(target) = lava_target(state, pos, roll) else {
-        return false;
-    };
-    if !spread_into_enabled(state, target)
-        || raining_at(state, target)
-        || !ignite_block(state, target)
-    {
-        return false;
-    }
-    let next = state
-        .world
-        .block_at(target.x, target.y, target.z)
-        .expect("ignited loaded lava neighbour");
-    write(state, writes, target, next);
-    true
+    state.world.block_at(target.x, target.y, target.z)
 }
 
 fn raining_at(state: &TickState, pos: BlockPos) -> bool {
@@ -333,12 +346,21 @@ fn raining_at(state: &TickState, pos: BlockPos) -> bool {
     }
     // Full sky light can arrive sideways beneath a roof; direct exposure must
     // consult the actual column, including this tick's overlay writes.
-    (pos.y + 1..state.dimension.geometry().max_y()).all(|y| {
+    (pos.y..state.dimension.geometry().max_y()).all(|y| {
         state
             .world
             .block_at(pos.x, y, pos.z)
             .is_some_and(|id| !state.registry.fire_states.fact(id).rain_blocking)
     })
+}
+
+fn near_rain(state: &TickState, pos: BlockPos) -> bool {
+    state.rain_level > 0.2
+        && (raining_at(state, pos)
+            || [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]
+                .into_iter()
+                .filter_map(|delta| offset(pos, delta))
+                .any(|next| raining_at(state, next)))
 }
 
 fn spread_enabled(state: &TickState, pos: BlockPos) -> bool {
@@ -380,8 +402,6 @@ fn write(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>, pos: BlockPos
 }
 
 /// Shared scheduler validates the queued identifier before entering this hook.
-/// Age and combustion retain the bounded seeded gameplay rule; air spread
-/// also requires a flammable neighbour. The native scheduler owns deadlines.
 pub(crate) fn scheduled_tick(
     state: &mut TickState,
     pos: BlockPos,
@@ -391,86 +411,178 @@ pub(crate) fn scheduled_tick(
     let Some(block) = at(state, pos) else {
         return;
     };
-    let soul = block.block.id.path() == "soul_fire";
-    let current = state.registry.fire_states.fact(block.id.0);
     let air = state.registry.states.air;
-    if !soul && current.age.is_none() {
+    if block.block.id.path() == "soul_fire" {
+        if soul_support(state, pos) {
+            schedule(state, pos);
+        } else {
+            write(state, writes, pos, air);
+        }
         return;
     }
-    if (soul && !soul_support(state, pos)) || (!soul && !supported(state, pos)) {
-        write(state, writes, pos, air);
+    let Some(age) = state.registry.fire_states.fact(block.id.0).age else {
+        return;
+    };
+    // The next deadline is the first draw, even while fire spread is disabled.
+    // Keep the native replayable stream, not the low bits of the position hash.
+    let mut rng = Rng(seed(state, pos));
+    queue(state, pos, block.block.id.clone(), &mut rng);
+    if !spread_enabled(state, pos) {
         return;
     }
-    schedule(state, pos);
-    if soul || !spread_enabled(state, pos) {
-        return;
-    }
+
     let permanent = eternal(state, pos);
-    let wet = NEIGHBOURS
-        .into_iter()
-        .filter_map(|delta| offset(pos, delta))
-        .any(|next| fact(state, next).water);
-    let rainy = raining_at(state, pos)
-        || [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]
-            .into_iter()
-            .filter_map(|delta| offset(pos, delta))
-            .any(|next| raining_at(state, next));
-    if wet || (!permanent && rainy) {
+    if !permanent && near_rain(state, pos) && rng.unit() < 0.2 + 0.03 * f64::from(age) {
         write(state, writes, pos, air);
         return;
     }
-    let age = current.age.expect("normal fire has age");
-    if age == 15 && !permanent {
+    // Extinction and propagation use the age at entry, not the pending age.
+    let next_age = (age + (rng.below(3) / 2) as u8).min(15);
+    if !permanent {
+        let below = offset(pos, [0, -1, 0])
+            .map(|below| fact(state, below))
+            .unwrap_or_default();
+        if !has_fuel(state, pos) {
+            if !below.sturdy || age > 3 {
+                write(state, writes, pos, air);
+            } else if age != next_age {
+                write(state, writes, pos, normal_state(state, pos, next_age));
+            }
+            return;
+        }
+        if age == 15 && rng.below(4) == 0 && below.ignite == 0 {
+            write(state, writes, pos, air);
+            return;
+        }
+    }
+    if age != next_age {
+        write(state, writes, pos, normal_state(state, pos, next_age));
+    }
+
+    // Biomes with the 26.3 gameplay/increased_fire_burnout attribute.
+    let damp = state
+        .world
+        .biome_at(pos.x, pos.y, pos.z)
+        .is_some_and(|biome| {
+            matches!(
+                biome.path(),
+                "bamboo_jungle"
+                    | "frozen_peaks"
+                    | "jagged_peaks"
+                    | "jungle"
+                    | "mangrove_swamp"
+                    | "mushroom_fields"
+                    | "snowy_slopes"
+                    | "swamp"
+            )
+        });
+    let consumed = burn_neighbours(state, pos, age, damp, &mut rng, writes);
+    spread_to_air(state, pos, age, damp, &mut rng, writes);
+    // A burnt floor or the last attached fuel can remove the fire's support
+    // in this very update. Do not publish a floating flame until its next tick.
+    if consumed && !permanent && !supported(state, pos) {
         write(state, writes, pos, air);
-        return;
     }
-    let next = normal_state(state, pos, age.saturating_add(1).min(15));
-    write(state, writes, pos, next);
-    let roll = seed(state, pos);
-    if !roll.is_multiple_of(3) {
-        return;
-    }
-    let start = roll as usize % NEIGHBOURS.len();
-    for index in 0..NEIGHBOURS.len() {
-        let Some(target) = offset(pos, NEIGHBOURS[(start + index) % NEIGHBOURS.len()]) else {
+}
+
+fn spread_age(age: u8, rng: &mut Rng) -> u8 {
+    (age + (rng.below(5) / 4) as u8).min(15)
+}
+
+fn burn_neighbours(
+    state: &mut TickState,
+    pos: BlockPos,
+    age: u8,
+    damp: bool,
+    rng: &mut Rng,
+    writes: &mut Vec<(BlockPos, u32)>,
+) -> bool {
+    let mut consumed = false;
+    for delta in [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, -1, 0],
+        [0, 1, 0],
+        [0, 0, -1],
+        [0, 0, 1],
+    ] {
+        let Some(target) = offset(pos, delta) else {
             continue;
         };
-        if !fact(state, target).burn
+        let odds = fact(state, target).burn;
+        let bound = if delta[1] == 0 { 300 } else { 250 };
+        if rng.below(bound - 50 * u64::from(damp)) >= u64::from(odds)
             || !spread_into_enabled(state, target)
-            || raining_at(state, target)
         {
             continue;
         }
         if at(state, target).is_some_and(|block| block.block.id.path() == "tnt") {
-            let _ = crate::tnt::prime_block(state, target, 80);
+            consumed |= crate::tnt::prime_block(state, target, 80).is_some();
+            continue;
+        }
+        let catches = rng.below(u64::from(age) + 10) < 5 && !raining_at(state, target);
+        let next = if catches {
+            normal_state(state, target, spread_age(age, rng))
         } else {
-            let next = normal_state(state, target, 0);
-            crate::plugin_inventories::invalidate_block(state, target);
-            write(state, writes, target, next);
+            state.registry.states.air
+        };
+        state.stage_container_removal(target, true);
+        write(state, writes, target, next);
+        consumed = true;
+        if catches {
             schedule(state, target);
         }
-        break;
     }
-    // Burning a solid fuel cell and igniting air beside fuel are separate
-    // vanilla operations. Without this pass fire cannot travel over a platform.
-    for index in 0..NEIGHBOURS.len() {
-        let Some(target) = offset(pos, NEIGHBOURS[(start + index) % NEIGHBOURS.len()]) else {
-            continue;
-        };
-        if !fact(state, target).air
-            || !spread_into_enabled(state, target)
-            || raining_at(state, target)
-            || !NEIGHBOURS
-                .into_iter()
-                .filter_map(|delta| offset(target, delta))
-                .any(|fuel| fact(state, fuel).fuel)
-        {
-            continue;
+    consumed
+}
+
+fn spread_to_air(
+    state: &mut TickState,
+    pos: BlockPos,
+    age: u8,
+    damp: bool,
+    rng: &mut Rng,
+    writes: &mut Vec<(BlockPos, u32)>,
+) {
+    let difficulty = match state.difficulty {
+        mc_survival::Difficulty::Peaceful => 0,
+        mc_survival::Difficulty::Easy => 1,
+        mc_survival::Difficulty::Normal => 2,
+        mc_survival::Difficulty::Hard => 3,
+    };
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            for dy in -1..=4 {
+                let Some(target) = offset(pos, [dx, dy, dz]) else {
+                    continue;
+                };
+                if !fact(state, target).air {
+                    continue;
+                }
+                let odds = NEIGHBOURS
+                    .into_iter()
+                    .filter_map(|delta| offset(target, delta))
+                    .map(|p| fact(state, p).ignite)
+                    .max()
+                    .unwrap_or(0);
+                if odds == 0 {
+                    continue;
+                }
+                let chance = ((u64::from(odds) + 40 + difficulty * 7) / (u64::from(age) + 30))
+                    >> u32::from(damp);
+                let bound = 100 * dy.max(1) as u64;
+                if chance == 0
+                    || rng.below(bound) > chance
+                    || near_rain(state, target)
+                    || !spread_into_enabled(state, target)
+                {
+                    continue;
+                }
+                let next = normal_state(state, target, spread_age(age, rng));
+                write(state, writes, target, next);
+                schedule(state, target);
+            }
         }
-        let next = normal_state(state, target, 0);
-        write(state, writes, target, next);
-        schedule(state, target);
-        break;
     }
 }
 

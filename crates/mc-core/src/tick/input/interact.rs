@@ -1,11 +1,15 @@
 use crate::boundary::{BlockPos, ChangeSet, PlayerChange, PlayerInput};
 use crate::intent::{Footprint, Intent, IntentKind};
 use crate::tick::{
-    TickState, apply_player_effects, bucket_intent, container_cells, container_menu_for,
+    TickState, apply_player_effects, bucket_eye, container_cells, container_menu_for,
     container_slots, held_slot_index, inventory_transition_refused, merchant, plan_break,
     plan_placement, stations, within_block_reach, within_entity_reach,
 };
 use mc_domain::{ConnectionId, DigAction, EntityId, Hand};
+
+#[path = "placement_batch.rs"]
+mod placement_batch;
+pub(in crate::tick) use placement_batch::PlacementBatch;
 
 pub(in crate::tick) fn build_preview_fence(fence: &crate::build_precommit::PreviewFence) {
     fence.apply();
@@ -116,54 +120,101 @@ pub(in crate::tick) fn dig(
     intents.push(intent);
 }
 
-pub(in crate::tick) fn use_item_on(
+pub(in crate::tick) fn use_item_on<'a>(
     state: &mut TickState,
-    (connection, position, hand, face, cursor, sequence): (
-        &ConnectionId,
-        &BlockPos,
-        &Hand,
-        &u8,
-        &[f32; 3],
-        &i32,
-    ),
-    input: &PlayerInput,
+    input: &'a PlayerInput,
     intents: &mut Vec<Intent>,
     changes: &mut ChangeSet,
+    placements: &mut PlacementBatch<'a>,
 ) {
-    let Some(entity) = state.connections.by_connection.get(connection).copied() else {
+    let PlayerInput::UseItemOn {
+        connection,
+        position,
+        hand,
+        face,
+        cursor,
+        ..
+    } = input
+    else {
+        unreachable!()
+    };
+    let Some(entity) = state.connections.entity_of(*connection) else {
         return;
     };
-    if crate::block_log::inspect(state, *connection, entity, *position, true) {
-        state.push_player(
-            *connection,
-            PlayerChange::BlockActionsAcked {
-                sequence: *sequence,
-            },
-        );
-        crate::build_precommit::resync_input(state, input);
+    if crate::block_log::inspect(state, *connection, entity, *position, true)
+        || crate::tick::client_build_refused(state, entity, input)
+        || placements.missing_support(entity, *position)
+    {
+        placements.refuse(state, entity, input, &[]);
         return;
     }
-    if crate::tick::client_build_refused(state, entity, input) {
-        crate::build_precommit::resync_input(state, input);
-        return;
-    }
-    state.push_player(
-        *connection,
-        PlayerChange::BlockActionsAcked {
-            sequence: *sequence,
-        },
-    );
-    if crate::leash::use_fence(state, entity, *position) {
-        return;
-    }
-    // A client may use its predicted block before the placement
-    // in this input batch reaches merge. Replay next tick against
-    // the accepted world, never against an uncommitted intent.
+    // A new container's storage is installed in the block phase. Keep its
+    // ordinary next-tick open, but never defer a build on a committed support.
     if intents
         .iter()
         .any(|intent| crate::build_precommit::is_placement(intent, *position))
+        || (placements.placed(*position)
+            && !crate::tick::secondary_use(state, entity)
+            && container_menu_for(state, position.x, position.y, position.z).is_some())
     {
         state.deferred_uses.push(input.clone());
+        return;
+    }
+    let first = intents.len();
+    let mut place = None;
+    if let PlayerInput::UseItemOn { sequence, .. } = input
+        && let Some(player) = state.players.get(&entity)
+        && !crate::tick::secondary_use(state, entity)
+        && crate::fluids::cauldron_click(
+            state,
+            *position,
+            &player.inventory.slots[crate::tick::held_slot_index(player, *hand)],
+        )
+    {
+        placements.cauldron_use(entity, *hand, *sequence);
+    }
+    use_block_or_item(state, entity, input, intents, changes, &mut place);
+    if let Some(held) = place {
+        if held.is_empty() {
+            // A previous click may have used the last item in this batch.
+            if placements.placed(*position) {
+                placements.refuse(state, entity, input, &[]);
+                return;
+            }
+        } else if let Some(mut intent) =
+            plan_placement(state, entity, *hand, *position, *face, *cursor, &held)
+        {
+            intent.seq = state.next_seq(entity);
+            placements.stage(state, input, intent, intents);
+            return;
+        } else if crate::tick::block_for_item(state, &held).is_some() {
+            placements.refuse(state, entity, input, &[]);
+            return;
+        }
+    }
+    placements.finish_use(state, input, intents, first);
+}
+
+fn use_block_or_item(
+    state: &mut TickState,
+    entity: EntityId,
+    input: &PlayerInput,
+    intents: &mut Vec<Intent>,
+    changes: &mut ChangeSet,
+    place: &mut Option<mc_data::ItemStack>,
+) {
+    let PlayerInput::UseItemOn {
+        connection,
+        position,
+        hand,
+        face,
+        cursor,
+        sequence,
+    } = input
+    else {
+        unreachable!()
+    };
+    if crate::leash::use_fence(state, entity, *position) {
         return;
     }
     // A zone's public-use flag admits a non-member to this one block alone, so
@@ -186,14 +237,14 @@ pub(in crate::tick) fn use_item_on(
     if crate::composter::use_on(state, entity, *hand, *position, *sequence, changes) {
         return;
     }
-    if crate::vehicles::use_on(state, entity, *hand, *position, *face, changes) {
+    if crate::vehicles::place(state, entity, *hand, Some((*position, *face)), changes) {
         return;
     }
     if crate::maps::banner::use_on(state, entity, *hand, *position) {
         return;
     }
     if crate::special_storage::use_on(state, entity, *hand, *position, *face, *cursor)
-        || crate::chiseled_shelf::use_on(state, entity, *hand, *position, *face, *cursor)
+        || crate::chiseled_shelf::use_on(state, entity, *hand, *position, *face, *cursor, changes)
     {
         return;
     }
@@ -230,12 +281,13 @@ pub(in crate::tick) fn use_item_on(
         }
         let each = size / cells.len();
         for cell in &cells {
-            let storage = state.block_entities.entry(*cell).or_insert_with(|| {
-                crate::tick::BlockEntityState {
-                    slots: vec![mc_data::ItemStack::EMPTY; each],
-                    furnace: None,
-                }
-            });
+            let storage =
+                state
+                    .block_entities
+                    .get_or_insert_with(*cell, || crate::tick::BlockEntityState {
+                        slots: vec![mc_data::ItemStack::EMPTY; each],
+                        furnace: None,
+                    });
             // Resize legacy/smaller storages to the menu size.
             if storage.slots.len() != each {
                 storage.slots.resize(each, mc_data::ItemStack::EMPTY);
@@ -250,6 +302,12 @@ pub(in crate::tick) fn use_item_on(
             .unwrap_or_default();
         apply_player_effects(state, *connection, entity, effects, changes);
         crate::statistics::opened(state, entity, *position);
+        if matches!(
+            kind,
+            mc_inventory::MenuKind::Chest { .. } | mc_inventory::MenuKind::ShulkerBox
+        ) {
+            crate::piglin::anger::opened(state, entity);
+        }
         state
             .open_containers
             .insert(entity, (position.x, position.y, position.z));
@@ -326,7 +384,9 @@ pub(in crate::tick) fn use_item_on(
         return;
     }
     if held.is_empty() {
-        crate::signs::use_on(state, entity, *hand, *position);
+        if !crate::signs::use_on(state, entity, *hand, *position) {
+            *place = Some(held);
+        }
         return;
     }
     if crate::vault::use_key(state, entity, *hand, *position, &held, changes) {
@@ -374,7 +434,17 @@ pub(in crate::tick) fn use_item_on(
     if crate::bees::use_on(state, entity, *hand, *position, &held, changes) {
         return;
     }
-    if crate::bottles::use_on(state, entity, *hand, *position, changes) {
+    if !crate::tick::secondary_use(state, entity)
+        && crate::fluids::cauldron_click(state, *position, &held)
+    {
+        if let Some(mut intent) =
+            crate::fluids::plan_cauldron(state, entity, *hand, *position, &held)
+        {
+            intent.seq = state.next_seq(entity);
+            intents.push(intent);
+        } else {
+            crate::build_precommit::repair(state, *connection, vec![*position]);
+        }
         return;
     }
     if crate::cauldron_wash::use_on(state, entity, *hand, *position, changes) {
@@ -383,19 +453,6 @@ pub(in crate::tick) fn use_item_on(
     if crate::campfire::use_food(state, entity, *hand, *position, &held) {
         return;
     }
-    if let Some(intent) = crate::fluids::use_on(
-        state,
-        entity,
-        *hand,
-        *position,
-        mc_placement::Face::from_code(*face),
-        &held,
-    ) {
-        intents.push(intent);
-        return;
-    }
-    // Buckets own waterlogging before the sign's ordinary editor
-    // fallback; decorators and other held uses then reach the sign.
     if crate::signs::use_on(state, entity, *hand, *position) {
         return;
     }
@@ -409,11 +466,7 @@ pub(in crate::tick) fn use_item_on(
     ) {
         return;
     }
-    if let Some(mut intent) = plan_placement(state, entity, *hand, *position, *face, *cursor, &held)
-    {
-        intent.seq = state.next_seq(entity);
-        intents.push(intent);
-    }
+    *place = Some(held);
 }
 
 /// Hand use of a door, trapdoor, fence gate, lever or button. Returns whether
@@ -525,6 +578,9 @@ pub(in crate::tick) fn interact_entity(
         return;
     }
     let secondary = matches!(input, PlayerInput::InteractEntitySecondary { .. });
+    if crate::fluids::capture_mob(state, entity, *target, *hand, secondary, changes) {
+        return;
+    }
     if crate::armor_stand::interact(state, entity, *target, *hand, *location)
         || crate::item_frame::interact(state, entity, *target, *hand)
     {
@@ -579,7 +635,10 @@ pub(in crate::tick) fn interact_entity(
         crate::plugin::entity_interaction(state, entity, *target, *hand, secondary, None);
         return;
     }
-    if merchant::open(state, entity, *target, *connection, *hand, changes) {
+    if (secondary
+        && crate::settlements::charter::conversation::open(state, *connection, target_slot, *hand))
+        || merchant::open(state, entity, *target, *connection, *hand, changes)
+    {
         crate::plugin::entity_interaction(state, entity, *target, *hand, secondary, None);
         return;
     }
@@ -604,19 +663,11 @@ pub(in crate::tick) fn interact_entity(
 
 pub(in crate::tick) fn use_item(
     state: &mut TickState,
-    (connection, hand, yaw, pitch, sequence): (&ConnectionId, &Hand, &f32, &f32, &i32),
+    entity: EntityId,
+    (connection, hand, yaw, pitch): (&ConnectionId, &Hand, &f32, &f32),
     intents: &mut Vec<Intent>,
     changes: &mut ChangeSet,
 ) {
-    let Some(entity) = state.connections.by_connection.get(connection).copied() else {
-        return;
-    };
-    state.push_player(
-        *connection,
-        PlayerChange::BlockActionsAcked {
-            sequence: *sequence,
-        },
-    );
     let Some(slot) = state.entities.slot_of(entity) else {
         return;
     };
@@ -637,11 +688,19 @@ pub(in crate::tick) fn use_item(
     {
         return;
     }
-    if crate::bottles::use_item(state, entity, *hand, *yaw, *pitch, changes) {
+    if crate::vehicles::place(state, entity, *hand, None, changes) {
         return;
     }
-    if let Some(intent) = bucket_intent(state, entity, slot, *hand, *yaw, *pitch) {
-        intents.push(intent);
+    if let Some(bucket) =
+        crate::fluids::BucketRay::cast(state, entity, *hand, bucket_eye(state, slot), *yaw, *pitch)
+    {
+        if let Some(mut intent) = bucket.plan(state) {
+            intent.seq = state.next_seq(entity);
+            intents.push(intent);
+        } else {
+            let positions = bucket.prediction().map_or_else(Vec::new, Vec::from);
+            crate::build_precommit::repair(state, *connection, positions);
+        }
         return;
     }
     if crate::projectiles::weapons::use_item(state, entity, *hand) {

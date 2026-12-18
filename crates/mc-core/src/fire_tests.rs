@@ -409,6 +409,12 @@ fn radius_unlimited_zero_strict_distance_and_spectators_gate_age_and_spread() {
     state.entities.set_pos(slot, [4.99, 201.0, 4.0]);
     assert!(spread_enabled(&state, POS));
     let _ = due(&mut state);
+    assert_eq!(
+        age(&state, POS),
+        Some(0),
+        "an enabled tick need not age fire"
+    );
+    let _ = due(&mut state);
     assert_eq!(age(&state, POS), Some(1));
     state
         .gamerules
@@ -430,24 +436,430 @@ fn radius_unlimited_zero_strict_distance_and_spectators_gate_age_and_spread() {
     assert!(spread_enabled(&state, POS));
     state.players.clear();
     assert!(spread_enabled(&state, POS));
-    let _ = due(&mut state);
+    for _ in 0..6 {
+        let _ = due(&mut state);
+    }
     assert_eq!(age(&state, POS), Some(2));
 }
 
+fn fire_game() -> TickState {
+    let mut state = state(None);
+    let _ = join(&mut state);
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    state
+        .gamerules
+        .insert("random_tick_speed".into(), "0".into());
+    state
+        .gamerules
+        .insert("advance_weather".into(), "false".into());
+    state
+}
+
+fn place_fire(state: &mut TickState, pos: BlockPos, floor: &str, age: u8) {
+    set(
+        state,
+        BlockPos {
+            y: pos.y - 1,
+            ..pos
+        },
+        floor,
+    );
+    let fire = normal_state(state, pos, age);
+    state.world.set_block(pos.x, pos.y, pos.z, fire);
+    schedule(state, pos);
+}
+
+fn fire_deadline(state: &TickState, pos: BlockPos) -> u64 {
+    state
+        .block_ticks
+        .image()
+        .chunks
+        .iter()
+        .flat_map(|c| &c.ticks)
+        .find(|tick| tick.pos == [pos.x, pos.y, pos.z] && tick.block.path() == "fire")
+        .unwrap()
+        .trigger_tick
+}
+
 #[test]
-fn scheduled_legacy_age_spreads_to_one_fuel_and_extinguishes_at_fifteen() {
+fn java_fire_age15_fuel_and_disabled_resume_on_real_ticks() {
+    let mut state = fire_game();
+    let stone = BlockPos { x: 9, ..POS };
+    place_fire(&mut state, POS, "minecraft:oak_log", 15);
+    place_fire(&mut state, stone, "minecraft:stone", 15);
+    state
+        .gamerules
+        .insert("fire_spread_radius_around_player".into(), "0".into());
+    let first = fire_deadline(&state, POS);
+    assert!((30..=39).contains(&(first - state.tick)));
+    for _ in 0..45 {
+        let _ = run_tick(&mut state, &[]);
+    }
+    assert_eq!(age(&state, POS), Some(15), "disabled fire is retained");
+    assert_eq!(age(&state, stone), Some(15));
+    assert_eq!(at(&state, FLOOR).unwrap().block.id.path(), "oak_log");
+    let disabled_next = fire_deadline(&state, POS);
+    assert!((30..=39).contains(&(disabled_next - first)));
+    state
+        .gamerules
+        .insert("fire_spread_radius_around_player".into(), "128".into());
+    for _ in 0..45 {
+        let _ = run_tick(&mut state, &[]);
+    }
+    assert_eq!(
+        age(&state, POS),
+        Some(15),
+        "age 15 fire above fuel survives its update"
+    );
+    assert_eq!(
+        age(&state, stone),
+        None,
+        "resumed fire without fuel goes out"
+    );
+    let resumed_next = fire_deadline(&state, POS);
+    assert!((30..=39).contains(&(resumed_next - disabled_next)));
+}
+
+#[test]
+fn java_fire_rain_has_both_outcomes_and_infiniburn_survives() {
+    let mut state = fire_game();
+    state.weather = (crate::commands::Weather::Rain, 1200);
+    state.rain_level = 1.0;
+    let extinguished = BlockPos { x: 8, ..POS };
+    let survived = BlockPos { x: 5, ..POS };
+    let permanent = BlockPos { x: 12, ..POS };
+    for (pos, floor) in [
+        (extinguished, "minecraft:oak_log"),
+        (survived, "minecraft:oak_log"),
+        (permanent, "minecraft:netherrack"),
+    ] {
+        place_fire(&mut state, pos, floor, 15);
+        assert!(raining_at(&state, pos));
+    }
+    for _ in 0..40 {
+        let _ = run_tick(&mut state, &[]);
+    }
+    assert_eq!(
+        age(&state, extinguished),
+        None,
+        "rain can extinguish old fire"
+    );
+    assert_eq!(
+        age(&state, survived),
+        Some(15),
+        "rain does not always extinguish old fire"
+    );
+    assert_eq!(age(&state, permanent), Some(15), "infiniburn survives rain");
+}
+
+#[test]
+fn java_fire_age15_same_storm_only_cardinal_roof_gaps_admit_rain() {
+    let pos = BlockPos { x: 8, ..POS };
+    for (gap, expected) in [
+        (None, Some(15)),
+        (Some((1, 1)), Some(15)),
+        (Some((1, 0)), None),
+    ] {
+        let mut state = fire_game();
+        state.weather = (crate::commands::Weather::Rain, 1200);
+        state.rain_level = 1.0;
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                if Some((dx, dz)) != gap {
+                    set(
+                        &mut state,
+                        offset(pos, [dx, 3, dz]).unwrap(),
+                        "minecraft:glass",
+                    );
+                }
+            }
+        }
+        place_fire(&mut state, pos, "minecraft:oak_log", 15);
+        assert!(!raining_at(&state, pos));
+        for _ in 0..40 {
+            let _ = run_tick(&mut state, &[]);
+        }
+        assert_eq!(age(&state, pos), expected, "roof opening {gap:?}");
+    }
+}
+
+fn lava_basin(state: &mut TickState, material: &str) -> BlockPos {
+    set(state, offset(FLOOR, [0, -1, 0]).unwrap(), "minecraft:stone");
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            set(
+                state,
+                offset(FLOOR, [dx, 0, dz]).unwrap(),
+                "minecraft:stone",
+            );
+        }
+    }
+    let support = offset(FLOOR, [1, 0, 1]).unwrap();
+    set(state, support, material);
+    set(state, FLOOR, "minecraft:lava");
+    state.world.fold_overlay();
+    crate::fluids::schedule_around(state, FLOOR);
+    offset(support, [0, 1, 0]).unwrap()
+}
+
+#[test]
+fn java_fire_diagonal_lava_random_ticks_ignite_stable_source_after_resume() {
+    for material in ["minecraft:stone", "minecraft:oak_planks"] {
+        let mut state = fire_game();
+        let target = lava_basin(&mut state, material);
+        for _ in 0..65 {
+            let _ = run_tick(&mut state, &[]);
+        }
+        assert_eq!(age(&state, target), None);
+        assert!(
+            state.fluid_ticks.image().due.is_empty(),
+            "no polling stable lava"
+        );
+        state.weather = (crate::commands::Weather::Rain, 1200);
+        state.rain_level = 1.0;
+        state
+            .gamerules
+            .insert("random_tick_speed".into(), "4096".into());
+        state
+            .gamerules
+            .insert("fire_spread_radius_around_player".into(), "0".into());
+        for _ in 0..16 {
+            let _ = run_tick(&mut state, &[]);
+        }
+        assert_eq!(age(&state, target), None);
+        state
+            .gamerules
+            .insert("fire_spread_radius_around_player".into(), "-1".into());
+        let mut published = false;
+        for _ in 0..24 {
+            let (output, _, _) = run_tick(&mut state, &[]);
+            published |= output.changes.blocks.iter().any(|b| {
+                b.position == target && state.registry.fire_states.fact(b.state).age == Some(0)
+            });
+        }
+        assert_eq!(published, material == "minecraft:oak_planks", "{material}");
+        assert_eq!(
+            age(&state, target),
+            (material == "minecraft:oak_planks").then_some(0)
+        );
+        if published {
+            assert!(fire_deadline(&state, target) > state.tick);
+        }
+    }
+}
+
+#[test]
+fn java_fire_flowing_lava_only_ignites_during_random_ticks() {
+    use crate::fluids::{Fluid, hydro};
+    let mut state = fire_game();
+    let _ = lava_basin(&mut state, "minecraft:stone");
+    let channel = offset(FLOOR, [1, 0, 0]).unwrap();
+    let target = offset(POS, [2, 0, 1]).unwrap();
+    set(&mut state, channel, "minecraft:air");
+    set(
+        &mut state,
+        offset(channel, [0, -1, 0]).unwrap(),
+        "minecraft:stone",
+    );
+    set(
+        &mut state,
+        offset(channel, [1, 0, 0]).unwrap(),
+        "minecraft:stone",
+    );
+    set(
+        &mut state,
+        offset(target, [0, -1, 0]).unwrap(),
+        "minecraft:oak_planks",
+    );
+    state.world.fold_overlay();
+    // With a finite bucket the front is paid by the donor. Check the
+    // exact balance separately from what a client sees at the two cells.
+    let cells = [FLOOR, channel];
+    let stock = |s: &TickState| cells.map(|p| hydro::free(s, p, Fluid::Lava).unwrap());
+    let before = stock(&state);
+    assert_eq!(before, [hydro::BUCKET, 0]);
+    for elapsed in 1..=90 {
+        let (output, _, _) = run_tick(&mut state, &[]);
+        let [source, front] = stock(&state);
+        assert_eq!(u32::from(source) + u32::from(front), u32::from(before[0]));
+        if elapsed < 30 {
+            assert_eq!(front, 0);
+        } else {
+            assert_eq!(source, front, "supported cells must reach the same level");
+        }
+        for pos in cells {
+            let mut updates = output.changes.blocks.iter().filter(|b| b.position == pos);
+            if elapsed == 30 {
+                let update = updates.next().expect("both cells publish the transfer");
+                let wire = state.world.block_at(pos.x, pos.y, pos.z).unwrap();
+                assert_eq!(update.state, wire);
+                assert!(matches!(
+                    crate::fluids::fluid_at(&state.registry.states, wire),
+                    Some((Fluid::Lava, 1..=7))
+                ));
+            }
+            assert!(updates.next().is_none(), "extra transfer at {elapsed}");
+        }
+        assert_eq!(age(&state, target), None);
+        assert!(!output.changes.blocks.iter().any(
+            |b| b.position == target && state.registry.fire_states.fact(b.state).age.is_some()
+        ));
+    }
+    assert!(state.fluid_ticks.image().due.is_empty());
+    // This first-layer target is too far from the source for either lava branch.
+    state
+        .gamerules
+        .insert("random_tick_speed".into(), "4096".into());
+    state
+        .gamerules
+        .insert("fire_spread_radius_around_player".into(), "-1".into());
+    let mut published = false;
+    for _ in 0..24 {
+        let (output, _, _) = run_tick(&mut state, &[]);
+        published |= output.changes.blocks.iter().any(|b| {
+            b.position == target && state.registry.fire_states.fact(b.state).age == Some(0)
+        });
+    }
+    assert!(published, "random tick must publish the ignition");
+    assert_eq!(age(&state, target), Some(0));
+}
+
+#[test]
+fn java_fire_age15_side_fuel_can_burn_out_but_floor_fuel_prevents_it() {
+    let mut state = fire_game();
+    let side = BlockPos { x: 5, ..POS };
+    let above = BlockPos { x: 9, ..POS };
+    let held = BlockPos { x: 12, ..POS };
+    for pos in [side, held] {
+        set(
+            &mut state,
+            offset(pos, [1, 0, 0]).unwrap(),
+            "minecraft:oak_log",
+        );
+        place_fire(&mut state, pos, "minecraft:stone", 15);
+    }
+    place_fire(&mut state, above, "minecraft:oak_log", 15);
+    for _ in 0..40 {
+        let _ = run_tick(&mut state, &[]);
+    }
+    assert_eq!(age(&state, side), None);
+    assert_eq!(age(&state, held), Some(15));
+    assert_eq!(age(&state, above), Some(15));
+}
+
+#[test]
+fn java_fire_losing_burning_support_removes_fire_in_the_same_tick() {
+    let mut state = fire_game();
+    state.tick = 43;
+    place_fire(&mut state, POS, "minecraft:oak_log", 15);
+    for _ in 0..40 {
+        let (output, _, _) = run_tick(&mut state, &[]);
+        let removed = |pos| {
+            output
+                .changes
+                .blocks
+                .iter()
+                .any(|b| b.position == pos && b.state == state.registry.states.air)
+        };
+        if removed(FLOOR) {
+            assert!(removed(POS), "both changes must be published together");
+            break;
+        }
+    }
+    assert_eq!(at(&state, FLOOR).unwrap().block.id.path(), "air");
+    assert_eq!(age(&state, POS), None);
+}
+
+#[test]
+fn java_fire_consumes_fuel_to_fire_or_air_on_real_ticks() {
+    for (start, material, expected) in [
+        (26, "minecraft:oak_planks", "fire"),
+        (139, "minecraft:oak_planks", "air"),
+        (26, "minecraft:stone", "stone"),
+    ] {
+        let mut state = fire_game();
+        let target = BlockPos { x: 5, ..POS };
+        set(&mut state, BlockPos { x: 5, ..FLOOR }, "minecraft:stone");
+        set(&mut state, target, material);
+        state.tick = start;
+        assert!(ignite_block(&mut state, POS));
+        for _ in 0..40 {
+            let _ = run_tick(&mut state, &[]);
+        }
+        assert_eq!(
+            at(&state, target).unwrap().block.id.path(),
+            expected,
+            "scheduled fire at start tick {start} against {material}"
+        );
+    }
+}
+
+#[test]
+fn burning_a_filled_shelf_releases_the_stack_once_at_combustion() {
+    for (start, expected) in [(26, "fire"), (139, "air")] {
+        let mut state = fire_game();
+        let actor = state.connections.entity_of(ConnectionId(1)).unwrap();
+        let shelf = BlockPos { x: 5, ..POS };
+        let shelf_id = crate::crafter::tests::block(&state, "oak_shelf", &[("facing", "south")]);
+        set(&mut state, BlockPos { x: 5, ..FLOOR }, "minecraft:stone");
+        state.world.set_block(shelf.x, shelf.y, shelf.z, shelf_id);
+        state.world.fold_overlay();
+        let stack = crate::crafter::tests::stack(&state, "diamond", 7);
+        state.players.get_mut(&actor).unwrap().inventory.slots[0] = stack.clone();
+        assert!(crate::shelf::use_on(
+            &mut state,
+            actor,
+            Hand::Main,
+            shelf,
+            3,
+            [0.5; 3]
+        ));
+        assert!(state.players[&actor].inventory.slots[0].is_empty());
+        let cell = (shelf.x, shelf.y, shelf.z);
+        assert_eq!(state.block_entities[&cell].slots[1], stack);
+        state.tick = start;
+        assert!(ignite_block(&mut state, POS));
+        let mut drops = Vec::new();
+        for _ in 0..40 {
+            let (output, _, _) = run_tick(&mut state, &[]);
+            drops.extend(
+                output
+                    .changes
+                    .entities_spawned
+                    .iter()
+                    .filter_map(|&id| state.entities.slot_of(id))
+                    .filter_map(|slot| state.entities.row(slot).item.as_deref())
+                    .map(|item| item.full_stack()),
+            );
+            if output
+                .changes
+                .blocks
+                .iter()
+                .any(|b| b.position == shelf && b.state != shelf_id)
+            {
+                break;
+            }
+        }
+        assert_eq!(at(&state, shelf).unwrap().block.id.path(), expected);
+        assert_eq!(
+            (drops, state.block_entities.contains_key(&cell)),
+            (vec![stack], false)
+        );
+        assert!(state.block_entity_removed.contains(&cell));
+        state.stage_container_removal(shelf, true);
+        assert!(state.commit_merge_effects().2.is_empty());
+    }
+}
+
+#[test]
+fn scheduled_fire_ignites_fuel_and_extinguishes_without_fuel() {
     let mut state = state(None);
     let _ = join(&mut state);
     let fuel = BlockPos { x: 5, ..POS };
     set(&mut state, fuel, "minecraft:oak_planks");
     assert!(ignite_block(&mut state, POS));
-    let tick = (1..100)
-        .find(|tick| {
-            state.tick = *tick;
-            seed(&state, POS).is_multiple_of(3)
-        })
-        .unwrap();
-    state.tick = tick;
+    // Same age- and combustion-positive tick for both protection controls.
+    state.tick = 122;
     let mut writes = Vec::new();
     scheduled_tick(&mut state, POS, &mut writes, &mut Vec::new());
     assert_eq!(age(&state, POS), Some(1));
@@ -483,17 +895,13 @@ fn fire_never_spreads_into_a_protected_zone_but_still_ages() {
     );
     crate::plugin_player::restore(&mut state).unwrap();
     assert!(ignite_block(&mut state, POS));
-    let tick = (1..100)
-        .find(|tick| {
-            state.tick = *tick;
-            seed(&state, POS).is_multiple_of(3)
-        })
-        .unwrap();
-    state.tick = tick;
+    // Same age- and combustion-positive tick for both protection controls.
+    state.tick = 122;
     let mut writes = Vec::new();
     scheduled_tick(&mut state, POS, &mut writes, &mut Vec::new());
     assert_eq!(age(&state, POS), Some(1), "the fire outside still ages");
     assert_eq!(age(&state, fuel), None, "the claimed planks never caught");
+    assert_eq!(at(&state, fuel).unwrap().block.id.path(), "oak_planks");
     assert_eq!(writes.len(), 1);
 }
 
@@ -501,6 +909,7 @@ fn fire_never_spreads_into_a_protected_zone_but_still_ages() {
 fn support_water_and_exposed_rain_extinguish_but_roof_and_eternal_support_survive() {
     let mut state = state(None);
     let _ = join(&mut state);
+    state.tick = 22;
     assert!(ignite_block(&mut state, POS));
     set(&mut state, FLOOR, "minecraft:air");
     let _ = due(&mut state);
@@ -509,19 +918,21 @@ fn support_water_and_exposed_rain_extinguish_but_roof_and_eternal_support_surviv
     assert!(ignite_block(&mut state, POS));
     set(&mut state, BlockPos { x: 5, ..POS }, "minecraft:water");
     let _ = due(&mut state);
-    assert_eq!(age(&state, POS), None);
+    assert_eq!(age(&state, POS), Some(0), "adjacent water is not rain");
     set(&mut state, BlockPos { x: 5, ..POS }, "minecraft:air");
-    assert!(ignite_block(&mut state, POS));
     state.rain_level = 1.0;
     assert!(raining_at(&state, POS));
     let _ = due(&mut state);
-    assert_eq!(age(&state, POS), None);
+    assert_eq!(
+        age(&state, POS),
+        Some(1),
+        "this exposed fire survives its rain roll"
+    );
     for x in 3..=5 {
         for z in 3..=5 {
             set(&mut state, BlockPos { x, y: 204, z }, "minecraft:stone");
         }
     }
-    assert!(ignite_block(&mut state, POS));
     assert!(!raining_at(&state, POS));
     let _ = due(&mut state);
     assert_eq!(age(&state, POS), Some(1));
@@ -530,6 +941,8 @@ fn support_water_and_exposed_rain_extinguish_but_roof_and_eternal_support_surviv
             set(&mut state, BlockPos { x, y: 204, z }, "minecraft:air");
         }
     }
+    let _ = due(&mut state);
+    assert_eq!(age(&state, POS), None, "opening the roof exposes the fire");
     set(&mut state, FLOOR, "minecraft:netherrack");
     let last = normal_state(&state, POS, 15);
     state.world.set_block(POS.x, POS.y, POS.z, last);
@@ -671,13 +1084,8 @@ fn positive_radius_bounds_the_spread_target_and_unlimited_restores_spread() {
     state
         .gamerules
         .insert("fire_spread_radius_around_player".into(), "1".into());
-    let tick = (1..100)
-        .find(|tick| {
-            state.tick = *tick;
-            seed(&state, POS).is_multiple_of(3)
-        })
-        .unwrap();
-    state.tick = tick;
+    // Same age- and combustion-positive tick for both protection controls.
+    state.tick = 122;
     let mut writes = Vec::new();
     scheduled_tick(&mut state, POS, &mut writes, &mut Vec::new());
     assert_eq!(age(&state, POS), Some(1));
@@ -691,7 +1099,7 @@ fn positive_radius_bounds_the_spread_target_and_unlimited_restores_spread() {
         .insert("fire_spread_radius_around_player".into(), "-1".into());
     state.players.clear();
     scheduled_tick(&mut state, POS, &mut writes, &mut Vec::new());
-    assert_eq!(age(&state, fuel), Some(0));
+    assert_eq!(age(&state, fuel), Some(1));
 }
 
 #[test]
@@ -719,53 +1127,63 @@ fn queued_fire_cannot_resurrect_a_replaced_block_after_restart() {
 }
 
 #[test]
-fn lava_ignition_keeps_seed_independent_fuel_admission_and_success_only_writes() {
+fn lava_ignition_checks_the_rising_path_and_publishes_only_successes() {
     let mut state = state(None);
     let lava = BlockPos { x: 2, ..POS };
-    let target = BlockPos { x: 3, ..POS };
+    let middle = offset(lava, [1, 1, 0]).unwrap();
+    let target = offset(lava, [2, 2, 0]).unwrap();
+    let fuel = offset(target, [1, 0, 0]).unwrap();
     set(&mut state, lava, "minecraft:lava");
-    assert!(!has_lava_fuel(&state, lava));
-    set(&mut state, POS, "minecraft:oak_planks");
-    assert!(has_lava_fuel(&state, lava));
     state
         .gamerules
         .insert("fire_spread_radius_around_player".into(), "-1".into());
-    let refused = (1..100)
-        .find(|tick| {
-            state.tick = *tick;
-            !seed(&state, lava).is_multiple_of(3)
-        })
-        .unwrap();
-    state.tick = refused;
-    let mut writes = Vec::new();
-    assert!(!lava_tick(&mut state, lava, &mut writes));
-    assert!(writes.is_empty());
-    assert!(has_lava_fuel(&state, lava));
-    let admitted = (1..100)
-        .find(|tick| {
-            state.tick = *tick;
-            seed(&state, lava) != 0 && seed(&state, lava).is_multiple_of(3)
-        })
-        .unwrap();
-    state.tick = admitted;
+    let sample = |state: &mut TickState, seed| {
+        let mut targets = Vec::new();
+        lava_tick(state, lava, &mut mc_plants::roll::Roll::new(seed), |p| {
+            targets.push(p);
+        });
+        targets
+            .into_iter()
+            .filter_map(|p| ignite_lava_air(state, p).map(|id| (p, id)))
+            .collect::<Vec<_>>()
+    };
+    // Two consecutive rising steps east. Neither the source nor an air-only
+    // target is fuel, and a solid first step must stop the walk.
+    assert!(sample(&mut state, 216).is_empty());
+    set(&mut state, fuel, "minecraft:oak_planks");
+    assert!(sample(&mut state, 12).is_empty(), "a different draw misses");
+    set(&mut state, middle, "minecraft:stone");
+    assert!(sample(&mut state, 216).is_empty());
+    set(&mut state, middle, "minecraft:air");
     state
         .gamerules
         .insert("fire_spread_radius_around_player".into(), "0".into());
-    assert!(!lava_tick(&mut state, lava, &mut writes));
+    assert!(sample(&mut state, 216).is_empty());
     state
         .gamerules
         .insert("fire_spread_radius_around_player".into(), "-1".into());
-    state.rain_level = 1.0;
-    assert!(!lava_tick(&mut state, lava, &mut writes));
-    state.rain_level = 0.0;
-    assert!(lava_tick(&mut state, lava, &mut writes));
+    let writes = sample(&mut state, 216);
     assert_eq!(writes.len(), 1);
     assert_eq!(writes[0].0, target);
     assert_eq!(age(&state, target), Some(0));
     assert_eq!(
-        state.block_ticks.image().chunks[0].ticks[0].block.as_str(),
-        "minecraft:fire"
+        state.world.block_at(target.x, target.y, target.z),
+        Some(writes[0].1)
     );
+    assert!(fire_deadline(&state, target) > state.tick);
+
+    // Flat sampling can ignite two different positions in one random tick.
+    let left = offset(lava, [-1, 0, -1]).unwrap();
+    let right = offset(lava, [1, 0, 1]).unwrap();
+    for p in [left, right] {
+        set(&mut state, p, "minecraft:oak_planks");
+    }
+    let writes = sample(&mut state, 21);
+    assert_eq!(writes.len(), 2);
+    for p in [left, right] {
+        assert_eq!(age(&state, offset(p, [0, 1, 0]).unwrap()), Some(0));
+    }
+    assert!(sample(&mut state, 21).is_empty());
 }
 
 #[test]
@@ -818,13 +1236,7 @@ fn scheduled_fire_primes_tnt_with_same_block_phase_air_postimage() {
     let target = BlockPos { x: 5, ..POS };
     set(&mut state, target, "minecraft:tnt");
     assert!(ignite_block(&mut state, POS));
-    let tick = (50..100)
-        .find(|tick| {
-            state.tick = *tick;
-            seed(&state, POS).is_multiple_of(3)
-        })
-        .unwrap();
-    state.tick = tick;
+    state.tick = 53;
     let (output, _, _) = run_tick(&mut state, &[]);
     assert!(
         output.changes.blocks.iter().any(|change| {
@@ -995,8 +1407,9 @@ fn vanilla_stairs_and_carpet_catch_and_burn_but_stone_does_not() {
         );
         set(&mut state, target, name);
         let original = state.world.block_at(target.x, target.y, target.z).unwrap();
-        assert_eq!(fact(&state, target).fuel, burns, "{name} ignition");
-        assert_eq!(fact(&state, target).burn, burns, "{name} combustion");
+        assert_eq!(fact(&state, target).ignite != 0, burns, "{name} ignition");
+        assert_eq!(fact(&state, target).burn != 0, burns, "{name} combustion");
+        state.tick = 26;
         assert!(ignite_block(&mut state, POS));
         let mut caught = false;
         for _ in 0..16 {
@@ -1039,8 +1452,8 @@ fn vanilla_flammability_still_excludes_waterlogged_states() {
         let block = state.registry.blocks.by_id(*id).unwrap();
         let fact = state.registry.fire_states.fact(id.0);
         let waterlogged = property(block, "waterlogged") == Some("true");
-        assert_eq!(fact.fuel, !waterlogged);
-        assert_eq!(fact.burn, !waterlogged);
+        assert_eq!(fact.ignite != 0, !waterlogged);
+        assert_eq!(fact.burn != 0, !waterlogged);
         if waterlogged {
             wet += 1;
         } else {

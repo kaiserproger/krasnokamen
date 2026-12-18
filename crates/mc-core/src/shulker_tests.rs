@@ -351,9 +351,7 @@ fn hydrated_custody_skips_cached_nbt_decode_and_cold_corruption_is_sticky() {
 }
 
 #[test]
-fn viewer_transitions_emit_shulker_lid_events_for_nearby_players() {
-    use crate::boundary::PlayerChange;
-
+fn shulker_lid_remains_open_until_the_last_menu_viewer_leaves() {
     let (mut state, first) = fixture(None);
     install(&mut state, first, "purple_shulker_box[facing=up]");
     let second_connection = ConnectionId(2);
@@ -379,38 +377,31 @@ fn viewer_transitions_emit_shulker_lid_events_for_nearby_players() {
         cursor: [0.5; 3],
         sequence: 1,
     };
-    let assert_event = |drains: &[(ConnectionId, Vec<PlayerChange>)], connection, expected| {
-        let changes = &drains.iter().find(|(id, _)| *id == connection).unwrap().1;
-        assert!(
-            changes.iter().any(|change| matches!(
-                change,
-                PlayerChange::BlockEvent { position, action: 1, parameter, .. }
-                    if *position == POS && *parameter == expected
-            )),
-            "missing shulker lid event {expected} for {connection:?}"
-        );
-    };
-    let (_, drains, _) = run_tick(&mut state, &[use_box(ConnectionId(1))]);
-    assert_event(&drains, ConnectionId(1), 1);
-    assert_event(&drains, second_connection, 1);
-    let (_, drains, _) = run_tick(&mut state, &[use_box(second_connection)]);
-    assert_event(&drains, ConnectionId(1), 1);
-    assert_event(&drains, second_connection, 1);
+    let (opened, _, _) = run_tick(&mut state, &[use_box(ConnectionId(1))]);
+    let lid = opened
+        .snapshot
+        .container_lids
+        .at(POS)
+        .expect("the first viewer opens the lid");
+    let (both, _, _) = run_tick(&mut state, &[use_box(second_connection)]);
+    assert!(state.players[&second].open.is_some());
+    assert_eq!(lid.openers, 1);
+    assert_eq!(both.snapshot.container_lids.at(POS).unwrap().openers, 2);
     let window = state.players[&first].open.as_ref().unwrap().window;
-    let (_, drains, _) = run_tick(
+    let (one_left, _, _) = run_tick(
         &mut state,
         &[PlayerInput::ContainerClose {
             connection: ConnectionId(1),
             window,
         }],
     );
-    assert_event(&drains, ConnectionId(1), 1);
-    assert_event(&drains, second_connection, 1);
-    let (_, drains, _) = run_tick(
+    assert_eq!(one_left.snapshot.container_lids.at(POS), Some(lid));
+    let (closed, _, _) = run_tick(
         &mut state,
         &[PlayerInput::Leave {
             connection: second_connection,
         }],
     );
-    assert_event(&drains, ConnectionId(1), 0);
+    assert!(closed.snapshot.container_lids.at(POS).is_none());
+    assert_eq!(opened.snapshot.container_lids.at(POS), Some(lid));
 }

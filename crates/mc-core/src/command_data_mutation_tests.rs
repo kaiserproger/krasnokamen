@@ -1,6 +1,11 @@
 use super::*;
 use crate::command_execution::CommandResult::{Failed, Success};
 
+#[path = "command_data_loot_tests.rs"]
+mod loot_tests;
+#[path = "command_data_owner_tests.rs"]
+mod owner_tests;
+
 fn mutate(state: &mut TickState, context: Context, text: &str) -> Result<i32, String> {
     match data(state, context, text) {
         -1 => Err("data command failed".into()),
@@ -35,8 +40,7 @@ fn data_mutation_sources_read_live_entity_and_block_owners_atomically() {
     let stack = item(&state, "minecraft:iron_ingot", 3);
     state
         .block_entities
-        .entry((4, 60, 4))
-        .or_insert_with(|| crate::tick::BlockEntityState {
+        .get_or_insert_with((4, 60, 4), || crate::tick::BlockEntityState {
             slots: vec![ItemStack::EMPTY; 3],
             furnace: Some(Default::default()),
         })

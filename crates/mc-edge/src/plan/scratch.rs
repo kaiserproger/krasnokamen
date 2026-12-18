@@ -11,7 +11,15 @@ pub(super) struct PlanScratch {
     pub bosses: Vec<EntityId>,
     pub removed: Vec<i32>,
     pub tracking_ranges: HashSet<i32>,
-    pub chunks: Vec<(i32, i32)>,
+    /// New admissions are provisional until the pump queues the whole batch.
+    pub admissions: Vec<(i32, i32)>,
+    /// Prefix before the chunk batch: one contiguous run of forgets, for
+    /// either a respawn or a window move, and at most one border update.
+    pub forgets: Vec<((i32, i32), u64)>,
+    pub forget_start: usize,
+    pub respawn: bool,
+    pub border_at: Option<usize>,
+    pub plan_start: usize,
     pub touched: HashSet<(i32, i32)>,
     pub blocks: Vec<mc_world::chunk::BlockPos>,
     pub section_blocks: Vec<SectionBlockChange>,
@@ -30,6 +38,13 @@ pub(super) struct ViewWindow {
 }
 
 impl ViewWindow {
+    pub(super) fn distance(&self) -> i32 {
+        let (_, distance) = self
+            .key
+            .expect("chunk window established before entity planning");
+        distance
+    }
+
     /// Returns true when the window moved (or was never computed).
     pub fn update(&mut self, center: (i32, i32), distance: i32) -> bool {
         let distance = distance.max(0);

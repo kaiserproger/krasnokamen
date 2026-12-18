@@ -1,6 +1,6 @@
 use super::*;
 use crate::fluids::Fluid;
-use crate::pov_ray::{Hit, clip};
+use crate::pov_ray::{FluidClip, clip};
 
 fn use_item(pitch: f32) -> PlayerInput {
     PlayerInput::UseItem {
@@ -58,21 +58,24 @@ fn pov_ray_exact_java_fire_pose_hits_stone_up_and_bucket_pours_above_stone() {
     place(&mut state, stone_pos, stone);
     let eye = [192.5, 78.62, -454.404];
     let pitch = 12.0526;
-    assert_eq!(
-        clip(&state, eye, 0.0, pitch, false),
-        Some(Hit {
-            pos: stone_pos,
-            face: [0, 1, 0],
-        })
-    );
+    let hit = clip(&state, eye, 0.0, pitch, FluidClip::None, 4.5).unwrap();
+    assert_eq!((hit.pos, hit.face), (stone_pos, [0, 1, 0]));
+    assert_eq!(hit.location[1], 78.0);
+    // Loaded for clipping is not enough to exchange stock. Move the player
+    // and activate the destination before planning the real click.
     assert_eq!(
         crate::fluids::bucket_target(&state, eye, 0.0, pitch, Some(Fluid::Water)),
-        Some((target, state.registry.states.water))
+        None
     );
     let slot = state.entities.slot_of(actor).unwrap();
     state
         .entities
         .set_pos(slot, [eye[0], eye[1] - 1.62, eye[2]]);
+    state.refresh_active_chunks(state.tick);
+    assert_eq!(
+        crate::fluids::bucket_target(&state, eye, 0.0, pitch, Some(Fluid::Water)),
+        Some((target, state.registry.states.water))
+    );
     let bucket = state
         .registry
         .items
@@ -149,7 +152,12 @@ fn pov_ray_tall_grass_outline_occludes_even_though_collision_is_empty() {
         f64::from(pos.y) + 0.5,
         f64::from(pos.z) - 1.5,
     ];
-    assert_eq!(clip(&state, eye, 0.0, 0.0, true).unwrap().pos, pos);
+    assert_eq!(
+        clip(&state, eye, 0.0, 0.0, FluidClip::Pickup, 4.5)
+            .unwrap()
+            .pos,
+        pos
+    );
     assert_eq!(
         crate::fluids::bucket_target(&state, eye, 0.0, 0.0, None),
         None
@@ -200,7 +208,7 @@ fn pov_ray_source_fluid_surface_clips_at_eight_ninths_until_same_fluid_above() {
         f64::from(pos.y) + 0.95,
         f64::from(pos.z) - 1.5,
     ];
-    assert_eq!(clip(&state, eye, 0.0, 0.0, true), None);
+    assert_eq!(clip(&state, eye, 0.0, 0.0, FluidClip::Pickup, 4.5), None);
     place(
         &mut state,
         BlockPos {
@@ -209,8 +217,13 @@ fn pov_ray_source_fluid_surface_clips_at_eight_ninths_until_same_fluid_above() {
         },
         water,
     );
-    assert_eq!(clip(&state, eye, 0.0, 0.0, true).unwrap().pos, pos);
-    assert_eq!(clip(&state, eye, 0.0, 0.0, false), None);
+    assert_eq!(
+        clip(&state, eye, 0.0, 0.0, FluidClip::Pickup, 4.5)
+            .unwrap()
+            .pos,
+        pos
+    );
+    assert_eq!(clip(&state, eye, 0.0, 0.0, FluidClip::None, 4.5), None);
 }
 
 #[test]
@@ -227,14 +240,9 @@ fn pov_ray_partial_block_hit_face_selects_adjacent_cell_not_previous_dda_cell() 
         f64::from(pos.y) + 0.9,
         f64::from(pos.z) - 0.2,
     ];
-    let hit = clip(&state, eye, 0.0, 20.0, false).unwrap();
-    assert_eq!(
-        hit,
-        Hit {
-            pos,
-            face: [0, 1, 0]
-        }
-    );
+    let hit = clip(&state, eye, 0.0, 20.0, FluidClip::None, 4.5).unwrap();
+    assert_eq!((hit.pos, hit.face), (pos, [0, 1, 0]));
+    assert_eq!(hit.location[1], f64::from(pos.y) + 0.5);
     let lava = state.registry.states.lava_levels[0];
     assert_eq!(
         crate::fluids::bucket_target(&state, eye, 0.0, 20.0, Some(Fluid::Lava)),
@@ -287,7 +295,7 @@ fn pov_ray_bottle_uses_the_same_outline_occlusion_as_bucket_pickup() {
             .is_some_and(|id| id.as_str() == "minecraft:water")
     );
     assert_eq!(
-        state.world.block_at(source.x, source.y, source.z),
-        Some(water)
+        crate::fluids::hydro::free(&state, source, crate::fluids::Fluid::Water),
+        Some(32_000)
     );
 }

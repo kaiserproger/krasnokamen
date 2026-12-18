@@ -16,6 +16,8 @@ use mc_data::ItemStack;
 use mc_script::ScriptWorldBounds;
 use mc_villager::{Activity, VillagerProfession};
 
+mod approach;
+
 /// Block scan radius of an unbound farmer around its feet.
 const REACH: i32 = 4;
 /// Certificate cells probed per brain decision; the cursor lives in [`Progress`].
@@ -37,6 +39,18 @@ pub(crate) struct Progress {
     pub origin: Option<[i32; 3]>,
     pub best: Option<(i64, BlockPos)>,
     pub target: Option<BlockPos>,
+    /// One completed search for this approach. A deferred search has no result.
+    route_found: Option<bool>,
+    evidence: approach::Evidence,
+}
+
+impl Progress {
+    pub(super) fn searched(&mut self, found: bool, exhausted: bool, changed: bool) {
+        if changed || (!found && exhausted) {
+            self.evidence = approach::Evidence::default();
+        }
+        self.route_found = (found || !exhausted).then_some(found);
+    }
 }
 
 /// The crop a certified farmer is walking to, if any. The brain forwards it as
@@ -98,34 +112,43 @@ fn sweep(
     feet: BlockPos,
 ) -> bool {
     let total = dims[0] * dims[1] * dims[2];
+    let after = v.harvest_progress.resume_after(state);
     if v.harvest_progress.cursor == 0 {
-        v.harvest_progress.origin = Some([feet.x, feet.y, feet.z]);
+        if after.is_none() {
+            v.harvest_progress.origin = Some([feet.x, feet.y, feet.z]);
+        }
         v.harvest_progress.best = None;
     }
     let origin = v
         .harvest_progress
         .origin
         .unwrap_or([feet.x, feet.y, feet.z]);
-    let mut cursor = v.harvest_progress.cursor;
+    // Keep the same origin across failed approaches. The sweep's x/z/y tie
+    // order gives a strict lower bound, not a blacklist that can fill up.
+    let lower = after.map(|p| (distance_sq(origin, p), p.x, p.z, p.y));
+    let cursor = v.harvest_progress.cursor;
     let end = cursor.saturating_add(SCAN_PROBES).min(total);
-    while cursor < end {
-        let pos = cell(bounds, dims, cursor);
-        cursor += 1;
+    // Fold the bounded candidate batch in certificate order. Only improving,
+    // unreserved crops need a stance query; publish the winner once per slice.
+    let mut best = v.harvest_progress.best;
+    for index in cursor..end {
+        let pos = cell(bounds, dims, index);
         let distance = distance_sq(origin, pos);
-        if v.harvest_progress
-            .best
-            .is_some_and(|(best, _)| best <= distance)
+        if best.is_some_and(|(best, _)| best <= distance)
+            || lower.is_some_and(|key| (distance, pos.x, pos.z, pos.y) <= key)
         {
             continue;
         }
         if mature_crop(state, pos)
             .is_some_and(|(item, count, _)| !crop_deferred(state, slot, v, item, count))
+            && approach::has_stand(state, slot, pos)
         {
-            v.harvest_progress.best = Some((distance, pos));
+            best = Some((distance, pos));
         }
     }
-    v.harvest_progress.cursor = cursor;
-    cursor == total
+    v.harvest_progress.best = best;
+    v.harvest_progress.cursor = end;
+    end == total
 }
 
 /// Crop block path, its item, and the items one mature plant yields.
@@ -198,6 +221,7 @@ fn mature_crop(state: &TickState, pos: BlockPos) -> Option<(u32, i32, u32)> {
         return None;
     }
     let replanted = mc_plants::properties::with_prop(&state.registry.blocks, id, "age", "0")?;
+    let count = count + i32::from(state.world.fertilized(pos));
     Some((item_id(state, item)?, count, replanted))
 }
 
@@ -298,34 +322,33 @@ pub(super) fn work(
             crate::command_rules::MobGrief::VillagerFarming,
         )
     {
-        v.harvest_progress.target = None;
-        v.harvest_progress.best = None;
+        if v.harvest_progress.target.is_some() {
+            v.harvest_progress.release();
+        }
         return None;
     }
     if v.settlement.is_none() {
         local(state, slot, v, changes);
         return None;
     }
-    let Some(building) = buildings::building_for_job(state, v) else {
-        v.harvest_progress.target = None;
+    let Some(building) = buildings::building_for_job(state, v)
+        .filter(|building| building.kind == BuildingKind::Workshop(VillagerProfession::Farmer))
+    else {
+        v.harvest_progress = Progress::default();
         return None;
     };
-    if building.kind != BuildingKind::Workshop(VillagerProfession::Farmer) {
-        v.harvest_progress.target = None;
-        return None;
-    }
     let (id, revision, bounds) = (building.id.0, building.revision, building.bounds);
     certified(state, slot, v, changes, id, revision, bounds)
 }
 
-/// Unbound farmer: the original local scan around the feet, unchanged.
+/// Unbound farmers retain their local scan radius, not a certified route.
 fn local(state: &mut TickState, slot: EntitySlot, v: &mut VillagerState, changes: &mut ChangeSet) {
     v.harvest_progress = Progress::default();
     if state.tick < v.harvest_at {
         return;
     }
     v.harvest_at = state.tick + PERIOD;
-    let feet = crate::settlements::allocator::at(state.entities.pos(slot));
+    let feet = crate::tick::navigation::at(state.entities.pos(slot));
     let found = (-REACH..=REACH)
         .flat_map(|dx| (-1..=1).flat_map(move |dy| (-REACH..=REACH).map(move |dz| (dx, dy, dz))))
         .map(|(dx, dy, dz)| BlockPos {
@@ -336,6 +359,7 @@ fn local(state: &mut TickState, slot: EntitySlot, v: &mut VillagerState, changes
         .find_map(|pos| {
             mature_crop(state, pos)
                 .filter(|(item, count, _)| !crop_deferred(state, slot, v, *item, *count))
+                .filter(|_| approach::can_work(state, slot, pos))
                 .map(|crop| (pos, crop))
         });
     let Some((pos, crop)) = found else {
@@ -373,42 +397,28 @@ fn certified(
             ..Progress::default()
         };
     }
-    // A broken, edited or re-certified crop releases the target and restarts
-    // the sweep from the beginning.
-    if let Some(target) = v.harvest_progress.target
-        && (!inside(bounds, target)
-            || mature_crop(state, target)
-                .is_none_or(|(item, count, _)| crop_deferred(state, slot, v, item, count)))
-    {
-        v.harvest_progress.target = None;
-        v.harvest_progress.best = None;
-        v.harvest_progress.cursor = 0;
+    if let Some(target) = v.harvest_progress.target {
+        if inside(bounds, target)
+            && let Some(crop) = mature_crop(state, target)
+            && !crop_deferred(state, slot, v, crop.0, crop.1)
+        {
+            approach::observe(state, slot, v, target, crop, changes);
+        } else {
+            // A picked or newly reserved crop is not a navigation failure.
+            v.harvest_progress.release();
+        }
     }
     if v.harvest_progress.target.is_none() && state.tick >= v.harvest_at {
-        let feet = crate::settlements::allocator::at(state.entities.pos(slot));
-        let complete = sweep(state, slot, v, bounds, dims, feet);
-        // Partial sweeps must not repeat on every brain decision.
+        let feet = crate::tick::navigation::at(state.entities.pos(slot));
         v.harvest_at = state.tick + PERIOD;
-        if complete {
-            v.harvest_progress.cursor = 0;
-            v.harvest_progress.origin = None;
-            v.harvest_progress.target = v.harvest_progress.best.take().map(|(_, pos)| pos);
+        if sweep(state, slot, v, bounds, dims, feet) {
+            let progress = &mut v.harvest_progress;
+            progress.cursor = 0;
+            progress.evidence = approach::Evidence::default();
+            progress.target = progress.best.take().map(|(_, pos)| pos);
         }
     }
-    let target = v.harvest_progress.target?;
-    if state.tick >= v.harvest_at && super::mining::near(state, slot, target, FARM_REACH) {
-        v.harvest_at = state.tick + PERIOD;
-        let Some(crop) = mature_crop(state, target) else {
-            v.harvest_progress.target = None;
-            v.harvest_progress.cursor = 0;
-            return None;
-        };
-        if harvest(state, slot, v, changes, target, crop) {
-            v.harvest_progress.target = None;
-            v.harvest_progress.cursor = 0;
-        }
-    }
-    Some(target)
+    target(v)
 }
 
 /// Break and replant one mature crop, banking its whole yield and one net seed.

@@ -426,7 +426,9 @@ fn army_mutations_refuse_without_manage_and_ownerless_settlements_stay_read_only
     ] {
         let refused = last_dialog(&click(&mut state, id, action, &extra));
         assert!(
-            refused.body.contains("Only the owner or an operator"),
+            refused
+                .body
+                .contains("Only the owner, a manager or an operator"),
             "{action}"
         );
     }
@@ -442,7 +444,9 @@ fn army_mutations_refuse_without_manage_and_ownerless_settlements_stay_read_only
         .unwrap();
     let refused = last_dialog(&click(&mut state, free, "army_recruit", &[]));
     assert!(
-        refused.body.contains("Only the owner or an operator"),
+        refused
+            .body
+            .contains("Only the owner, a manager or an operator"),
         "{}",
         refused.body
     );
@@ -497,6 +501,53 @@ fn residents_screen_counts_barracks_soldiers_not_job_slots() {
         "{}",
         main.body
     );
+}
+
+#[test]
+fn management_army_rechecks_delegation_for_chat_and_dialog() {
+    let mut state = joined(0);
+    let owner = ConnectionId(42);
+    let uuid = Uuid::from_u128(42);
+    let id = town(&mut state, &uuid.to_string());
+    barracks_with_storage(&mut state, id);
+    idle_resident(&mut state, id);
+    idle_resident(&mut state, id);
+    run(
+        &mut state,
+        &[PlayerInput::Join {
+            connection: owner,
+            uuid,
+            name: "Founder".into(),
+            permission_level: 0,
+        }],
+    );
+    let command = |state: &mut TickState, connection, line: &str| {
+        run(
+            state,
+            &[PlayerInput::Command {
+                connection,
+                command: format!("settlement {line}"),
+                permission_level: 0,
+            }],
+        )
+    };
+    let town = state.settlements.get(id).unwrap().name.clone();
+    command(&mut state, owner, &format!("invite {town} Mayor"));
+    command(&mut state, CONN, &format!("accept {town}"));
+    click(&mut state, id, "army_recruit", &[]);
+    command(&mut state, CONN, "army order all follow");
+    let soldiers = super::super::army::rows(&state, id);
+    assert_eq!(soldiers.len(), 1);
+    let follow = super::super::army::Order::Follow(Uuid::nil());
+    assert_eq!(soldiers[0].order, follow);
+    command(&mut state, owner, &format!("revoke {town} Mayor"));
+    command(&mut state, CONN, "army order all return");
+    click(&mut state, id, "army_recruit", &[]);
+    let remaining = super::super::army::rows(&state, id);
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].order, follow);
+    command(&mut state, owner, "army recruit");
+    assert_eq!(super::super::army::rows(&state, id).len(), 2);
 }
 
 #[test]

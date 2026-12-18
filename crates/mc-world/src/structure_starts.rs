@@ -3,26 +3,116 @@ use crate::{BlockPos, Chunk, ChunkPos, chunk::GeneratedStructureSite};
 use mc_data::Identifier;
 use mc_nbt::Tag;
 
+fn starts(fields: &[(String, Tag)]) -> Result<&[(String, Tag)], &'static str> {
+    let Some((_, value)) = fields.iter().find(|(k, _)| k == "structures") else {
+        return Ok(&[]);
+    };
+    let Tag::Compound(structures) = value else {
+        return Err("invalid structures compound");
+    };
+    let Some((_, value)) = structures.iter().find(|(k, _)| k == "starts") else {
+        return Ok(&[]);
+    };
+    let Tag::Compound(starts) = value else {
+        return Err("invalid starts compound");
+    };
+    Ok(starts)
+}
+
+/// A native single-box start. Imported child bounds may supply a locate
+/// position, but the first child is never the volume of the entire start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeBounds {
+    pub anchor: BlockPos,
+    pub min: BlockPos,
+    pub max: BlockPos,
+}
+
+/// Uncovered and saved-but-empty have different authority for neighbouring
+/// generation facts. Neither is a decode error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeStart {
+    Uncovered,
+    CoveredEmpty,
+    /// A saved start exists, but its layout is not a native single box.
+    Foreign,
+    Bounds(NativeBounds),
+}
+
+pub fn native_bounds(
+    fields: &[(String, Tag)],
+    pos: ChunkPos,
+    name: &str,
+) -> Result<NativeStart, String> {
+    let mut result = NativeStart::CoveredEmpty;
+    visit(fields, pos, false, |site, start, bb| {
+        if site.structure.as_str() != name {
+            return Ok(());
+        }
+        if result != NativeStart::CoveredEmpty {
+            return Err("duplicate structure start".into());
+        }
+        result = NativeStart::Foreign;
+        // A valid foreign layout (including Children without a top-level
+        // BB) is not the native single-box layout. Never use a locate
+        // fallback to infer its volume.
+        let mut seen = 0;
+        for (key, _) in start {
+            let bit = match key.as_str() {
+                "id" => 1,
+                "ChunkX" => 2,
+                "ChunkZ" => 4,
+                "references" => 8,
+                "KrasnokamenLocatePos" => 16,
+                "BB" => 32,
+                _ => return Ok(()),
+            };
+            if seen & bit != 0 {
+                return Err("duplicate structure start field".into());
+            }
+            seen |= bit;
+        }
+        if seen & 48 == 48 {
+            result = NativeStart::Bounds(NativeBounds {
+                anchor: site.position,
+                min: BlockPos {
+                    x: bb[0],
+                    y: bb[1],
+                    z: bb[2],
+                },
+                max: BlockPos {
+                    x: bb[3],
+                    y: bb[4],
+                    z: bb[5],
+                },
+            });
+        }
+        Ok(())
+    })?;
+    Ok(result)
+}
+
 /// Missing starts mean no generated structure, not permission to consult worldgen.
 pub fn read(
     fields: &[(String, Tag)],
     chunk: ChunkPos,
     skip_referenced: bool,
 ) -> Result<Vec<GeneratedStructureSite>, String> {
-    let Some((_, value)) = fields.iter().find(|(k, _)| k == "structures") else {
-        return Ok(Vec::new());
-    };
-    let Tag::Compound(structures) = value else {
-        return Err("invalid structures compound".into());
-    };
-    let Some((_, value)) = structures.iter().find(|(k, _)| k == "starts") else {
-        return Ok(Vec::new());
-    };
-    let Tag::Compound(starts) = value else {
-        return Err("invalid starts compound".into());
-    };
     let mut out = Vec::new();
-    for (name, value) in starts {
+    visit(fields, chunk, skip_referenced, |site, _, _| {
+        out.push(site);
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+fn visit(
+    fields: &[(String, Tag)],
+    chunk: ChunkPos,
+    skip_referenced: bool,
+    mut consume: impl FnMut(GeneratedStructureSite, &[(String, Tag)], &[i32]) -> Result<(), String>,
+) -> Result<(), String> {
+    for (name, value) in starts(fields)? {
         let Tag::Compound(start) = value else {
             return Err("invalid structure start compound".into());
         };
@@ -80,13 +170,17 @@ pub fn read(
         if skip_referenced && references > 0 {
             continue;
         }
-        out.push(GeneratedStructureSite {
-            structure,
-            start_chunk,
-            position,
-        });
+        consume(
+            GeneratedStructureSite {
+                structure,
+                start_chunk,
+                position,
+            },
+            start,
+            bb,
+        )?;
     }
-    Ok(out)
+    Ok(())
 }
 
 /// Add a native start without discarding imported References or other starts.

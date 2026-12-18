@@ -190,7 +190,7 @@ pub(crate) fn roll(
         return Ok(drops);
     }
     let entity = capture(state, pos, block)?;
-    mc_block_drops::block_drops(
+    let mut drops = mc_block_drops::block_drops(
         &mc_block_drops::BlockDropRules {
             blocks: &state.registry.blocks,
             loot: &state.registry.loot,
@@ -202,8 +202,9 @@ pub(crate) fn roll(
         seed,
         entity.as_ref(),
         this_entity,
-    )
-    .map_err(crate::CoreError::from)
+    )?;
+    crate::farming::harvest::bonus(state, pos, block, &mut drops);
+    Ok(drops)
 }
 
 pub(crate) fn player_drops(

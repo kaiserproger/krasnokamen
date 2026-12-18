@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 type Order = (u64, i32, u64);
 type Column = (i32, i32);
 
+// Keep short queues on the ordered walk. This is a crossover, not a drain limit.
+const MIN_INACTIVE_PREFIX: usize = 64;
+
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockTicksImage {
     pub next_sequence: u64,
@@ -86,11 +89,43 @@ impl BlockTicksImage {
 }
 
 #[derive(Debug, Default)]
+struct ColumnTicks {
+    by_cell: FxHashMap<BlockPos, Vec<Order>>,
+    len: usize,
+}
+
+impl ColumnTicks {
+    fn insert(&mut self, due: &mut BTreeMap<Order, ScheduledBlockTick>, tick: ScheduledBlockTick) {
+        let key = order(&tick);
+        self.by_cell
+            .entry(tick.pos)
+            .or_insert_with(|| Vec::with_capacity(1))
+            .push(key);
+        self.len += 1;
+        due.insert(key, tick);
+    }
+
+    fn remove(&mut self, pos: BlockPos, key: Order) {
+        self.len -= 1;
+        if self.len == 0 {
+            // Keep coverage, not a former hot column's allocation.
+            self.by_cell = FxHashMap::default();
+            return;
+        }
+        let keys = self.by_cell.get_mut(&pos).expect("queued cell");
+        keys.retain(|queued| *queued != key);
+        if keys.is_empty() {
+            self.by_cell.remove(&pos);
+        }
+    }
+}
+
+#[derive(Debug, Default)]
 pub struct BlockTicks {
     due: BTreeMap<Order, ScheduledBlockTick>,
-    // Cell-local identities avoid cloning identifier strings into a dedup index.
-    by_cell: FxHashMap<BlockPos, Vec<Order>>,
-    covered: BTreeSet<Column>,
+    // Partition the existing cell index by column, not a second copy of
+    // every order. An empty column remains authoritative until eviction.
+    covered: FxHashMap<Column, ColumnTicks>,
     dirty: BTreeSet<Column>,
     /// Native projection backlog, independent of WAL `dirty`. `checkpoint()`
     /// projects only these chunks (including explicit empty clears) and never
@@ -157,9 +192,12 @@ impl BlockTicks {
             }
         }
         for chunk in image.chunks {
-            queue.covered.insert((chunk.chunk[0], chunk.chunk[1]));
+            let group = queue
+                .covered
+                .entry((chunk.chunk[0], chunk.chunk[1]))
+                .or_default();
             for image in chunk.ticks {
-                queue.insert_identity(image.into_tick());
+                group.insert(&mut queue.due, image.into_tick());
             }
         }
         queue
@@ -193,37 +231,34 @@ impl BlockTicks {
         })
     }
 
-    fn insert_identity(&mut self, tick: ScheduledBlockTick) {
-        let key = order(&tick);
-        self.by_cell.entry(tick.pos).or_default().push(key);
-        self.due.insert(key, tick);
-    }
-
     /// Component transition guards may suppress a pending kind independently
     /// of its deadline. The generic queue itself still uses exact dedup.
     #[must_use]
     pub(crate) fn contains(&self, pos: BlockPos, block: &Identifier, priority: i32) -> bool {
-        self.by_cell.get(&pos).is_some_and(|keys| {
-            keys.iter()
-                .any(|key| key.1 == priority && &self.due[key].block == block)
-        })
+        self.covered
+            .get(&column(pos))
+            .and_then(|group| group.by_cell.get(&pos))
+            .is_some_and(|keys| {
+                keys.iter()
+                    .any(|key| key.1 == priority && &self.due[key].block == block)
+            })
     }
 
     /// Exact native dedup semantics: cell, block, deadline, and priority. A
     /// rejected duplicate consumes no insertion sequence.
     pub fn schedule(&mut self, tick: ScheduledBlockTick) -> bool {
-        if self.by_cell.get(&tick.pos).is_some_and(|keys| {
+        let column = column(tick.pos);
+        let group = self.covered.entry(column).or_default();
+        if group.by_cell.get(&tick.pos).is_some_and(|keys| {
             keys.iter().any(|key| {
-                let queued = &self.due[key];
-                queued.block == tick.block
-                    && queued.trigger_tick == tick.trigger_tick
-                    && queued.priority == tick.priority
+                key.0 == tick.trigger_tick
+                    && key.1 == tick.priority
+                    && self.due[key].block == tick.block
             })
         }) {
             return false;
         }
-        let cell = tick.pos;
-        self.flushed_empty.remove(&column(cell));
+        self.flushed_empty.remove(&column);
         let tick = ScheduledBlockTick::from_storage(
             tick.pos,
             tick.block,
@@ -235,10 +270,9 @@ impl BlockTicks {
             .next_sequence
             .checked_add(1)
             .expect("block tick sequence exhausted");
-        self.insert_identity(tick);
-        self.covered.insert(column(cell));
-        self.dirty.insert(column(cell));
-        self.checkpoint_dirty.insert(column(cell));
+        group.insert(&mut self.due, tick);
+        self.dirty.insert(column);
+        self.checkpoint_dirty.insert(column);
         true
     }
 
@@ -246,7 +280,7 @@ impl BlockTicks {
     /// are already authoritative and survive residency/eviction unchanged.
     pub fn hydrate_chunk(&mut self, chunk: &Chunk, now: u64) {
         let key = (chunk.pos.x, chunk.pos.z);
-        if self.covered.contains(&key) || chunk.scheduled_block_ticks().is_empty() {
+        if self.covered.contains_key(&key) || chunk.scheduled_block_ticks().is_empty() {
             return;
         }
         // mc-world decodes Anvil trigger_tick against zero. Preserve its
@@ -267,10 +301,73 @@ impl BlockTicks {
         limit: usize,
         world: &crate::world::ChunkWorld,
     ) -> Vec<ScheduledBlockTick> {
+        if limit != 0
+            && self.due.len() > MIN_INACTIVE_PREFIX
+            && self.select_sparse(now, limit, world)
+        {
+            return self.take_selected();
+        }
         self.drain_ready(now, limit, |pos| {
             world.is_block_active(pos.x.div_euclid(16), pos.z.div_euclid(16))
                 && world.block_at(pos.x, pos.y, pos.z).is_some()
         })
+    }
+
+    /// Only switch after enough overdue, inactive work to pay for the smaller
+    /// column walk. Demand includes block-only tickets, not just entity ticks;
+    /// residency and readability are still checked against this tick's world.
+    fn select_sparse(&mut self, now: u64, limit: usize, world: &crate::world::ChunkWorld) -> bool {
+        let mut demand = world.active_positions();
+        let demand_len = demand.size_hint().0;
+        let probe = demand_len
+            .min(self.covered.capacity())
+            .max(MIN_INACTIVE_PREFIX);
+        if self.due.len() <= probe
+            || !self.due.values().take(probe).all(|tick| {
+                let (x, z) = column(tick.pos);
+                tick.trigger_tick <= now && !world.is_block_active(x, z)
+            })
+        {
+            return false;
+        }
+
+        // Count future orders and spare cell buckets too. If the active side
+        // is dense, abandon the scratch selection before mutating the queue.
+        self.selected.clear();
+        let mut budget = probe.min(limit.max(MIN_INACTIVE_PREFIX));
+        let mut collect = |(x, z): Column, group: &ColumnTicks| {
+            if group.len == 0 || !world.is_block_active(x, z) {
+                return true;
+            }
+            let cost = group.len.max(group.by_cell.capacity());
+            if cost > budget {
+                return false;
+            }
+            budget -= cost;
+            for (pos, keys) in &group.by_cell {
+                if world.block_at(pos.x, pos.y, pos.z).is_some() {
+                    self.selected.extend(keys.iter().filter(|key| key.0 <= now));
+                }
+            }
+            true
+        };
+        let complete = if demand_len < self.covered.capacity() {
+            demand.all(|pos| {
+                let key = (pos.x, pos.z);
+                self.covered
+                    .get(&key)
+                    .is_none_or(|group| collect(key, group))
+            })
+        } else {
+            self.covered.iter().all(|(&key, group)| collect(key, group))
+        };
+        if complete {
+            // Hash iteration has no priority. Apply the limit only after
+            // recovering the full (deadline, priority, sequence) order.
+            self.selected.sort_unstable();
+            self.selected.truncate(limit);
+        }
+        complete
     }
 
     /// Unavailable cells do not consume the budget or change identity/order.
@@ -292,39 +389,75 @@ impl BlockTicks {
                 .take(limit)
                 .map(|(key, _)| *key),
         );
+        self.take_selected()
+    }
+
+    fn take_selected(&mut self) -> Vec<ScheduledBlockTick> {
         let mut result = Vec::with_capacity(self.selected.len());
         for key in self.selected.drain(..) {
-            let tick = self
-                .due
-                .remove(&key)
-                .expect("selected block tick remains queued");
-            let keys = self
-                .by_cell
-                .get_mut(&tick.pos)
-                .expect("queued block tick cell");
-            keys.retain(|queued| *queued != key);
-            if keys.is_empty() {
-                self.by_cell.remove(&tick.pos);
-            }
-            self.dirty.insert(column(tick.pos));
-            self.checkpoint_dirty.insert(column(tick.pos));
+            let tick = self.due.remove(&key).expect("selected block tick");
+            let column = column(tick.pos);
+            self.covered
+                .get_mut(&column)
+                .expect("queued column")
+                .remove(tick.pos, key);
+            self.dirty.insert(column);
+            self.checkpoint_dirty.insert(column);
             result.push(tick);
         }
         result
+    }
+
+    /// Both paths include empty coverage and emit absolute due order before
+    /// projection (rebasing overdue work may collapse distinct deadlines).
+    fn project<'a, T>(
+        due: &'a BTreeMap<Order, ScheduledBlockTick>,
+        covered: &FxHashMap<Column, ColumnTicks>,
+        columns: impl Iterator<Item = Column>,
+        map: impl Fn(&'a ScheduledBlockTick) -> T,
+    ) -> BTreeMap<Column, Vec<T>> {
+        let mut chunks: BTreeMap<_, _> = columns.map(|key| (key, Vec::new())).collect();
+        let n = due.len();
+        if n == 0 {
+            return chunks;
+        }
+        // Seeking each selected order costs O(log n). Keep the linear due
+        // walk for dense images, including one disproportionately hot column.
+        let seek_budget = n / (1 + n.ilog2() as usize);
+        if chunks.len() < covered.len()
+            && chunks.keys().map(|key| covered[key].len).sum::<usize>() <= seek_budget
+        {
+            let mut orders = Vec::new();
+            for (column, ticks) in &mut chunks {
+                orders.clear();
+                let group = &covered[column];
+                orders.reserve(group.len);
+                for keys in group.by_cell.values() {
+                    orders.extend_from_slice(keys);
+                }
+                orders.sort_unstable();
+                ticks.extend(orders.iter().map(|key| map(&due[key])));
+            }
+        } else {
+            for tick in due.values() {
+                if let Some(ticks) = chunks.get_mut(&column(tick.pos)) {
+                    ticks.push(map(tick));
+                }
+            }
+        }
+        chunks
     }
 
     /// Snapshot all covered chunk queues, including cleared queues. Entries
     /// and chunks are canonically ordered for reproducible durable images.
     #[must_use]
     pub fn image(&self) -> BlockTicksImage {
-        let mut chunks: BTreeMap<Column, Vec<BlockTickImage>> =
-            self.covered.iter().map(|key| (*key, Vec::new())).collect();
-        for tick in self.due.values() {
-            chunks
-                .get_mut(&column(tick.pos))
-                .expect("queued block tick coverage")
-                .push(BlockTickImage::from_tick(tick));
-        }
+        let chunks = Self::project(
+            &self.due,
+            &self.covered,
+            self.covered.keys().copied(),
+            BlockTickImage::from_tick,
+        );
         BlockTicksImage {
             next_sequence: self.next_sequence,
             chunks: chunks
@@ -343,15 +476,13 @@ impl BlockTicks {
         if self.dirty.is_empty() {
             return;
         }
-        let mut chunks: BTreeMap<Column, Vec<BlockTickImage>> = std::mem::take(&mut self.dirty)
-            .into_iter()
-            .map(|key| (key, Vec::new()))
-            .collect();
-        for tick in self.due.values() {
-            if let Some(ticks) = chunks.get_mut(&column(tick.pos)) {
-                ticks.push(BlockTickImage::from_tick(tick));
-            }
-        }
+        let dirty = std::mem::take(&mut self.dirty);
+        let chunks = Self::project(
+            &self.due,
+            &self.covered,
+            dirty.into_iter(),
+            BlockTickImage::from_tick,
+        );
         for ((x, z), ticks) in chunks {
             entries.push(crate::journal::JournalEntry::BlockTicks {
                 image: BlockTickChunkImage {
@@ -378,22 +509,20 @@ impl BlockTicks {
         if self.checkpoint_dirty.is_empty() {
             return Vec::new();
         }
-        let mut chunks: BTreeMap<Column, Vec<ScheduledBlockTick>> = self
-            .checkpoint_dirty
-            .iter()
-            .map(|key| (*key, Vec::new()))
-            .collect();
-        for tick in self.due.values() {
-            if let Some(ticks) = chunks.get_mut(&column(tick.pos)) {
-                ticks.push(ScheduledBlockTick::from_storage(
+        let chunks = Self::project(
+            &self.due,
+            &self.covered,
+            self.checkpoint_dirty.iter().copied(),
+            |tick| {
+                ScheduledBlockTick::from_storage(
                     tick.pos,
                     tick.block.clone(),
                     tick.trigger_tick.saturating_sub(now),
                     tick.priority,
                     tick.sequence(),
-                ));
-            }
-        }
+                )
+            },
+        );
         let mut absent = Vec::new();
         for ((x, z), ticks) in chunks {
             let pos = mc_world::ChunkPos { x, z };
@@ -416,15 +545,12 @@ impl BlockTicks {
         if self.checkpoint_dirty.is_empty() {
             return;
         }
-        let mut current: BTreeMap<Column, Vec<&ScheduledBlockTick>> = BTreeMap::new();
-        for column in self.checkpoint_dirty.iter() {
-            current.insert(*column, Vec::new());
-        }
-        for tick in self.due.values() {
-            if let Some(ticks) = current.get_mut(&column(tick.pos)) {
-                ticks.push(tick);
-            }
-        }
+        let current = Self::project(
+            &self.due,
+            &self.covered,
+            self.checkpoint_dirty.iter().copied(),
+            std::convert::identity,
+        );
         for chunk in &image.chunks {
             let column = (chunk.chunk[0], chunk.chunk[1]);
             let Some(queued) = current.get(&column) else {
@@ -441,7 +567,7 @@ impl BlockTicks {
         }
     }
 
-    /// Current groups inherit due-map order, so unordered captured ticks use
+    /// Current groups are in due order, so unordered captured ticks use
     /// binary search without another comparison map or payload clone.
     fn captured_matches(current: &[&ScheduledBlockTick], captured: &[BlockTickImage]) -> bool {
         if current.len() != captured.len() {

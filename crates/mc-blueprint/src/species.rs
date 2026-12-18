@@ -190,16 +190,19 @@ pub fn extend_blueprints(
                         facts.attributes.max_health.unwrap_or(supplemental.0) as f32
                     },
                     speed: speed as f32,
-                    attack_damage: facts.attributes.attack_damage.unwrap_or(
+                    attack_damage: facts.attributes.attack_damage.unwrap_or_else(|| {
+                        // Wolf.createAttributes supplies a bite even though the
+                        // wolf does not have a generic hostile player selector.
                         if hostile
                             || profile.combat == MobCombatPolicy::Arrow
                             || crate::is_frog(type_id)
+                            || contract.name == "minecraft:wolf"
                         {
                             supplemental.2
                         } else {
                             0.0
-                        },
-                    ) as f32,
+                        }
+                    }) as f32,
                     pickup_delay: 0,
                     breed_cooldown: if offspring.is_some() { 6000 } else { 0 },
                     armor: 0.0,
@@ -302,9 +305,9 @@ fn parameters(name: &str) -> (f64, f64, f64) {
         "minecraft:frog" => (10.0, 1.0, 10.0),
         "minecraft:turtle" => (30.0, 0.8, 0.0),
         "minecraft:husk" | "minecraft:drowned" | "minecraft:zombified_piglin" => (20.0, 2.3, 3.0),
-        "minecraft:stray" | "minecraft:parched" => (20.0, 2.5, 2.0),
+        "minecraft:stray" => (20.0, 2.5, 2.0),
         "minecraft:wither_skeleton" => (20.0, 2.5, 4.0),
-        "minecraft:bogged" => (16.0, 2.5, 2.0),
+        "minecraft:bogged" | "minecraft:parched" => (16.0, 2.5, 2.0),
         "minecraft:cave_spider" => (12.0, 3.0, 2.0),
         "minecraft:silverfish" | "minecraft:endermite" => (8.0, 2.5, 2.0),
         "minecraft:enderman" => (40.0, 3.0, 7.0),

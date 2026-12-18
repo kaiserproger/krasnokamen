@@ -142,7 +142,10 @@ pub(super) fn provision_food(
             y: position[1],
             z: position[2],
         };
-        let near = super::super::mining::near(state, slot, pos, 2.5);
+        let near = super::super::mining::at_container(state, slot, pos);
+        if !near && !cache.errand_available(pos, state.entities.body(slot).id) {
+            continue;
+        }
         let original = v.inventory.clone();
         let mut after = before.slots.clone();
         let mut remaining = needed;
@@ -206,7 +209,7 @@ pub(super) fn provision_food(
         let body = state.entities.body(slot);
         let (width, height) = (body.half_width, body.height);
         let mut path = std::mem::take(&mut cache.candidate_path);
-        let mut ctx = allocator::RouteCtx {
+        let mut ctx = navigation::RouteCtx {
             world: &state.world,
             registry: &state.registry,
             dimension: state.dimension,
@@ -215,7 +218,7 @@ pub(super) fn provision_food(
         };
         let reachable = allocator::find_path_ctx(
             &mut ctx,
-            cache,
+            &mut state.route_scratch,
             state.entities.pos(slot),
             pos,
             width,
@@ -224,7 +227,7 @@ pub(super) fn provision_food(
             false,
             horizontal,
             vertical,
-            true,
+            usize::MAX,
         );
         if reachable && !near {
             std::mem::swap(&mut v.navigation_path, &mut path);
@@ -747,28 +750,17 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
                 continue;
             }
             count!(due_in_range);
-            let mut path = std::mem::take(
-                &mut state
-                    .entities
-                    .row_mut(first)
-                    .villager
-                    .as_mut()
-                    .unwrap()
-                    .navigation_path,
-            );
+            // A spare-bed search proves capacity for the baby; it never
+            // supplies waypoints for the parent, even on budget refusal.
+            let mut path = std::mem::take(&mut cache.candidate_path);
             let search = allocator::search_free_bed(state, cache, first, &mut path);
+            path.clear();
+            cache.candidate_path = path;
             if let Some(c) = counts.as_deref_mut() {
                 search.count(&mut c.birth_bed);
             }
             let bed = search.bed();
             if bed.is_none() && allocator::nodes_exhausted(state) {
-                state
-                    .entities
-                    .row_mut(first)
-                    .villager
-                    .as_mut()
-                    .unwrap()
-                    .navigation_path = path;
                 continue;
             }
             let birth_sequence = if bed.is_some() {
@@ -793,7 +785,6 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
                     .filter(|_| ordinal <= 65_535)
                 else {
                     let v = state.entities.row_mut(first).villager.as_mut().unwrap();
-                    v.navigation_path = path;
                     abort_courtship(v);
                     abort_courtship(state.entities.row_mut(second).villager.as_mut().unwrap());
                     continue;
@@ -813,7 +804,6 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
                 state.entities.row(second).villager.as_ref().unwrap(),
             );
             let mut a = state.entities.row_mut(first).villager.take().unwrap();
-            a.navigation_path = path;
             let kind = a.data.kind;
             let pos = state.entities.pos(first);
             let started_tick = a.courtship_started_tick.expect("validated courtship clock");
@@ -874,7 +864,12 @@ pub(crate) fn courtship(state: &mut TickState, cache: &mut PoiCache, changes: &m
                 }
                 changes.entities_spawned.push(id);
             }
-        } else if state.tick.is_multiple_of(20) {
+        } else if state.tick.is_multiple_of(20)
+            || cache.resident_index.get(&first_id).is_some_and(|&index| {
+                cache.resident_data[index].courtship_due
+                    && cache.resident_data[index].last_full == state.tick
+            })
+        {
             count!(unpaired_on_cadence);
             if !willing_with_production(
                 state,

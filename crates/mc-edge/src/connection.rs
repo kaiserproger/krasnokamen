@@ -15,10 +15,12 @@ use bytes::{Buf, BytesMut};
 use mc_protocol::State;
 use mc_protocol::frame::{Compression, RawFrame, encode_frame, try_decode_frame};
 use mc_protocol::packets::Packet;
+use mc_protocol::packets::play::ItemModelPolicy;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 
 use crate::crypto::MinecraftCipher;
+use crate::translation::Serverbound;
 
 /// Per-packet read timeout before play.
 pub const PRE_PLAY_READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -195,6 +197,26 @@ impl AsyncWrite for EncryptedWriteHalf {
     }
 }
 
+/// A shutdown interrupted a pre-Play wait, never a socket write. The protocol
+/// owner sends the terminal packet after unwinding any nested negotiation.
+#[derive(Debug, thiserror::Error)]
+#[error("server stopping")]
+pub(crate) struct Stopping;
+
+async fn until_stop<T>(
+    stop: &mut Option<tokio::sync::watch::Receiver<bool>>,
+    operation: impl Future<Output = T>,
+) -> anyhow::Result<T> {
+    let Some(stop) = stop else {
+        return Ok(operation.await);
+    };
+    tokio::select! {
+        biased;
+        _ = stop.wait_for(|stopping| *stopping) => Err(Stopping.into()),
+        result = operation => Ok(result),
+    }
+}
+
 /// One framed, optionally compressed and encrypted connection.
 ///
 /// Owns the split socket halves, the shared read buffer, the compression
@@ -206,8 +228,11 @@ pub struct Connection {
     buf: BytesMut,
     compression: Compression,
     budget: PrePlayBudget,
-    /// Encode item stacks for a client that cannot resolve plugin item models.
-    vanilla_item_models: bool,
+    stop: Option<tokio::sync::watch::Receiver<bool>>,
+    /// Outbound transition sent, inbound acknowledgement still pending.
+    awaiting_ack: bool,
+    /// Installed at the Configuration → Play boundary, before any Join packets.
+    item_models: ItemModelPolicy,
     /// Per-session adjacent chain selected by the handshake.
     translation: Option<crate::translation::Session>,
 }
@@ -228,9 +253,33 @@ impl Connection {
             buf: BytesMut::with_capacity(4096),
             compression: Compression::Disabled,
             budget: PrePlayBudget::with_defaults(),
-            vanilla_item_models: false,
+            stop: None,
+            awaiting_ack: false,
+            item_models: ItemModelPolicy::Vanilla,
             translation: None,
         }
+    }
+
+    pub(crate) fn watch_stop(&mut self, stop: tokio::sync::watch::Receiver<bool>) {
+        self.stop = Some(stop);
+    }
+
+    pub(crate) async fn while_running<T>(
+        &mut self,
+        operation: impl Future<Output = T>,
+    ) -> anyhow::Result<T> {
+        until_stop(&mut self.stop, operation).await
+    }
+
+    pub(crate) fn awaiting_ack(&mut self, pending: bool) {
+        self.awaiting_ack = pending;
+    }
+
+    /// Disarm interruption for the one terminal write. The peer
+    /// changes its decoder on receiving the transition, not when we read its ACK.
+    pub(crate) fn finish_stop(&mut self) -> bool {
+        self.stop = None;
+        self.awaiting_ack
     }
 
     /// Install the peer's chain before Login.
@@ -246,10 +295,13 @@ impl Connection {
             .map(crate::translation::Session::profile)
     }
 
-    /// Encode later item stacks for a client that cannot resolve plugin item
-    /// models (see `vanilla_items`).
-    pub fn show_vanilla_item_models(&mut self) {
-        self.vanilla_item_models = true;
+    pub(crate) fn set_item_models(&mut self, policy: ItemModelPolicy) {
+        self.item_models = policy;
+    }
+
+    /// Direct sends and fanout must see the same immutable negotiation result.
+    pub(crate) fn publish_item_models(&self, id: mc_domain::ConnectionId) {
+        crate::vanilla_items::mark(id, self.item_models.clone());
     }
 
     /// Reads exactly one decrypted, budget-checked frame, applying the
@@ -283,18 +335,21 @@ impl Connection {
     ) -> anyhow::Result<RawFrame> {
         loop {
             let read = read_frame_inner(&mut self.reader, &mut self.buf, self.compression);
-            let frame = match timeout {
-                Some(timeout) => tokio::time::timeout(timeout, read)
-                    .await
-                    .map_err(|_| anyhow::anyhow!("read timed out in {state:?}"))??,
-                None => read.await?,
+            let read = async {
+                match timeout {
+                    Some(timeout) => tokio::time::timeout(timeout, read)
+                        .await
+                        .map_err(|_| anyhow::anyhow!("read timed out in {state:?}"))?,
+                    None => read.await,
+                }
             };
+            let frame = until_stop(&mut self.stop, read).await??;
             self.budget.record(&frame)?;
             match &mut self.translation {
                 None => return Ok(frame),
                 Some(chain) => {
-                    if let Some(frame) = chain.serverbound(frame)? {
-                        return Ok(frame);
+                    if let Some(operation) = chain.serverbound(frame)? {
+                        return operation.into_frame();
                     }
                 }
             }
@@ -312,7 +367,8 @@ impl Connection {
             self.compression,
             self.translation.as_mut(),
         )
-        .await
+        .await?
+        .into_frame()
     }
 
     /// Reads and decodes one typed packet, rejecting trailing bytes.
@@ -338,10 +394,13 @@ impl Connection {
 
     /// Encodes, frames and writes one packet with the write-stall fence.
     pub async fn send_packet<P: Packet>(&mut self, p: &P) -> anyhow::Result<()> {
+        // Do not race write_all with shutdown: a partially written (possibly
+        // encrypted) frame cannot be followed by a valid Disconnect.
+        if self.stop.as_ref().is_some_and(|stop| *stop.borrow()) {
+            return Err(Stopping.into());
+        }
         let mut body = BytesMut::new();
-        mc_protocol::packets::play::with_vanilla_item_models(self.vanilla_item_models, || {
-            p.encode(&mut body)
-        })?;
+        self.item_models.clone().encode(p, &mut body)?;
         let framed = match &mut self.translation {
             None => encode_frame(P::ID, &body, self.compression)?,
             Some(chain) => match chain.clientbound_frame(RawFrame {
@@ -407,6 +466,7 @@ impl Connection {
                 writer: self.writer,
                 compression: self.compression,
                 translation: self.translation,
+                stop: self.stop,
             },
         )
     }
@@ -421,9 +481,8 @@ pub struct PlayReader {
 }
 
 impl PlayReader {
-    /// Reads one Play frame with no read deadline (as
-    /// [`Connection::read_frame_play`]).
-    pub async fn read_frame(&mut self) -> anyhow::Result<RawFrame> {
+    /// Reads one Play operation with no read deadline.
+    pub async fn read_frame(&mut self) -> anyhow::Result<Serverbound> {
         read_translated(
             &mut self.reader,
             &mut self.buf,
@@ -439,6 +498,7 @@ pub struct PlayWriter {
     writer: EncryptedWriteHalf,
     compression: Compression,
     translation: Option<crate::translation::Session>,
+    pub(crate) stop: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
 impl PlayWriter {
@@ -468,23 +528,23 @@ impl PlayWriter {
     }
 }
 
-/// Reads Play frames until one survives translation (all do for a canonical session).
+/// Reads until a Play operation survives translation.
 async fn read_translated<R>(
     reader: &mut R,
     buf: &mut BytesMut,
     compression: Compression,
     mut translation: Option<&mut crate::translation::Session>,
-) -> anyhow::Result<RawFrame>
+) -> anyhow::Result<Serverbound>
 where
     R: AsyncReadExt + Unpin,
 {
     loop {
         let frame = read_frame_inner(reader, buf, compression).await?;
         match translation.as_deref_mut() {
-            None => return Ok(frame),
+            None => return Ok(Serverbound::Frame(frame)),
             Some(chain) => {
-                if let Some(frame) = chain.serverbound(frame)? {
-                    return Ok(frame);
+                if let Some(operation) = chain.serverbound(frame)? {
+                    return Ok(operation);
                 }
             }
         }

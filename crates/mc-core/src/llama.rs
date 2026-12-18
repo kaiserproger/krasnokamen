@@ -76,7 +76,15 @@ pub(crate) fn run(state: &mut TickState) {
                     let d = (0..3)
                         .map(|axis| (at[axis] - pos[axis]).powi(2))
                         .sum::<f64>();
-                    (d <= 16.0).then_some((body.id, d))
+                    (d <= 16.0
+                        && crate::hostile::sees(
+                            &state.world,
+                            &state.registry,
+                            &state.entities,
+                            slot,
+                            candidate,
+                        ))
+                    .then_some((body.id, d))
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((wolf, _)) = wolf {
@@ -86,20 +94,26 @@ pub(crate) fn run(state: &mut TickState) {
         if state.entities.body(slot).attack_cooldown != 0 {
             continue;
         }
-        let Some(&((target, _), _)) = state.hostile.targets.get(&id) else {
+        // Llamas act before the shared target refresh. Never fire on yesterday's view.
+        let Some(memory) = state.hostile.targets.get(&id) else {
             continue;
         };
+        let target = memory.id;
         let Some(victim) = state.entities.slot_of(target) else {
             state.hostile.targets.remove(&id);
             continue;
         };
         if !state.entities.body(victim).alive
-            || state
-                .players
-                .get(&target)
-                .is_some_and(|p| p.creative() || p.spectator())
+            || state.entities.row(victim).health <= 0.0
+            || (matches!(state.entities.body(victim).kind, EntityKind::Player { .. })
+                && state.players.get(&target).is_none_or(|p| {
+                    p.creative() || p.spectator() || state.session_locked(p.connection)
+                }))
         {
             state.hostile.targets.remove(&id);
+            continue;
+        }
+        if !crate::hostile::sees(&state.world, &state.registry, &state.entities, slot, victim) {
             continue;
         }
         let at = state.entities.pos(victim);

@@ -203,6 +203,15 @@ pub fn has_predicate(cost: &ItemStack) -> bool {
     !can_stack(cost, &ItemStack::new(cost.item_id, cost.count))
 }
 
+/// Autofill may collect partial stacks; only payment checks the required quantity.
+/// An empty ItemCost predicate ignores decoration, not the logical item identity.
+#[must_use]
+pub fn accepts_cost(rules: &ItemRules<'_>, stack: &ItemStack, cost: &ItemStack) -> bool {
+    stack.item_id == cost.item_id
+        && mc_inventory::anvil::same_identity(rules, stack, cost)
+        && (!has_predicate(cost) || can_stack(stack, cost))
+}
+
 impl VillagerTradeOffer {
     pub fn valid(&self) -> bool {
         !self.cost_a.is_empty()
@@ -259,9 +268,7 @@ impl VillagerTradeOffer {
             return None;
         }
         let matches = |stack: &ItemStack, cost: &ItemStack, count: i32| {
-            stack.item_id == cost.item_id && stack.count >= count
-                // Empty ItemCost predicate matches all variants of its item.
-                && (!has_predicate(cost) || can_stack(stack, cost))
+            stack.count >= count && accepts_cost(rules, stack, cost)
         };
         let order = |a: usize, b: usize| {
             matches(

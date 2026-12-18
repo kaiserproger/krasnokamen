@@ -120,18 +120,16 @@ mod mounted;
 
 fn replay_step(state: &TickState, slot: EntitySlot) -> MoveWrite {
     let no_targets = || TargetGrid::linear(&[]);
+    let passive_players = no_targets();
     let world = &state.world;
     let ctx = StepCtx {
+        land_goals: &state.entity_phase_scratch.land_goals,
         rows: &[],
         entities: &state.entities,
         battle: &state.hostile.battle,
         retained_targets: &state.hostile.targets,
         players: no_targets(),
-        passive: passive_follow::Context {
-            players: no_targets(),
-            states: &state.players,
-            locked: None,
-        },
+        passive: passive_follow::Context::new(state, &passive_players),
         dolphin_toys: &[],
         dolphin_targets: &Default::default(),
         villagers: no_targets(),

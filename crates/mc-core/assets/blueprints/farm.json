@@ -120,7 +120,7 @@
           "ppppppppp",
           "...p.....",
           ".ffpffff.",
-          ".ffpffff.",
+          ".ffpfpff.",
           ".ffpffff.",
           "...p....."
         ],
@@ -131,7 +131,7 @@
           "ph...C..p",
           "XppoppppX",
           "D.......D",
-          "DWWWWWWWD",
+          "DWW.WWWWD",
           "DWW.WDWWD",
           "DWW.WWWWD",
           "DDDLDDDDD"
@@ -197,7 +197,8 @@
           "........."
         ]
       ]
-    }, {
+    },
+    {
       "cert": [
         9,
         5,
@@ -217,7 +218,7 @@
           "ppppppppp",
           "...p.....",
           ".ffpffff.",
-          ".ffpffff.",
+          ".ffpfpff.",
           ".ffpffff.",
           "...p....."
         ],
@@ -228,7 +229,7 @@
           "ph...C..p",
           "XppoppppX",
           "D.......D",
-          "DWWWWWWWD",
+          "DWW.WWWWD",
           "DWW.WDWWD",
           "DWW.WWWWD",
           "DDDLDDDDD"

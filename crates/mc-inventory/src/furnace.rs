@@ -54,6 +54,8 @@ pub struct FurnaceTick {
     pub changed: bool,
     /// The block's `lit` property must change to this value.
     pub lit: Option<bool>,
+    /// Wet sponges dried without capturing their water in a bucket.
+    pub evaporated_sponges: u32,
 }
 
 impl FurnaceState {
@@ -89,6 +91,7 @@ impl FurnaceState {
     ) -> FurnaceTick {
         let was_lit = self.is_lit();
         let mut changed = false;
+        let mut evaporated_sponges = 0;
         if self.is_lit() {
             self.lit_remaining -= 1;
         }
@@ -119,7 +122,7 @@ impl FurnaceState {
                 self.cook_progress += 1;
                 if self.cook_progress >= self.cook_total {
                     self.cook_progress = 0;
-                    burn(rules, recipe, slots);
+                    evaporated_sponges = u32::from(burn(rules, recipe, slots));
                     *std::sync::Arc::make_mut(&mut self.recipes_used)
                         .entry(recipe.id.as_str().to_owned())
                         .or_default() += 1;
@@ -135,6 +138,7 @@ impl FurnaceState {
         FurnaceTick {
             changed: changed || lit.is_some(),
             lit,
+            evaporated_sponges,
         }
     }
 
@@ -149,11 +153,14 @@ impl FurnaceState {
     ) -> FurnaceTick {
         let was_lit = self.is_lit();
         let mut changed = false;
+        let mut evaporated_sponges = 0;
         let mut remaining = elapsed;
         while remaining > 0 {
             // The live owner handles each boundary (fuel expiry, ignition,
             // item completion, lost input/output space) without a second rule.
-            changed |= self.tick(rules, kind, slots).changed;
+            let tick = self.tick(rules, kind, slots);
+            changed |= tick.changed;
+            evaporated_sponges += tick.evaporated_sponges;
             remaining -= 1;
             if self.is_lit() {
                 let burnable = cooking_recipe(rules, kind, &slots[INPUT])
@@ -183,6 +190,7 @@ impl FurnaceState {
         FurnaceTick {
             changed: changed || lit.is_some(),
             lit,
+            evaporated_sponges,
         }
     }
 
@@ -231,7 +239,7 @@ pub fn cook_time(recipe: &Recipe) -> i32 {
 }
 
 pub fn is_fuel(rules: &ItemRules<'_>, kind: CookingKind, stack: &ItemStack) -> bool {
-    !stack.is_empty() && furnace_fuel_ticks(rules.tags, kind, stack.item_id).is_some()
+    fuel_ticks(rules, kind, stack) > 0
 }
 
 pub(super) fn can_smelt(rules: &ItemRules<'_>, kind: CookingKind, stack: &ItemStack) -> bool {
@@ -240,13 +248,12 @@ pub(super) fn can_smelt(rules: &ItemRules<'_>, kind: CookingKind, stack: &ItemSt
 
 pub fn is_empty_bucket(rules: &ItemRules<'_>, stack: &ItemStack) -> bool {
     rules
-        .items
-        .name_of(stack.item_id)
-        .is_some_and(|name| name.as_str() == "minecraft:bucket")
+        .vanilla_item(stack)
+        .is_some_and(|name| name.path() == "bucket")
 }
 
 fn fuel_ticks(rules: &ItemRules<'_>, kind: CookingKind, fuel: &ItemStack) -> i32 {
-    if fuel.is_empty() {
+    if rules.vanilla_item(fuel).is_none() {
         return 0;
     }
     furnace_fuel_ticks(rules.tags, kind, fuel.item_id).map_or(0, i32::from)
@@ -280,26 +287,30 @@ fn can_burn(rules: &ItemRules<'_>, recipe: &Recipe, slots: &[ItemStack]) -> bool
     total <= rules.max_stack(&result)
 }
 
-fn burn(rules: &ItemRules<'_>, recipe: &Recipe, slots: &mut [ItemStack]) {
-    let Some(result) = recipe.result.to_stack(rules.items, rules.facts) else {
-        return;
-    };
+/// Return true only when this completed recipe releases uncaptured water.
+fn burn(rules: &ItemRules<'_>, recipe: &Recipe, slots: &mut [ItemStack]) -> bool {
+    let result = recipe
+        .result
+        .to_stack(rules.items, rules.facts)
+        .expect("can_burn resolved the output");
     if slots[OUTPUT].is_empty() {
         slots[OUTPUT] = result;
     } else {
         slots[OUTPUT].count += result.count;
     }
     let wet_sponge = rules
-        .items
-        .name_of(slots[INPUT].item_id)
-        .is_some_and(|name| name.as_str() == "minecraft:wet_sponge");
+        .vanilla_item(&slots[INPUT])
+        .is_some_and(|name| name.path() == "wet_sponge");
+    decrement_stack(&mut slots[INPUT]);
     if wet_sponge
+        && slots[FUEL].count == 1
         && is_empty_bucket(rules, &slots[FUEL])
         && let Some(water) = Identifier::parse("minecraft:water_bucket")
             .ok()
             .and_then(|id| rules.items.id_of(&id))
     {
         slots[FUEL] = ItemStack::new(water, 1);
+        return false;
     }
-    decrement_stack(&mut slots[INPUT]);
+    wet_sponge
 }

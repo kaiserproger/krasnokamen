@@ -3,11 +3,11 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    MAX_INVENTORY_STORAGE_MUTATIONS, MAX_PLUGIN_STORAGE_KEY_BYTES, MAX_SCRIPT_ID_BYTES,
-    MAX_SCRIPT_WORLD_TIME, ScriptDtoError, ScriptNpcOperation, ScriptNpcOrderOperation,
-    ScriptOwnedInventoryOperation, ScriptStorageMutation, ScriptWorldStructureOperation,
-    ScriptWorldStructureResult, validate_bounded_nonempty, validate_bounded_value,
-    validate_plugin_storage_value, validate_script_id,
+    MAX_INVENTORY_STORAGE_MUTATIONS, MAX_PLUGIN_STORAGE_KEY_BYTES, MAX_SCRIPT_WORLD_TIME,
+    ScriptDtoError, ScriptNpcOperation, ScriptNpcOrderOperation, ScriptOwnedInventoryOperation,
+    ScriptStorageMutation, ScriptWorldStructureOperation, ScriptWorldStructureResult,
+    validate_bounded_nonempty, validate_bounded_value, validate_plugin_storage_value,
+    validate_script_id,
 };
 
 pub const MAX_STORAGE_SCAN_PAGE: usize = 64;
@@ -200,7 +200,11 @@ impl ScriptOperationRequest {
                     MAX_PLUGIN_STORAGE_KEY_BYTES,
                 )?;
                 if let Some(cursor) = cursor {
-                    validate_bounded_nonempty("storage scan cursor", cursor, MAX_SCRIPT_ID_BYTES)?;
+                    validate_bounded_nonempty(
+                        "storage scan cursor",
+                        cursor,
+                        MAX_PLUGIN_STORAGE_KEY_BYTES,
+                    )?;
                 }
                 if *limit == 0 || usize::from(*limit) > MAX_STORAGE_SCAN_PAGE {
                     return Err(ScriptDtoError::InvalidBounds);
@@ -506,7 +510,11 @@ impl ScriptOperationOutcome {
                     });
                 }
                 if let Some(cursor) = cursor {
-                    validate_bounded_nonempty("storage scan cursor", cursor, MAX_SCRIPT_ID_BYTES)?;
+                    validate_bounded_nonempty(
+                        "storage scan cursor",
+                        cursor,
+                        MAX_PLUGIN_STORAGE_KEY_BYTES,
+                    )?;
                 }
                 let mut previous = None;
                 for entry in entries {

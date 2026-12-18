@@ -6,6 +6,11 @@ use mc_domain::{ConnectionId, EntityId, Hand};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+#[path = "portals_end_motion_tests.rs"]
+mod end_motion;
+#[path = "portals_pearl_tests.rs"]
+mod pearl;
+
 struct Empty {
     air: u32,
     geometry: mc_world::ChunkGeometry,
@@ -46,13 +51,13 @@ fn local_with_directory(
             dimension.geometry(),
         )
     } else {
-        crate::world::ChunkWorld::new(
+        crate::world::ChunkWorld::in_dimension(
             42,
+            dimension,
             generator,
             &registry,
             mc_world::BlockStateId(registry.states.air),
             [8, 70, 8],
-            dimension.geometry(),
         )
     };
     let mut state = TickState::new(registry, world, 0, 4096);
@@ -124,7 +129,10 @@ fn load(state: &mut TickState, pos: [f64; 3], radius: i32) {
     state.world.ensure_blocking(&want);
 }
 fn worlds() -> (TickState, EntityId) {
-    let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
+    worlds_with_registry(Arc::new(crate::registry::CoreRegistry::load(None).unwrap()))
+}
+
+fn worlds_with_registry(registry: Arc<crate::registry::CoreRegistry>) -> (TickState, EntityId) {
     let mut state = local(Dimension::Overworld, Arc::clone(&registry));
     for dimension in [Dimension::Nether, Dimension::End] {
         state
@@ -204,6 +212,148 @@ fn identity_count(state: &TickState, id: EntityId) -> usize {
         .chain(state.other_dimensions.values().map(|state| &**state))
         .filter(|state| state.entities.slot_of_any(id).is_some())
         .count()
+}
+
+fn fallback_source() -> (TickState, EntityId) {
+    // The embedded subset has no roots loot tables.
+    let (mut state, player) = worlds_with_registry(Arc::new(crate::tick_tests::full_registry()));
+    let source = frame(&mut state, BlockPos { x: 4, y: 70, z: 4 }, 2, 3, true);
+    light(&mut state, source);
+    let slot = state.entities.slot_of(player).unwrap();
+    state.entities.set_pos(slot, [4.5, 70.0, 4.5]);
+    (state, player)
+}
+
+#[test]
+fn nether_fallback_frame_updates_plants_above_its_roof_and_exit() {
+    let (mut state, player) = fallback_source();
+    let nether = state.other_dimensions.get_mut(&Dimension::Nether).unwrap();
+    load(nether, [0.5, 70.0, 0.5], 2);
+    let roots = state_id(nether, "minecraft:warped_roots", &[]);
+    let soil = state_id(nether, "minecraft:warped_nylium", &[]);
+    let vine = state_id(nether, "minecraft:twisting_vines", &[]);
+    let roof = BlockPos { x: 0, y: 74, z: 0 };
+    let exit = BlockPos { x: 0, y: 73, z: 1 };
+    let over_frame = BlockPos { x: 1, ..roof };
+    let over_air = BlockPos { x: 1, ..exit };
+    for (pos, plant) in [
+        (roof, roots),
+        (exit, roots),
+        (over_frame, vine),
+        (over_air, vine),
+    ] {
+        nether.world.set_block(pos.x, pos.y - 1, pos.z, soil);
+        nether.world.set_block(pos.x, pos.y, pos.z, plant);
+    }
+    nether.world.fold_overlay();
+    for _ in 0..80 {
+        portal_step(&mut state);
+    }
+    let changes = portal_step(&mut state);
+    let nether = &state.other_dimensions[&Dimension::Nether];
+    assert!(nether.players.contains_key(&player));
+    assert!(named(nether, BlockPos { y: 73, ..roof }, "obsidian"));
+    assert!(named(nether, BlockPos { y: 72, ..exit }, "air"));
+    assert!(named(nether, over_frame, "twisting_vines"));
+    assert!(named(nether, over_air, "twisting_vines"));
+    for pos in [roof, exit] {
+        assert!(named(nether, pos, "air"), "unsupported roots at {pos:?}");
+        assert!(changes[&Dimension::Nether].blocks.iter().any(|change| {
+            change.position == pos && change.state == nether.registry.states.air
+        }));
+    }
+    let dropped = changes[&Dimension::Nether]
+        .entities_spawned
+        .iter()
+        .filter_map(|&id| nether.entities.slot_of(id))
+        .filter_map(|slot| nether.entities.row(slot).item.as_ref())
+        .filter(|item| {
+            nether.registry.items.name_of(item.item_id).unwrap().path() == "warped_roots"
+        })
+        .map(|item| item.count)
+        .sum::<i32>();
+    assert_eq!(dropped, 2);
+    crate::tick::run_tick(&mut state, &[]);
+    let nether = &state.other_dimensions[&Dimension::Nether];
+    assert!(named(nether, over_frame, "twisting_vines"));
+    assert!(named(nether, over_air, "air"), "first tick after travel");
+}
+
+#[test]
+fn nether_fallback_obeys_global_claims_and_drop_rule_in_reloaded_chunk() {
+    let (mut state, player) = fallback_source();
+    state
+        .gamerules
+        .insert("players_nether_portal_default_delay".into(), "0".into());
+    state.gamerules.insert("block_drops".into(), "false".into());
+    let protected = BlockPos { x: 0, y: 74, z: 0 };
+    let exposed = BlockPos { x: 1, ..protected };
+    state.plugins.set_domain(
+        "towns",
+        "player-zones",
+        serde_json::json!({
+            "claim": {
+                "dimension": Dimension::Nether.name(),
+                "minimum": [protected.x, protected.y, protected.z],
+                "maximum": [protected.x, protected.y, protected.z],
+                "allowed_actors": [uuid::Uuid::nil().to_string()],
+                "public_use": true
+            }
+        }),
+    );
+    crate::plugin_player::restore(&mut state).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Arc::clone(&state.registry);
+    let reopen = || {
+        local_with_directory(
+            Dimension::Nether,
+            Arc::clone(&registry),
+            Some(dir.path().to_owned()),
+        )
+    };
+    let mut nether = reopen();
+    let soil = state_id(&nether, "minecraft:crimson_nylium", &[]);
+    let roots = state_id(&nether, "minecraft:crimson_roots", &[]);
+    for pos in [protected, exposed] {
+        nether.world.set_block(pos.x, pos.y - 1, pos.z, soil);
+        nether.world.set_block(pos.x, pos.y, pos.z, roots);
+    }
+    nether.world.fold_overlay();
+    let (_, _, block_entities) = crate::core::checkpoint_data_for(&nether, nether.tick);
+    nether.world.capture_dirty(&block_entities).write().unwrap();
+    drop(nether);
+    let mut nether = reopen();
+    load(&mut nether, [0.5, 70.0, 0.5], 2);
+    nether
+        .tickets
+        .insert("test:search".into(), (mc_world::ChunkPos { x: 0, z: 0 }, 2));
+    for pos in [protected, exposed] {
+        assert!(named(&nether, pos, "crimson_roots"));
+        assert!(named(&nether, BlockPos { y: 73, ..pos }, "crimson_nylium"));
+    }
+    state
+        .other_dimensions
+        .insert(Dimension::Nether, Box::new(nether));
+
+    let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
+    let nether = &state.other_dimensions[&Dimension::Nether];
+    assert!(nether.players.contains_key(&player));
+    assert!(named(nether, exposed, "air"));
+    let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
+    let batches =
+        crate::dimensions::journal_for_dimension(&[(1, output.tick, entries)], Dimension::Nether);
+    let replay = crate::journal::replay_batches(Default::default(), &batches);
+    let nether = &state.other_dimensions[&Dimension::Nether];
+    assert_eq!(
+        (
+            named(nether, protected, "crimson_roots"),
+            replay.blocks.get(&(protected.x, protected.y, protected.z)),
+            replay.blocks.get(&(exposed.x, exposed.y, exposed.z)),
+            replay.entities.values().any(|e| e.item.is_some()),
+        ),
+        (true, None, Some(&registry.states.air), false)
+    );
 }
 
 #[test]
@@ -418,7 +568,7 @@ fn nether_return_uses_global_delays_set_in_that_dimension() {
             id,
             Dimension::Nether,
             [4.5, 70.0, 4.5],
-            [0.0, 0.0],
+            crate::boundary::TravelRotation::Absolute([0.0, 0.0]),
             &mut BTreeMap::new(),
         )
         .unwrap();
@@ -1017,7 +1167,7 @@ fn gateway_teleport_pair_and_shared_block_cooldown() {
         player,
         Dimension::End,
         [96.5, 75.0, 0.5],
-        [0.0, 0.0],
+        crate::boundary::TravelRotation::Absolute([0.0, 0.0]),
         &mut BTreeMap::new(),
     )
     .unwrap();
@@ -1501,12 +1651,27 @@ fn gateway_age_is_checkpointed_without_per_tick_wal_or_revision_churn() {
         state.world.has_chunk(0, 0),
         "new age survives an older capture acknowledgement"
     );
-    let restored = local_with_directory(
+    let mut restored = local_with_directory(
         Dimension::End,
         Arc::clone(&registry),
         Some(directory.path().to_owned()),
     );
     assert_eq!(crate::end_portals::gateway(&restored, pos).unwrap().age, 30);
+    crate::tick::sync_chunk_block_entities(&mut restored);
+    let chunk = crate::boundary::ChunkPos { x: 0, z: 0 };
+    restored.world.set_active_chunks(Default::default(), 1);
+    restored.world.set_block_only_chunks(Default::default());
+    crate::end_portals::tick(&mut restored);
+    assert_eq!(crate::end_portals::gateway(&restored, pos).unwrap().age, 30);
+    restored
+        .world
+        .set_block_only_chunks([chunk].into_iter().collect());
+    crate::end_portals::tick(&mut restored);
+    crate::tick::sync_chunk_block_entities(&mut restored);
+    crate::end_portals::tick(&mut restored);
+    assert_eq!(crate::end_portals::gateway(&restored, pos).unwrap().age, 32);
+    crate::end_portals::checkpoint(&mut restored);
+    assert!(restored.opaque_changes.is_empty());
     let mut image = crate::end_portals::gateway(&state, pos).unwrap();
     image.age = 199;
     crate::end_portals::save_gateway(&mut state, pos, image);

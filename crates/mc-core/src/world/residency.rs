@@ -14,6 +14,94 @@ impl ChunkWorld {
         self.ensure_with_clock(want, std::time::Instant::now)
     }
 
+    /// Travel publishes arrivals after the local simulation has finished.
+    /// Deliver their gameplay work in the next dimension tick, not in the snapshot.
+    pub(crate) fn ensure_for_snapshot(&mut self, want: &HashMap<ChunkPos, i32>) -> Vec<ChunkPos> {
+        let loaded = self.ensure(want);
+        self.defer_gameplay(&loaded);
+        loaded
+    }
+
+    /// A replay postimage needs physical blocks, not an active simulation.
+    /// Preserve native delays and generated markers until gameplay demand.
+    pub(crate) fn ensure_for_replay(&mut self, want: &HashMap<ChunkPos, i32>) {
+        let loaded = self.ensure_blocking(want);
+        self.defer_gameplay(&loaded);
+    }
+
+    fn defer_gameplay(&mut self, loaded: &[ChunkPos]) {
+        self.pending_gameplay
+            .extend(loaded.iter().map(|pos| (pos.x, pos.z)));
+    }
+
+    /// A storage pin alone must not start a saved clock or spawn residents.
+    /// Usually the physical arrivals are exactly the gameplay arrivals.
+    pub(crate) fn gameplay_admissions<'a>(
+        &mut self,
+        want: &HashMap<ChunkPos, i32>,
+        loaded: &'a [ChunkPos],
+    ) -> (std::borrow::Cow<'a, [ChunkPos]>, usize) {
+        let demanded = |pos: &ChunkPos| {
+            want.get(pos).is_some_and(|&priority| priority != i32::MAX)
+                || self.active_set.contains(pos)
+                || self.block_only.contains(pos)
+        };
+        let mut admitted = std::borrow::Cow::Borrowed(loaded);
+        if loaded.iter().any(|pos| !demanded(pos)) {
+            admitted.to_mut().retain(|pos| {
+                if demanded(pos) {
+                    true
+                } else {
+                    self.pending_gameplay.insert((pos.x, pos.z));
+                    false
+                }
+            });
+        }
+        // Budget the callbacks, not the clock. Past the admitted prefix,
+        // only columns with a local delay need work in this frame.
+        let until = admitted.len() + mc_chunk_loader::READY_LOADS_MAX;
+        self.pending_gameplay.retain(|&(x, z)| {
+            let pos = ChunkPos { x, z };
+            if !demanded(&pos) {
+                return true;
+            }
+            let defer = admitted.len() >= until;
+            if !defer || !self.chunks[&pos].scheduled_fluid_ticks().is_empty() {
+                admitted.to_mut().push(pos);
+            }
+            defer
+        });
+        let ready = admitted.len().min(until);
+        (admitted, ready)
+    }
+
+    pub(crate) fn gameplay_positions(&self) -> Vec<ChunkPos> {
+        self.chunks
+            .keys()
+            .copied()
+            .filter(|p| !self.pending_gameplay.contains(&(p.x, p.z)))
+            .collect()
+    }
+
+    /// Input or weather can write before gameplay admission. A normal load
+    /// still has its hydration bit; a late materialization can outlive it.
+    pub(crate) fn pending_fluid_chunk(&self, cell: mc_world::BlockPos) -> Option<&Chunk> {
+        if self.pending_gameplay.is_empty() && self.hydration_pending.is_empty() {
+            return None;
+        }
+        let pos = ChunkPos {
+            x: cell.x.div_euclid(16),
+            z: cell.z.div_euclid(16),
+        };
+        if self.pending_gameplay.contains(&(pos.x, pos.z)) || self.hydration_pending.contains(&pos)
+        {
+            self.chunk(pos)
+                .filter(|chunk| !chunk.scheduled_fluid_ticks().is_empty())
+        } else {
+            None
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn wait_for_ready_for_test(&mut self, pos: ChunkPos) {
         while !self.ready.iter().any(|entry| entry.0 == pos) {
@@ -150,6 +238,9 @@ impl ChunkWorld {
     }
 
     fn admission_candidates(&mut self, want: &HashMap<ChunkPos, i32>) -> Vec<(i32, ChunkPos)> {
+        if let Some((pos, ticket)) = self.loader.join_survey(false) {
+            self.fortresses.finish(pos, ticket, true);
+        }
         self.ready.extend(self.loader.drain());
         // Discard stale results without consuming the admission budget. Do not
         // clear a newer ticket when an older completion finally arrives.
@@ -203,7 +294,36 @@ impl ChunkWorld {
                 self.admit_resident(*pos, chunk);
                 loaded.push(*pos);
             } else if ordered {
-                break;
+                // Only ensure_blocking requires a contiguous priority prefix.
+                // After a change of demand every slot can hold a still-wanted
+                // *later* result. No worker can run the new head until we
+                // consume it directly. Keep the queue bounded and keep all
+                // later results in their original tickets.
+                if self.ready.len() < mc_chunk_loader::READY_LOADS_MAX {
+                    break;
+                }
+                if self.load_immediately(*pos) {
+                    loaded.push(*pos);
+                }
+            }
+        }
+        // A synchronous materialization owns the block image, not the
+        // surrounding start metadata. Only a requested column needs repair.
+        if !self.loader.surveying()
+            && let Some(pos) = self.fortresses.next_gap(want)
+        {
+            let ticket = self.next_ticket + 1;
+            let starts = self.fortresses.request(pos, ticket);
+            if self
+                .loader
+                .try_survey(pos, ticket, self.ready.len(), starts)
+            {
+                #[cfg(test)]
+                self.fortresses.measure_dispatch(pos, ticket);
+                self.fortresses.surveying(pos, ticket);
+                self.next_ticket = ticket;
+            } else {
+                self.fortresses.finish(pos, ticket, false);
             }
         }
         // Ready, running and queued jobs share one bound. Recent hits wait in
@@ -217,9 +337,23 @@ impl ChunkWorld {
                 continue;
             }
             let ticket = self.next_ticket + 1;
-            if !self.loader.try_submit(pos, ticket, self.ready.len()) {
+            if self.loader.pending() + self.ready.len() >= mc_chunk_loader::READY_LOADS_MAX {
                 break;
             }
+            let starts = if self.native_nether() {
+                self.fortresses.request(pos, ticket)
+            } else {
+                Vec::new()
+            };
+            if !self
+                .loader
+                .try_submit_with_starts(pos, ticket, self.ready.len(), starts)
+            {
+                self.fortresses.finish(pos, ticket, false);
+                break;
+            }
+            #[cfg(test)]
+            self.fortresses.measure_dispatch(pos, ticket);
             self.next_ticket = ticket;
             self.in_flight.insert(pos, ticket);
         }
@@ -240,10 +374,15 @@ impl ChunkWorld {
             if !want
                 .keys()
                 .any(|pos| !self.chunks.contains_key(pos) && !self.failed.contains_key(pos))
+                && self.fortresses.next_gap(want).is_none()
             {
                 break;
             }
             if !admitted {
+                if let Some((pos, ticket)) = self.loader.join_survey(true) {
+                    self.fortresses.finish(pos, ticket, true);
+                    continue;
+                }
                 assert!(
                     self.loader.pending() > 0,
                     "wanted chunks neither loading nor resident"
@@ -265,25 +404,42 @@ impl ChunkWorld {
         result: Result<mc_chunk_loader::Produced, ChunkLoadError>,
         want: &HashMap<ChunkPos, i32>,
     ) -> bool {
-        if self.in_flight.get(&pos) != Some(&ticket) {
-            return false;
+        let current = self.in_flight.get(&pos) == Some(&ticket);
+        if current {
+            self.in_flight.remove(&pos);
         }
-        self.in_flight.remove(&pos);
-        if !want.contains_key(&pos) || self.chunks.contains_key(&pos) {
-            return false;
+        let admitted = current
+            && want.contains_key(&pos)
+            && !self.chunks.contains_key(&pos)
+            && match result {
+                Ok((chunk, generated)) => self.insert_produced(pos, chunk, generated),
+                Err(error) => {
+                    self.record_load_error(error);
+                    false
+                }
+            };
+        self.fortresses.finish(pos, ticket, admitted);
+        admitted
+    }
+
+    fn native_nether(&self) -> bool {
+        self.source.native.is_some()
+            && self.source.dimension
+                == crate::native_checkpoint::dimension_id(crate::dimensions::Dimension::Nether)
+    }
+
+    pub(super) fn cancel_load(&mut self, pos: ChunkPos) {
+        if let Some(ticket) = self.in_flight.remove(&pos) {
+            self.fortresses.finish(pos, ticket, false);
         }
-        let (chunk, generated) = match result {
-            Ok(chunk) => chunk,
-            Err(error) => {
-                self.record_load_error(error);
-                return false;
-            }
-        };
-        self.insert_produced(pos, chunk, generated)
     }
 
     pub(super) fn record_load_error(&mut self, error: ChunkLoadError) {
+        let nether = self.native_nether();
         if let std::collections::hash_map::Entry::Vacant(entry) = self.failed.entry(error.pos) {
+            if nether {
+                self.fortresses.reject(error.pos);
+            }
             tracing::error!(%error, "stored chunk unavailable; repair required");
             entry.insert(error);
         }
@@ -297,11 +453,10 @@ impl ChunkWorld {
     pub(crate) fn reject_resident(&mut self, pos: ChunkPos, reason: String) {
         let was_resident = self.chunks.remove(&pos).is_some();
         self.recent.take(pos);
-        self.in_flight.remove(&pos);
+        self.cancel_load(pos);
         self.revisions.remove(&pos);
         self.wire_revisions.remove(&pos);
         self.villager_route_revisions.remove(&pos);
-        self.light.remove(pos);
         self.published = None;
         self.generated.retain(|captured| captured.pos != pos);
         // Unsaved container edits stay in `block_entity_dirty` and edited
@@ -310,9 +465,12 @@ impl ChunkWorld {
         // loaded has none and is skipped.
         self.dirty.remove(&pos);
         self.dirty_absent.remove(&pos);
+        self.pending_gameplay.remove(&(pos.x, pos.z));
         if was_resident {
             self.active_revision += 1;
             self.poi_revisions.insert(pos);
+            self.light.remove(pos);
+            self.relight_evicted();
             let tick = self.sim_tick;
             let boundary = match self.sim_debt.get_mut(&pos) {
                 Some(debt) if debt.active => {
@@ -371,6 +529,9 @@ impl ChunkWorld {
             });
             return false;
         }
+        // Worker-side light repair precedes install_light, so the seam solve
+        // alone cannot tell us whether the stored image needs a checkpoint.
+        let repaired = !generated && !chunk.has_skylight && chunk.dirty;
         let mut chunk = Arc::new(chunk);
         let generated_base =
             (generated && self.source.native.is_some()).then(|| Arc::clone(&chunk));
@@ -386,11 +547,34 @@ impl ChunkWorld {
             });
         }
         self.admit_resident(pos, chunk);
+        if repaired {
+            self.dirty.insert(pos);
+        }
         true
     }
 
-    fn admit_resident(&mut self, pos: ChunkPos, chunk: Arc<Chunk>) {
+    /// Seed an in-process fixture with complete chunk images without running
+    /// worldgen or the admission light solve in a block-phase measurement.
+    #[cfg(test)]
+    pub(crate) fn admit_prebuilt_test_chunk(&mut self, chunk: Chunk) {
+        self.admit_resident(chunk.pos, Arc::new(chunk));
+    }
+    fn admit_resident(&mut self, pos: ChunkPos, mut chunk: Arc<Chunk>) {
+        self.cold_owners.remove(&pos);
+        if let Some(removed) = self.dirty_absent.remove(&pos) {
+            for cell in removed {
+                Self::discard_storage(&mut chunk, cell);
+            }
+            self.dirty.insert(pos);
+        }
+        self.discard_overlaid_storage(&mut chunk);
+        if self.source.dimension
+            == crate::native_checkpoint::dimension_id(crate::dimensions::Dimension::Nether)
+        {
+            self.fortresses.observe(&chunk);
+        }
         self.chunks.insert(pos, chunk);
+        crate::weather::rain::register(&mut self.hydro, pos);
         self.active_revision += 1;
         self.bump_revision(pos);
         tracing::debug!(
@@ -406,6 +590,14 @@ impl ChunkWorld {
     /// A load may have read native storage before an absent counter capture
     /// committed. Its live interval remains authoritative across admission.
     pub(super) fn apply_inhabited_image(&mut self, pos: ChunkPos, chunk: &mut Arc<Chunk>) -> bool {
+        if let Err(reason) = super::crop_yield::adopt(chunk, &self.source.blocks, &self.overlay) {
+            self.record_load_error(ChunkLoadError {
+                dimension: self.source.dimension,
+                pos,
+                reason,
+            });
+            return false;
+        }
         if let Err(error) = crate::debt::adopt_native_extras(
             pos,
             chunk,
@@ -449,6 +641,26 @@ impl ChunkWorld {
         })
     }
 
+    // Synchronous callers only. Lighting and gameplay admission belong to
+    // the enclosing checkpoint or blocking load, not to individual reads.
+    fn load_immediately(&mut self, pos: ChunkPos) -> bool {
+        match self.source.load_or_generate(pos) {
+            Ok((chunk, generated)) => {
+                if !self.insert_produced(pos, chunk, generated) {
+                    return false;
+                }
+                if self.native_nether() {
+                    self.fortresses.needs_survey(pos);
+                }
+                true
+            }
+            Err(error) => {
+                self.record_load_error(error);
+                false
+            }
+        }
+    }
+
     /// Make `pos` resident now (checkpoint paths). Any off-tick load of the
     /// same chunk loses its ticket: its data was read before this
     /// checkpoint's native commit and must never land.
@@ -459,29 +671,22 @@ impl ChunkWorld {
         if self.failed.contains_key(&pos) {
             return false;
         }
-        self.in_flight.remove(&pos);
+        self.cancel_load(pos);
         match self.recent.take(pos) {
             Some(mut chunk) => {
                 if !self.apply_inhabited_image(pos, &mut chunk) {
                     return false;
                 }
-                self.chunks.insert(pos, chunk);
-                self.active_revision += 1;
-                self.bump_revision(pos);
+                self.admit_resident(pos, chunk);
             }
-            None => match self.source.load_or_generate(pos) {
-                Ok((chunk, generated)) => {
-                    if !self.insert_produced(pos, chunk, generated) {
-                        return false;
-                    }
-                }
-                Err(error) => {
-                    self.record_load_error(error);
+            None => {
+                if !self.load_immediately(pos) {
                     return false;
                 }
-            },
+            }
         }
         self.relight_admitted(&[pos], false);
+        self.pending_gameplay.insert((pos.x, pos.z));
         true
     }
 }

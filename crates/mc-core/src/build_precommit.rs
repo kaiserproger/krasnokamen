@@ -100,6 +100,30 @@ impl BuildResync {
         })
     }
 
+    pub(crate) fn for_plan(input: &PlayerInput, writes: &[(BlockPos, u32)]) -> Self {
+        let mut correction = Self::for_input(input).expect("a client build");
+        correction
+            .additional
+            .extend(writes.iter().map(|(pos, _)| *pos));
+        correction
+    }
+
+    pub(crate) fn adjacent(&self) -> Option<BlockPos> {
+        let CorrectionTarget::Block {
+            position,
+            face: Some(face),
+        } = self.target
+        else {
+            return None;
+        };
+        let step = mc_placement::Face::from_code(face).offset();
+        Some(BlockPos {
+            x: position.x.saturating_add(step[0]),
+            y: position.y.saturating_add(step[1]),
+            z: position.z.saturating_add(step[2]),
+        })
+    }
+
     pub(crate) fn connection(&self) -> ConnectionId {
         self.connection
     }
@@ -390,15 +414,7 @@ struct PreparedBuild {
 
 impl PreparedBuild {
     fn correction(&self) -> BuildResync {
-        let mut correction = BuildResync::for_input(&self.source).expect("a prepared client build");
-        correction.additional = self
-            .intent
-            .footprint
-            .block_write
-            .iter()
-            .map(|(pos, _)| *pos)
-            .collect();
-        correction
+        BuildResync::for_plan(&self.source, &self.intent.footprint.block_write)
     }
 }
 
@@ -492,6 +508,22 @@ pub(crate) fn answer_previews(state: &mut TickState) {
     state.build_queries = Some(queries);
 }
 
+/// A bucket ray must not bypass protection on either the hit block or
+/// the receiving cell, even when no build hook is installed.
+pub(crate) fn allowed(state: &TickState, intent: &Intent) -> bool {
+    if matches!(intent.kind, crate::intent::IntentKind::Bucket { .. }) {
+        return intent.footprint.block_expect.iter().all(|(pos, _)| {
+            !crate::spawn_protection::protected(state, intent.actor, *pos)
+                && crate::plugin_player::allows_block(state, intent.actor, *pos)
+        });
+    }
+    intent
+        .footprint
+        .block_write
+        .iter()
+        .all(|(pos, _)| crate::plugin_player::allows_block(state, intent.actor, *pos))
+}
+
 fn prepare(state: &TickState, input: PlayerInput) -> PreviewAnswer {
     let connection = input.connection();
     let Some(entity) = state.connections.entity_of(connection) else {
@@ -509,12 +541,7 @@ fn prepare(state: &TickState, input: PlayerInput) -> PreviewAnswer {
     let Some(intent) = crate::tick::plan_client_build_preview(state, entity, &input) else {
         return PreviewAnswer::Direct(input);
     };
-    if intent
-        .footprint
-        .block_write
-        .iter()
-        .any(|(pos, _)| !crate::plugin_player::allows_block(state, entity, *pos))
-    {
+    if !allowed(state, &intent) {
         return PreviewAnswer::Refused(BuildRefusal {
             reason: HookFailure::Cancelled,
             correction: BuildResync::for_input(&input).expect("a protected client build"),
@@ -726,8 +753,7 @@ pub(crate) fn commit_authorized(
     };
     let plan = &admitted.prepared;
     let current = state.connections.entity_of(plan.connection);
-    let valid =
-        current == Some(plan.intent.actor)
+    let valid = current == Some(plan.intent.actor)
             && state.dimension == plan.dimension
             && state.connections.uuid_of(plan.connection) == Some(plan.uuid)
             && state.players.get(&plan.intent.actor).is_some_and(|player| {
@@ -748,16 +774,15 @@ pub(crate) fn commit_authorized(
             .is_some_and(|current| {
                 current.kind == plan.intent.kind && current.footprint == plan.intent.footprint
             })
-            && plan
-                .intent
-                .footprint
-                .block_write
-                .iter()
-                .all(|(pos, _)| crate::plugin_player::allows_block(state, plan.intent.actor, *pos))
-            && (!matches!(plan.source, PlayerInput::UseItem { .. })
-                || plan.intent.footprint.block_write.iter().all(|(pos, _)| {
-                    crate::tick::within_block_reach(state, plan.intent.actor, *pos)
-                }))
+            && allowed(state, &plan.intent)
+            // Only the touched face must remain in hand reach. The other
+            // cells are a bounded, separately protected hydrological read.
+            && match &plan.intent.kind {
+                crate::intent::IntentKind::Bucket { exchange, .. } => {
+                    crate::tick::within_block_reach(state, plan.intent.actor, exchange.contact)
+                }
+                _ => true,
+            }
             && validate(state, &plan.intent);
     if !valid || consume_approval(state, &mut admitted.approval).is_err() {
         resync(state, &admitted.prepared.correction());
@@ -816,31 +841,55 @@ pub(crate) fn apply_resync(state: &mut TickState, request: &BuildResync) {
 pub(crate) fn resync(state: &mut TickState, request: &BuildResync) {
     let mut positions = request.additional.clone();
     match request.target {
-        CorrectionTarget::Block { position, face } => {
+        CorrectionTarget::Block { position, .. } => {
             positions.push(position);
-            if let Some(face) = face {
-                let step = mc_placement::Face::from_code(face).offset();
-                positions.push(BlockPos {
-                    x: position.x.saturating_add(step[0]),
-                    y: position.y.saturating_add(step[1]),
-                    z: position.z.saturating_add(step[2]),
-                });
-            }
+            positions.extend(request.adjacent());
         }
         CorrectionTarget::Ray { hand, yaw, pitch } => {
             if let Some(entity) = state.connections.entity_of(request.connection)
                 && let Some(slot) = state.entities.slot_of(entity)
-                && let Some(plan) =
-                    crate::tick::plan_bucket_intent(state, entity, slot, hand, yaw, pitch)
+                && let Some(bucket) = crate::fluids::BucketRay::cast(
+                    state,
+                    entity,
+                    hand,
+                    crate::tick::bucket_eye(state, slot),
+                    yaw,
+                    pitch,
+                )
+                && let Some(cells) = bucket.prediction()
             {
-                positions.extend(plan.footprint.block_expect.into_iter().map(|(pos, _)| pos));
+                positions.extend(cells);
             }
         }
     }
+    repair(state, request.connection, positions);
+    state.push_player(
+        request.connection,
+        PlayerChange::BlockActionsAcked {
+            sequence: request.sequence,
+        },
+    );
+}
+
+pub(crate) fn repair(
+    state: &mut TickState,
+    connection: ConnectionId,
+    mut positions: Vec<BlockPos>,
+) {
+    // An earlier winning claim (e.g. a break) can still be awaiting the
+    // block phase. Never repair a losing client to the pre-merge value.
+    let authoritative = |state: &TickState, pos: BlockPos| {
+        state
+            .merge_block_writes
+            .iter()
+            .rev()
+            .find_map(|&(at, block)| (at == pos).then_some(block))
+            .or_else(|| state.world.block_at(pos.x, pos.y, pos.z))
+    };
     let initial = positions.len();
     for index in 0..initial {
         let pos = positions[index];
-        if let Some(current) = state.world.block_at(pos.x, pos.y, pos.z)
+        if let Some(current) = authoritative(state, pos)
             && let Some((other, _)) = mc_placement::other_half(&state.registry.blocks, pos, current)
             && !positions.contains(&other)
         {
@@ -850,26 +899,17 @@ pub(crate) fn resync(state: &mut TickState, request: &BuildResync) {
     positions.sort_unstable_by_key(|pos| (pos.x, pos.y, pos.z));
     positions.dedup();
     for position in positions {
-        if let Some(block) = state.world.block_at(position.x, position.y, position.z) {
-            state.push_player(
-                request.connection,
-                PlayerChange::BlockResynced { position, block },
-            );
+        if let Some(block) = authoritative(state, position) {
+            state.push_player(connection, PlayerChange::BlockResynced { position, block });
         }
     }
-    state.push_player(
-        request.connection,
-        PlayerChange::BlockActionsAcked {
-            sequence: request.sequence,
-        },
-    );
     if let Some(change) = state
         .connections
-        .entity_of(request.connection)
+        .entity_of(connection)
         .and_then(|entity| state.players.get(&entity))
         .map(crate::player::PlayerState::inventory_contents)
     {
-        state.push_player(request.connection, change);
+        state.push_player(connection, change);
     }
 }
 

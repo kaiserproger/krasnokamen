@@ -17,11 +17,13 @@ use anyhow::{Context, Result};
 use bytes::Bytes;
 #[cfg(test)]
 use bytes::BytesMut;
+use mc_domain::Hand;
 #[cfg(test)]
 use mc_protocol::Compression;
 use mc_protocol::RawFrame;
 use parking_lot::Mutex;
 
+use super::Serverbound;
 pub use tables::Metadata;
 use tables::{PacketNames, Tables};
 
@@ -103,6 +105,9 @@ struct Teleport {
 pub struct Session {
     profile: Arc<Profile>,
     phase: Phase,
+    /// A terminal Disconnect follows the transition already sent on the
+    /// wire. All other traffic still requires the client's real ACK.
+    pending_disconnect_phase: Option<Phase>,
     teleports: Arc<Mutex<Teleports>>,
     /// Lossy inventory projections and the old client's creative cursor provenance.
     inventory_polyfills: Arc<Mutex<items::creative::Images>>,
@@ -116,6 +121,7 @@ impl Session {
         Self {
             profile,
             phase: Phase::Login,
+            pending_disconnect_phase: None,
             teleports: Arc::default(),
             inventory_polyfills: Arc::default(),
             entities: HashMap::new(),
@@ -150,6 +156,7 @@ impl Session {
         Self {
             profile: Arc::clone(&self.profile),
             phase: self.phase,
+            pending_disconnect_phase: self.pending_disconnect_phase,
             teleports: Arc::clone(&self.teleports),
             inventory_polyfills: Arc::clone(&self.inventory_polyfills),
             entities: HashMap::new(),
@@ -172,14 +179,18 @@ impl Session {
     /// bodies retain their Bytes storage while ids move across the chain.
     fn clientbound_frame(&mut self, mut frame: RawFrame) -> Result<Option<RawFrame>> {
         let profile = Arc::clone(&self.profile);
-        let names = Self::names(&profile, self.phase, true);
         let id = frame.id;
-        let name = names.canonical_name(id).with_context(|| {
-            format!(
-                "no canonical clientbound packet {id:#04x} in {:?}",
-                self.phase
-            )
-        })?;
+        let phase = self
+            .pending_disconnect_phase
+            .filter(|phase| {
+                Self::names(&profile, *phase, true).canonical_name(id)
+                    == Some("minecraft:disconnect")
+            })
+            .unwrap_or(self.phase);
+        let names = Self::names(&profile, phase, true);
+        let name = names
+            .canonical_name(id)
+            .with_context(|| format!("no canonical clientbound packet {id:#04x} in {phase:?}"))?;
         let target_name = if profile.tables.formats.upgrades() {
             upgrade::clientbound_name(name, &frame.body)?
         } else {
@@ -191,14 +202,13 @@ impl Session {
                     name,
                     "minecraft:add_transient_block" | "minecraft:post_effects"
                 ),
-                "missing target packet {} -> {} {:?} {name} id {id:#04x}",
+                "missing target packet {} -> {} {phase:?} {name} id {id:#04x}",
                 profile.tables.formats.upper,
-                profile.tables.formats.lower,
-                self.phase
+                profile.tables.formats.lower
             );
             return Ok(None);
         };
-        match self.phase {
+        match phase {
             Phase::Login
                 if name == "minecraft:login_finished" && profile.tables.formats.lower < 776 =>
             {
@@ -218,8 +228,15 @@ impl Session {
                 Some(Cow::Owned(body)) => frame.body = Bytes::from(body),
             },
         }
-        if self.phase == Phase::Play && name == "minecraft:start_configuration" {
-            self.phase = Phase::Configuration;
+        match (phase, name) {
+            (Phase::Login, "minecraft:login_finished") => {
+                self.pending_disconnect_phase = Some(Phase::Configuration);
+            }
+            (Phase::Configuration, "minecraft:finish_configuration") => {
+                self.pending_disconnect_phase = Some(Phase::Play);
+            }
+            (Phase::Play, "minecraft:start_configuration") => self.phase = Phase::Configuration,
+            _ => {}
         }
         frame.id = legacy_id;
         Ok(Some(frame))
@@ -234,9 +251,8 @@ impl Session {
         .map(|frame| frame.map(|frame| (frame.id, frame.body.to_vec())))
     }
 
-    /// Legacy serverbound frame -> canonical frame; `None` drops packets
-    /// without a corresponding canonical operation.
-    pub fn serverbound(&mut self, mut frame: RawFrame) -> Result<Option<RawFrame>> {
+    /// Translate to the other frame space, or terminate in a typed Play operation.
+    pub fn serverbound(&mut self, mut frame: RawFrame) -> Result<Option<Serverbound>> {
         let profile = Arc::clone(&self.profile);
         let names = Self::names(&profile, self.phase, false);
         let name = names.legacy_name(frame.id).with_context(|| {
@@ -251,14 +267,13 @@ impl Session {
         {
             use mc_protocol::codec::ReadMc;
             let mut body = frame.body.as_ref();
-            let hand = body.read_varint()?;
-            anyhow::ensure!(
-                (0..=1).contains(&hand) && body.is_empty(),
-                "invalid legacy swing body"
-            );
-            // The older hand-swing had no authoritative effect here. It is
-            // not a request to reset 26.3's main-hand attack charge.
-            return Ok(None);
+            let hand = match body.read_varint()? {
+                0 => Hand::Main,
+                1 => Hand::Off,
+                _ => anyhow::bail!("invalid legacy swing body"),
+            };
+            anyhow::ensure!(body.is_empty(), "invalid legacy swing body");
+            return Ok(Some(Serverbound::LegacySwing(hand)));
         }
         let canonical_name = match name {
             "minecraft:punch" if profile.tables.formats.upgrades() => "minecraft:swing",
@@ -292,9 +307,10 @@ impl Session {
         }
         if let Some(next) = next {
             self.phase = next;
+            self.pending_disconnect_phase = None;
         }
         frame.id = canonical;
-        Ok(Some(frame))
+        Ok(Some(Serverbound::Frame(frame)))
     }
 
     /// Translate whole pre-framed Play frames (`compression` as on the wire).
@@ -330,7 +346,7 @@ impl super::StepSession for Session {
         &mut self,
         direction: super::Direction,
         frame: RawFrame,
-    ) -> Result<Option<RawFrame>> {
+    ) -> Result<Option<Serverbound>> {
         self.orient(direction)?;
         self.serverbound(frame)
     }

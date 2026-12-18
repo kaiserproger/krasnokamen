@@ -6,7 +6,7 @@
 //! prepared, adjacent sites of two projects of one settlement; only the world
 //! fixture is shared, no terrain is generated for the lots.
 use super::*;
-use crate::settlements::allocator::tests::villager;
+use crate::settlements::allocator::tests::{block, villager};
 use crate::settlements::construction::tests::{bind_project, fixture};
 use crate::settlements::{SettlementId, construction};
 use mc_data::ItemStack;
@@ -387,8 +387,8 @@ fn a_builder_arriving_anywhere_on_its_stand_settles_in_reach() {
 /// well projects stood idle, navigation None, for whole stall windows.
 #[test]
 fn a_road_stand_beside_the_next_segment_stays_a_target() {
-    let (state, id, slot) = road_site(ScriptWorldBounds::new([8, 201, 4], [12, 203, 10]).unwrap());
-    let project = site_project(&state, id, "road-site");
+    let (state, slot, project) =
+        road_site(ScriptWorldBounds::new([8, 201, 4], [12, 203, 10]).unwrap());
     assert_eq!(
         site_target(&state, &project, [7, 201, 7], slot, None),
         Some(BlockPos { x: 7, y: 201, z: 7 }),
@@ -426,22 +426,32 @@ fn in_reach_refuses_a_builder_inside_a_neighbour_body_while_clearing() {
 
 /// A road project beside a prepared house site, with the builder on the
 /// boundary between them.
-fn road_site(neighbour: ScriptWorldBounds) -> (TickState, SettlementId, EntitySlot) {
+fn road_site(neighbour: ScriptWorldBounds) -> (TickState, EntitySlot, construction::Project) {
     let (mut state, id, slot) = fixture();
-    push_project(&mut state, id, "road-site", "road", [7, 201, 7]);
+    // A street's plant cut is surface work, not grading. The builder reads
+    // the live plan to distinguish the two before considering any stand.
+    let at = [7, 201, 7];
+    let grass = block(&state, "minecraft:short_grass", &[]);
+    state.world.set_block(7, 200, 7, state.registry.states.dirt);
+    state.world.set_block(7, 201, 7, grass);
+    state.world.fold_overlay();
+    let site = ScriptWorldBounds::new(at, at).unwrap();
+    let road = prepared_site(&mut state, id, layout::ROAD, site);
+    push_project(&mut state, id, &road, layout::ROAD, at);
     let origin = neighbour.min;
     let handle = prepared_site(&mut state, id, "house", neighbour);
     push_project(&mut state, id, &handle, "house", origin);
     state.entities.set_pos(slot, [4.5, 201.0, 5.5]);
-    (state, id, slot)
+    let project = site_project(&state, id, &road);
+    (state, slot, project)
 }
 
 /// R3-4: the infrastructure branch refuses a road stand inside a neighbour's lot.
 #[test]
 fn in_reach_refuses_a_builder_inside_a_neighbour_body_on_infrastructure() {
     let next = BlockPos { x: 7, y: 201, z: 7 };
-    let (state, id, slot) = road_site(ScriptWorldBounds::new([0, 201, 4], [4, 203, 7]).unwrap());
-    let project = site_project(&state, id, "road-site");
+    let (state, slot, project) =
+        road_site(ScriptWorldBounds::new([0, 201, 4], [4, 203, 7]).unwrap());
     assert!(layout::infra(&project.blueprint), "fixture: a road project");
     assert!(
         crate::villager::mining::near(&state, slot, next, REACH),
@@ -452,8 +462,8 @@ fn in_reach_refuses_a_builder_inside_a_neighbour_body_on_infrastructure() {
         "a body inside the neighbour's lot is not in reach of a road cell"
     );
     // Control: the same builder and cell with the neighbour lot moved away.
-    let (state, id, slot) = road_site(ScriptWorldBounds::new([0, 201, 12], [4, 203, 15]).unwrap());
-    let project = site_project(&state, id, "road-site");
+    let (state, slot, project) =
+        road_site(ScriptWorldBounds::new([0, 201, 12], [4, 203, 15]).unwrap());
     assert!(
         in_reach(&state, slot, &project, [7, 201, 7]),
         "without a neighbour body the road cell is in reach"
@@ -464,8 +474,8 @@ fn in_reach_refuses_a_builder_inside_a_neighbour_body_on_infrastructure() {
 /// neighbour lot one level up still owns the stand the builder's head reaches.
 #[test]
 fn site_target_never_picks_a_stand_whose_body_reaches_a_neighbour_lot() {
-    let (state, id, slot) = road_site(ScriptWorldBounds::new([4, 202, 4], [10, 204, 10]).unwrap());
-    let project = site_project(&state, id, "road-site");
+    let (state, slot, project) =
+        road_site(ScriptWorldBounds::new([4, 202, 4], [10, 204, 10]).unwrap());
     let body = state.entities.body(slot);
     assert_eq!(
         layout::stand(&state, &project, [7, 201, 7]),
@@ -473,7 +483,12 @@ fn site_target_never_picks_a_stand_whose_body_reaches_a_neighbour_lot() {
         "fixture: the road stand is the cell's own column"
     );
     assert!(
-        !construction::in_other_footprint(&state, id, "road-site", [7, 201, 7]),
+        !construction::in_other_footprint(
+            &state,
+            project.settlement,
+            &project.structure,
+            [7, 201, 7]
+        ),
         "fixture: the feet column alone is outside the neighbour's box"
     );
     assert!(
@@ -492,8 +507,8 @@ fn site_target_never_picks_a_stand_whose_body_reaches_a_neighbour_lot() {
         "a stand inside the neighbour's body is not a target"
     );
     // Control: the same stand with the neighbour lot moved away.
-    let (state, id, slot) = road_site(ScriptWorldBounds::new([9, 202, 4], [15, 204, 10]).unwrap());
-    let project = site_project(&state, id, "road-site");
+    let (state, slot, project) =
+        road_site(ScriptWorldBounds::new([9, 202, 4], [15, 204, 10]).unwrap());
     assert_eq!(
         site_target(&state, &project, [7, 201, 7], slot, None),
         Some(BlockPos { x: 7, y: 201, z: 7 }),
@@ -693,8 +708,7 @@ fn the_measured_body_is_a_straddling_box() {
 /// more than `SITE_BAND` below the bell's level had no stand at all, so its
 /// builder never navigated (`worksite_unreached` with `navigation=None`) and the
 /// road stayed at 0/22 for the whole 96 000-tick observation window. A street
-/// stand is searched around the cell's own level; the perimeter, a gatehouse and
-/// the well keep the anchor's band.
+/// stand is searched around the cell's own level, not the bell's.
 #[test]
 fn a_street_cell_below_the_anchor_band_still_has_a_stand() {
     let (mut state, id, _slot) = fixture();
@@ -721,5 +735,100 @@ fn a_street_cell_below_the_anchor_band_still_has_a_stand() {
         layout::stand(&state, &project, [7, 192, 7]),
         Some([7, 192, 7]),
         "a street cell below the anchor band must keep its own column as its stand"
+    );
+}
+
+/// A real street walk can discover a low column by stepping down from the
+/// preceding one. The builder starts too far away to pave without navigating.
+#[test]
+fn a_builder_walks_down_the_planned_street_and_paves_below_the_bell_band() {
+    let (mut state, id, slot) = fixture();
+    construction::tests::open_plan(&mut state);
+    state.tickets.insert(
+        "low-road".into(),
+        (crate::boundary::ChunkPos { x: 1, z: 0 }, 0),
+    );
+    state.refresh_active_chunks(state.tick);
+    let dirt = block(&state, "minecraft:dirt", &[]);
+    let air = state.registry.states.air;
+    for x in 9..=17 {
+        let floor = 200 - (x - 8);
+        for z in 7..=9 {
+            state
+                .world
+                .set_block(x, floor, z, state.registry.states.stone);
+            for y in floor + 1..=200 {
+                state.world.set_block(x, y, z, air);
+            }
+        }
+    }
+    state.world.set_block(17, 191, 8, dirt);
+    state.world.fold_overlay();
+    let body = state.entities.body(slot);
+    assert!(walks(
+        &state,
+        state.entities.pos(slot),
+        BlockPos {
+            x: 17,
+            y: 192,
+            z: 8
+        },
+        body.half_width,
+        body.height,
+        WALK_NODES
+    ));
+    let record = state.settlements.get(id).unwrap();
+    let tile = layout::tile(record.anchor, 17, 8).unwrap();
+    let work = layout::Network::walk(&state, record)
+        .road_work(&tile)
+        .expect("the walk reaches the dirt at the foot of the slope");
+    let project = construction::Project {
+        settlement: id,
+        blueprint: layout::ROAD.into(),
+        level: 1,
+        origin: work.bounds.min,
+        rotation: tile.axis,
+        building: None,
+        structure: String::new(),
+        ordered: false,
+        builder: Some((state.entities.row(slot).uuid, None)),
+        order_seq: None,
+    };
+    assert!(construction::begin_cells(
+        &mut state,
+        project,
+        work.bounds,
+        work.cells
+    ));
+    let project = &state.settlements.get(id).unwrap().projects[0];
+    let handle = project.structure.clone();
+    let next = executor::next_cell(&state, id, &handle).unwrap().unwrap();
+    assert_eq!(next, [17, 191, 8]);
+    assert_eq!(
+        wait_reason(&state, slot, project, next),
+        "worksite_unreached"
+    );
+
+    for _ in 0..200 {
+        crate::tick::run_tick(&mut state, &[]);
+        if state.world.block_at(17, 191, 8) != Some(dirt) {
+            break;
+        }
+    }
+    let v = state.entities.row(slot).villager.as_ref().unwrap();
+    assert_eq!(
+        state.world.block_at(17, 191, 8),
+        layout::paved_state(&state),
+        "the distant builder must pave the road: feet={:?}, target={:?}, failed={}, status={:?}",
+        state.entities.pos(slot),
+        v.navigation_target,
+        v.navigation_search_failed,
+        construction::project_status(&state, id)
+    );
+    let status = executor::status(&state, id, &handle).unwrap();
+    assert_eq!(status.state, mc_script::ScriptStructureState::Committed);
+    assert!(status.consumed.is_empty());
+    assert!(
+        construction::project_for_structure(state.settlements.get(id).unwrap(), &handle).is_none()
     );
 }

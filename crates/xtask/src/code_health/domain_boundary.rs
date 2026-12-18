@@ -100,6 +100,26 @@ impl Index {
         }
     }
 
+    /// Resolve an explicit type annotation only; never infer adjusted receivers.
+    pub(super) fn names_type(&self, scope: &[String], ty: &syn::Type, target: [&str; 2]) -> bool {
+        let syn::Type::Path(path) = ty else {
+            return false;
+        };
+        if path.qself.is_some()
+            || path.path.leading_colon.is_some()
+            || path.path.segments.iter().any(|s| !s.arguments.is_empty())
+        {
+            return false;
+        }
+        let names: Vec<_> = path
+            .path
+            .segments
+            .iter()
+            .map(|s| s.ident.to_string())
+            .collect();
+        self.absolute(scope, &names, 0).is_some_and(|p| p == target)
+    }
+
     fn absolute(&self, scope: &[String], names: &[String], depth: usize) -> Option<Vec<String>> {
         if depth > 32 {
             return None;
@@ -229,7 +249,14 @@ fn resolved(
     })
 }
 
-pub(super) fn check(src: &Path, references: &[Reference], findings: &mut Vec<Finding>) {
+pub(super) fn check(src: &Path, references: &[Reference], findings: &mut Vec<Finding>, text: bool) {
+    if references.len() > CEILING {
+        findings.push(Finding { path:src.to_owned(), line:0,
+            message:format!("D65 inbound domain paths {} exceed ceiling {CEILING}; cut the new coupling, do not raise the SCC ceiling",references.len()) });
+    }
+    if !text {
+        return;
+    }
     println!(
         "  D65 inbound domain paths: {} (ceiling {CEILING}; independent of SCC)",
         references.len()
@@ -248,8 +275,6 @@ pub(super) fn check(src: &Path, references: &[Reference], findings: &mut Vec<Fin
         println!("    {caller}: {count}");
     }
     if references.len() > CEILING {
-        findings.push(Finding { path:src.to_owned(), line:0,
-            message:format!("D65 inbound domain paths {} exceed ceiling {CEILING}; cut the new coupling, do not raise the SCC ceiling",references.len()) });
         for reference in references {
             println!(
                 "    {}: {} -> {}",
@@ -312,7 +337,7 @@ mod tests {
             .map(|_| reference("tick", "crate::villager::brain::tick", None).unwrap())
             .collect::<Vec<_>>();
         let mut findings = Vec::new();
-        check(Path::new("fixture"), &refs, &mut findings);
+        check(Path::new("fixture"), &refs, &mut findings, false);
         assert_eq!(findings.len(), 1);
         assert!(findings[0].message.contains("exceed ceiling"));
     }

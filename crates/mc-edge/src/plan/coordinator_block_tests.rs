@@ -12,33 +12,34 @@ use mc_protocol::packets::play::{
 
 const ANCHOR: [i32; 3] = [4, 150, 4];
 
-fn world(dimension: Dimension, registry: &Arc<CoreRegistry>) -> TickState {
+fn world(dimension: Dimension, registry: &Arc<CoreRegistry>, cx: i32) -> TickState {
     let blocks = Arc::clone(&registry.blocks);
     let generator: Arc<dyn mc_world::ChunkGenerator> = match dimension {
         Dimension::Nether => Arc::new(mc_worldgen::NetherGenerator::try_new(42, blocks).unwrap()),
-        _ => Arc::new(mc_worldgen::TerrainGenerator::new(42, blocks)),
+        Dimension::End => Arc::new(mc_worldgen::EndGenerator::try_new(42, blocks).unwrap()),
+        Dimension::Overworld => Arc::new(mc_worldgen::TerrainGenerator::new(42, blocks)),
     };
-    let world = mc_core::world::ChunkWorld::new(
+    let world = mc_core::world::ChunkWorld::in_dimension(
         42,
+        dimension,
         generator,
         registry,
         mc_world::BlockStateId(registry.states.air),
         [8, 150, 8],
-        dimension.geometry(),
     );
     let mut state = TickState::new(Arc::clone(registry), world, 0, 4096);
     state.dimension = dimension;
     state.gamerules.insert("spawn_mobs".into(), "false".into());
     // Respawns wait for the 3x3 area around the spawn and the respawn point.
-    let centre = mc_world::ChunkPos { x: 0, z: 0 };
+    let centre = mc_world::ChunkPos { x: cx, z: 0 };
     state
         .tickets
         .insert("coordinator-block".into(), (centre, 1));
-    let want = (-1..=1)
+    let want = (cx - 1..=cx + 1)
         .flat_map(|x| (-1..=1).map(move |z| (mc_world::ChunkPos { x, z }, 0)))
         .collect();
     state.world.ensure_blocking(&want);
-    for x in 0..16 {
+    for x in cx * 16..cx * 16 + 16 {
         for z in 0..16 {
             state.world.set_block(x, 149, z, registry.states.stone);
         }
@@ -128,6 +129,157 @@ impl Client {
     }
 }
 
+#[test]
+fn nether_tracker_first_pairs_the_living_incarnation_after_cold_respawn() {
+    let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    let registry = Arc::new(CoreRegistry::load(Some(&content)).unwrap());
+    let mut root = world(Dimension::Overworld, &registry, 0);
+    let mut nether = world(Dimension::Nether, &registry, 40);
+    nether.world.set_block(644, 150, 4, anchor(&registry, 2));
+    nether.world.fold_overlay();
+    root.other_dimensions
+        .insert(Dimension::Nether, Box::new(nether));
+    root.other_dimensions.insert(
+        Dimension::End,
+        Box::new(world(Dimension::End, &registry, 0)),
+    );
+    tick(
+        &mut root,
+        &[(1, "Alice"), (2, "Bob"), (3, "Cara")].map(|(id, name)| PlayerInput::Join {
+            connection: ConnectionId(id),
+            uuid: uuid::Uuid::from_u128(id.into()),
+            name: name.into(),
+            permission_level: 0,
+        }),
+    );
+    let cara = root.connections.entity_of(ConnectionId(3)).unwrap();
+    command(&mut root, 3, "execute in the_end run tp Cara 12 150 8");
+    let alice = root.connections.entity_of(ConnectionId(1)).unwrap();
+    let bob = root.connections.entity_of(ConnectionId(2)).unwrap();
+    command(
+        &mut root,
+        2,
+        "execute in the_nether run tp Bob 648.5 150 4.5",
+    );
+    command(
+        &mut root,
+        1,
+        "item replace entity Alice armor.chest with diamond_chestplate",
+    );
+    let player = root.players.get_mut(&alice).unwrap();
+    player.respawn_point = Some([644, 150, 4]);
+    player.respawn_dimension = Dimension::Nether;
+    player.respawn_forced = false;
+    let before = command(&mut root, 1, "execute in the_end run tp Alice 8 150 8");
+    let cache = ChunkPacketCache::new();
+    let tracker = |connection, entity, dimension| {
+        let snapshot = &before.in_dimension(dimension).unwrap().snapshot;
+        let mut viewer = ViewerState::new(
+            connection,
+            entity,
+            snapshot.entities.get(entity).unwrap().position,
+        );
+        viewer.dimension = dimension;
+        viewer.chunk_batches.lock().acknowledge(64.0);
+        plan_player_changes(
+            &[PlayerChange::Roster {
+                players: Arc::clone(&snapshot.player_roster),
+                removed: Arc::from([]),
+            }],
+            &mut viewer,
+        );
+        plan_viewer(&before, &mut viewer, 1, &cache);
+        viewer
+    };
+    let mut end = tracker(ConnectionId(3), cara, Dimension::End);
+    let mut viewer = tracker(ConnectionId(2), bob, Dimension::Nether);
+    assert!(end.tracked_entities.contains_key(&alice));
+    let death = command(&mut root, 1, "kill Alice");
+    let events = plan_viewer(&death, &mut end, 1, &cache);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|p| p.id == WireEntityEvent::ID)
+            .map(|p| WireEntityEvent::decode(&mut body_of(p)).unwrap())
+            .filter(|e| e.entity_id == alice.0 && e.event_id == 3)
+            .count(),
+        1,
+        "the source tracker must still receive the ordinary death"
+    );
+    let corpse = death
+        .in_dimension(Dimension::End)
+        .unwrap()
+        .snapshot
+        .entities
+        .get(alice)
+        .unwrap();
+    assert!(corpse.appearance.equipment[4].is_some());
+    let peer = death.in_dimension(Dimension::Nether).unwrap();
+    let observer = peer.snapshot.entities.get(bob).unwrap();
+    assert_eq!(observer.position, [648.5, 150.0, 4.5]);
+    plan_viewer(&death, &mut viewer, 1, &cache);
+    assert!(viewer.loaded_chunks.contains_key(&(40, 0)));
+    assert_eq!(viewer.player_profiles.get(&alice), Some(&corpse.uuid));
+    assert!(
+        !root.other_dimensions[&Dimension::Nether]
+            .world
+            .has_chunk(0, 0)
+    );
+    let pending = tick(
+        &mut root,
+        &[PlayerInput::Respawn {
+            connection: ConnectionId(1),
+        }],
+    );
+    let packets = plan_viewer(&pending, &mut viewer, 1, &cache);
+    let adds = |packets: &[PlannedPacket]| {
+        packets
+            .iter()
+            .filter(|p| p.id == AddEntity::ID)
+            .map(|p| AddEntity::decode(&mut body_of(p)).unwrap())
+            .filter(|p| p.entity_id == alice.0)
+            .map(|p| [p.x, p.y, p.z])
+            .collect::<Vec<_>>()
+    };
+    let equipment = |packets: &[PlannedPacket]| {
+        packets
+            .iter()
+            .filter(|p| p.id == ClientboundSetEntityEquipment::ID)
+            .map(|p| ClientboundSetEntityEquipment::decode(&mut body_of(p)).unwrap())
+            .filter(|p| p.entity_id == alice.0)
+            .flat_map(|p| p.equipment)
+            .collect::<Vec<_>>()
+    };
+    let health = |packets: &[PlannedPacket]| {
+        packets
+            .iter()
+            .filter(|p| p.id == ClientboundSetEntityData::ID)
+            .map(|p| ClientboundSetEntityData::decode(&mut body_of(p)).unwrap())
+            .filter(|p| p.entity_id == alice.0)
+            .flat_map(|p| p.values)
+            .filter_map(|value| match value {
+                WireEntityDataValue::Float {
+                    index: LIVING_ENTITY_DATA_HEALTH_INDEX_26_1_2,
+                    value,
+                } => Some(value),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (adds(&packets), health(&packets), equipment(&packets)),
+        (vec![], vec![], vec![]),
+        "Bob must never pair an intermediate corpse at a cold destination"
+    );
+    let nether = root.other_dimensions.get_mut(&Dimension::Nether).unwrap();
+    nether.world.ensure_blocking(&nether.desired_chunks());
+    let arrived = tick(&mut root, &[]);
+    let packets = plan_viewer(&arrived, &mut viewer, 1, &cache);
+    assert_eq!(adds(&packets), [[645.5, 150.0, 4.5]]);
+    assert_eq!(health(&packets), [20.0]);
+    assert!(equipment(&packets).iter().all(|gear| gear.item.is_empty()));
+}
+
 /// Bob holds the Nether chunk with a charged anchor while Alice, dead in the
 /// Overworld, respawns at that anchor. The coordinator spends the charge and
 /// the next tick's light follows it; Bob's client must end with the spent
@@ -136,8 +288,8 @@ impl Client {
 fn coordinator_respawn_anchor_charge_reaches_a_viewer_holding_the_chunk() {
     let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
     let registry = Arc::new(CoreRegistry::load(Some(&content)).unwrap());
-    let mut root = world(Dimension::Overworld, &registry);
-    let mut nether = world(Dimension::Nether, &registry);
+    let mut root = world(Dimension::Overworld, &registry, 0);
+    let mut nether = world(Dimension::Nether, &registry, 0);
     nether
         .world
         .set_block(ANCHOR[0], ANCHOR[1], ANCHOR[2], anchor(&registry, 2));

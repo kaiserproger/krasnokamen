@@ -3,6 +3,24 @@
 //! What one connection already holds, so planning emits only deltas.
 use super::*;
 
+/// End of a whole entity group, exclusive, in this viewer's planned packets.
+/// A partial pairing needs repair; an earlier complete one must keep its identity.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct EntityGroup {
+    id: EntityId,
+    end: u32,
+}
+
+impl EntityGroup {
+    pub(super) fn new(id: EntityId, packets: &[PlannedPacket]) -> Self {
+        // Even the recorder has only 65,536 world slots per publication.
+        Self {
+            id,
+            end: u32::try_from(packets.len()).expect("bounded viewer plan"),
+        }
+    }
+}
+
 /// One delivered entity baseline; retaining the appearance Arc makes pointer
 /// comparison a sound change detector until the next successful delivery.
 #[derive(Debug)]
@@ -38,6 +56,7 @@ impl TrackedEntity {
     pub(super) fn same_incarnation(&self, entity: &EntityView) -> bool {
         self.type_id == entity.type_id
             && self.appearance.respawn_count == entity.appearance.respawn_count
+            && self.appearance.wagon == entity.appearance.wagon
     }
 
     /// Stand-in for an entity the client may still hold though the viewer
@@ -75,6 +94,16 @@ pub(super) fn relink_passengers(
     }
 }
 
+/// Only rotate after actual contention. A late resident is not a socket
+/// stall, and the turn never carries bytes, frames or a stale chunk image.
+#[derive(Debug, Default)]
+pub(super) enum CreditTurn {
+    #[default]
+    Normal,
+    Chunk((i32, i32)),
+    Entities,
+}
+
 /// Per-viewer cached world view. Tracks what this connection already has so
 /// planning emits only deltas. Teleport ids are allocated by the core.
 #[derive(Debug)]
@@ -97,6 +126,16 @@ pub struct ViewerState {
     /// Full repair debt for chunks still held by the client. Kept separately
     /// from initial admission so live edits cannot starve an unseen window.
     pub(super) chunk_repairs: HashSet<(i32, i32)>,
+    /// First chunk in plan coordinates; on the wire this is the start marker.
+    pub(super) batch_start: Option<usize>,
+    /// Optimistic repairs in this batch, distinct from its new admissions.
+    pub(super) batch_repairs: Vec<(i32, i32)>,
+    pub(super) credit_turn: CreditTurn,
+    pub(crate) support_order: support_order::SupportOrder,
+    pub(super) container_lids: container_lids::LidBaseline,
+    /// Cache-miss plans pause before entity interest. Resume with the batch's
+    /// start offset, pre-batch credit and bytes reserved for non-chunk work.
+    pub(crate) cold_batch: Option<(usize, WorldCredit, usize)>,
     /// Chunks with public block-entity changes since the last snapshot plan;
     /// they explain content revisions just like block deltas.
     pub(super) block_entity_updates: HashSet<(i32, i32)>,
@@ -111,8 +150,8 @@ pub struct ViewerState {
     /// `tracked_entities`, as last sent; a passenger keeps its entry while it
     /// is out of view, so its pairing can mount it when it comes back.
     pub(super) vehicles: HashMap<EntityId, EntityId>,
-    /// Player-only identity baselines, changed by reliable roster events, not
-    /// per-entity tick work. Authentication may replace a provisional UUID.
+    /// Exact entity -> UUID map from this connection's reliable PlayerInfo,
+    /// not the set of players present in the world.
     pub(crate) player_profiles: HashMap<EntityId, uuid::Uuid>,
     /// Admitted login profile properties by UUID (the pump's view of
     /// [`crate::profile_store::ProfileProperties`]); `None` in tests keeps the
@@ -168,9 +207,12 @@ pub struct ViewerState {
     pub(super) entity_round: u64,
     /// Entities whose frames the last plan queued; the pump reports a frame
     /// of that plan that the world queue refused ([`Self::world_frame_unsent`]).
-    pub(super) world_entities: Vec<EntityId>,
+    pub(super) world_entities: Vec<EntityGroup>,
     /// Entities whose removal the last plan queued.
-    pub(super) world_removed: Vec<EntityId>,
+    pub(super) world_removed: Vec<EntityGroup>,
+    /// Authoritative wagon -> connection-local negative display id. A planned
+    /// removal keeps its id until the pump accepts it (see `begin_entity_plan`).
+    pub(super) wagon_displays: HashMap<EntityId, i32>,
     /// A same-dimension respawn is pending its forget pass: the vanilla
     /// client keeps its level across it (`ClientPacketListener.handleRespawn`
     /// builds a new `ClientLevel` only on a dimension change), so, like the
@@ -212,6 +254,12 @@ impl ViewerState {
             recipe_catalog: None,
             loaded_chunks: HashMap::default(),
             chunk_repairs: HashSet::default(),
+            batch_start: None,
+            batch_repairs: Vec::new(),
+            credit_turn: CreditTurn::Normal,
+            support_order: support_order::SupportOrder::default(),
+            container_lids: Default::default(),
+            cold_batch: None,
             block_entity_updates: HashSet::default(),
             light_baseline: crate::light::LightBaseline::default(),
             weather_baseline: crate::light::WeatherBaseline::default(),
@@ -241,6 +289,7 @@ impl ViewerState {
             entity_round: 0,
             world_entities: Vec::new(),
             world_removed: Vec::new(),
+            wagon_displays: HashMap::default(),
             forget_all: false,
             labels: crate::settlement_labels::LabelBaseline::default(),
             seats: HashMap::default(),
@@ -259,7 +308,78 @@ impl ViewerState {
     /// the next plan walk the whole window.
     pub(crate) fn chunk_unsent(&mut self, pos: (i32, i32)) {
         self.loaded_chunks.remove(&pos);
+        self.light_baseline.forget(pos);
         self.chunk_sync = None;
+    }
+
+    /// Encoding or actual byte credit excluded this packet. A held repair
+    /// remains owed; an initial admission must not unlock entity tracking.
+    pub(crate) fn defer_chunk(&mut self, pos: (i32, i32)) {
+        if let Some(i) = self.scratch.admissions.iter().position(|&new| new == pos) {
+            self.scratch.admissions.swap_remove(i);
+            self.chunk_unsent(pos);
+        } else {
+            self.chunk_repairs.insert(pos);
+            self.chunk_sync = None;
+        }
+    }
+
+    /// Before the chunk batch, plan offsets and addressed offsets differ
+    /// only by earlier viewers and an optional recorder marker.
+    pub(crate) fn address_world_prefix(&mut self, first: usize) {
+        self.scratch.plan_start = first;
+    }
+
+    /// A later refusal must not roll back an already accepted chunk group.
+    pub(crate) fn chunk_batch_queued(&mut self) {
+        // Fanout inserted batch start and finish around the planned chunks.
+        // A later refusal is indexed after both; a refused batch pays neither.
+        self.scratch.plan_start += 2;
+        self.scratch.admissions.clear();
+        self.batch_repairs.clear();
+    }
+
+    /// Leave room for the atomic start/chunk/finish when a slow writer
+    /// returns just one slot at a time. A recorder also needs its marker.
+    pub(crate) fn sample_world_credit(&mut self, world: &crate::server::WorldSender) {
+        self.world_credit = world.capacity();
+        self.world_bytes = world.free_bytes();
+        let needed = 3 + usize::from(self.recorder);
+        if matches!(self.credit_turn, CreditTurn::Chunk(_))
+            && self.world_credit < needed
+            && world.max_capacity() >= needed
+        {
+            self.world_credit = 0;
+        }
+    }
+
+    /// On-demand diagnosis only: the root dashboard count is neither this
+    /// dimension's resident window nor evidence of client delivery.
+    pub(crate) fn trace_terrain(&self, output: &TickOutput) {
+        let Some(world) = output.in_dimension(self.dimension) else {
+            tracing::debug!(target: "mc_edge::server::terrain", connection = self.connection.0,
+                tick = output.tick, dimension = ?self.dimension, "missing terrain projection");
+            return;
+        };
+        let mut resident = 0;
+        let mut admitted = 0;
+        for &pos in &self.window.order {
+            if find_chunk(&world.snapshot.chunks, pos).is_some() {
+                resident += 1;
+                admitted += usize::from(self.loaded_chunks.contains_key(&pos));
+            }
+        }
+        let (debt, limit, quota, queued) = {
+            let batches = self.chunk_batches.lock();
+            let (debt, limit, quota) = batches.pacing();
+            (debt, limit, quota, batches.awaiting_writer())
+        };
+        tracing::debug!(target: "mc_edge::server::terrain", connection = self.connection.0,
+            tick = output.tick, dimension = ?self.dimension, wanted = self.window.order.len(),
+            resident, admitted, repairs = self.chunk_repairs.len(), debt, limit, quota, queued,
+            offered_frames = self.world_credit, offered_bytes = self.world_bytes,
+            next = ?self.credit_turn,
+            "terrain window after routing");
     }
 
     /// The pump skipped an output: the next plan repairs against the
@@ -278,24 +398,111 @@ impl ViewerState {
         self.chunk_sync = None;
     }
 
+    /// Only accepted removals remain. Their display ids can retire unless
+    /// the same plan re-paired them after a respawn forget.
+    pub(super) fn begin_entity_plan(&mut self) {
+        if !self.wagon_displays.is_empty() {
+            for EntityGroup { id, .. } in &self.world_removed {
+                if self
+                    .tracked_entities
+                    .get(id)
+                    .is_none_or(|tracked| !tracked.appearance.wagon)
+                {
+                    self.wagon_displays.remove(id);
+                }
+            }
+        }
+        self.world_entities.clear();
+        self.world_removed.clear();
+    }
+
+    /// One removal frame for both parts, but only authoritative ids may
+    /// enter the interest/repair sets. Keep the scratch vector reusable.
+    pub(super) fn push_removals(
+        &mut self,
+        ids: &mut Vec<i32>,
+        out: &mut Vec<PlannedPacket>,
+        credit: &mut WorldCredit,
+    ) -> bool {
+        if ids.is_empty() {
+            return true;
+        }
+        if credit.spent() {
+            return false;
+        }
+        let real = ids.len();
+        if !self.wagon_displays.is_empty() {
+            for i in 0..real {
+                if let Some(&display) = self.wagon_displays.get(&EntityId(ids[i])) {
+                    ids.push(display);
+                }
+            }
+        }
+        let packet = RemoveEntities {
+            entity_ids: std::mem::take(ids),
+        };
+        let sent = try_push(out, credit, |out| {
+            push_best_effort(out, self.connection, &packet);
+        });
+        *ids = packet.entity_ids;
+        ids.truncate(real);
+        if sent {
+            self.world_removed
+                .extend(ids.iter().map(|&id| EntityGroup::new(EntityId(id), out)));
+        }
+        sent
+    }
+
     /// A planned world frame was not queued: the world queue filled after
     /// the plan read its credit, because another producer (an LOD tile) took
-    /// a slot. The viewer recorded everything the last plan emitted as
-    /// delivered, so held geometry and the client state of every entity that
-    /// plan touched are repaired from the next plan.
-    pub(crate) fn world_frame_unsent(&mut self) {
+    /// a slot. Repair held geometry and only the unfinished entity groups.
+    pub(crate) fn world_frame_unsent(&mut self, at: usize) {
+        self.container_lids.world_unsent();
         self.camera = None;
-        self.geometry_unsent();
-        for id in std::mem::take(&mut self.world_removed) {
+        while let Some(pos) = self.scratch.admissions.pop() {
+            self.chunk_unsent(pos);
+        }
+        // The first refused frame stops the entire world suffix. A marker
+        // refusal precedes the plan; a refused batch follows this prefix.
+        let refused = at.saturating_sub(self.scratch.plan_start);
+        if self
+            .scratch
+            .border_at
+            .is_some_and(|border| border >= refused)
+        {
+            self.border_baseline = None;
+        }
+        let accepted = refused.saturating_sub(self.scratch.forget_start);
+        if accepted < self.scratch.forgets.len() {
+            // Never restore a successfully forgotten chunk: if the window
+            // moves back it needs a real admission before its entities.
+            self.loaded_chunks
+                .extend(self.scratch.forgets.drain(accepted..));
+            self.forget_all |= self.scratch.respawn;
+        }
+        if self.batch_start.is_some_and(|start| refused >= start) {
+            // All deltas and forgets made it. A late ACK can invalidate
+            // just the atomic batch; never turn that into a whole-window
+            // resend. A later suffix refusal owes no accepted repairs.
+            self.chunk_repairs.extend(self.batch_repairs.drain(..));
+            self.chunk_sync = None;
+        } else {
+            self.geometry_unsent();
+        }
+        let accepted_groups =
+            |groups: &[EntityGroup]| groups.partition_point(|group| group.end as usize <= refused);
+        let removed = accepted_groups(&self.world_removed);
+        for EntityGroup { id, .. } in self.world_removed.drain(removed..) {
             // The client may still hold it: track it again to have it removed.
             self.tracked_entities
                 .entry(id)
                 .or_insert_with(TrackedEntity::undelivered);
             self.entity_interest.respawn_tracked(id);
         }
-        for id in std::mem::take(&mut self.world_entities) {
-            self.entity_unsent(id);
+        for i in accepted_groups(&self.world_entities)..self.world_entities.len() {
+            self.entity_unsent(self.world_entities[i].id);
         }
+        self.world_entities.clear();
     }
 
     /// The client may miss any frame planned for `id`. The own entity forgets
@@ -331,7 +538,9 @@ impl ViewerState {
         !self.skipped
             && !self.forget_all
             && self.center_sent == Some(center)
+            && self.radius_sent == Some(radius)
             && self.pending_blocks.is_empty()
+            && self.pending_block_entities.is_empty()
             && self.chunk_repairs.is_empty()
             && (center.0 - radius..=center.0 + radius).all(|x| {
                 (center.1 - radius..=center.1 + radius).all(|z| {
@@ -340,6 +549,31 @@ impl ViewerState {
                     })
                 })
             })
+    }
+
+    /// The roster is a full image. A leave and return in the same tick can
+    /// retire an entity id without removing its UUID from the tab list.
+    pub(super) fn replace_player_profiles(
+        &mut self,
+        players: &[mc_core::dimensions::RosterPlayer],
+    ) {
+        let profiles: HashMap<_, _> = players.iter().map(|p| (p.entity, p.uuid)).collect();
+        for (&id, uuid) in &profiles {
+            if id != self.entity_id && self.player_profiles.get(&id) != Some(uuid) {
+                self.entity_interest.profile_changed(id);
+                // A replacement releases the camera, removes and re-pairs on
+                // the world FIFO; never fan removals out on the reliable queue.
+                if self.tracked_entities.contains_key(&id) {
+                    self.entity_unsent(id);
+                }
+            }
+        }
+        for &id in self.player_profiles.keys() {
+            if !profiles.contains_key(&id) {
+                self.entity_interest.profile_changed(id);
+            }
+        }
+        self.player_profiles = profiles;
     }
 
     /// Record `entity` as delivered with its current appearance.
@@ -399,25 +633,18 @@ pub(super) fn forget_everything(
             .map(|id| id.0),
     );
     scratch.removed.sort_unstable();
-    if !scratch.removed.is_empty() {
-        let packet = RemoveEntities {
-            entity_ids: std::mem::take(&mut scratch.removed),
-        };
-        let sent = try_push(out, credit, |out| push_best_effort(out, conn, &packet));
-        scratch.removed = packet.entity_ids;
-        if !sent {
-            return false;
-        }
+    if !viewer.push_removals(&mut scratch.removed, out, credit) {
+        return false;
     }
-    viewer
-        .world_removed
-        .extend(scratch.removed.iter().map(|&id| EntityId(id)));
     viewer.untrack_all();
     viewer.entity_tick = None;
     viewer.entity_interest = entity_interest::EntityInterest::default();
-    scratch.chunks.clear();
-    scratch.chunks.extend(viewer.loaded_chunks.keys().copied());
-    for &chunk in &scratch.chunks {
+    scratch.forget_start = out.len();
+    scratch
+        .forgets
+        .extend(viewer.loaded_chunks.iter().map(|(&pos, &rev)| (pos, rev)));
+    for i in 0..scratch.forgets.len() {
+        let (chunk, _) = scratch.forgets[i];
         if !try_push(out, credit, |out| {
             push_best_effort(
                 out,
@@ -428,6 +655,7 @@ pub(super) fn forget_everything(
                 },
             );
         }) {
+            scratch.forgets.truncate(i);
             return false;
         }
         viewer.loaded_chunks.remove(&chunk);
@@ -437,7 +665,7 @@ pub(super) fn forget_everything(
     viewer.pending_blocks.clear();
     viewer.pending_block_entities.clear();
     viewer.block_entity_updates.clear();
-    viewer.center_sent = None;
+    // The retained level's previous anchor still orders any untaken batch.
     viewer.forget_all = false;
     crate::settlement_labels::forget_labels(viewer, out);
     true

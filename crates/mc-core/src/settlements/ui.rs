@@ -4,8 +4,8 @@
 //!
 //! Authority stays in the tick: a dialog is a view built from live state, and a
 //! click is an untrusted request. Every click re-resolves the settlement from the
-//! `s` payload entry, re-derives permission (record owner or operator, the same
-//! rule as the chat commands; reads are open) and re-validates all other input
+//! `s` payload entry, re-derives local management rights (the same rule as
+//! the chat commands; reads are open) and re-validates all other input
 //! before calling the existing native paths ([`buildings::certify`],
 //! [`buildings::upgrade`], production [`Action`]s, registry rename).
 //!
@@ -25,6 +25,8 @@ use mc_script::{
 use uuid::Uuid;
 
 use super::buildings::{self, BuildingId, BuildingKind, CertError};
+use super::construction::site_refusals::capacity;
+use super::management::{self, Role};
 use super::ui_text::{self, Key, Lang};
 use super::{SettlementId, building_discovery, economy_customization};
 use crate::boundary::PlayerChange;
@@ -56,6 +58,7 @@ const MUTATING: &[&str] = &[
     "order_resume",
     "order_cancel",
     "rename",
+    "expand",
     "army_recruit",
     "army_dismiss",
     "army_order",
@@ -69,6 +72,18 @@ struct Ctx {
 }
 
 impl Ctx {
+    fn can_deposit(&self, state: &TickState, connection: ConnectionId) -> bool {
+        if self.manage {
+            return true;
+        }
+        let Some(actor) = state.connections.uuid_of(connection) else {
+            return false;
+        };
+        let record = state.settlements.get(self.id).expect("resolved settlement");
+        management::active_role(record, actor) == Some(Role::Member)
+            && management::interactive(state, connection)
+    }
+
     fn t(&self, key: Key) -> &'static str {
         ui_text::text(self.lang, key)
     }
@@ -93,7 +108,12 @@ struct Station {
 pub(crate) fn open_menu(state: &mut TickState, connection: ConnectionId, page: Option<&str>) {
     let lang = Lang::of(state.connections.locale_of(connection));
     let Some(id) = locate(state, connection) else {
-        say(state, connection, ui_text::text(lang, Key::NoSettlement));
+        let key = if page == Some("mine") {
+            Key::NoRoles
+        } else {
+            Key::NoSettlement
+        };
+        say(state, connection, ui_text::text(lang, key));
         return;
     };
     let Some(ctx) = ctx(state, connection, id) else {
@@ -106,6 +126,7 @@ pub(crate) fn open_menu(state: &mut TickState, connection: ConnectionId, page: O
     };
     let action = match page.unwrap_or("main") {
         "main" => "main",
+        "mine" => "mine",
         "buildings" => "buildings",
         "map" => "map",
         "certify" => "certify",
@@ -182,6 +203,10 @@ fn dispatch(
     match action {
         "back" => navigation::back(state, connection, ctx),
         "main" => main_screen(state, connection, ctx, ""),
+        "mine" | "managers" | "invite" | "invite_member" | "invite_co_owner" | "accept"
+        | "decline" | "leave" | "revoke" | "demote" => {
+            managers::dispatch(state, connection, ctx, action, payload)
+        }
         "dashboard" => menus::dashboard(state, connection, ctx),
         "help" => help_screen(state, connection, ctx, payload),
         "next" => {
@@ -276,6 +301,17 @@ fn dispatch(
             selected_project_screen(state, connection, ctx, payload.string("structure"))
         }
         "settings" => settings_screen(state, connection, ctx, ""),
+        "expand" => {
+            let accepted = payload
+                .string("offer")
+                .is_some_and(|offer| capacity::confirm(state, ctx.id, offer));
+            let note = if accepted {
+                ""
+            } else {
+                ctx.t(Key::StateChanged)
+            };
+            settings_screen(state, connection, ctx, note);
+        }
         "certify" => certify_screen(
             state,
             connection,
@@ -325,11 +361,7 @@ fn ctx(state: &TickState, connection: ConnectionId, id: SettlementId) -> Option<
     Some(Ctx {
         id,
         manage: record.can_manage(&actor, state.plugin_players.is_operator(connection))
-            && state
-                .connections
-                .entity_of(connection)
-                .and_then(|entity| state.players.get(&entity))
-                .is_some_and(|player| !player.spectator()),
+            && management::interactive(state, connection),
         lang: Lang::of(state.connections.locale_of(connection)),
     })
 }
@@ -340,10 +372,10 @@ fn player_pos(state: &TickState, connection: ConnectionId) -> Option<[i32; 3]> {
     Some(state.entities.pos(slot).map(|value| value.floor() as i32))
 }
 
-/// The nearest settlement whose radius contains the player, else the first the
-/// player owns.
+/// Prefer the local settlement, then an owned one, then a village that has
+/// invited this UUID (including pending invitations after a reconnect).
 fn locate(state: &TickState, connection: ConnectionId) -> Option<SettlementId> {
-    let actor = state.connections.uuid_of(connection)?.to_string();
+    let actor = state.connections.uuid_of(connection)?;
     if let Some(at) = player_pos(state, connection) {
         let inside = state
             .settlements
@@ -361,11 +393,23 @@ fn locate(state: &TickState, connection: ConnectionId) -> Option<SettlementId> {
             return Some(id);
         }
     }
-    state
-        .settlements
-        .records()
-        .find(|record| record.owner.as_deref() == Some(actor.as_str()))
-        .map(|record| record.id)
+    let mut joined = None;
+    let mut invited = None;
+    for record in state.settlements.records() {
+        if management::owner(record) == Some(actor) {
+            return Some(record.id);
+        }
+        if joined.is_none()
+            && let Some(grant) = management::grant(record, actor)
+        {
+            if grant.accepted {
+                joined = Some(record.id);
+            } else {
+                invited.get_or_insert(record.id);
+            }
+        }
+    }
+    joined.or(invited)
 }
 
 fn say(state: &mut TickState, connection: ConnectionId, message: &str) {
@@ -532,10 +576,6 @@ fn main_screen(state: &mut TickState, connection: ConnectionId, ctx: &Ctx, note:
         .or(record.owner.as_deref())
         .unwrap_or(ctx.t(Key::Autonomous));
     let mut body = ctx.f(Key::HubBody, &[("owner", owner)]);
-    if !ctx.manage && record.owner.is_some() {
-        body.push('\n');
-        body.push_str(ctx.t(Key::ViewOnly));
-    }
     let title = ctx.f(Key::TitleSettlement, &[("name", &record.name)]);
     let next = if record.owner.is_none() {
         Key::ClaimReview
@@ -544,12 +584,13 @@ fn main_screen(state: &mut TickState, connection: ConnectionId, ctx: &Ctx, note:
     } else {
         Key::NextStep
     };
-    let buttons = vec![
+    let mut buttons = vec![
         button(ctx.t(next), "next", ctx.id),
         button(ctx.t(Key::Settlement), "dashboard", ctx.id),
         button(ctx.t(Key::Army), "army", ctx.id),
         button(ctx.t(Key::Help), "help", ctx.id),
     ];
+    managers::hub(state, connection, ctx, record, &mut buttons, &mut body);
     present(
         state,
         connection,
@@ -941,8 +982,10 @@ fn project_review(
         buttons.insert(0, confirm);
     }
     let mut dialog = Dialog::multi_action(title, buttons).text(body);
-    if let Some(index) = pending_index(payload) {
-        dialog = dialog.text(pending_material_text(state, ctx, index));
+    if let Some(index) = pending_index(payload)
+        && let Some(materials) = pending_material_text(state, ctx, index)
+    {
+        dialog = dialog.text(materials);
     }
     present(state, connection, ctx, "project_review", dialog);
 }
@@ -1580,7 +1623,11 @@ fn order_create(
     if !valid {
         return orders_screen(state, connection, ctx, ctx.t(Key::WrongStation));
     }
-    let Some(stand) = super::production::stand_at(state, at, found.bounds) else {
+    let slot = match super::production::worker_slot(state, ctx.id, worker) {
+        Ok(slot) => slot,
+        Err(failure) => return orders_screen(state, connection, ctx, &failure_text(ctx, failure)),
+    };
+    let Some(stand) = super::production::stand_at(state, slot, at, found.bounds) else {
         return orders_screen(state, connection, ctx, ctx.t(Key::NoStand));
     };
     let production = &record.economy.production;
@@ -1770,13 +1817,10 @@ fn soldier_screen(
     let Some(record) = state.settlements.get(ctx.id) else {
         return;
     };
-    let Some(row) = super::army::rows(state, ctx.id)
-        .into_iter()
-        .find(|row| row.uuid == uuid)
-    else {
+    let Some(row) = super::army::card(state, ctx.id, uuid) else {
         return army_screen(state, connection, ctx, ctx.t(Key::SoldierGone));
     };
-    let text = format!(
+    let mut text = format!(
         "{uuid}\n{:.0} HP — {}\n{}",
         row.health,
         order_word(&row.order),
@@ -1801,11 +1845,24 @@ fn soldier_screen(
                 .with("u", Tag::String(uuid.to_string())),
         );
     }
-    buttons.push(button(ctx.t(Key::Back), "back", ctx.id));
     let title = ctx.f(
         Key::TitleSoldier,
         &[("id", &soldier_id(uuid)), ("name", &record.name)],
     );
+    if ctx.manage
+        && let Some(note) = super::charter::conversation::supply_controls(
+            state,
+            connection,
+            ctx.id,
+            uuid,
+            ctx.lang,
+            &mut buttons,
+        )
+    {
+        text.push('\n');
+        text.push_str(&note);
+    }
+    buttons.push(button(ctx.t(Key::Back), "back", ctx.id));
     present(
         state,
         connection,
@@ -1935,7 +1992,17 @@ fn pending_order_text(state: &TickState, ctx: &Ctx, index: usize) -> Option<Stri
     let record = state.settlements.get(ctx.id)?;
     let order = super::construction::orders(record).nth(index)?;
     let raw_reason = super::construction::pending_reason_at(state, ctx.id, index)?;
-    let reason = if ctx.lang == Lang::Ru {
+    let floor;
+    let reason = if let Some(at) = raw_reason.strip_prefix("missing_floor at ") {
+        floor = floor_label(ctx, &at.replace(',', " "));
+        &floor
+    } else if raw_reason == super::construction::site_refusals::WAITING_FOR_SITE
+        && capacity::status(state, record).is_some_and(|(_, notice)| {
+            notice.order == Some(order.seq) && notice.phase == capacity::Phase::Offer
+        })
+    {
+        ctx.t(Key::PendingExpansion)
+    } else if ctx.lang == Lang::Ru {
         if raw_reason == "busy" {
             ctx.t(Key::PendingBusy)
         } else if raw_reason.starts_with("not enough:") {
@@ -1959,44 +2026,34 @@ fn pending_order_text(state: &TickState, ctx: &Ctx, index: usize) -> Option<Stri
     ))
 }
 
-fn pending_material_text(state: &TickState, ctx: &Ctx, index: usize) -> Tag {
-    let elements = super::construction::pending_missing(state, ctx.id, index)
-        .into_iter()
-        .map(|(item, count)| material_text(state, &item, format!(" ×{count}\n")))
-        .collect::<Vec<_>>();
-    Tag::Compound(vec![
-        (
-            "text".into(),
-            Tag::String(if elements.is_empty() {
-                String::new()
-            } else {
-                format!("{}\n", ctx.t(Key::MissingMaterials))
-            }),
-        ),
-        (
-            "extra".into(),
-            Tag::List(mc_nbt::ListTag {
-                element_type: mc_nbt::tag_type::COMPOUND,
-                elements,
-            }),
-        ),
-    ])
+/// Java requires a nonempty `extra` list. A funded order has no shortage paragraph.
+fn pending_material_text(state: &TickState, ctx: &Ctx, index: usize) -> Option<Tag> {
+    let missing = super::construction::pending_missing(state, ctx.id, index);
+    (!missing.is_empty()).then(|| material_list_text(state, ctx, &missing, 0))
 }
 
-/// A bounded receipt, not the full bill: client-translated item names preserve
-/// the player's locale while the explicit counts remain authoritative.
+/// Keep the receipt's actions visible even with long translated item names.
 fn compact_material_text(state: &TickState, ctx: &Ctx, missing: &[(String, u32)]) -> Tag {
-    let mut elements = Vec::with_capacity(missing.len().min(3) + usize::from(missing.len() > 3));
+    let (shown, rest) = missing.split_at(missing.len().min(3));
+    material_list_text(state, ctx, shown, rest.len())
+}
+
+fn material_list_text(
+    state: &TickState,
+    ctx: &Ctx,
+    shown: &[(String, u32)],
+    remaining: usize,
+) -> Tag {
+    let mut elements = Vec::with_capacity(shown.len() + usize::from(remaining > 0));
     elements.extend(
-        missing
+        shown
             .iter()
-            .take(3)
             .map(|(item, count)| material_text(state, item, format!(" ×{count}\n"))),
     );
-    if missing.len() > 3 {
+    if remaining > 0 {
         elements.push(Tag::Compound(vec![(
             "text".into(),
-            Tag::String(ui_text::more_material_kinds(ctx.lang, missing.len() - 3)),
+            Tag::String(ui_text::more_material_kinds(ctx.lang, remaining)),
         )]));
     }
     Tag::Compound(vec![
@@ -2102,7 +2159,7 @@ fn project_text(
         "{} L{} · {}\n{done}/{total}\n{}\n{}: {builder}",
         blueprint_label(ctx, &project.blueprint),
         project.level,
-        project_phase(ctx, snapshot.state.as_str()),
+        project_phase(state, ctx, project, snapshot.state.as_str()),
         corner_text(project.origin),
         if ctx.lang == Lang::Ru {
             "Строитель"
@@ -2117,18 +2174,36 @@ fn project_text(
     Ok(text)
 }
 
-fn project_phase(ctx: &Ctx, state: &str) -> &'static str {
-    let labels = match state {
+fn floor_label(ctx: &Ctx, at: &str) -> String {
+    match ctx.lang {
+        Lang::En => format!("Floor missing: {at}"),
+        Lang::Ru => format!("Нет пола: {at}"),
+    }
+}
+
+fn project_phase(
+    state: &TickState,
+    ctx: &Ctx,
+    project: &super::construction::Project,
+    phase: &str,
+) -> std::borrow::Cow<'static, str> {
+    let labels = match phase {
         "prepared" => ("Prepared", "Подготовлено"),
         "running" => ("Building", "Строится"),
         "paused" => ("Paused", "Приостановлено"),
-        "committed" => ("Complete", "Завершено"),
+        // This is still an active site. Only civil acceptance retires it.
+        "committed" => {
+            if let Some(at) = super::construction::preparation::missing_floor(state, project) {
+                return floor_label(ctx, &corner_text(at)).into();
+            }
+            ("Awaiting certification", "Ожидает приёмки")
+        }
         "cancelled" => ("Cancelled", "Отменено"),
         _ => ("Native state unavailable", "Состояние недоступно"),
     };
     match ctx.lang {
-        Lang::En => labels.0,
-        Lang::Ru => labels.1,
+        Lang::En => labels.0.into(),
+        Lang::Ru => labels.1.into(),
     }
 }
 
@@ -2187,7 +2262,9 @@ fn project_status_screen(state: &mut TickState, connection: ConnectionId, ctx: &
     for index in 0..super::construction::orders(record).count() {
         if let Some(pending) = pending_order_text(state, ctx, index) {
             dialog = dialog.text(pending);
-            dialog = dialog.text(pending_material_text(state, ctx, index));
+            if let Some(materials) = pending_material_text(state, ctx, index) {
+                dialog = dialog.text(materials);
+            }
         }
     }
     if super::construction::idle(record) {
@@ -2243,7 +2320,7 @@ fn project_needs(state: &TickState, ctx: &Ctx) -> Result<Vec<ProjectNeed>, Strin
             .into_iter()
             .flat_map(|kind| {
                 kind.needs.into_iter().map(|need| {
-                    let reason = source_reason(ctx.lang, need.no_source).to_owned();
+                    let reason = source_reason(ctx.lang, need.source_reason).to_owned();
                     (
                         need.item,
                         need.total.saturating_sub(need.have),
@@ -2333,6 +2410,24 @@ fn source_reason(lang: Lang, reason: Option<super::construction::SourceReason>) 
         (Lang::Ru, Some(SourceReason::Farm)) => "нужна ферма",
         (Lang::En, Some(SourceReason::Farmer)) => "no farmer",
         (Lang::Ru, Some(SourceReason::Farmer)) => "нет фермера",
+        (Lang::En, Some(SourceReason::MeadowPending)) => "waiting for a meadow search",
+        (Lang::Ru, Some(SourceReason::MeadowPending)) => "ожидается поиск луга",
+        (Lang::En, Some(SourceReason::Meadow)) => "collecting seeds by clearing grass",
+        (Lang::Ru, Some(SourceReason::Meadow)) => "сбор семян при расчистке луга",
+        (Lang::En, Some(SourceReason::MeadowBuilder)) => "meadow clearing needs a free builder",
+        (Lang::Ru, Some(SourceReason::MeadowBuilder)) => {
+            "для расчистки луга нужен свободный строитель"
+        }
+        (Lang::En, Some(SourceReason::MeadowSlot)) => "meadow clearing needs a free project slot",
+        (Lang::Ru, Some(SourceReason::MeadowSlot)) => {
+            "для расчистки луга нужно место в списке строек"
+        }
+        (Lang::En, Some(SourceReason::NoMeadow)) => {
+            "no suitable meadow found; bring seeds to storage"
+        }
+        (Lang::Ru, Some(SourceReason::NoMeadow)) => {
+            "подходящий луг не найден; принесите семена на склад"
+        }
         (Lang::En, Some(SourceReason::Shearer)) => "no available resident",
         (Lang::Ru, Some(SourceReason::Shearer)) => "нет свободного жителя",
         (Lang::En, Some(SourceReason::Furnace)) => "needs a settlement-owned furnace",
@@ -2461,7 +2556,7 @@ fn settings_screen(state: &mut TickState, connection: ConnectionId, ctx: &Ctx, n
     let Some(record) = state.settlements.get(ctx.id) else {
         return;
     };
-    let text = ctx.f(
+    let mut text = ctx.f(
         Key::SettingsBody,
         &[
             ("name", &record.name),
@@ -2470,6 +2565,31 @@ fn settings_screen(state: &mut TickState, connection: ConnectionId, ctx: &Ctx, n
         ],
     );
     let mut buttons = Vec::new();
+    if let Some((name, notice)) = capacity::status(state, record) {
+        use capacity::Phase;
+        let reason = match notice.phase {
+            Phase::Unloaded => Key::RadiusUnloaded,
+            Phase::Changed => Key::RadiusUncertain,
+            Phase::Limit => Key::RadiusLimit,
+            Phase::Claimed => Key::RadiusClaimed,
+            Phase::NoLot => Key::RadiusNoLot,
+            Phase::Scouting => Key::RadiusScouting,
+            Phase::Offer => Key::RadiusOffer,
+            Phase::Recheck | Phase::Confirming | Phase::Grow => Key::RadiusChecking,
+        };
+        let target = notice.target.to_string();
+        text.push('\n');
+        text.push_str(blueprint_label(ctx, name));
+        text.push_str(": ");
+        text.push_str(&ctx.f(reason, &[("target", &target)]));
+        if ctx.manage && notice.phase == Phase::Offer {
+            let label = ctx.f(Key::RadiusExpand, &[("target", &target)]);
+            buttons.push(
+                button(label, "expand", ctx.id)
+                    .with("offer", Tag::String(notice.key(name, record.radius))),
+            );
+        }
+    }
     if ctx.manage {
         buttons.push(button(ctx.t(Key::Rename), "rename", ctx.id));
     }
@@ -2496,6 +2616,9 @@ fn rename(state: &mut TickState, connection: ConnectionId, ctx: &Ctx, payload: C
     };
     settings_screen(state, connection, ctx, &note);
 }
+
+#[path = "ui_managers.rs"]
+mod managers;
 
 #[path = "ui_map.rs"]
 mod map;

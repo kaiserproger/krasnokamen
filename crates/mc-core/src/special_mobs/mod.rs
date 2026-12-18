@@ -1,6 +1,7 @@
 //! Native timed special attacks. Only OLD's retained attack state and spawned
 //! auxiliaries survive restart; aiming, beams and burst timers are tick-local.
 mod blueprints;
+pub(crate) mod ghast;
 pub(crate) mod persistence;
 pub(crate) mod raiders;
 mod shooters;
@@ -234,18 +235,24 @@ pub enum Retained {
     /// IronGolem.PlayerCreated: built by a player, never hostile to players.
     PlayerIronGolem,
     Warden(crate::warden::Warden),
+    PiglinAnger(crate::piglin::anger::Memory),
+    BruteAnger(crate::piglin::anger::Memory),
+    ZombifiedPiglin(crate::piglin::anger::Memory),
 }
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Attack {
     pub stage: i32,
     pub deadline: u64,
     pub target: Option<EntityId>,
+    pub unseen_ticks: u16,
     pub drink: Option<Potion>,
     pub summon_at: u64,
+    pub roar_sound_pending: bool,
 }
 #[derive(Debug, Default)]
 pub(crate) struct Runtime {
     pub attacks: HashMap<EntityId, Attack>,
+    pub ghast_flights: rustc_hash::FxHashMap<EntityId, ghast::Flight>,
     /// Raiders' held attack target (vanilla `Mob.getTarget` kept by
     /// `TargetGoal`); transient chase memory, never persisted.
     pub raider_targets: HashMap<EntityId, raiders::HeldTarget>,
@@ -593,3 +600,6 @@ pub(crate) fn item_id(state: &TickState, name: &str) -> Option<u32> {
 #[cfg(test)]
 #[path = "../special_mobs_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod ghast_tests;

@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use mc_physics::BlockMaterial;
 use mc_world::BlockStateId;
@@ -107,11 +107,12 @@ pub(crate) fn apply(
         ^ state.tick.wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ (source.map_or(0, |id| id.0) as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9));
     // Vanilla hurts entities before the blocks go (cover still counts).
-    let knockback = hurt_entities(state, source, center, power, kill_credit);
+    let removed = pending_removals(state);
+    let knockback = hurt_entities(state, source, center, power, kill_credit, &removed);
     let breaks_blocks =
         mob_grief.is_none_or(|grief| crate::command_rules::mob_griefing(state, grief));
     let mut blocks = if breaks_blocks {
-        destroyed_blocks(state, center, power, &mut rng)
+        destroyed_blocks(state, center, power, &mut rng, &removed)
     } else {
         BTreeSet::new()
     };
@@ -129,15 +130,6 @@ pub(crate) fn apply(
     );
     for &(x, y, z) in &blocks {
         let pos = BlockPos { x, y, z };
-        if state
-            .merge_block_writes
-            .iter()
-            .rev()
-            .find(|(cell, _)| *cell == pos)
-            .is_some_and(|(_, pending)| *pending == air)
-        {
-            continue;
-        }
         let Some(old) = state.world.block_at(x, y, z) else {
             continue;
         };
@@ -191,7 +183,8 @@ pub(crate) fn apply_no_blocks(
     excluded: &[EntityId],
 ) {
     let pending = state.merge_damage.len();
-    let mut knockback = hurt_entities(state, None, center, power, None);
+    let removed = pending_removals(state);
+    let mut knockback = hurt_entities(state, None, center, power, None, &removed);
     let mut index = 0;
     state.merge_damage.retain(|(slot, _)| {
         index += 1;
@@ -206,6 +199,21 @@ pub(crate) fn apply_no_blocks(
     });
 }
 
+fn pending_removals(state: &TickState) -> FxHashSet<BlockPos> {
+    // An earlier blast in this merge has already breached its blocks, even
+    // though the block phase has not committed the removals to the world.
+    let air = state.registry.states.air;
+    let mut removed = FxHashSet::default();
+    for &(pos, block) in &state.merge_block_writes {
+        if block == air {
+            removed.insert(pos);
+        } else {
+            removed.remove(&pos);
+        }
+    }
+    removed
+}
+
 /// Vanilla `ServerExplosion.calculateExplodedPositions`: rays from the
 /// centre through the faces of a 16x16x16 grid lose strength to each block's
 /// resistance; every non-air, non-fluid block they still hit with strength
@@ -215,6 +223,7 @@ fn destroyed_blocks(
     center: [f64; 3],
     power: f32,
     rng: &mut Rng,
+    removed: &FxHashSet<BlockPos>,
 ) -> BTreeSet<(i32, i32, i32)> {
     let mut out = BTreeSet::new();
     for gx in 0..16 {
@@ -230,19 +239,19 @@ fn destroyed_blocks(
                 let mut strength = power * (0.7 + rng.unit() as f32 * 0.6);
                 let mut at = center;
                 while strength > 0.0 {
-                    let cell = at.map(|v| v.floor() as i32);
-                    let Some(block) = state.world.block_at(cell[0], cell[1], cell[2]) else {
-                        break;
-                    };
-                    let resistance = blast_resistance(&state.registry, block);
-                    if let Some(resistance) = resistance {
-                        strength -= (resistance + 0.3) * 0.3;
-                    }
-                    if strength > 0.0
-                        && resistance.is_some()
-                        && !state.registry.materials.classify(block).is_fluid()
-                    {
-                        out.insert((cell[0], cell[1], cell[2]));
+                    let [x, y, z] = at.map(|v| v.floor() as i32);
+                    if !removed.contains(&BlockPos { x, y, z }) {
+                        let Some(block) = state.world.block_at(x, y, z) else {
+                            break;
+                        };
+                        if let Some(resistance) = blast_resistance(&state.registry, block) {
+                            strength -= (resistance + 0.3) * 0.3;
+                            if strength > 0.0
+                                && !state.registry.materials.classify(block).is_fluid()
+                            {
+                                out.insert((x, y, z));
+                            }
+                        }
                     }
                     for (v, d) in at.iter_mut().zip(direction) {
                         *v += d * 0.3;
@@ -256,14 +265,15 @@ fn destroyed_blocks(
 }
 
 /// Vanilla `hurtEntities`: damage `((i^2 + i) / 2 * 7 * 2p + 1)` with impact
-/// `i = (1 - distance / 2p) * exposure`, scaled by difficulty. Returns the
-/// knockback of the hit players (blocks/tick), which the client applies.
+/// `i = (1 - distance / 2p) * exposure`. Only player damage is scaled by
+/// difficulty. Returns the knockback of hit players (blocks/tick).
 fn hurt_entities(
     state: &mut TickState,
     source: Option<EntityId>,
     center: [f64; 3],
     power: f32,
     kill_credit: Option<(EntityId, u32)>,
+    removed: &FxHashSet<BlockPos>,
 ) -> Vec<(EntityId, [f64; 3])> {
     let reach = f64::from(power) * 2.0;
     let mut hits = Vec::new();
@@ -322,9 +332,29 @@ fn hurt_entities(
             pos[1] + body.height,
             pos[2] + body.half_width,
         ];
-        let impact = (1.0 - distance) * f64::from(cached_seen_percent(state, min, max, center));
-        let damage = ((impact * impact + impact) / 2.0 * 7.0 * reach + 1.0).floor() as f32;
-        hits.push((slot, state.difficulty.scale_mob_damage(damage)));
+        let exposure = if removed.is_empty() {
+            cached_seen_percent(state, min, max, center)
+        } else {
+            // Bounds and centre no longer identify the cached occlusion.
+            sample_exposure(min, max, |from| {
+                crate::hostile::ray_clear(from, center, |x, y, z| {
+                    removed.contains(&BlockPos { x, y, z })
+                        || state.world.block_at(x, y, z).is_some_and(|id| {
+                            state.registry.materials.classify(id) != BlockMaterial::Solid
+                        })
+                })
+            })
+        };
+        let impact = (1.0 - distance) * f64::from(exposure);
+        let damage = ((impact * impact + impact) / 2.0 * 7.0 * reach + 1.0) as f32;
+        hits.push((
+            slot,
+            if is_player {
+                state.difficulty.scale_mob_damage(damage)
+            } else {
+                damage
+            },
+        ));
         if is_player {
             let eye = [pos[0], pos[1] + PLAYER_EYE, pos[2]];
             let away: [f64; 3] = std::array::from_fn(|axis| eye[axis] - center[axis]);
@@ -361,6 +391,10 @@ pub(crate) fn seen_percent(
     max: [f64; 3],
     center: [f64; 3],
 ) -> f32 {
+    sample_exposure(min, max, |from| sight_clear(state, from, center))
+}
+
+fn sample_exposure(min: [f64; 3], max: [f64; 3], visible: impl Fn([f64; 3]) -> bool) -> f32 {
     let step: [f64; 3] = std::array::from_fn(|axis| 1.0 / ((max[axis] - min[axis]) * 2.0 + 1.0));
     let offset = |axis: usize| (1.0 - (1.0 / step[axis]).floor() * step[axis]) / 2.0;
     let (x_offset, z_offset) = (offset(0), offset(2));
@@ -376,7 +410,7 @@ pub(crate) fn seen_percent(
                     min[1] + (max[1] - min[1]) * fy,
                     min[2] + (max[2] - min[2]) * fz + z_offset,
                 ];
-                if sight_clear(state, from, center) {
+                if visible(from) {
                     clear += 1;
                 }
                 total += 1;
@@ -409,6 +443,10 @@ fn cached_seen_percent(
 }
 
 #[cfg(test)]
+#[path = "explosion_block_tests.rs"]
+mod block_tests;
+
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
@@ -420,6 +458,119 @@ mod tests {
         let registry = Arc::new(CoreRegistry::load(None).expect("registry"));
         let world = crate::horde_bench::flat_world(&registry);
         TickState::new(registry, world, 2, 512)
+    }
+
+    #[test]
+    fn explosion_creeper_original_tamed_wolf_scenario() {
+        use crate::mounts::tests::{hold, slot, spawn, use_entity};
+        use crate::tick::run_tick;
+        use mc_survival::Difficulty;
+
+        for difficulty in [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard] {
+            let (mut state, player, pos) = crate::hostile_tests::setup(0.0);
+            state.day_time = 18_000;
+            state.difficulty = difficulty;
+            state.gamerules.insert("spawn_mobs".into(), "false".into());
+            state.players.get_mut(&player).unwrap().vitals.food = 17;
+            let wolf = spawn(&mut state, "wolf", [pos[0] + 1.0, pos[1], pos[2]]);
+            hold(&mut state, player, "bone", 1);
+            run_tick(&mut state, &[use_entity(wolf)]);
+            assert!(state.entities.row(slot(&state, wolf)).entity_life.tamed);
+            state.players.get_mut(&player).unwrap().inventory.slots[0] = mc_data::ItemStack::EMPTY;
+            let wolf_slot = slot(&state, wolf);
+            let player_slot = slot(&state, player);
+            state
+                .entities
+                .set_pos(wolf_slot, [pos[0] + 2.5, pos[1], pos[2]]);
+            state.entities.set_ground(wolf_slot, true);
+            state
+                .entities
+                .set_pos(player_slot, [pos[0] - 2.5, pos[1], pos[2]]);
+            state.entities.set_ground(player_slot, true);
+            let creeper = spawn(&mut state, "creeper", pos);
+            let mut exploded = false;
+            for tick in 1..=36 {
+                let (out, _, _) = run_tick(&mut state, &[]);
+                if let Some(blast) = out.changes.explosions.first() {
+                    assert_eq!(blast.center, pos);
+                    assert_eq!(blast.radius, 3.0);
+                    assert_eq!(
+                        state.entities.pos(slot(&state, wolf)),
+                        [pos[0] + 2.5, pos[1], pos[2]]
+                    );
+                    let wolf_hp = state.entities.row(slot(&state, wolf)).health;
+                    let player_hp = state.players[&player].vitals.health;
+                    println!(
+                        "BLAST_HP {difficulty:?} t={tick} dog=40->{wolf_hp} player=20->{player_hp}"
+                    );
+                    assert!((40.0 - wolf_hp - 20.395_834).abs() < 0.001);
+                    let expected_player_hp = match difficulty {
+                        Difficulty::Easy => 20.0 - (20.395_834 / 2.0 + 1.0),
+                        _ => 0.0,
+                    };
+                    assert!((player_hp - expected_player_hp).abs() < 0.001);
+                    exploded = true;
+                    break;
+                }
+                assert!(state.entities.slot_of(creeper).is_some());
+            }
+            assert!(exploded, "{difficulty:?}: creeper did not explode");
+        }
+    }
+
+    #[test]
+    fn explosion_health_matches_vanilla_for_wolf_and_player_by_difficulty() {
+        use crate::boundary::PlayerInput;
+        use mc_domain::ConnectionId;
+        use mc_survival::Difficulty;
+
+        for (difficulty, expected_player_damage) in [
+            (Difficulty::Peaceful, 0.0_f32),
+            (Difficulty::Easy, 6.166_667),
+            (Difficulty::Normal, 10.333_333),
+            (Difficulty::Hard, 15.5),
+        ] {
+            let mut state = state();
+            state.world.ensure_blocking(
+                &[(mc_world::ChunkPos { x: 0, z: 0 }, 0)]
+                    .into_iter()
+                    .collect(),
+            );
+            crate::tick::run_tick(
+                &mut state,
+                &[PlayerInput::Join {
+                    connection: ConnectionId(7),
+                    uuid: uuid::Uuid::from_u128(7),
+                    name: "blast_target".into(),
+                    permission_level: 0,
+                }],
+            );
+            state.difficulty = difficulty;
+            let player = state.connections.entity_of(ConnectionId(7)).unwrap();
+            let player_slot = state.entities.slot_of(player).unwrap();
+            state.entities.set_pos(player_slot, [12.0, 64.0, 8.0]);
+            state.entities.row_mut(player_slot).protected_until = 0;
+            let wolf_type = state
+                .registry
+                .entity_type_id("minecraft:wolf")
+                .expect("wolf type");
+            let wolf = state.spawn_mob(wolf_type, [10.5, 64.0, 8.0], 100.0);
+            let wolf_slot = state.entities.slot_of(wolf).unwrap();
+
+            super::apply_no_blocks(&mut state, [8.0, 64.0, 8.0], 3.0, &[]);
+            state.commit_merge_effects();
+
+            let wolf_damage = 100.0 - state.entities.row(wolf_slot).health;
+            let player_damage = 20.0 - state.players[&player].vitals.health;
+            assert!(
+                (wolf_damage - 20.395_834).abs() < 0.0001,
+                "{difficulty:?}: wolf damage {wolf_damage}"
+            );
+            assert!(
+                (player_damage - expected_player_damage).abs() < 0.0001,
+                "{difficulty:?}: player damage {player_damage}, expected {expected_player_damage}"
+            );
+        }
     }
 
     #[test]
@@ -535,16 +686,13 @@ mod tests {
         .sqrt()
             / reach;
         let impact = (1.0 - distance) * f64::from(after);
-        let expected = ((impact * impact + impact) / 2.0 * 7.0 * reach + 1.0).floor() as f32;
+        let expected = ((impact * impact + impact) / 2.0 * 7.0 * reach + 1.0) as f32;
         let actual = state
             .merge_damage
             .last()
             .expect("second blast damage")
             .1
             .amount;
-        assert_eq!(
-            actual.to_bits(),
-            state.difficulty.scale_mob_damage(expected).to_bits()
-        );
+        assert_eq!(actual.to_bits(), expected.to_bits());
     }
 }

@@ -24,7 +24,7 @@ use crate::tick::TickState;
 
 /// Highest detour level above the column's natural ground: one paid fill cell
 /// under the path, so a two-block dip can still be crossed.
-const DETOUR_RAISE: i32 = 2;
+pub(in crate::settlements) const DETOUR_RAISE: i32 = 2;
 /// Surfaces a detour turns into a dirt path, exactly as street paving does.
 const SOIL: [&str; 6] = [
     "grass_block",
@@ -193,7 +193,11 @@ pub(crate) fn free_village_work(
 /// with the lot, so its yield is settlement storage stock, exactly as the
 /// settlement's own farmers reap one (`villager::harvest`): a ripe plant gives
 /// its produce and one seed, an unripe one gives the seed back.
-pub(crate) fn crop_drops(state: &TickState, block: u32) -> Vec<mc_data::ItemStack> {
+pub(crate) fn crop_drops(
+    state: &TickState,
+    [x, y, z]: [i32; 3],
+    block: u32,
+) -> Vec<mc_data::ItemStack> {
     use crate::villager::harvest;
     let Some(path) = name(state, block) else {
         return Vec::new();
@@ -211,7 +215,8 @@ pub(crate) fn crop_drops(state: &TickState, block: u32) -> Vec<mc_data::ItemStac
     if let Some((item, count)) = produce
         && let Some(item) = harvest::item_id(state, item)
     {
-        stacks.push(mc_data::ItemStack::new(item, count));
+        let bonus = age == maximum && state.world.fertilized(mc_world::BlockPos { x, y, z });
+        stacks.push(mc_data::ItemStack::new(item, count + i32::from(bonus)));
     }
     if let Some(seed) = seed
         && let Some(item) = harvest::item_id(state, seed)
@@ -358,6 +363,13 @@ impl Streets {
         })
     }
 
+    /// Test against the walk with pending projects mounted, not the raw terrain.
+    fn misses_walk(&self, paths: &[[i32; 3]]) -> bool {
+        paths
+            .iter()
+            .all(|&[x, _, z]| !self.reached.contains(&(x, z)))
+    }
+
     /// Access columns of the standing buildings that the bell's walk reaches:
     /// a lot must leave every one of them on the walk.
     fn doors(&mut self, state: &TickState, record: &SettlementRecord) -> &[(i32, i32)] {
@@ -389,6 +401,13 @@ fn reconnection(
         // No walk starts from the bell: nothing can be proved about the
         // network, so a lot may not cut it.
         return Err(Reason::NoPathDetour);
+    }
+    // Removing only unreachable columns preserves every path from every seed
+    // and cannot add a path. Doors are a subset of that same reached set. Keep
+    // their lazy survey at the same point in the pass (including forest reads).
+    if streets.misses_walk(paths) {
+        streets.doors(state, record);
+        return Ok(Salient::default());
     }
     let removed: HashSet<(i32, i32)> = paths.iter().map(|at| (at[0], at[2])).collect();
     let before = &streets.reached;
@@ -462,7 +481,9 @@ fn bridge(
         .blocks
         .by_id(mc_world::BlockStateId(state.registry.states.dirt))
         .map(|definition| definition.block.id.as_str().to_owned());
-    let mut columns: HashMap<(i32, i32), Option<(i32, u32)>> = HashMap::default();
+    // The survey is immutable for this bridge. Test a column's natural level
+    // and each possible fill once, not for every incoming edge and height.
+    let mut columns: HashMap<(i32, i32), Option<(i32, u8)>> = HashMap::default();
     let mut seen: HashSet<(i32, i32, i32)> = HashSet::default();
     let mut parent: HashMap<(i32, i32, i32), (i32, i32, i32)> = HashMap::default();
     let mut queue: VecDeque<(i32, i32, i32)> = VecDeque::new();
@@ -481,19 +502,28 @@ fn bridge(
         }
         for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
             let next = (x + dx, z + dz);
-            let levels: Vec<i32> = match passable.get(&next) {
-                Some(&ny) => vec![ny],
-                None => {
-                    let ground = *columns
-                        .entry(next)
-                        .or_insert_with(|| candidate_ground(state, record, lot, next));
-                    (0..=DETOUR_RAISE)
-                        .filter_map(|raise| ground.map(|(natural, _)| natural + raise))
-                        .filter(|&level| path_ok(state, record, ground, next, level))
-                        .collect()
-                }
+            let (base, mut levels) = if let Some(&ny) = passable.get(&next) {
+                (ny, 1)
+            } else {
+                let column = columns.entry(next).or_insert_with(|| {
+                    let ground = candidate_ground(state, record, lot, next)?;
+                    let mut mask = 0;
+                    for raise in 0..=DETOUR_RAISE {
+                        if path_ok(state, record, ground, next, ground.0 + raise) {
+                            mask |= 1 << raise;
+                        }
+                    }
+                    Some((ground.0, mask))
+                });
+                let Some(levels) = *column else {
+                    continue;
+                };
+                levels
             };
-            for level in levels {
+            // Ascending level order preserves the original BFS tie-break.
+            while levels != 0 {
+                let level = base + levels.trailing_zeros() as i32;
+                levels &= levels - 1;
                 if (level - y).abs() > 1 || !seen.insert((next.0, next.1, level)) {
                     continue;
                 }
@@ -585,21 +615,135 @@ fn inside(bounds: ScriptWorldBounds, x: i32, z: i32) -> bool {
     (bounds.min[0]..=bounds.max[0]).contains(&x) && (bounds.min[2]..=bounds.max[2]).contains(&z)
 }
 
+/// All supports beneath a raised walk must be present in the loaded survey,
+/// clear of water and containers, and inside the settlement's own sphere.
+pub(in crate::settlements) fn raised_clear(
+    state: &TickState,
+    record: &SettlementRecord,
+    (x, z): (i32, i32),
+    natural: i32,
+    level: i32,
+) -> bool {
+    (1..=DETOUR_RAISE).contains(&(level - natural))
+        && (natural + 1..=level).all(|y| {
+            record.contains([x, y, z])
+                && !state.block_entities.contains_key(&(x, y, z))
+                && state
+                    .world
+                    .physics_block_at(x, y, z)
+                    .is_some_and(|b| construction::clearable(state, b))
+        })
+}
+
+/// A street tread and the direction in which its upper half rises; [0, 0]
+/// is a landing. Retain orientation in the search key: a step that enters
+/// a bend sideways cannot replace a flat landing on the same column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(in crate::settlements) struct Tread {
+    pub(in crate::settlements) at: [i32; 3],
+    pub(in crate::settlements) up: [i32; 2],
+}
+
+/// The short street variant of a relayout. Unlike a lot detour it may not
+/// walk across undeveloped lots or use a one-block jump as a stair. The
+/// caller shares its current Network survey and prices only legal changes.
+pub(in crate::settlements) fn terrace(
+    start: [i32; 3],
+    target: [i32; 3],
+    mut price: impl FnMut(Tread, Tread) -> Option<u32>,
+) -> Option<Vec<Tread>> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    const FLAT: [i32; 2] = [0, 0];
+    const STRIDE: u32 = 12;
+    const LIMIT: usize = 1024;
+    let distance = |at: [i32; 3]| target[0].abs_diff(at[0]) + target[2].abs_diff(at[2]);
+    let start = Tread {
+        at: start,
+        up: FLAT,
+    };
+    let direct = distance(start.at);
+    let mut best = HashMap::from([(start, (0_u32, start))]);
+    let mut queue = BinaryHeap::from([Reverse((direct * STRIDE, direct, start))]);
+    while let Some(Reverse((estimate, remaining, here))) = queue.pop() {
+        let cost = best[&here].0;
+        if cost + remaining * STRIDE != estimate {
+            continue;
+        }
+        if here.at == target && here.up == FLAT {
+            let mut route = Vec::with_capacity(direct as usize + 1);
+            let mut cursor = here;
+            let mut columns = HashSet::new();
+            loop {
+                if !columns.insert((cursor.at[0], cursor.at[2])) {
+                    return None;
+                }
+                route.push(cursor);
+                if cursor == start {
+                    break;
+                }
+                cursor = best[&cursor].1;
+            }
+            route.reverse();
+            return Some(route);
+        }
+        if best.len() >= LIMIT {
+            return None;
+        }
+        let [x, y, z] = here.at;
+        for [dx, dz] in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
+            let (forward, back) = ([dx, dz], [-dx, -dz]);
+            if here.up != FLAT && here.up != forward && here.up != back {
+                continue;
+            }
+            let left = distance([x + dx, y, z + dz]);
+            // A dry shoulder adds at most four steps each way. Never turn a
+            // blocked frontage into a search of the entire territory.
+            if cost / STRIDE + left + 1 > direct + 8 + direct / 2 {
+                continue;
+            }
+            let mut visit = |rise: i32, up| {
+                let next = Tread {
+                    at: [x + dx, y + rise, z + dz],
+                    up,
+                };
+                if best
+                    .get(&next)
+                    .is_some_and(|&(old, _)| old <= cost + STRIDE)
+                {
+                    return;
+                }
+                let Some(extra) = price(next, here) else {
+                    return;
+                };
+                let total = cost + STRIDE + extra;
+                if best.get(&next).is_none_or(|&(old, _)| total < old) {
+                    best.insert(next, (total, here));
+                    queue.push(Reverse((total + left * STRIDE, left, next)));
+                }
+            };
+            if here.up == back {
+                visit(-1, FLAT);
+                visit(-1, back);
+            } else {
+                visit(0, FLAT);
+                visit(0, back);
+                visit(1, forward);
+            }
+        }
+    }
+    None
+}
+
 /// Whether a detour path may stand at `(x, z)` on `level`: it paves natural
 /// soil, or sits on a paid fill of vacant cells, with two clear blocks above.
 fn path_ok(
     state: &TickState,
     record: &SettlementRecord,
-    ground: Option<(i32, u32)>,
+    (natural, block): (i32, u32),
     (x, z): (i32, i32),
     level: i32,
 ) -> bool {
-    let Some((natural, block)) = ground else {
-        return false;
-    };
-    if level < natural || level > natural + DETOUR_RAISE {
-        return false;
-    }
     if level == natural {
         if !soil(state, block) {
             return false;
@@ -607,17 +751,15 @@ fn path_ok(
     } else {
         // The path cell itself is vacant, and every gap down to the ground is
         // filled with storage dirt: a raised path never stands over a gap.
-        for under in natural + 1..=level {
-            let empty = state
-                .world
-                .physics_block_at(x, under, z)
-                .is_some_and(|block| vacant(state, block));
-            if !empty
-                || (!record.contains([x, under, z])
-                    && state.block_log.player_touched([x, under, z]))
-            {
-                return false;
-            }
+        if !raised_clear(state, record, (x, z), natural, level)
+            || !(natural + 1..=level).all(|y| {
+                state
+                    .world
+                    .physics_block_at(x, y, z)
+                    .is_some_and(|block| vacant(state, block))
+            })
+        {
+            return false;
         }
     }
     [level + 1, level + 2].into_iter().all(|above| {
@@ -690,8 +832,21 @@ fn mount_pending(
             continue;
         };
         for (at, target) in cells {
-            if Some(target) == path {
+            if Some(target) == path
+                || (project.blueprint == layout::ROAD
+                    && matches!(
+                        name(state, target),
+                        Some("cobblestone" | "cobblestone_stairs")
+                    ))
+            {
                 nodes.insert((at[0], at[2]), at[1]);
+                continue;
+            }
+            if project.blueprint == layout::ROAD
+                && target == state.registry.states.air
+                && nodes.get(&(at[0], at[2])) == Some(&at[1])
+            {
+                nodes.insert((at[0], at[2]), at[1] - 1);
                 continue;
             }
             // The manifest re-soils or clears this cell: village work under it

@@ -4,7 +4,7 @@
 //!
 //! The shared fixture mirrors the runtime contract Builders' E2E relies on: a
 //! bell block, generated-villager markers with real provenance claims, loaded
-//! chunks listed in `changes.chunks_loaded`, generated villagers spawned via
+//! chunks delivered to the adoption queue, generated villagers spawned via
 //! `generated::load` BEFORE `autonomy::tick`.
 use super::*;
 
@@ -228,12 +228,12 @@ fn fixture(
     fixture_furnished(bells, villagers, logs, Vec::new())
 }
 
-fn fixture_furnished(
+fn unloaded_fixture(
     bells: Vec<[i32; 3]>,
     villagers: Vec<(String, [f64; 3], String)>,
     logs: Vec<[i32; 2]>,
     furniture: Furniture,
-) -> (TickState, Vec<ChunkPos>) {
+) -> (Arc<CoreRegistry>, crate::world::ChunkWorld) {
     let registry = Arc::new(CoreRegistry::load(None).unwrap());
     let generator = Arc::new(VillageGenerator {
         terrain: mc_worldgen::TerrainGenerator::new(42, Arc::clone(&registry.blocks)),
@@ -243,7 +243,7 @@ fn fixture_furnished(
         logs,
         furniture,
     });
-    let mut world = crate::world::ChunkWorld::new(
+    let world = crate::world::ChunkWorld::new(
         42,
         generator,
         &registry,
@@ -251,6 +251,16 @@ fn fixture_furnished(
         [8, 201, 8],
         mc_world::OVERWORLD_GEOMETRY,
     );
+    (registry, world)
+}
+
+fn fixture_furnished(
+    bells: Vec<[i32; 3]>,
+    villagers: Vec<(String, [f64; 3], String)>,
+    logs: Vec<[i32; 2]>,
+    furniture: Furniture,
+) -> (TickState, Vec<ChunkPos>) {
+    let (registry, mut world) = unloaded_fixture(bells, villagers, logs, furniture);
     let chunks: Vec<ChunkPos> = (-1..=1)
         .flat_map(|x| (-1..=1).map(move |z| ChunkPos { x, z }))
         .collect();
@@ -267,7 +277,7 @@ fn fixture_furnished(
 fn adopt(state: &mut TickState, chunks: &[ChunkPos]) -> ChangeSet {
     let mut changes = ChangeSet::default();
     crate::villager::generated::load(state, chunks, &mut changes);
-    changes.chunks_loaded.extend_from_slice(chunks);
+    state.autonomy_queue.admit(chunks);
     tick(state, &mut changes);
     changes
 }
@@ -579,6 +589,51 @@ fn villagers_of(state: &TickState) -> Vec<(mc_domain::EntityId, Option<Settlemen
 }
 
 #[test]
+fn frozen_admission_binds_its_generated_resident_only_after_unfreeze() {
+    let (registry, world) = unloaded_fixture(
+        vec![BELL],
+        vec![(
+            generated_claim(
+                "minecraft:village/plains/houses/plains_house_1",
+                [0, 201, 0],
+            ),
+            [6.5, 202., 6.5],
+            "farmer".into(),
+        )],
+        vec![],
+        vec![],
+    );
+    let mut state = TickState::new(registry, world, 2, 512);
+    let center = ChunkPos { x: 0, z: 0 };
+    crate::tick::run_tick(&mut state, &[]);
+    assert!(state.autonomy_queue.initialized && state.generated_entity_initial_scan);
+    assert!(!state.world.has_chunk(0, 0));
+    state.tick_control.set_frozen(true);
+    state.tickets.insert("frozen-village".into(), (center, 0));
+    crate::tick::run_tick(&mut state, &[]);
+    state.world.wait_for_ready_for_test(center);
+    let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
+    assert!(output.changes.chunks_loaded.contains(&center));
+    let villagers = villagers_of(&state);
+    assert_eq!(villagers.len(), 1);
+    assert_eq!(villagers[0].1, None);
+    assert!(state.settlements.records().next().is_none());
+    state.tick_control.set_frozen(false);
+    let (output, _, _) = crate::tick::run_tick(&mut state, &[]);
+    assert!(!output.changes.chunks_loaded.contains(&center));
+    let village = state
+        .settlements
+        .records()
+        .find(|record| record.anchor == BELL)
+        .map(|r| r.id);
+    assert!(
+        village.is_some(),
+        "admitted village not considered after unfreeze"
+    );
+    assert_eq!(villagers_of(&state), vec![(villagers[0].0, village)]);
+}
+
+#[test]
 fn generated_village_adopts_once_and_binds_residents() {
     let (mut state, chunks) = fixture(
         vec![BELL],
@@ -654,7 +709,7 @@ fn player_bell_without_generated_provenance_never_adopts() {
     state.world.set_block(24, 202, 24, bell_id);
     state.world.fold_overlay();
     let mut changes = ChangeSet::default();
-    changes.chunks_loaded.extend_from_slice(&chunks);
+    state.autonomy_queue.admit(&chunks);
     tick(&mut state, &mut changes);
     // The hand bell has no generated provenance: no village adopted.
     assert_eq!(state.settlements.records().count(), 0);
@@ -701,7 +756,7 @@ fn owned_villagers_are_never_reassigned() {
     let spawned: Vec<_> = changes.entities_spawned.clone();
     assert_eq!(spawned.len(), 2);
     crate::settlements::bind(&mut state, town, spawned[1]).unwrap();
-    changes.chunks_loaded.extend_from_slice(&chunks);
+    state.autonomy_queue.admit(&chunks);
     tick(&mut state, &mut changes);
     let village = state
         .settlements
@@ -1088,7 +1143,7 @@ fn seed_100_lumberjack_deposits_real_logs() {
     state.refresh_active_chunks(0);
     let mut changes = ChangeSet::default();
     crate::villager::generated::load(&mut state, &chunks, &mut changes);
-    changes.chunks_loaded.extend(chunks);
+    state.autonomy_queue.admit(&chunks);
     tick(&mut state, &mut changes);
     let id = state.settlements.records().next().unwrap().id;
     for _ in 0..12_000 {
@@ -1256,6 +1311,90 @@ fn loaded_but_unsimulated_natural_worksite_is_not_certified() {
 }
 
 #[test]
+fn player_simulation_radius_controls_loaded_natural_mine_admission() {
+    let (mut state, chunks) = fixture(
+        vec![BELL],
+        vec![(
+            generated_claim(
+                "minecraft:village/plains/houses/plains_house_1",
+                [0, 201, 0],
+            ),
+            [6.5, 202.0, 6.5],
+            "none".into(),
+        )],
+        vec![],
+    );
+    state
+        .world
+        .ensure_blocking(&(1..=5).map(|x| (ChunkPos { x, z: 0 }, 0)).collect());
+    state
+        .world
+        .ensure_blocking(&[(ChunkPos { x: 0, z: -4 }, 0)].into_iter().collect());
+    adopt(&mut state, &chunks);
+    let id = state.settlements.records().next().unwrap().id;
+    state.settlements.get_mut(id).unwrap().radius = 136;
+    let residents = state
+        .entities
+        .slots()
+        .map(|slot| state.entities.row(slot).uuid)
+        .collect();
+    // Seed-24 gate center (136,-216) -> old mine (60,-154) is
+    // a chunk displacement of (-5,+4). This fixture mirrors its absolute delta.
+    let player = crate::settlements::allocator::tests::villager(&mut state, [8.5, 202.0, -55.5]);
+    let entity = state.entities.body(player).id;
+    let connection = mc_domain::ConnectionId(999);
+    state
+        .entities
+        .set_kind(player, crate::entities::EntityKind::Player { connection });
+    state.entities.row_mut(player).villager = None;
+    state.players.insert(
+        entity,
+        crate::player::PlayerState::new(connection, crate::commands::GameMode::Survival),
+    );
+    state.tickets.clear();
+    state.config_sim_distance = 4;
+    state.refresh_active_chunks(state.tick);
+    let mut candidates = VecDeque::from([NaturalCandidate {
+        kind: BuildingKind::Mine,
+        bounds: ScriptWorldBounds::new([80, 188, 0], [94, 203, 14]).unwrap(),
+        entrance: [80, 202, 1],
+        queued_at: 0,
+        stock_proved: false,
+        after_resident: None,
+    }]);
+    assert!(state.world.has_chunk(5, 0));
+    assert!(
+        !state.world.is_active(5, 0),
+        "chunk five is outside radius four"
+    );
+    state.tick = 20;
+    state.tick_budget.reset(state.tick);
+    prove_natural(&mut state, id, None, &residents, &mut candidates);
+    assert_eq!(candidates.len(), 1, "inactive loaded entrance stays queued");
+    assert!(!candidates[0].stock_proved);
+    assert!(!has_kind(&state, id, BuildingKind::Mine));
+
+    state.config_sim_distance = 6;
+    state.refresh_active_chunks(state.tick);
+    assert!(
+        state.world.is_active(5, 0),
+        "same entrance enters radius six"
+    );
+    for _ in 0..120 {
+        state.tick += 20;
+        state.tick_budget.reset(state.tick);
+        prove_natural(&mut state, id, None, &residents, &mut candidates);
+        if has_kind(&state, id, BuildingKind::Mine) || candidates.is_empty() {
+            break;
+        }
+    }
+    assert!(
+        has_kind(&state, id, BuildingKind::Mine),
+        "active reachable mine must certify"
+    );
+}
+
+#[test]
 fn natural_quarry_skips_an_isolated_plateau_for_a_reachable_work_point() {
     let start = [6.5, 202.0, 6.5];
     let (mut state, chunks) = fixture(
@@ -1294,7 +1433,7 @@ fn natural_quarry_skips_an_isolated_plateau_for_a_reachable_work_point() {
         .find(|building| building.kind == BuildingKind::Mine)
         .expect("nearby accessible stone must still supply a quarry");
     let [x, y, z] = mine.work_points[0];
-    let mut cache = crate::settlements::allocator::PoiCache::default();
+    let mut cache = crate::tick::navigation::RouteScratch::default();
     let mut path = Vec::new();
     assert!(
         crate::settlements::allocator::find_path(
@@ -1762,7 +1901,11 @@ fn native_village(config: &crate::CoreConfig) -> (TickState, SettlementId) {
     (state, id)
 }
 
-pub(super) fn native_checkpoint(state: &mut TickState, config: &crate::CoreConfig, tick: u64) {
+pub(in crate::settlements) fn native_checkpoint(
+    state: &mut TickState,
+    config: &crate::CoreConfig,
+    tick: u64,
+) {
     use crate::native_checkpoint::{encode_entities, encode_players, record, refresh_metadata};
     use mc_world::native::NativeCheckpoint;
     state.world.fold_overlay();
@@ -1934,6 +2077,151 @@ fn founded_empty_chest_is_distinct_once_and_survives_native_restart() {
 }
 
 #[test]
+fn automatic_settlement_name_collision_preserves_generated_village_adoption() {
+    const CHUNK: ChunkPos = ChunkPos { x: 0, z: 0 };
+    const BANK: [i32; 3] = [2, 202, 2];
+    const NAME: &str = "village_00000002";
+    let directory = tempfile::tempdir().unwrap();
+    let config = crate::CoreConfig::new(directory.path().to_owned(), 42);
+    let mut state = native_state(&config);
+    let town = state
+        .settlements
+        .create(
+            &mut state.settlement_sequence,
+            NAME.into(),
+            "town-owner".into(),
+            BANK,
+            48,
+        )
+        .unwrap();
+    state.settlements.get_mut(town).unwrap().bootstrap_storage = Some(BANK);
+    let chest = crate::settlements::allocator::tests::block(&state, "minecraft:chest", &[]);
+    state.world.set_block(BANK[0], BANK[1], BANK[2], chest);
+    let item = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:emerald").unwrap())
+        .unwrap();
+    let stock = mc_data::ItemStack::new(item, 7);
+    let bank_key = (BANK[0], BANK[1], BANK[2]);
+    let mut slots = vec![mc_data::ItemStack::EMPTY; 27];
+    slots[0] = stock.clone();
+    state.block_entities.insert(
+        bank_key,
+        crate::tick::BlockEntityState {
+            slots,
+            furnace: None,
+        },
+    );
+    let town_resident =
+        crate::settlements::allocator::tests::villager(&mut state, [3.5, 202.0, 2.5]);
+    let town_uuid = state.entities.row(town_resident).uuid;
+    let entity = state.entities.body(town_resident).id;
+    crate::settlements::bind(&mut state, town, entity).unwrap();
+    let original = state.settlements.get(town).unwrap().clone();
+    state.settlements.take_images();
+    assert_eq!(
+        state.settlements.create(
+            &mut state.settlement_sequence,
+            NAME.into(),
+            "other-owner".into(),
+            BELL,
+            48,
+        ),
+        Err("settlement name already exists")
+    );
+    assert_eq!(state.settlement_sequence, town.0);
+    assert!(state.settlements.take_images().is_empty());
+
+    let changes = adopt(&mut state, &[CHUNK]);
+    let village = state
+        .settlements
+        .find("village_00000003")
+        .expect("generated residents form their own village despite the occupied default name");
+    let (id, source, storage) = (
+        village.id,
+        village.village_source.clone().unwrap(),
+        village.bootstrap_storage.unwrap(),
+    );
+    assert_eq!(id, SettlementId(3));
+    assert_eq!(village.owner, None);
+    assert_eq!(village.anchor, BELL);
+    assert!(
+        state
+            .generated_entity_claims
+            .contains(&adopted_marker(&source))
+    );
+    let [generated] = changes.entities_spawned.as_slice() else {
+        panic!("the site's original resident must spawn exactly once");
+    };
+    let resident = state.entities.slot_of(*generated).unwrap();
+    let generated_uuid = state.entities.row(resident).uuid;
+    assert_ne!(storage, BANK);
+    let storage_key = (storage[0], storage[1], storage[2]);
+    assert!(
+        state.block_entities[&storage_key]
+            .slots
+            .iter()
+            .all(mc_data::ItemStack::is_empty)
+    );
+    let village_stock = mc_data::ItemStack::new(item, 11);
+    state.block_entities.get_mut(&storage_key).unwrap().slots[0] = village_stock.clone();
+
+    state.autonomy_queue = AutonomyQueue::default();
+    assert!(adopt(&mut state, &[CHUNK]).entities_spawned.is_empty());
+    assert_eq!(state.settlement_sequence, id.0);
+    assert_eq!(state.settlements.records().count(), 2);
+    assert_eq!(state.settlements.find(NAME), Some(&original));
+    for (uuid, settlement) in [(town_uuid, town), (generated_uuid, id)] {
+        let slot = state.entities.slot_of_uuid(uuid).unwrap();
+        let villager = state.entities.row(slot).villager.as_ref().unwrap();
+        assert_eq!(villager.settlement, Some(settlement));
+        assert_eq!(state.settlements.member_count(settlement), 1);
+    }
+    assert_eq!(state.block_entities[&bank_key].slots[0], stock);
+    assert_eq!(state.block_entities[&storage_key].slots[0], village_stock);
+
+    native_checkpoint(&mut state, &config, 1);
+    drop(state);
+    let mut restored =
+        crate::core::recover_dimension_state(&config, crate::dimensions::Dimension::Overworld)
+            .unwrap();
+    assert_eq!(
+        restored
+            .settlements
+            .adopt_village(&mut restored.settlement_sequence, &source, BELL),
+        Ok(id)
+    );
+    assert_eq!(restored.settlements.find(NAME), Some(&original));
+    let adopted = restored.settlements.find("village_00000003").unwrap();
+    assert_eq!(adopted.id, id);
+    assert_eq!(adopted.owner, None);
+    assert_eq!(adopted.bootstrap_storage, Some(storage));
+    assert_eq!(restored.settlements.records().count(), 2);
+    for (uuid, settlement) in [(town_uuid, town), (generated_uuid, id)] {
+        let slot = restored.entities.slot_of_uuid(uuid).unwrap();
+        assert_eq!(
+            restored
+                .entities
+                .row(slot)
+                .villager
+                .as_ref()
+                .unwrap()
+                .settlement,
+            Some(settlement)
+        );
+    }
+    restored
+        .world
+        .ensure_blocking(&[(CHUNK, 0)].into_iter().collect());
+    let chunk = restored.world.chunk(CHUNK).unwrap();
+    for ([x, y, z], stack) in [(BANK, stock), (storage, village_stock)] {
+        let slot = &chunk.chests[&BlockPos { x, y, z }].slots[0];
+        assert_eq!((slot.item_id, slot.count), (stack.item_id, stack.count));
+    }
+}
+
+#[test]
 fn generated_village_membership_claim_and_empty_chest_survive_native_disk_restarts() {
     let directory = tempfile::tempdir().unwrap();
     let config = crate::CoreConfig::new(directory.path().to_owned(), 42);
@@ -2063,7 +2351,7 @@ fn authoritative_generated_site_is_adopted_even_when_its_inhabitants_died() {
         let slot = state.entities.slot_of(*entity).unwrap();
         state.entities.body_mut(slot).alive = false;
     }
-    changes.chunks_loaded.extend(chunks);
+    state.autonomy_queue.admit(&chunks);
     tick(&mut state, &mut changes);
     assert_eq!(state.settlements.records().count(), 1);
 }
@@ -2218,7 +2506,7 @@ fn seed_100_natural_miner_deposits_cobblestone() {
     state.refresh_active_chunks(0);
     let mut changes = ChangeSet::default();
     crate::villager::generated::load(&mut state, &chunks, &mut changes);
-    changes.chunks_loaded.extend(chunks);
+    state.autonomy_queue.admit(&chunks);
     tick(&mut state, &mut changes);
     let cobble = state
         .registry
@@ -2409,7 +2697,7 @@ fn every_pending_village_takes_its_gate_clock_turn() {
         let (mut state, chunks) = rotation_fixture(&layout);
         let mut changes = ChangeSet::default();
         crate::villager::generated::load(&mut state, &chunks, &mut changes);
-        changes.chunks_loaded.extend_from_slice(&chunks);
+        state.autonomy_queue.admit(&chunks);
         tick(&mut state, &mut changes);
         // The first tick queries eight chunks and later ticks two, so a longer
         // queue is complete a few ticks in.
@@ -2590,7 +2878,7 @@ fn every_pending_village_gate_steps_within_the_rotation_window() {
     let (mut state, chunks) = rotation_fixture(&ROTATION_CHUNKS);
     let mut changes = ChangeSet::default();
     crate::villager::generated::load(&mut state, &chunks, &mut changes);
-    changes.chunks_loaded.extend_from_slice(&chunks);
+    state.autonomy_queue.admit(&chunks);
     tick(&mut state, &mut changes);
 
     let queue = |state: &TickState| -> Vec<(i32, i32)> {

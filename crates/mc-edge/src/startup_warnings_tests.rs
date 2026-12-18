@@ -69,6 +69,9 @@ fn every_secret_field_is_detected() {
     assert!(carries_secret(&msmp));
     let metrics = config("[dashboard]\nmetrics_bearer_token = \"s\"\n");
     assert!(carries_secret(&metrics));
+    assert!(carries_secret(&config(
+        "[dashboard]\nprofiler_token = \"p\"\n"
+    )));
     let empty_metrics = config("[dashboard]\nmetrics_bearer_token = \"\"\n");
     assert!(!carries_secret(&empty_metrics));
     let rcon = config("[rcon]\nenabled = true\npassword = \"s\"\n");

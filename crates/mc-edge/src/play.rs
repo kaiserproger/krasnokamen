@@ -4,24 +4,23 @@
 //! prelude before any per-tick fanout packets: `LoginPlay` (0x31) with the
 //! dimension ids resolved from [`VanillaData`] registries, difficulty,
 //! abilities, held slot, an empty-ish but valid command tree, the
-//! teleport-confirm [`SynchronizePlayerPosition`], world border, clock sync,
-//! default spawn, the `START_WAITING_FOR_CHUNKS` game event, center chunk +
-//! cache radius, then container content, health, and time, in the login-flow
-//! order vanilla clients expect. Chunks are not part of the burst: the per-viewer streaming
+//! teleport-confirm [`SynchronizePlayerPosition`], world border, default spawn,
+//! the `START_WAITING_FOR_CHUNKS` game event, center chunk, cache radius and recipes.
+//! The pump replays the authoritative Join tail (including vitals and weather)
+//! and syncs the clock from the first viewer snapshot before chunk work.
+//! Chunks are not part of the burst: the per-viewer streaming
 //! fanout (`plan::plan_viewer`) sends them nearest-first at a paced rate
 //! (encoding a whole view square here held the connection task for
 //! seconds and starved the client of every other packet).
 
-use mc_core::boundary::TickOutput;
 use mc_data::{Identifier, VanillaData};
 use mc_domain::EntityId;
 use mc_protocol::frame::Compression;
 use mc_protocol::packets::Packet;
 use mc_protocol::packets::play::{
     ClientboundChangeDifficulty, ClientboundInitializeBorder, ClientboundPlayerAbilities,
-    ClientboundRecipeBookSettings, ClientboundSetHealth, ClientboundSetHeldSlot,
-    ClientboundSetTime, GameEvent, LoginPlay, SetCenterChunk, SetChunkCacheRadius,
-    SetDefaultSpawnPosition, SynchronizePlayerPosition,
+    ClientboundRecipeBookSettings, ClientboundSetHeldSlot, GameEvent, LoginPlay, SetCenterChunk,
+    SetChunkCacheRadius, SetDefaultSpawnPosition, SynchronizePlayerPosition,
 };
 
 use crate::connection::Connection;
@@ -88,8 +87,6 @@ pub struct JoinBurst<'a> {
     pub conn: &'a mut Connection,
     /// Vanilla registries for dimension ids.
     pub data: &'a VanillaData,
-    /// Newest tick output (clock for the closing time sync).
-    pub out: &'a TickOutput,
     /// Entity id the core assigned this player.
     pub viewer_entity: EntityId,
     pub dimension: mc_core::dimensions::Dimension,
@@ -108,6 +105,8 @@ pub struct JoinBurst<'a> {
     pub simulation_distance: i32,
     /// Selects abilities + the `LoginPlay` mode byte.
     pub game_mode: u8,
+    /// Authoritative hotbar index from `Joined`, before replay of the inventory.
+    pub selected_slot: u8,
     /// Recipe list and recipe book (built once at startup).
     pub recipes: &'a crate::recipes::RecipePackets,
     /// Vanilla operator permission level, zero for normal players.
@@ -122,7 +121,6 @@ pub async fn send_join_burst(burst: JoinBurst<'_>) -> anyhow::Result<()> {
     let JoinBurst {
         conn,
         data,
-        out,
         viewer_entity,
         dimension,
         pos,
@@ -130,6 +128,7 @@ pub async fn send_join_burst(burst: JoinBurst<'_>) -> anyhow::Result<()> {
         view_distance,
         simulation_distance,
         game_mode,
+        selected_slot,
         recipes,
         op_level,
         plugin_commands,
@@ -137,7 +136,6 @@ pub async fn send_join_burst(burst: JoinBurst<'_>) -> anyhow::Result<()> {
     } = burst;
     let (dimension_type_id, dimension_name, dimension_names) = spawn_dimension(data, dimension)?;
     let max_players = i32::try_from(data.entry_count().min(128)).unwrap_or(20);
-    let out = out.in_dimension(dimension).unwrap_or(out);
 
     conn.send_packet(&LoginPlay {
         entity_id: viewer_entity.0,
@@ -169,8 +167,10 @@ pub async fn send_join_burst(burst: JoinBurst<'_>) -> anyhow::Result<()> {
     })
     .await?;
     conn.send_packet(&abilities_for_mode(game_mode)).await?;
-    conn.send_packet(&ClientboundSetHeldSlot { slot: 0 })
-        .await?;
+    conn.send_packet(&ClientboundSetHeldSlot {
+        slot: i32::from(selected_slot),
+    })
+    .await?;
     conn.send_packet(&crate::command_tree::tree(op_level, plugin_commands))
         .await?;
 
@@ -199,40 +199,6 @@ pub async fn send_join_burst(burst: JoinBurst<'_>) -> anyhow::Result<()> {
         warning_time: 15,
     })
     .await?;
-    conn.send_packet(&ClientboundSetTime::overworld(
-        i64::try_from(out.snapshot.game_time).unwrap_or(i64::MAX),
-        out.snapshot.day_time,
-        out.snapshot.day_time_rate,
-    ))
-    .await?;
-    for (event, value) in [
-        (
-            if dimension.has_weather() && out.snapshot.raining {
-                GameEvent::EVENT_START_RAINING
-            } else {
-                GameEvent::EVENT_STOP_RAINING
-            },
-            0.0,
-        ),
-        (
-            GameEvent::EVENT_RAIN_LEVEL_CHANGE,
-            if dimension.has_weather() {
-                out.snapshot.rain_level
-            } else {
-                0.0
-            },
-        ),
-        (
-            GameEvent::EVENT_THUNDER_LEVEL_CHANGE,
-            if dimension.has_weather() {
-                out.snapshot.thunder_level
-            } else {
-                0.0
-            },
-        ),
-    ] {
-        conn.send_packet(&GameEvent { event, value }).await?;
-    }
     conn.send_packet(&SetDefaultSpawnPosition {
         dimension: dimension_name.clone(),
         position: pack_block_pos(
@@ -267,21 +233,6 @@ pub async fn send_join_burst(burst: JoinBurst<'_>) -> anyhow::Result<()> {
     conn.send_packet(&ClientboundRecipeBookSettings::default())
         .await?;
     conn.send_packet(&recipes.book).await?;
-
-    conn.send_packet(&ClientboundSetHealth {
-        health: 20.0,
-        food: 20,
-        saturation: 5.0,
-    })
-    .await?;
-    // Closing time sync: the client renders the world clock from the last
-    // one it saw.
-    conn.send_packet(&ClientboundSetTime::overworld(
-        i64::try_from(out.snapshot.game_time).unwrap_or(i64::MAX),
-        out.snapshot.day_time,
-        out.snapshot.day_time_rate,
-    ))
-    .await?;
     Ok(())
 }
 

@@ -444,6 +444,73 @@ fn native_world_identity_includes_materialized_item_facts_and_not_discovery_orde
 }
 
 #[test]
+fn native_world_identity_preserves_checkpointed_sky_creeper_and_distinguishes_new_capabilities() {
+    use mc_blueprint::{AgeRolledMelee, Capabilities, MobBlueprintDef};
+    use sha2::{Digest, Sha256};
+
+    let mut registry = CoreRegistry::load(None).unwrap();
+    let definition = MobBlueprintDef::from_json(include_str!(
+        "../../../sdk/rust/examples/sky-creeper/src/sky-creeper.json"
+    ))
+    .unwrap();
+    let base = definition.capabilities;
+    let key = registry.register_blueprint(definition).unwrap();
+    let original = world_identity(&registry).unwrap();
+    let identity: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    let mob = identity["mob_blueprints"][0].as_str().unwrap();
+    // SHA-256 of the decoded mob entry in the original schema-1 guest checkpoint,
+    // independent of unrelated startup declarations such as native work recipes.
+    assert_eq!(
+        format!("{:x}", Sha256::digest(mob)),
+        "ede1bcb1984636211ecc71131e329a1bd5e1562ce7584e51ef4a469d3fafabc9",
+        "{mob}"
+    );
+
+    let melee = AgeRolledMelee {
+        adult_interval: 40,
+        baby_interval: 15,
+        baby_damage: 1.0,
+    };
+    let mut policies = std::collections::HashSet::from([original]);
+    let index = registry
+        .blueprints
+        .iter()
+        .position(|(id, _)| *id == key)
+        .unwrap();
+    for capabilities in [
+        Capabilities {
+            melee_contact: true,
+            ..base
+        },
+        Capabilities {
+            age_rolled_melee: Some(melee),
+            ..base
+        },
+        Capabilities {
+            age_rolled_melee: Some(AgeRolledMelee {
+                baby_damage: 2.0,
+                ..melee
+            }),
+            ..base
+        },
+        Capabilities {
+            parched_bow: true,
+            ..base
+        },
+        Capabilities {
+            immune_to_weakness: true,
+            ..base
+        },
+    ] {
+        registry.blueprints[index].1.capabilities = capabilities;
+        assert!(
+            policies.insert(world_identity(&registry).unwrap()),
+            "different declarations shared a startup policy: {capabilities:?}"
+        );
+    }
+}
+
+#[test]
 fn native_world_identity_changes_with_gameplay_rules_and_ore_policy() {
     let mut registry = CoreRegistry::load(None).unwrap();
     let baseline = world_identity(&registry).unwrap();

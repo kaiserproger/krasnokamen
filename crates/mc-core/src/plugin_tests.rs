@@ -255,6 +255,42 @@ fn storage_scan_skips_tombstones_and_cursor_is_exclusive() {
 }
 
 #[test]
+fn storage_scan_resumes_after_a_full_length_key() {
+    let mut state = fixture();
+    let scan = |cursor| {
+        ScriptOperationRequest::try_new(
+            "page",
+            ScriptOperation::StorageScan {
+                prefix: "k".into(),
+                cursor,
+                limit: 1,
+            },
+        )
+    };
+    let key = "k".repeat(mc_script::MAX_PLUGIN_STORAGE_KEY_BYTES);
+    state.plugins.apply_storage(
+        "owner",
+        &[
+            ScriptStorageMutation::compare_and_swap(&key, None, "first").unwrap(),
+            ScriptStorageMutation::compare_and_swap("kz", None, "last").unwrap(),
+        ],
+    );
+    let page = operation(&mut state, "owner", &scan(None).unwrap());
+    let mc_script::ScriptOperationPayload::StoragePage { entries, cursor } = page.payload() else {
+        panic!("first page");
+    };
+    assert_eq!(entries[0].key, key);
+    assert_eq!(cursor.as_deref(), Some(key.as_str()));
+    let page = operation(&mut state, "owner", &scan(cursor.clone()).unwrap());
+    let mc_script::ScriptOperationPayload::StoragePage { entries, cursor } = page.payload() else {
+        panic!("last page");
+    };
+    assert_eq!(entries[0].key, "kz");
+    assert_eq!(cursor, &None);
+    assert!(scan(Some(format!("{key}z"))).is_err());
+}
+
+#[test]
 fn startup_policy_is_checkpoint_owned_and_mismatches_fail_closed() {
     let mut state = fixture();
     crate::plugin::validate_startup(&mut state, true).unwrap();

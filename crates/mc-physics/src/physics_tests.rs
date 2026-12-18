@@ -643,6 +643,75 @@ impl BlockSampler for BottomSlabEdgeWorld {
     }
 }
 
+#[test]
+fn motion_turn_observes_only_the_winning_step_and_body_slide_without_extra_samples() {
+    struct Traced {
+        enabled: bool,
+        samples: Cell<usize>,
+        turn: Cell<[f64; 3]>,
+    }
+    impl BlockSampler for Traced {
+        fn material_at(&self, x: i32, y: i32, z: i32) -> BlockMaterial {
+            BottomSlabEdgeWorld.material_at(x, y, z)
+        }
+        fn collision_boxes_at(
+            &self,
+            x: i32,
+            y: i32,
+            z: i32,
+            emit: &mut dyn FnMut(BlockCollisionBox),
+        ) {
+            self.samples.set(self.samples.get() + 1);
+            BottomSlabEdgeWorld.collision_boxes_at(x, y, z, emit);
+        }
+        fn motion_turn(&self) -> Option<&Cell<[f64; 3]>> {
+            self.enabled.then_some(&self.turn)
+        }
+    }
+    let run = |enabled| {
+        let sampler = Traced {
+            enabled,
+            samples: Cell::default(),
+            turn: Cell::default(),
+        };
+        let shape = Aabb {
+            half_width: 0.3,
+            height: 1.8,
+        };
+        let step = resolve_collision_displacement(
+            &sampler,
+            Vec3::new(0.5, 63.0, 0.5),
+            shape,
+            Vec3::new(0.5, 0.0, 0.1),
+            true,
+            STEP_HEIGHT,
+        )
+        .unwrap();
+        if enabled {
+            assert_eq!(sampler.turn.get(), [1.0, 63.6, 0.5]);
+        }
+        let mut bodies = body_contact::Contacts::default();
+        bodies.add([2.0, 64.0, 1.0], shape);
+        let slide = bodies.limit(&sampler, [0.5, 64.0, 0.5], [3.5, 64.0, 2.0], shape, false);
+        if enabled {
+            let [x, y, z] = sampler.turn.get();
+            assert!((x - 1.4).abs() < 1e-7 && (z - 0.95).abs() < 1e-7 && y == 64.0);
+            assert_eq!([slide[0], slide[1]], [x, y]);
+            // The two additions on the free axis round independently.
+            assert!((slide[2] - 2.0).abs() <= f64::EPSILON);
+        }
+        (step, slide, sampler.samples.get())
+    };
+    let direct = run(false);
+    let traced = run(true);
+    assert_eq!(direct, traced);
+    assert!(direct.0.stepped && (direct.0.delta.y - 0.5).abs() < 1e-7);
+    eprintln!(
+        "step + slide terrain samples: plain={} traced={}",
+        direct.2, traced.2
+    );
+}
+
 struct IsolatedFenceWorld;
 
 impl BlockSampler for IsolatedFenceWorld {
@@ -1549,6 +1618,60 @@ fn support_shortcut_matches_full_scan_for_support_edits_shapes_and_fluids() {
             step_entity(body, &Reference(sampler), PhysicsConfig::living_entity())
         );
     }
+}
+
+#[test]
+fn a_stationary_body_needs_the_same_edge_contact_as_a_falling_body() {
+    let world = LocalBlocks {
+        solids: vec![GridPos::new(0, 200, 0)],
+        fluids: vec![],
+    };
+    let fast = SupportShortcut {
+        sampler: &world,
+        collision_samples: Cell::new(0),
+    };
+    let config = PhysicsConfig::living_entity();
+    let dy = -config.gravity * config.tick_seconds * config.tick_seconds;
+    let mut mismatches = Vec::new();
+    for overlap in [-5e-8, 0.0, 5e-8, 1e-7, 2e-7, 0.25] {
+        for edge in [1.3 - overlap, overlap - 0.3] {
+            for position in [Vec3::new(edge, 201.0, 0.5), Vec3::new(0.5, 201.0, edge)] {
+                let body = EntityBody {
+                    position,
+                    velocity: Vec3::ZERO,
+                    aabb: Aabb {
+                        half_width: 0.3,
+                        height: 1.8,
+                    },
+                    on_ground: true,
+                };
+                let clip = resolve_collision_displacement(
+                    &world,
+                    position,
+                    body.aabb,
+                    Vec3::new(0.0, dy, 0.0),
+                    true,
+                    config.step_height,
+                )
+                .unwrap();
+                let ordinary = step_entity(body, &world, config);
+                assert_eq!(ordinary.body.position.y, position.y + clip.delta.y);
+                assert_eq!(ordinary.body.on_ground, clip.grounded);
+                // At exactly the nominal threshold the rounded faces decide.
+                if overlap != 1e-7 {
+                    assert_eq!(clip.grounded, overlap > 1e-7);
+                }
+                let actual = step_entity(body, &fast, config);
+                if actual != ordinary {
+                    mismatches.push((position, clip.delta.y, actual.body, ordinary.body));
+                }
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "ground or motion diverged: {mismatches:?}"
+    );
 }
 
 #[test]

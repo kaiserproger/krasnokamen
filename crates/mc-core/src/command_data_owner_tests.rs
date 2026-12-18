@@ -44,6 +44,18 @@ fn properties(state: &TickState, connection: ConnectionId) -> Vec<(i16, i16)> {
         .collect()
 }
 
+fn only_failure_feedback(state: &TickState, issuer: ConnectionId) {
+    assert_eq!(
+        state.outbox.len(),
+        1,
+        "no reader should receive a menu update"
+    );
+    assert!(matches!(
+        state.outbox[&issuer].as_slice(),
+        [PlayerChange::Chat { message }] if !message.is_empty()
+    ));
+}
+
 fn song_events(state: &TickState) -> Vec<i32> {
     state
         .outbox
@@ -198,7 +210,7 @@ fn data_owner_lectern_updates_both_open_readers_and_clamps_page_atomically() {
     );
     assert_eq!(block(&state, POS).unwrap(), before);
     assert_eq!(state.opaque_changes.len(), writes);
-    assert!(state.outbox.is_empty());
+    only_failure_feedback(&state, context.connection);
 }
 
 #[test]
@@ -245,5 +257,5 @@ fn data_owner_idle_brewing_publishes_properties_without_reopening_or_brewing() {
     assert_eq!(state.brewing[&(4, 64, 4)], native);
     assert_eq!(block(&state, POS).unwrap(), before);
     assert_eq!(state.opaque_changes.len(), writes);
-    assert!(state.outbox.is_empty());
+    only_failure_feedback(&state, context.connection);
 }

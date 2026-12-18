@@ -56,6 +56,9 @@ fn available(state: &TickState, actor: EntityId, target: EntityId) -> bool {
     };
     let row = state.entities.row(slot);
     state.entities.body(slot).alive
+        && crate::vehicles::carriage::wagon_for(state, slot).is_none_or(|wagon| {
+            crate::vehicles::carriage::owned(state, state.entities.body(actor).id, wagon)
+        })
         && super::inventory_tamed(state, slot)
         && crate::entity_life::adult(row)
         && kind(state, slot).is_some()

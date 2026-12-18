@@ -2,8 +2,11 @@
 //! otherwise holds, and the queue is bounded.
 use super::tests::{fixture, fund, fund_at, open_plan};
 use super::*;
+use crate::dimensions::Dimension;
 use crate::settlements::allocator::tests::block;
+use crate::tick_budget::SITE_SLICES;
 use mc_data::ItemStack;
+use std::sync::Arc;
 
 /// Owner D8: a request whose materials are in storage moves ahead of unfunded
 /// ones, so a funded request queued behind an unfunded head starts first while
@@ -237,7 +240,7 @@ fn lots_examined() -> u32 {
 #[test]
 fn an_owner_order_answers_at_once_and_its_turns_start_it() {
     let (mut state, id, frontages) = owner_in_open_plan();
-    let bound = site_turn::SITE_SLICES * SITE_ATTEMPTS;
+    let bound = SITE_SLICES * SITE_ATTEMPTS;
     lots_examined();
     let chat = tick_chat(
         &mut state,
@@ -266,7 +269,7 @@ fn an_owner_order_answers_at_once_and_its_turns_start_it() {
         ticks += 1;
         let lots = lots_examined();
         assert!(
-            lots <= site_turn::SITE_SLICES * SITE_ATTEMPTS,
+            lots <= SITE_SLICES * SITE_ATTEMPTS,
             "tick {ticks} examined {lots} lots"
         );
         assert!(
@@ -287,7 +290,7 @@ fn an_owner_order_answers_at_once_and_its_turns_start_it() {
 /// A settlement six chunks east per `index` with the fixture's own layout: its
 /// three-by-three chunks loaded flat, its anchor chunk simulated and a chest
 /// holding one house bill. Plans of radius 48 then never overlap.
-fn crowd_settlement(state: &mut TickState, index: i32) -> SettlementId {
+fn crowd_settlement(state: &mut TickState, index: i32, floor: i32) -> SettlementId {
     let (cx, x0) = (6 * index, 96 * index);
     state
         .world
@@ -299,13 +302,13 @@ fn crowd_settlement(state: &mut TickState, index: i32) -> SettlementId {
         for z in -16i32..32 {
             state
                 .world
-                .set_block(x, 200, z, state.registry.states.stone);
-            for y in 201..224 {
+                .set_block(x, floor, z, state.registry.states.stone);
+            for y in floor + 1..floor + 24 {
                 state.world.set_block(x, y, z, state.registry.states.air);
             }
         }
     }
-    let chest = (x0 + 1, 201, 1);
+    let chest = (x0 + 1, floor + 1, 1);
     state.world.set_block(
         chest.0,
         chest.1,
@@ -331,7 +334,7 @@ fn crowd_settlement(state: &mut TickState, index: i32) -> SettlementId {
             &mut state.settlement_sequence,
             format!("crowd{index}"),
             "owner".into(),
-            [x0 + 8, 201, 8],
+            [x0 + 8, floor + 1, 8],
             48,
         )
         .unwrap();
@@ -348,9 +351,9 @@ fn simultaneous_orders_share_one_bounded_site_budget_and_all_start() {
     let (mut state, first, _) = owner_in_open_plan();
     let mut ids = vec![first];
     for index in 1..4 {
-        ids.push(crowd_settlement(&mut state, index));
+        ids.push(crowd_settlement(&mut state, index, 200));
     }
-    let bound = site_turn::SITE_SLICES * SITE_ATTEMPTS;
+    let bound = SITE_SLICES * SITE_ATTEMPTS;
     lots_examined();
     // Every order arrives in the same tick: the requests and that tick's site
     // work share one budget.
@@ -364,6 +367,7 @@ fn simultaneous_orders_share_one_bounded_site_budget_and_all_start() {
     }
     let mut turns = Vec::new();
     for tick in 0..400 {
+        state.tick_budget.reset(state.tick);
         crate::settlements::construction::tick(&mut state);
         let lots = lots_examined();
         assert!(lots <= bound, "tick {tick} examined {lots} lots");
@@ -395,6 +399,515 @@ fn simultaneous_orders_share_one_bounded_site_budget_and_all_start() {
         );
         assert_eq!(access::orders(record).count(), 0);
     }
+}
+
+fn quota_world(dimension: Dimension, registry: Arc<crate::registry::CoreRegistry>) -> TickState {
+    struct EmptyTerrain {
+        air: mc_world::BlockStateId,
+        biome: mc_data::Identifier,
+        geometry: mc_world::ChunkGeometry,
+    }
+    impl mc_world::ChunkGenerator for EmptyTerrain {
+        fn generate(&self, pos: mc_world::ChunkPos) -> mc_world::Chunk {
+            mc_world::Chunk::empty_with_geometry(pos, self.air, self.biome.clone(), self.geometry)
+        }
+    }
+    let geometry = dimension.geometry();
+    let air = mc_world::BlockStateId(registry.states.air);
+    let world = crate::world::ChunkWorld::in_dimension(
+        42,
+        dimension,
+        Arc::new(EmptyTerrain {
+            air,
+            biome: mc_data::Identifier::parse("minecraft:plains").unwrap(),
+            geometry,
+        }),
+        &registry,
+        air,
+        [8, 65, 8],
+    );
+    let mut state = TickState::new(registry, world, 0, 512);
+    state.dimension = dimension;
+    state.day_time = 3000;
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    for x in -1..=1 {
+        for z in -1..=1 {
+            state.tickets.insert(
+                format!("quota-{x}-{z}"),
+                (crate::boundary::ChunkPos { x, z }, 0),
+            );
+        }
+    }
+    state
+}
+
+#[test]
+fn whole_server_site_tick_bounds_three_worlds_and_each_order_starts() {
+    use Dimension::{End, Nether, Overworld};
+    let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
+    let mut state = quota_world(Overworld, Arc::clone(&registry));
+    let first = crowd_settlement(&mut state, 0, 64);
+    request_build(&mut state, first, "house").unwrap();
+    let mut children = Vec::new();
+    for dimension in [Nether, End] {
+        let mut world = quota_world(dimension, Arc::clone(&registry));
+        world.settlement_sequence = state.settlement_sequence;
+        let id = crowd_settlement(&mut world, 0, 64);
+        state.settlement_sequence = world.settlement_sequence;
+        request_build(&mut world, id, "house").unwrap();
+        state.other_dimensions.insert(dimension, Box::new(world));
+        children.push((dimension, id));
+    }
+    // Off the planner clock: each dimension has exactly one ready order turn.
+    state.tick = 1;
+    lots_examined();
+    crate::tick::run_tick(&mut state, &[]);
+    let lots = lots_examined();
+    assert!(
+        lots <= SITE_SLICES * SITE_ATTEMPTS,
+        "one tick examined {lots} lots"
+    );
+    assert!(examined(&state, first).is_some_and(|lots| lots > 0));
+    assert!(examined(&state.other_dimensions[&Nether], children[0].1).is_some_and(|lots| lots > 0));
+    assert_eq!(
+        examined(&state.other_dimensions[&End], children[1].1),
+        None,
+        "a third ready sweep must not refill the allowance"
+    );
+    let all_started = |state: &TickState| {
+        [(Overworld, first), children[0], children[1]]
+            .into_iter()
+            .all(|(dimension, id)| {
+                let world = if dimension == Overworld {
+                    state
+                } else {
+                    &state.other_dimensions[&dimension]
+                };
+                let record = world.settlements.get(id).unwrap();
+                access::projects(record)
+                    .any(|project| project.ordered && project.blueprint == "house")
+                    && access::orders(record).next().is_none()
+            })
+    };
+    for _ in 0..64 {
+        if all_started(&state) {
+            break;
+        }
+        crate::tick::run_tick(&mut state, &[]);
+        let lots = lots_examined();
+        assert!(
+            lots <= SITE_SLICES * SITE_ATTEMPTS,
+            "tick {} examined {lots} lots",
+            state.tick
+        );
+    }
+    assert!(
+        all_started(&state),
+        "the late dimension must also start its queued house"
+    );
+}
+
+const QUOTA_STUMP: [i32; 3] = [24, 65, 24];
+
+fn nether_stump(
+    registry: Arc<crate::registry::CoreRegistry>,
+    settlement_sequence: u64,
+) -> (TickState, SettlementId, mc_domain::EntityId, u32) {
+    let mut nether = quota_world(Dimension::Nether, registry);
+    nether.settlement_sequence = settlement_sequence;
+    let id = crowd_settlement(&mut nether, 0, 64);
+    let base = QUOTA_STUMP;
+    let job = [26, 65, 24];
+    let camp = BuildingId((id.0 << 32) | 1);
+    let dirt = block(&nether, "minecraft:dirt", &[]);
+    let sapling = block(&nether, "minecraft:oak_sapling", &[]);
+    nether.world.set_block(base[0], base[1] - 1, base[2], dirt);
+    nether.world.fold_overlay();
+    let record = nether.settlements.get_mut(id).unwrap();
+    record.building_sequence = 1;
+    record.buildings.insert(
+        camp,
+        buildings::Building {
+            id: camp,
+            settlement: id,
+            kind: BuildingKind::LumberCamp,
+            level: 1,
+            bounds: ScriptWorldBounds::new([26, 64, 24], [27, 66, 25]).unwrap(),
+            work_points: vec![job],
+            revision: 1,
+            natural_zone: true,
+        },
+    );
+    let slot = crate::settlements::allocator::tests::villager(&mut nether, [25.5, 65.0, 24.5]);
+    let actor = nether.entities.body(slot).id;
+    crate::settlements::bind(&mut nether, id, actor).unwrap();
+    let worker = nether.entities.row_mut(slot).villager.as_mut().unwrap();
+    worker.data.profession = Profession::Lumberjack;
+    worker.activity = mc_villager::Activity::Work;
+    worker.job_site = Some(crate::boundary::BlockPos {
+        x: job[0],
+        y: job[1],
+        z: job[2],
+    });
+    worker.job_site_dimension = Dimension::Nether.name().into();
+    worker.lumber_progress = crate::villager::lumber::Progress {
+        building: camp.0,
+        revision: 1,
+        base,
+        sapling,
+        height: 4,
+        layer: 4,
+        has_target: true,
+        ..Default::default()
+    };
+    (nether, id, actor, sapling)
+}
+
+#[test]
+fn nether_stump_waits_when_overworld_site_work_spent_both_slices() {
+    use Dimension::{Nether, Overworld};
+    let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
+    let mut state = quota_world(Overworld, Arc::clone(&registry));
+    let first = crowd_settlement(&mut state, 0, 64);
+    request_build(&mut state, first, "house").unwrap();
+    assert!(
+        layout::Network::for_construction(&state, state.settlements.get(first).unwrap())
+            .frontage()
+            .len()
+            > (SITE_SLICES * SITE_ATTEMPTS) as usize
+    );
+    let planted = |state: &TickState, id| {
+        state
+            .settlements
+            .get(id)
+            .unwrap()
+            .planted_trees
+            .contains(&QUOTA_STUMP)
+    };
+    let [x, y, z] = QUOTA_STUMP;
+    let (mut solo, solo_id, _, sapling) =
+        nether_stump(Arc::clone(&registry), state.settlement_sequence);
+    crate::tick::run_tick(&mut solo, &[]);
+    assert_eq!(solo.world.block_at(x, y, z), Some(sapling));
+    assert!(
+        planted(&solo, solo_id),
+        "the same unopposed proof plants on its first tick"
+    );
+
+    let (nether, id, actor, _) = nether_stump(registry, state.settlement_sequence);
+    state.settlement_sequence = nether.settlement_sequence;
+    state.other_dimensions.insert(Nether, Box::new(nether));
+
+    // At tick zero the planner and the order turn both search the queued town.
+    crate::tick::run_tick(&mut state, &[]);
+    let nether = &state.other_dimensions[&Nether];
+    let worker = nether
+        .entities
+        .row(nether.entities.slot_of(actor).unwrap())
+        .villager
+        .as_ref()
+        .unwrap();
+    assert!(
+        worker.lumber_progress.has_target && worker.harvest_at == 1,
+        "the lumberjack must reach the proof and keep its stump when denied"
+    );
+    assert_eq!(
+        nether.world.block_at(x, y, z),
+        Some(nether.registry.states.air)
+    );
+    assert!(!planted(nether, id));
+
+    for _ in 0..32 {
+        crate::tick::run_tick(&mut state, &[]);
+        if planted(&state.other_dimensions[&Nether], id) {
+            break;
+        }
+    }
+    let nether = &state.other_dimensions[&Nether];
+    assert_eq!(nether.world.block_at(x, y, z), Some(sapling));
+    assert!(planted(nether, id));
+}
+
+const SHARED_ROOT: [i32; 3] = [16, 201, 16];
+
+/// Three distinct legal territories with streets fronting the same clearing.
+/// The eastern town can reach its storage only via the threatened landing.
+fn shared_stump(
+    door: bool,
+    east_first: bool,
+) -> (TickState, [SettlementId; 3], mc_domain::EntityId) {
+    let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
+    let mut state = quota_world(Dimension::Overworld, registry);
+    open_plan(&mut state);
+    let connection = mc_domain::ConnectionId(7);
+    crate::tick::run_tick(
+        &mut state,
+        &[crate::boundary::PlayerInput::Join {
+            connection,
+            uuid: uuid::Uuid::nil(),
+            name: "Mayor".into(),
+            permission_level: 0,
+        }],
+    );
+    let player = state.connections.entity_of(connection).unwrap();
+    let slot = state.entities.slot_of(player).unwrap();
+    state.entities.set_pos(slot, [8.5, 201.0, 8.5]);
+    let mut anchors = [[8, 201, 8], [8, 201, 24], [18, 201, 8]];
+    if east_first {
+        anchors.swap(0, 2);
+    }
+    let ids = anchors.map(|anchor| {
+        let id = state
+            .settlements
+            .create(
+                &mut state.settlement_sequence,
+                format!("town_{}_{}", anchor[0], anchor[2]),
+                "owner".into(),
+                anchor,
+                24,
+            )
+            .unwrap();
+        assert!(state.settlements.get(id).unwrap().contains(SHARED_ROOT));
+        id
+    });
+    let path = relayout::dirt_path(&state).unwrap();
+    for x in 8..=23 {
+        state.world.set_block(x, 200, 14, path);
+    }
+    let job = [15, 201, 16];
+    let log = block(&state, "minecraft:oak_log", &[]);
+    let sapling = block(&state, "minecraft:oak_sapling", &[]);
+    state
+        .world
+        .set_block(16, 200, 16, state.registry.states.dirt);
+    for y in 201..=204 {
+        state.world.set_block(16, y, 16, log);
+    }
+    let camp = buildings::certify_zone(
+        &mut state,
+        ids[0],
+        BuildingKind::LumberCamp,
+        ScriptWorldBounds::new(job, [16, 204, 16]).unwrap(),
+        job,
+    )
+    .unwrap();
+    // Start at the ordinary post-harvest boundary, as for QUOTA_STUMP.
+    for y in 201..=204 {
+        state.world.set_block(16, y, 16, state.registry.states.air);
+    }
+    if door {
+        let bounds = east_door(&mut state);
+        let town = if east_first { ids[0] } else { ids[2] };
+        buildings::certify(&mut state, town, BuildingKind::Storage, bounds).unwrap();
+        if east_first {
+            state
+                .world
+                .set_block(20, 202, 16, state.registry.states.stone);
+        }
+    }
+    state.world.fold_overlay();
+    for record in state.settlements.records() {
+        crate::settlements::registry::validate_record(record).unwrap();
+    }
+    let slot = crate::settlements::allocator::tests::villager(&mut state, [15.5, 201.0, 16.5]);
+    let actor = state.entities.body(slot).id;
+    crate::settlements::bind(&mut state, ids[0], actor).unwrap();
+    let worker = state.entities.row_mut(slot).villager.as_mut().unwrap();
+    worker.data.profession = Profession::Lumberjack;
+    worker.activity = mc_villager::Activity::Work;
+    worker.job_site = Some(crate::boundary::BlockPos {
+        x: job[0],
+        y: job[1],
+        z: job[2],
+    });
+    worker.job_site_dimension = Dimension::Overworld.name().into();
+    worker.lumber_progress = crate::villager::lumber::Progress {
+        building: camp.0,
+        revision: 1,
+        base: SHARED_ROOT,
+        sapling,
+        height: 4,
+        layer: 4,
+        has_target: true,
+        ..Default::default()
+    };
+    (state, ids, actor)
+}
+
+fn east_door(state: &mut TickState) -> ScriptWorldBounds {
+    let chest = block(state, "minecraft:chest", &[]);
+    state.world.set_block(23, 201, 16, chest);
+    for (y, half) in [(201, "lower"), (202, "upper")] {
+        let door = block(
+            state,
+            "minecraft:oak_door",
+            &[("half", half), ("facing", "west")],
+        );
+        state.world.set_block(21, y, 16, door);
+    }
+    ScriptWorldBounds::new([21, 200, 15], [23, 203, 17]).unwrap()
+}
+
+fn shared_stump_proof(state: &TickState, id: SettlementId) -> Replant {
+    let crown = ScriptWorldBounds::new([12, 201, 12], [20, 265, 20]).unwrap();
+    layout::planting_verdict(
+        state,
+        state.settlements.get(id).unwrap(),
+        crown,
+        &mut site_turn::SiteBudget::default(),
+    )
+}
+
+fn stump_worker(state: &TickState, actor: mc_domain::EntityId) -> (bool, u64) {
+    let slot = state.entities.slot_of(actor).unwrap();
+    let worker = state.entities.row(slot).villager.as_ref().unwrap();
+    (worker.lumber_progress.has_target, worker.harvest_at)
+}
+
+fn stump_registered(state: &TickState, id: SettlementId) -> bool {
+    state
+        .settlements
+        .get(id)
+        .unwrap()
+        .planted_trees
+        .contains(&SHARED_ROOT)
+}
+
+fn shared_stump_outcome(door: bool) {
+    let (mut state, ids, actor) = shared_stump(door, false);
+    let expected = if door {
+        Replant::Refused
+    } else {
+        Replant::Plant
+    };
+    for id in [ids[0], ids[1]] {
+        lots_examined();
+        assert_eq!(shared_stump_proof(&state, id), Replant::Plant);
+        assert!(lots_examined() > 0, "the crown threatens lots in {id:?}");
+    }
+    assert_eq!(shared_stump_proof(&state, ids[2]), expected);
+    lots_examined();
+
+    let [x, y, z] = SHARED_ROOT;
+    let tick = state.tick;
+    crate::tick::run_tick(&mut state, &[]);
+    assert!((1..=SITE_SLICES * SITE_ATTEMPTS).contains(&lots_examined()));
+    assert_eq!(stump_worker(&state, actor), (true, tick + 1));
+    assert_eq!(
+        state.world.block_at(x, y, z),
+        Some(state.registry.states.air)
+    );
+    assert!(!stump_registered(&state, ids[0]));
+
+    crate::tick::run_tick(&mut state, &[]);
+    assert!(lots_examined() <= SITE_SLICES * SITE_ATTEMPTS);
+    assert!(!stump_worker(&state, actor).0, "the third town must decide");
+    assert_eq!(stump_registered(&state, ids[0]), !door);
+    let after = if door {
+        state.registry.states.air
+    } else {
+        block(&state, "minecraft:oak_sapling", &[])
+    };
+    assert_eq!(state.world.block_at(x, y, z), Some(after));
+}
+
+#[test]
+fn shared_stump_plants_after_all_three_towns_allow() {
+    shared_stump_outcome(false);
+}
+
+#[test]
+fn shared_stump_keeps_the_third_towns_door_open() {
+    shared_stump_outcome(true);
+}
+
+#[test]
+fn shared_stump_rechecks_a_reopened_door_before_planting() {
+    let (mut state, [first, ..], actor) = shared_stump(true, true);
+    assert_eq!(shared_stump_proof(&state, first), Replant::Plant);
+    crate::tick::run_tick(&mut state, &[]);
+    assert!(stump_worker(&state, actor).0);
+    let air = state.registry.states.air;
+    state.world.set_block(20, 202, 16, air);
+    state.world.fold_overlay();
+    assert_eq!(shared_stump_proof(&state, first), Replant::Refused);
+    crate::tick::run_tick(&mut state, &[]);
+    assert!(!stump_worker(&state, actor).0);
+    assert_eq!(state.world.block_at(16, 201, 16), Some(air));
+    assert!(!stump_registered(&state, first));
+}
+
+#[test]
+fn shared_stump_rechecks_the_first_door_before_overlay_fold() {
+    let (mut state, [first, ..], _) = shared_stump(true, true);
+    let mut budget = site_turn::SiteBudget::default();
+    assert_eq!(
+        replant_check(&state, SHARED_ROOT, &mut budget),
+        Replant::NotYet
+    );
+    budget.refill();
+    let revision = state.world.chunk_revision(1, 1);
+    state
+        .world
+        .set_block(20, 202, 16, state.registry.states.air);
+    assert_eq!(state.world.chunk_revision(1, 1), revision);
+    assert_eq!(shared_stump_proof(&state, first), Replant::Refused);
+    assert_eq!(
+        replant_check(&state, SHARED_ROOT, &mut budget),
+        Replant::Refused
+    );
+}
+
+#[test]
+fn shared_stump_rechecks_a_new_certificate_without_a_terrain_edit() {
+    let (mut state, [first, ..], _) = shared_stump(false, true);
+    // Put the physical door in place before the town certifies its use.
+    let bounds = east_door(&mut state);
+    state.world.fold_overlay();
+    assert_eq!(shared_stump_proof(&state, first), Replant::Plant);
+    let mut budget = site_turn::SiteBudget::default();
+    assert_eq!(
+        replant_check(&state, SHARED_ROOT, &mut budget),
+        Replant::NotYet
+    );
+    budget.refill();
+    buildings::certify(&mut state, first, BuildingKind::Storage, bounds).unwrap();
+    assert_eq!(shared_stump_proof(&state, first), Replant::Refused);
+    assert_eq!(
+        replant_check(&state, SHARED_ROOT, &mut budget),
+        Replant::Refused
+    );
+}
+
+#[test]
+fn shared_stump_progress_survives_a_single_spare_slice_and_far_brain_gaps() {
+    let (mut state, _, _) = shared_stump(false, false);
+    for result in [Replant::NotYet, Replant::NotYet, Replant::Plant] {
+        state.tick += 32;
+        state.tick_budget.reset(state.tick);
+        site_turn::tick(&mut state);
+        site_turn::SiteBudget::with_state(&mut state, |_, budget| {
+            assert_eq!(budget.take(), SITE_ATTEMPTS);
+        });
+        lots_examined();
+        let verdict = replant_verdict(&mut state, SHARED_ROOT);
+        let lots = lots_examined();
+        assert_eq!(verdict, result);
+        assert!((1..=SITE_ATTEMPTS).contains(&lots));
+        if verdict == Replant::NotYet {
+            assert_eq!(replant_verdict(&mut state, SHARED_ROOT), Replant::NotYet);
+            assert_eq!(lots_examined(), 0);
+        }
+    }
+}
+
+#[test]
+fn two_towns_do_not_delay_a_stump_that_fits_in_this_tick() {
+    let (mut state, ids, actor) = shared_stump(false, false);
+    state.settlements.remove(ids[2]);
+    crate::tick::run_tick(&mut state, &[]);
+    assert!(!stump_worker(&state, actor).0);
+    assert!(stump_registered(&state, ids[0]));
 }
 
 /// Owner D42, upgrades too: a funded upgrade's command checks and queues it
@@ -438,6 +951,7 @@ fn a_funded_upgrade_is_queued_and_starts_on_its_order_turn() {
     assert_eq!(state.block_entities[&(1, 201, 1)].slots, stock);
     // Only the order turn runs this tick, not the four-tick planner pass.
     state.tick = state.tick / 4 * 4 + 1;
+    state.tick_budget.reset(state.tick);
     crate::settlements::construction::tick(&mut state);
     let record = state.settlements.get(id).unwrap();
     assert_eq!(
@@ -463,7 +977,7 @@ fn town_with_long_walk() -> (TickState, SettlementId) {
         .frontage()
         .len();
     assert!(
-        frontages > (site_turn::SITE_SLICES * SITE_ATTEMPTS) as usize,
+        frontages > (SITE_SLICES * SITE_ATTEMPTS) as usize,
         "{frontages} frontages"
     );
     (state, id)
@@ -600,15 +1114,9 @@ fn build_over_lot_blocks(state: &mut TickState, id: SettlementId, spare: Option<
 
 /// One proof of `crown` for settlement `id` with the tick's shared budget.
 fn crown_proof(state: &mut TickState, id: SettlementId, crown: ScriptWorldBounds) -> Replant {
-    let mut budget = std::mem::take(&mut state.settlements.site_budget);
-    let verdict = layout::planting_verdict(
-        state,
-        state.settlements.get(id).unwrap(),
-        crown,
-        &mut budget,
-    );
-    state.settlements.site_budget = budget;
-    verdict
+    site_turn::SiteBudget::with_state(state, |state, budget| {
+        layout::planting_verdict(state, state.settlements.get(id).unwrap(), crown, budget)
+    })
 }
 
 /// Owner D42 and the stale-proof review: a proof never plants on an earlier
@@ -669,6 +1177,7 @@ fn a_crown_over_the_last_free_lots_is_refused_within_the_tick_budget() {
     for run in 0..64 {
         // Never a planner tick: the proof has the tick's whole budget.
         state.tick += 32;
+        state.tick_budget.reset(state.tick);
         crate::settlements::construction::tick(&mut state);
         lots_examined();
         let verdict = crown_proof(&mut state, id, crown);

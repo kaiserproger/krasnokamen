@@ -146,7 +146,10 @@ impl TickState {
         // one step earlier: highest priority, bounded by the record's lifetime.
         // Collected first: `add` below holds `want` mutably.
         let egg_chunks: Vec<ChunkPos> = self.pending_egg_chunks().collect();
-        for id in self.players.keys() {
+        for &center in &self.dimension_globals.respawn_centers {
+            add(center, 1);
+        }
+        for (id, player) in &self.players {
             let Some(slot) = self.entities.slot_of_any(*id) else {
                 continue;
             };
@@ -157,22 +160,18 @@ impl TickState {
             };
             add(center, self.residency_radius_for(*id));
             if !self.entities.body(slot).alive {
-                let spawn = self.world.world_spawn();
-                add(
-                    ChunkPos {
-                        x: spawn[0].div_euclid(16),
-                        z: spawn[2].div_euclid(16),
-                    },
-                    1,
-                );
-                if let Some(spawn) = self.players.get(id).and_then(|player| player.respawn_point) {
-                    add(
-                        ChunkPos {
-                            x: spawn[0].div_euclid(16),
-                            z: spawn[2].div_euclid(16),
-                        },
-                        1,
-                    );
+                let destination = player
+                    .respawn_point
+                    .map_or(crate::dimensions::Dimension::Overworld, |_| {
+                        player.respawn_dimension
+                    });
+                if destination == self.dimension {
+                    for center in crate::sleep::respawn_centers(
+                        self.world.world_spawn(),
+                        player.respawn_point,
+                    ) {
+                        add(center, 1);
+                    }
                 }
             }
         }

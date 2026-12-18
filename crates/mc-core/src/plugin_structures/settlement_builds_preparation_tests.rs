@@ -1,6 +1,9 @@
 use super::*;
 use crate::settlements::allocator::tests::block;
 
+#[path = "settlement_builds_wool_bed_tests.rs"]
+mod wool_bed;
+
 fn counts(state: &TickState) -> BTreeMap<u32, i32> {
     let mut counts = BTreeMap::new();
     for stack in &state.block_entities[&(1, 201, 1)].slots {
@@ -108,6 +111,7 @@ fn an_upgrade_clear_cell_credits_its_drops_exactly_once() {
             &cells,
             &before_ids,
             false,
+            &BTreeSet::new(),
             &mut BTreeMap::new(),
         ),
         Ok(())
@@ -170,6 +174,7 @@ fn an_upgrade_clear_cell_credits_a_foreign_blocks_drop_exactly_once() {
             &cells,
             &expected_identity,
             false,
+            &BTreeSet::new(),
             &mut BTreeMap::new(),
         ),
         Ok(())
@@ -222,6 +227,7 @@ fn non_tree_log_variants_cannot_pass_uncredited_through_preparation_debit() {
                 &cells,
                 &expected,
                 false,
+                &BTreeSet::new(),
                 &mut BTreeMap::new(),
             ),
             Err(Failure::Blocked),
@@ -311,6 +317,7 @@ fn touching_grove_is_felled_whole_with_exact_drops() {
                 &cells,
                 &admitted,
                 false,
+                &BTreeSet::new(),
                 &mut BTreeMap::new(),
             ),
             Ok(()),
@@ -450,6 +457,7 @@ fn late_player_log_in_an_admitted_manifest_is_not_felled() {
             &cells,
             &admitted,
             false,
+            &BTreeSet::new(),
             &mut BTreeMap::new(),
         ),
         Err(Failure::Blocked),
@@ -572,6 +580,7 @@ fn planted_tree_is_felled_cell_by_cell_to_the_end() {
                 &cells,
                 &admitted,
                 false,
+                &BTreeSet::new(),
                 &mut BTreeMap::new(),
             ),
             Ok(()),
@@ -649,6 +658,7 @@ fn a_dug_out_free_pavement_cell_writes_nothing_and_the_plan_completes() {
             &[],
             &[],
             false,
+            &BTreeSet::new(),
             &mut BTreeMap::new()
         ),
         Ok(()),
@@ -698,6 +708,7 @@ fn a_foreign_block_in_a_free_pavement_cell_is_untouched() {
             &[],
             &[],
             false,
+            &BTreeSet::new(),
             &mut BTreeMap::new()
         ),
         Ok(())
@@ -751,6 +762,7 @@ fn a_dug_out_free_retirement_cell_never_reopens_the_house() {
             &[],
             &[],
             false,
+            &BTreeSet::new(),
             &mut BTreeMap::new()
         ),
         Ok(())

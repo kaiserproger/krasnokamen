@@ -174,6 +174,227 @@ fn founding_conversion_and_builders_refuse_before_any_membership_mutation() {
     assert!(state.settlements.migration.walking.is_empty());
 }
 
+fn named_diamond(state: &TickState, count: i32) -> Option<mc_data::ItemStack> {
+    state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:diamond").unwrap())
+        .map(|diamond| {
+            mc_data::ItemStack::new(diamond, count).with_custom_name(format!("heirloom {count}"))
+        })
+}
+
+fn keep_heirloom(state: &mut TickState, entity: EntityId, count: i32) {
+    let heirloom = named_diamond(state, count);
+    state
+        .entities
+        .row_mut(state.entities.slot_of(entity).unwrap())
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[7] = heirloom;
+}
+
+fn heirloom_of(state: &TickState, entity: EntityId) -> Option<mc_data::ItemStack> {
+    state
+        .entities
+        .row(state.entities.slot_of(entity).unwrap())
+        .villager
+        .as_ref()
+        .unwrap()
+        .inventory[7]
+        .clone()
+}
+
+#[test]
+fn migration_refuses_a_founding_split_pair_but_moves_the_remainder_intact() {
+    let mut state = fixture();
+    let source = town(&mut state, "source", 32, 32);
+    let destination = town(&mut state, "destination", 8, 32);
+    house(&mut state, destination, 8);
+    let a = resident(&mut state, source, 31.5);
+    let b = resident(&mut state, source, 32.5);
+    let c = resident(&mut state, source, 33.5);
+    for (entity, count) in [(a, 1), (b, 2), (c, 3)] {
+        keep_heirloom(&mut state, entity, count);
+    }
+    // An unpaid active employment on the split pair: moving the remainder
+    // must not lose or alter the payment obligation.
+    let worker = state.entities.row(state.entities.slot_of(a).unwrap()).uuid;
+    state
+        .settlements
+        .get_mut(source)
+        .unwrap()
+        .economy
+        .commerce
+        .employments
+        .insert(
+            "1".into(),
+            super::super::commerce::Employment {
+                worker,
+                treasury: super::super::inventory::Endpoint::VillagerCarry { uuid: worker },
+                wage: 1,
+                period_ticks: 100,
+                next_due: 0,
+                legacy_owed: 0,
+                budget: 10,
+                earned: 5,
+                paid: 2,
+                active: true,
+                attempt: 0,
+                settled: None,
+            },
+        );
+    let employment = state
+        .settlements
+        .get(source)
+        .unwrap()
+        .economy
+        .commerce
+        .employments["1"]
+        .clone();
+    let key = households::form(
+        &mut state,
+        source,
+        &[a, b, c],
+        households::HouseholdOrigin::Adoption,
+    )
+    .unwrap();
+    // The founding split takes the pair out under a new identity; the
+    // remainder stays with the original key.
+    households::detach(&mut state, a);
+    households::detach(&mut state, b);
+    let split = households::form(
+        &mut state,
+        source,
+        &[a, b],
+        households::HouseholdOrigin::Split,
+    )
+    .unwrap();
+    state.settlements.get_mut(source).unwrap().founding =
+        Some(super::super::construction::FoundingExpedition {
+            destination: [200, 63, 8],
+            household: split.clone(),
+        });
+    assert_eq!(
+        eligible(&state, source, &Unit::Household(split.clone()), false),
+        Err("household leads a founding expedition"),
+        "the split pair belongs to the expedition, not to migration"
+    );
+    assert_eq!(
+        eligible(&state, source, &Unit::Household(key.clone()), false),
+        Ok(vec![c]),
+        "the remainder is a separate unit and may migrate"
+    );
+    relocate(
+        &mut state,
+        source,
+        destination,
+        &Unit::Household(key.clone()),
+    )
+    .unwrap();
+    for (entity, count) in [(a, 1), (b, 2)] {
+        let slot = state.entities.slot_of(entity).unwrap();
+        let v = state.entities.row(slot).villager.as_ref().unwrap();
+        assert_eq!(v.settlement, Some(source));
+        assert_eq!(v.household.as_deref(), Some(split.as_str()));
+        assert_eq!(heirloom_of(&state, entity), named_diamond(&state, count));
+    }
+    let slot = state.entities.slot_of(c).unwrap();
+    let v = state.entities.row(slot).villager.as_ref().unwrap();
+    assert_eq!(v.settlement, Some(destination));
+    assert_eq!(v.household.as_deref(), Some(key.as_str()));
+    assert_eq!(heirloom_of(&state, c), named_diamond(&state, 3));
+    assert_eq!(
+        eligible(&state, source, &Unit::Household(split), false),
+        Err("household leads a founding expedition"),
+        "moving the remainder does not free the founding pair"
+    );
+    assert_eq!(
+        state
+            .settlements
+            .get(source)
+            .unwrap()
+            .economy
+            .commerce
+            .employments["1"],
+        employment,
+        "the pair's unpaid wages survive the remainder's departure"
+    );
+}
+
+#[test]
+fn a_founding_record_stops_a_walk_at_the_edge_without_losing_the_family() {
+    let mut state = fixture();
+    let source = town(&mut state, "source", 8, 200);
+    let destination = town(&mut state, "destination", 208, 32);
+    house(&mut state, destination, 208);
+    let a = resident(&mut state, source, 10.5);
+    let b = resident(&mut state, source, 11.5);
+    for (entity, count) in [(a, 1), (b, 2)] {
+        keep_heirloom(&mut state, entity, count);
+    }
+    let key = households::form(
+        &mut state,
+        source,
+        &[a, b],
+        households::HouseholdOrigin::Adoption,
+    )
+    .unwrap();
+    observe(&mut state, source);
+    observe(&mut state, destination);
+    state.tickets.clear();
+    state
+        .tickets
+        .insert("source-only".into(), (ChunkPos { x: 0, z: 0 }, 2));
+    let tick = state.tick;
+    state.refresh_active_chunks(tick);
+    state.tick_budget.reset(state.tick);
+    depart_decision(&mut state, source, &mut Rng(123));
+    let walk = state
+        .settlements
+        .migration
+        .walking
+        .get(&source)
+        .expect("a real outbound walk");
+    let exit = walk.exit;
+    assert_eq!(walk.members.len(), 2);
+    // The expedition record appears before the walk completes (the same-tick
+    // construction-before-migration race): completion must refuse, not depart.
+    state.settlements.get_mut(source).unwrap().founding =
+        Some(super::super::construction::FoundingExpedition {
+            destination: [96, 63, 8],
+            household: key.clone(),
+        });
+    for entity in [a, b] {
+        let slot = state.entities.slot_of(entity).unwrap();
+        state.entities.set_pos(
+            slot,
+            [exit.x as f64 + 0.5, exit.y as f64, exit.z as f64 + 0.5],
+        );
+    }
+    let mut changes = ChangeSet::default();
+    advance_walks(&mut state, &mut changes);
+    assert!(state.settlements.migration.walking.is_empty());
+    assert!(changes.entities_removed.is_empty(), "nobody is departed");
+    assert!(
+        transit::summary(&state, source).is_empty(),
+        "no transit custody takes the founding household"
+    );
+    for (entity, count) in [(a, 1), (b, 2)] {
+        let slot = state.entities.slot_of(entity).unwrap();
+        let row = state.entities.row(slot);
+        let v = row.villager.as_ref().unwrap();
+        assert_eq!(v.settlement, Some(source));
+        assert_eq!(v.household.as_deref(), Some(key.as_str()));
+        assert_eq!(heirloom_of(&state, entity), named_diamond(&state, count));
+        assert!(
+            target(&state, row.uuid).is_none(),
+            "the cancelled walk releases its target"
+        );
+    }
+}
+
 #[test]
 fn inactive_destination_walks_to_edge_inside_radius_then_transits_same_people() {
     let mut state = fixture();
@@ -626,7 +847,9 @@ fn outside_outflow_rechecks_inventory_at_exit_and_cancels_without_loss() {
         .as_mut()
         .unwrap()
         .inventory[0] = Some(mc_data::ItemStack::new(bread, 1));
-    state.entities.set_pos(slot, allocator::centre(exit));
+    state
+        .entities
+        .set_pos(slot, crate::tick::navigation::centre(exit));
     let mut changes = ChangeSet::default();
     advance_walks(&mut state, &mut changes);
     assert!(changes.entities_removed.is_empty());
@@ -665,7 +888,9 @@ fn outside_outflow_rechecks_inventory_at_exit_and_cancels_without_loss() {
     state.tick_budget.reset(state.tick);
     depart_decision(&mut state, source, &mut Rng(123));
     let exit = state.settlements.migration.walking[&source].exit;
-    state.entities.set_pos(slot, allocator::centre(exit));
+    state
+        .entities
+        .set_pos(slot, crate::tick::navigation::centre(exit));
     advance_walks(&mut state, &mut changes);
     assert_eq!(changes.entities_removed, vec![a]);
     assert!(state.entities.slot_of(a).is_none());

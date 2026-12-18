@@ -277,18 +277,29 @@ pub(crate) fn appearance(state: &mut TickState, slot: EntitySlot) {
     }
 }
 pub(crate) fn note_played(state: &mut TickState, pos: BlockPos) {
+    let source = centre(pos);
     for index in 0..state.entities.len() {
         let slot = EntitySlot(index as u32);
-        if distance(state.entities.pos(slot), centre(pos)) > 16.0 * 16.0 {
+        let row = state.entities.row(slot);
+        if !row
+            .allay
+            .as_ref()
+            .is_some_and(|value| value.note.is_none() || value.note == Some(pos))
+        {
             continue;
         }
-        if let Some(value) = state.entities.row_mut(slot).allay.as_deref_mut()
-            && (value.note.is_none() || value.note == Some(pos))
+        let body = state.entities.body(slot);
+        let mut ear = state.entities.pos(slot);
+        ear[1] += crate::contact_hazards::eye_height(body.kind, row.appearance.pose, body.height);
+        if distance(ear, source) > 16.0 * 16.0
+            || crate::vibration::occluded(state, source, ear.map(|v| v.floor() + 0.5))
         {
-            value.note = Some(pos);
-            value.note_dimension = state.dimension.name().to_owned();
-            value.note_ticks = 600;
+            continue;
         }
+        let value = state.entities.row_mut(slot).allay.as_deref_mut().unwrap();
+        value.note = Some(pos);
+        value.note_dimension = state.dimension.name().to_owned();
+        value.note_ticks = 600;
     }
 }
 pub(crate) fn interact(
@@ -445,25 +456,22 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
     let ids: Vec<_> = ALLAY_TYPE
         .iter()
         .flat_map(|&type_id| state.entities.mob_slots(type_id))
-        .filter(|&slot| state.entities.row(slot).allay.is_some())
+        .filter(|&slot| {
+            let p = state.entities.pos(slot);
+            state.world.is_active(
+                (p[0].floor() as i32).div_euclid(16),
+                (p[2].floor() as i32).div_euclid(16),
+            ) && state.entities.row(slot).allay.is_some()
+        })
         .map(|slot| state.entities.body(slot).id)
         .collect();
     let search_tick = state.tick.is_multiple_of(20);
-    let mut census_built = false;
-    for id in ids {
-        let Some(slot) = state.entities.slot_of_any(id) else {
+    let mut items = None;
+    for (index, &id) in ids.iter().enumerate() {
+        let Some(slot) = state.entities.slot_of(id) else {
             continue;
         };
         let p = state.entities.pos(slot);
-        if !state.world.is_active(
-            (p[0].floor() as i32).div_euclid(16),
-            (p[2].floor() as i32).div_euclid(16),
-        ) {
-            continue;
-        }
-        if !state.entities.body(slot).alive {
-            continue;
-        }
         let mut boxed = state.entities.row_mut(slot).allay.take().unwrap();
         let cached_target = state.allay_targets.remove(&id);
         let value = &mut *boxed;
@@ -539,15 +547,25 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
                 )
             {
                 let item = if search_tick {
-                    if !census_built {
-                        // One current-tick rebuild for collecting allays; reuse the
-                        // chunk buckets and revalidate every ID against live rows.
-                        crate::natural_spawn::census(state, &[]);
-                        census_built = true;
-                    }
-                    state
-                        .spawn_census
-                        .nearby_entities(p, 32.0)
+                    items
+                        .get_or_insert_with(|| {
+                            // An empty-handed allay cannot search. In particular
+                            // it must not open a sensor over a distant ticket.
+                            let rest = ids[index + 1..].iter().filter_map(|&id| {
+                                let slot = state.entities.slot_of(id)?;
+                                let next = state.entities.row(slot).allay.as_ref()?;
+                                (!next.held.is_empty()
+                                    && next.inventory.is_empty()
+                                    && next.pickup_cooldown <= 1)
+                                    .then(|| state.entities.pos(slot))
+                            });
+                            crate::natural_spawn::PickupItems::around(
+                                &state.entities,
+                                std::iter::once(p).chain(rest),
+                                32.0,
+                            )
+                        })
+                        .nearby(p, 32.0)
                         .filter_map(|item| wanted_item(state, &value.held, p, item))
                         .min_by(|a, b| a.1.total_cmp(&b.1))
                 } else {

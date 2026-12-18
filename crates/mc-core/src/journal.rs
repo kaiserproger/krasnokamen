@@ -27,6 +27,8 @@ use serde::{Deserialize, Serialize};
 use crate::boundary::{BlockPos, ChunkPos};
 use crate::config::CoreError;
 use mc_domain::EntityId;
+pub mod fluid_ticks;
+pub mod hydro;
 mod player_nbt;
 pub use player_nbt::*;
 mod replay;
@@ -35,13 +37,8 @@ mod replay_game_clock;
 pub(crate) use replay_game_clock::ReplayGameClock;
 
 const BATCH_MAGIC: u32 = 0x534F_4C4A;
-/// Frame version 3 binds every batch to the store that wrote it, to the branch
-/// of that store (a restored copy's own lineage, DIVERGED-BACKUP-COPIES-SHARE-
-/// STORE-IDENTITY) and to the block-state palette its numeric ids mean (Books
-/// R4-P3, R5-G5). Older formats are refused, not converted: ADR 0013 keeps no
-/// compatibility surface of our own, and a clean stop with the build that wrote
-/// them folds the tail into the checkpoint and prunes it before this build starts.
-const BATCH_VERSION: u32 = 3;
+/// Format 5 records scheduled fluid changes at their exact native ticks.
+const BATCH_VERSION: u32 = 5;
 /// `[magic][version][store id][branch][palette digest][tick_lo][tick_hi][len][crc]`;
 /// the length and CRC are its last eight bytes.
 pub(crate) const HEADER_LEN: usize = 4 + 4 + 16 + 8 + 8 + 8 + 8 + 4 + 4;
@@ -166,7 +163,7 @@ pub(crate) fn identity_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// One absolute post-image inside a batch. Replay is idempotent.
+/// One change inside a batch. Each complete batch is folded exactly once.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum JournalEntry {
     /// Native plugin custody, KV tombstones and exactly-once operation receipts.
@@ -199,7 +196,10 @@ pub enum JournalEntry {
         next_sequence: u64,
     },
     FluidTicks {
-        image: crate::fluids::FluidTicksImage,
+        delta: fluid_ticks::Delta,
+    },
+    Hydro {
+        delta: hydro::Delta,
     },
     /// A chunk entered/left the player-ticking set; unchanged intervals need
     /// no further records because the batch clock supplies elapsed ticks.
@@ -308,6 +308,12 @@ pub enum JournalEntry {
         fall_flying: bool,
         #[serde(default)]
         burn_ticks: u32,
+        #[serde(
+            default,
+            skip_serializing_if = "no_fire_contact",
+            deserialize_with = "deserialize_fire_contact"
+        )]
+        fire_contact_ticks: u8,
         #[serde(default)]
         portal: crate::portals::PortalState,
         tick: u64,
@@ -542,6 +548,16 @@ pub enum JournalEntry {
         settlement: u64,
         cursor: u32,
         tick: u64,
+    },
+    /// One pending paid claim, or its deletion on cancellation / arrival.
+    SettlementCharter {
+        owner: uuid::Uuid,
+        record: Option<Arc<String>>,
+    },
+    /// Absolute planting credit; false clears a checkpointed or earlier credit.
+    CropYield {
+        pos: [i32; 3],
+        fertilized: bool,
     },
 }
 
@@ -1317,12 +1333,8 @@ fn check_frame(
     let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
     if version < BATCH_VERSION {
         return Err(BatchDecodeError::Framing(format!(
-            "batch format {version} predates format {BATCH_VERSION}, which this build reads and \
-             which binds every batch to its store and to the branch a restore gives each copy; \
-             start the world once with the build that wrote it, let it save and stop, and \
-             confirm its final checkpoint covers the last published batch before starting this \
-             build (docs/OPERATING.md, upgrading a world). A batch below a covering checkpoint \
-             is never replayed and needs no removal"
+            "batch format {version} predates format {BATCH_VERSION} with scheduled fluid deltas; \
+             keep the original build with its checkpoint and journal. No conversion is available"
         )));
     }
     if version != BATCH_VERSION {
@@ -1528,8 +1540,12 @@ pub struct CheckpointManifest {
     /// Absolute deadlines keep the scheduler clock stable across restart.
     #[serde(default)]
     pub block_ticks: crate::block_ticks::BlockTicksImage,
-    #[serde(default)]
-    pub fluid_ticks: crate::fluids::FluidTicksImage,
+    pub fluid_ticks: mc_world::native::fluid_queue::Header,
+    pub hydro: hydro::Header,
+    /// The manifest owns these queues, but quarantine prevented their native
+    /// projection. In particular, an empty queue here is still a tombstone.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unprojected_tick_chunks: BTreeSet<[i32; 2]>,
     /// Open inhabited-time intervals at the same tick as the chunk capture.
     #[serde(default)]
     pub inhabited_time: Vec<InhabitedTimeImage>,
@@ -1943,6 +1959,8 @@ pub struct ReplayPlayer {
     pub current_impulse_impact_pos: Option<[f64; 3]>,
     pub fall_flying: bool,
     pub burn_ticks: u32,
+    /// Progress towards ignition, not a positive burn timer.
+    pub fire_contact_ticks: u8,
     pub portal: crate::portals::PortalState,
     pub tick: u64,
 }
@@ -1992,6 +2010,7 @@ impl ReplayPlayer {
             current_impulse_impact_pos: _,
             fall_flying: _,
             burn_ticks: _,
+            fire_contact_ticks: _,
             portal: _,
             tick: _,
         } = self;
@@ -2029,9 +2048,24 @@ impl ReplayPlayer {
             && self.current_impulse_impact_pos == other.current_impulse_impact_pos
             && self.fall_flying == other.fall_flying
             && self.burn_ticks == other.burn_ticks
+            && self.fire_contact_ticks == other.fire_contact_ticks
             && self.portal == other.portal
             && self.tick == other.tick
     }
+}
+
+fn no_fire_contact(ticks: &u8) -> bool {
+    *ticks == 0
+}
+
+fn deserialize_fire_contact<'de, D: serde::Deserializer<'de>>(de: D) -> Result<u8, D::Error> {
+    let ticks = u8::deserialize(de)?;
+    if ticks >= crate::player::FIRE_IGNITION_TICKS {
+        return Err(serde::de::Error::custom(format!(
+            "player fire_contact_ticks: expected 0..20, got {ticks}"
+        )));
+    }
+    Ok(ticks)
 }
 
 pub(crate) fn empty_advancement_progress() -> Arc<serde_json::Value> {

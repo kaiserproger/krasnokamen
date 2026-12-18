@@ -19,6 +19,118 @@ fn test_state() -> Arc<DashboardState> {
     }))
 }
 
+async fn profiler_request(state: &Arc<DashboardState>, request: &str, code: u16) -> String {
+    let (mut client, mut server) = duplex(8192);
+    client.write_all(request.as_bytes()).await.unwrap();
+    serve_connection(&mut server, state).await;
+    drop(server);
+    let mut response = String::new();
+    client.read_to_string(&mut response).await.unwrap();
+    assert!(
+        response.starts_with(&format!("HTTP/1.1 {code} ")),
+        "{response}"
+    );
+    response.split_once("\r\n\r\n").unwrap().1.to_owned()
+}
+
+#[tokio::test]
+async fn profiler_requires_separate_access_and_rejects_invalid_controls() {
+    let mut state = test_state();
+    let dir = tempfile::tempdir().unwrap();
+    state.set_metrics_bearer_token(Some("scrape".into()));
+    let status = "GET /profiler/status HTTP/1.1\r\nAuthorization: Bearer scrape\r\n\r\n";
+    profiler_request(&state, status, 403).await;
+    for invalid in ["", "bad token", "scrape"] {
+        Arc::get_mut(&mut state)
+            .unwrap()
+            .enable_profiler(invalid, dir.path().join("profiles"));
+        profiler_request(&state, status, 403).await;
+    }
+    Arc::get_mut(&mut state)
+        .unwrap()
+        .enable_profiler("capture", dir.path().join("profiles"));
+    profiler_request(&state, status, 401).await;
+    profiler_request(
+        &state,
+        "POST /profiler/start HTTP/1.1\r\n\r\nAuthorization: Bearer capture\r\n",
+        401,
+    )
+    .await;
+    profiler_request(
+        &state,
+        "GET /profiler/report?token=capture HTTP/1.1\r\n\r\n",
+        401,
+    )
+    .await;
+    for (command, code) in [
+        ("GET /metrics", 401),
+        ("GET /profiler/start", 405),
+        ("GET /profiler/stop", 405),
+        ("POST /profiler/start?seconds=0", 400),
+        ("POST /profiler/start?seconds=61", 400),
+        ("POST /profiler/start?min_tick_ms=60001", 400),
+        ("POST /profiler/start?seconds=1&seconds=1", 400),
+        ("POST /profiler/start?thread=all", 400),
+        ("POST /profiler/stop", 409),
+        ("GET /profiler/report", 409),
+    ] {
+        let request = format!("{command} HTTP/1.1\r\nAuthorization: Bearer capture\r\n\r\n");
+        profiler_request(&state, &request, code).await;
+    }
+    assert!(state.profiler_command(&["start", "61"]).contains("1..60"));
+    assert!(state.profiler_command(&["status"]).contains("#0 Idle"));
+}
+
+#[tokio::test]
+async fn profiler_reports_tick_and_host_windows_without_player_details() {
+    let mut state = test_state();
+    let dir = tempfile::tempdir().unwrap();
+    Arc::get_mut(&mut state)
+        .unwrap()
+        .enable_profiler("private", dir.path().join("profiles"));
+    state.record_pump_tick(PumpTick {
+        tick: 42,
+        core_us: 12_345,
+        ..Default::default()
+    });
+    state.record_pump_skipped(3);
+    state.set_input_source(Arc::new(|| 7));
+    for (tick, seconds, usage) in [(20, 1, 50), (40, 3, 3_000_050)] {
+        state.record_host_sample(
+            tick,
+            HostSample {
+                sampled_unix_ns: seconds * 1_000_000_000,
+                cgroup_cpu_usage_usec: Some(usage),
+                process_rss_bytes: Some(1024 * tick),
+                ..Default::default()
+            },
+        );
+    }
+    let request = "GET /profiler/status HTTP/1.1\r\nAuthorization: Bearer private\r\n\r\n";
+    let body = profiler_request(&state, request, 200).await;
+    assert!(!body.contains("private"), "{body}");
+    let data: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(data["archive_error"].is_null(), "{body}");
+    let health = &data["health"];
+    assert_eq!(health["tick"], 42);
+    assert_eq!(health["mspt_p95"], 12.345);
+    assert_eq!(health["cgroup_cpu_percent"], 150.0);
+    assert_eq!(health["rss_bytes"], 40960);
+    assert_eq!(health["skipped_ticks"], 3);
+    assert_eq!(health["input_drops"], 7);
+    state.record_host_sample(
+        60,
+        HostSample {
+            sampled_unix_ns: 4_000_000_000,
+            cgroup_cpu_usage_usec: Some(100),
+            ..Default::default()
+        },
+    );
+    let body = profiler_request(&state, request, 200).await;
+    let data: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(data["health"]["cgroup_cpu_percent"].is_null());
+}
+
 #[test]
 fn visibility_observation_keeps_its_own_source_tick() {
     let state = test_state();
@@ -93,6 +205,7 @@ fn load_samples_preserve_source_times_and_gaps_without_changing_stats() {
     let state = test_state();
     let times = TickTimes {
         wall_start_unix_ns: 1_800_000_000_123_456_789,
+        paused_for: Duration::from_secs(3600),
         wall_us: 99,
         total_us: 45,
         entity_us: 11,
@@ -535,6 +648,41 @@ fn tick_percentiles_report_core_cost_and_publish_time() {
     assert_eq!(snap.publish.p99_us, 9_900);
     assert!(!snap.autoscale);
     assert!(snap.warnings.is_empty());
+}
+
+#[tokio::test]
+async fn tps_excludes_only_world_pauses_even_if_the_wake_tick_was_skipped() {
+    let mut state = test_state();
+    let dir = tempfile::tempdir().unwrap();
+    Arc::get_mut(&mut state)
+        .unwrap()
+        .enable_profiler("private", dir.path().join("profiles"));
+    let start = Instant::now();
+    let arrival = |tick, active_ms, idle_secs| {
+        let paused_for = Duration::from_secs(idle_secs);
+        state.record_pump_tick_at(
+            PumpTick {
+                tick,
+                paused_for,
+                ..Default::default()
+            },
+            start + Duration::from_millis(active_ms) + paused_for,
+        );
+    };
+    arrival(100, 0, 0);
+    arrival(119, 950, 0);
+    arrival(120, 1000, 24_390); // one command on an otherwise empty server
+    assert_eq!(state.snapshot().tps, 20.0);
+    arrival(122, 1100, 25_390); // another pause; the pump missed tick 121
+    assert_eq!(state.snapshot().tps, 20.0);
+    arrival(123, 11_500, 25_390); // real active stall, not more idle time
+    let stats = state.snapshot();
+    assert_eq!(stats.tps, 2.0);
+    assert_eq!(stats.tick.samples, 5);
+    let request = "GET /profiler/status HTTP/1.1\r\nAuthorization: Bearer private\r\n\r\n";
+    let body = profiler_request(&state, request, 200).await;
+    let data: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(data["health"]["tps"], stats.tps);
 }
 
 #[test]

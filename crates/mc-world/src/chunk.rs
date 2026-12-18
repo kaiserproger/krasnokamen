@@ -601,6 +601,7 @@ impl LightSection {
         }
     }
 
+    #[inline]
     #[must_use]
     pub fn byte(&self, index: usize) -> u8 {
         assert!(index < LIGHT_LAYER_BYTES);
@@ -610,6 +611,7 @@ impl LightSection {
         }
     }
 
+    #[inline]
     #[must_use]
     pub fn get(&self, cell: usize) -> u8 {
         (self.byte(cell / 2) >> ((cell & 1) * 4)) & 0x0F
@@ -703,6 +705,8 @@ pub struct SectionLight {
 pub struct Chunk {
     pub pos: ChunkPos,
     geometry: ChunkGeometry,
+    /// Runtime dimension property, not inferred from height or persisted light.
+    pub has_skylight: bool,
     pub sections: Vec<ChunkSection>,
     pub biomes: Vec<BiomeSection>,
     /// Named heightmaps as Anvil stores them: `MOTION_BLOCKING`,
@@ -909,6 +913,7 @@ impl Chunk {
         Self {
             pos,
             geometry,
+            has_skylight: true,
             sections: (0..section_count)
                 .map(|_| ChunkSection::filled(air, air))
                 .collect(),

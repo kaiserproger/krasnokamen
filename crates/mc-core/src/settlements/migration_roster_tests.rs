@@ -30,7 +30,9 @@ fn queue_walk(
         .iter()
         .map(|&id| {
             let slot = state.entities.slot_of(id).unwrap();
-            state.entities.set_pos(slot, allocator::centre(exit));
+            state
+                .entities
+                .set_pos(slot, crate::tick::navigation::centre(exit));
             state.entities.row(slot).uuid
         })
         .collect();

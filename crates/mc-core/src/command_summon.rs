@@ -4,6 +4,7 @@
 //! the orb index, rather than being allocated as mobs.
 use crate::journal::EntityStateImage;
 use crate::tick::TickState;
+use mc_blueprint::{SizeProfile, TamingProfile};
 use mc_command_args::CommandError;
 use mc_data::entity_data_value::EntityDataValue;
 use mc_data::entity_nbt::VanillaEntity;
@@ -324,7 +325,6 @@ pub(crate) fn supports(state: &TickState, type_id: u32, name: &str, key: &str) -
     let contract = mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(type_id);
     let living = contract
         .is_some_and(|c| c.behavior.archetype == mc_data::entity_types::EntityArchetype::Living);
-    let horse = crate::taming::horse(name);
     let is_painting = name == crate::painting::PAINTING_ID;
     let ageable = state
         .registry
@@ -334,19 +334,10 @@ pub(crate) fn supports(state: &TickState, type_id: u32, name: &str, key: &str) -
         "Health" | "NoAI" | "PersistenceRequired" | "CanPickUpLoot" | "leash" | "drop_chances" => {
             living
         }
-        "Owner" | "Tame" => {
-            horse
-                || matches!(
-                    name,
-                    "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
-                )
-        }
-        "Sitting" => matches!(
-            name,
-            "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
-        ),
-        "Temper" => horse,
-        "CollarColor" => matches!(name, "minecraft:wolf" | "minecraft:cat"),
+        "Owner" | "Tame" => crate::taming::horse(name) || TamingProfile::vanilla(name).pet(),
+        "Sitting" => TamingProfile::vanilla(name).pet(),
+        "Temper" => crate::taming::horse(name),
+        "CollarColor" => TamingProfile::vanilla(name).collared(),
         "equipment" => living || name == "minecraft:armor_stand",
         "Age" => {
             ageable
@@ -359,13 +350,20 @@ pub(crate) fn supports(state: &TickState, type_id: u32, name: &str, key: &str) -
         "VillagerData" => matches!(name, "minecraft:villager" | "minecraft:zombie_villager"),
         "InLove" | "LoveCause" => ageable,
         "Color" | "Sheared" => name == "minecraft:sheep",
+        "flower_pos"
+        | "hive_pos"
+        | "HasNectar"
+        | "HasStung"
+        | "TicksSincePollination"
+        | "CannotEnterHiveTicks"
+        | "CropsGrownSincePollination" => name == "minecraft:bee",
         "Pumpkin" => name == "minecraft:snow_golem",
         "Type" | "stew_effects" => name == "minecraft:mooshroom",
         "Trusting" => name == "minecraft:ocelot",
         "Trusted" => name == "minecraft:fox",
         "Small" | "ShowArms" | "NoBasePlate" | "Marker" | "Invisible" | "DisabledSlots"
         | "Pose" => name == "minecraft:armor_stand",
-        "Size" => matches!(name, "minecraft:slime" | "minecraft:magma_cube"),
+        "Size" => SizeProfile::vanilla(name) != SizeProfile::None,
         "facing" => is_painting,
         "variant" => is_painting || mc_blueprint::variant_registry(name).is_some(),
         "Value" | "Count" => contract.is_some_and(|c| {
@@ -444,6 +442,8 @@ fn authored_fields(
             | "Marker"
             | "Invisible"
             | "Sheared"
+            | "HasNectar"
+            | "HasStung"
             | "Pumpkin" => Tag::Byte(i8::from(number(value, key)? != 0.0)),
             "Health" => {
                 let v = number(value, key)?;
@@ -1081,11 +1081,6 @@ pub(crate) fn apply(state: &mut TickState, id: EntityId, mut image: Image) {
     row.loot = image.state.loot;
     row.persistent = image.state.persistent;
     row.opaque_entity_fields = image.state.opaque_entity_fields;
-    // A size changes only when the baby state does: an already small hitbox is
-    // not halved again, and growing up restores the full one.
-    if baby != was_baby {
-        body.height *= if baby { 0.5 } else { 2.0 };
-    }
     let appearance = Arc::make_mut(&mut row.appearance);
     if let Some(equipment) = image.equipment {
         appearance.equipment = equipment;
@@ -1126,8 +1121,7 @@ pub(crate) fn apply(state: &mut TickState, id: EntityId, mut image: Image) {
     );
     crate::entity_life::restore_appearance(body, row);
     if baby != was_baby {
-        let half_width = body.half_width * if baby { 0.5 } else { 2.0 };
-        state.entities.set_half_width(slot, half_width);
+        crate::entity_life::resize_for_age(state, slot, baby);
     }
     // Authored primed-TNT and falling-block payloads replace the spawn defaults.
     if image.state.tnt.is_some() || image.state.falling.is_some() {
@@ -1144,6 +1138,10 @@ pub(crate) fn apply(state: &mut TickState, id: EntityId, mut image: Image) {
     }
     if image.state.falling.is_some() {
         crate::falling::configure(state, id);
+    }
+    if let Some(bee) = image.state.bee {
+        state.entities.row_mut(slot).bee = Some(bee);
+        crate::bees::appearance(state, slot);
     }
     crate::entity_loot::restore(state, slot);
     crate::armor_stand::restore(state, slot);

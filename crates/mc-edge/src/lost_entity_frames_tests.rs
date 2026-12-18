@@ -311,6 +311,96 @@ async fn refused_spawn_frames_are_sent_again_on_the_next_publication() {
     pump.finish();
 }
 
+#[tokio::test]
+async fn refused_initial_batch_does_not_unlock_entities_in_its_unqueued_tail() {
+    let mut pump = Pump::new();
+    let mut output = horse_and_rider(1, false);
+    let snapshot = Arc::get_mut(&mut output.snapshot).unwrap();
+    let pos = mc_world::chunk::ChunkPos { x: -1, z: 0 };
+    let mut near = mc_world::chunk::Chunk::empty(
+        pos,
+        mc_world::BlockStateId(0),
+        mc_data::Identifier::parse("minecraft:plains").unwrap(),
+    );
+    near.section_lights
+        .clone_from(&snapshot.chunks[0].chunk.section_lights);
+    Arc::make_mut(&mut snapshot.chunks).insert(
+        0,
+        SnapshotChunk {
+            pos,
+            revision: 1,
+            chunk: Arc::new(near),
+        },
+    );
+    pump.viewers.get_mut(&pump.id).unwrap().position = [-0.5, 64.0, 8.0];
+    pump.publish_refused(&output).await;
+    // The next real queue will admit just the empty centre. The stationary
+    // horse and rider live in the still missing (0, 0), not in the centre.
+    pump.connections[&pump.id]
+        .chunk_batches
+        .lock()
+        .acknowledge(1.0);
+    let first = pump.publish_delivered(&output).await;
+    assert!(
+        !first.iter().any(|frame| frame.starts_with("add ")),
+        "{first:?}"
+    );
+    assert_eq!(pump.viewers[&pump.id].loaded_chunks.len(), 1);
+    assert!(pump.viewers[&pump.id].loaded_chunks.contains_key(&(-1, 0)));
+    let second = pump.publish_delivered(&output).await;
+    for id in [HORSE, RIDER] {
+        let add = second
+            .iter()
+            .position(|frame| frame == &format!("add {}", id.0))
+            .unwrap();
+        let data = second
+            .iter()
+            .position(|frame| frame == &format!("data {}", id.0))
+            .unwrap();
+        assert!(add < data, "{second:?}");
+    }
+    pump.finish();
+}
+
+#[tokio::test]
+async fn refused_same_dimension_forget_is_retried_before_reloading_the_level() {
+    use mc_core::boundary::PlayerChange;
+    use mc_protocol::packets::play::{ForgetLevelChunk, LevelChunkWithLight};
+
+    let mut pump = Pump::new();
+    let output = horse_and_rider(1, false);
+    pump.publish_delivered(&output).await;
+    let viewer = pump.viewers.get_mut(&pump.id).unwrap();
+    let _ = crate::plan::plan_player_changes(
+        &[PlayerChange::Respawned {
+            teleport_id: 2,
+            dimension: Default::default(),
+            position: [8.0, 64.0, 8.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            game_mode: 0,
+        }],
+        viewer,
+    );
+    pump.publish_refused(&output).await;
+    let (tx, mut rx) = world_queue(512, WORLD_QUEUE_BYTES);
+    pump.publish(&output, tx).await;
+    let mut ids = Vec::new();
+    while let Ok(data) = rx.try_recv() {
+        let mut wire = bytes::BytesMut::from(data.as_ref());
+        let frame = try_decode_frame(&mut wire, Compression::Threshold(256))
+            .unwrap()
+            .unwrap();
+        ids.push(frame.id);
+    }
+    let at = |id| ids.iter().position(|&seen| seen == id).unwrap();
+    assert!(at(RemoveEntities::ID) < at(ForgetLevelChunk::ID));
+    assert!(at(ForgetLevelChunk::ID) < at(LevelChunkWithLight::ID));
+    assert!(at(LevelChunkWithLight::ID) < at(AddEntity::ID));
+    assert!(at(AddEntity::ID) < at(ClientboundSetEntityData::ID));
+    pump.finish();
+}
+
 /// A dismount (`SetPassengers(horse, [])`) the queue refused leaves the
 /// client's rider mounted; the horse is removed and spawned again, empty.
 #[tokio::test]

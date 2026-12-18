@@ -53,8 +53,17 @@ pub(crate) fn run(
         }
         return;
     }
+    if kind == GoalKind::SiegeShot {
+        if let Some(at) = ghast::aim(state, slot, attack, targets) {
+            siege_shot(state, id, slot, attack, at);
+        } else if attack.stage > 0 {
+            // Lost sight drains positive charge, never the post-shot cooldown.
+            attack.stage -= 1;
+        }
+        metadata(state, slot, 16, EntityDataValue::Boolean(attack.stage > 10));
+        return;
+    }
     let range = match kind {
-        GoalKind::SiegeShot => 64.0,
         GoalKind::Crossbow => 8.0,
         GoalKind::Alchemist => 10.0,
         GoalKind::WindCharge => 16.0,
@@ -77,9 +86,6 @@ pub(crate) fn run(
         if kind == GoalKind::BlazeBurst {
             metadata(state, slot, 16, EntityDataValue::Byte(0));
         }
-        if kind == GoalKind::SiegeShot {
-            metadata(state, slot, 16, EntityDataValue::Boolean(false));
-        }
         if kind == GoalKind::Crossbow
             && state.entities.row(slot).special_mob.as_deref() != Some(&Retained::Crossbow(None))
         {
@@ -95,7 +101,6 @@ pub(crate) fn run(
     match kind {
         GoalKind::Crossbow => crossbow(state, id, slot, at),
         GoalKind::BlazeBurst => blaze_burst(state, intents, id, slot, attack, at, target_id),
-        GoalKind::SiegeShot => siege_shot(state, id, slot, attack, at),
         GoalKind::WindCharge => wind_charge(state, id, slot, attack, at, target_id),
         GoalKind::Alchemist => alchemist_shot(state, id, slot, attack, at, target_id),
         GoalKind::HomingShot => homing_shot(state, id, slot, attack, at, target_id),
@@ -168,7 +173,6 @@ fn siege_shot(
 ) {
     let pos = state.entities.pos(slot);
     attack.stage += 1;
-    metadata(state, slot, 16, EntityDataValue::Boolean(attack.stage > 10));
     if attack.stage == 20 {
         let horizontal = mth::length2(at[0] - pos[0], at[2] - pos[2]);
         if horizontal > 1e-9 {

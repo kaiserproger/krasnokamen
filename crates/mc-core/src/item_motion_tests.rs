@@ -1,8 +1,8 @@
 use super::flat_player_fixture;
-use crate::boundary::{BlockPos, PlayerInput};
+use crate::boundary::{BlockPos, EntityView, PlayerInput};
 use crate::tick::{TickState, run_tick};
 use mc_data::{Identifier, ItemStack};
-use mc_domain::{ConnectionId, DigAction};
+use mc_domain::{ConnectionId, DigAction, EntityId};
 use mc_physics::{Aabb, BlockMaterial, EntityBody, Vec3};
 
 struct Material(BlockMaterial);
@@ -39,6 +39,7 @@ fn item_motion_air_preserves_launch_velocity_and_integrates_gravity() {
         body(Vec3::new(6.0, 2.0, -4.0)),
         &Material(BlockMaterial::Air),
         false,
+        (EntityId(1), 0),
     );
     assert!((next.position.x - 0.8).abs() < 1e-8);
     assert!((next.position.y - 4.06).abs() < 1e-8);
@@ -50,26 +51,117 @@ fn item_motion_air_preserves_launch_velocity_and_integrates_gravity() {
 #[test]
 fn item_no_gravity_preserves_vertical_launch_and_fluid_buoyancy() {
     let air = Material(BlockMaterial::Air);
-    let still = crate::item_motion::step(body(Vec3::ZERO), &air, true);
+    let entity_tick = (EntityId(1), 0);
+    let still = crate::item_motion::step(body(Vec3::ZERO), &air, true, entity_tick);
     assert_eq!(still.position.y, 4.0);
-    let launched = crate::item_motion::step(body(Vec3::new(0.0, 2.0, 0.0)), &air, true);
+    let launched =
+        crate::item_motion::step(body(Vec3::new(0.0, 2.0, 0.0)), &air, true, entity_tick);
     assert!((launched.position.y - 4.1).abs() < 1e-8);
     assert!((launched.velocity.y - 1.96).abs() < 1e-8);
     let water = Material(BlockMaterial::Water);
-    let floating = crate::item_motion::step(body(Vec3::ZERO), &water, true);
+    let floating = crate::item_motion::step(body(Vec3::ZERO), &water, true, entity_tick);
     assert!(floating.position.y > 4.0 && floating.velocity.y > 0.0);
 }
 
 #[test]
 fn item_motion_water_retains_pull_momentum_and_only_lifts_slow_items() {
     let water = Material(BlockMaterial::Water);
-    let launched = crate::item_motion::step(body(Vec3::new(8.0, 4.0, -2.0)), &water, false);
+    let entity_tick = (EntityId(1), 0);
+    let launched =
+        crate::item_motion::step(body(Vec3::new(8.0, 4.0, -2.0)), &water, false, entity_tick);
     assert!((launched.position.x - 0.896).abs() < 1e-8);
     assert!((launched.position.y - 4.2).abs() < 1e-8);
     assert!((launched.velocity.x - 8.0 * 0.99 * 0.98).abs() < 1e-8);
     assert!((launched.velocity.y - 3.92).abs() < 1e-8);
-    let floating = crate::item_motion::step(body(Vec3::ZERO), &water, false);
+    let floating = crate::item_motion::step(body(Vec3::ZERO), &water, false, entity_tick);
     assert!(floating.position.y > 4.0 && floating.velocity.y > 0.0);
+}
+
+fn q_drop_before_physics(state: &mut TickState) -> EntityView {
+    // Q is admitted while paused, so the published spawn is sampled before its
+    // first physics step, just as block and death loot are at tick commit.
+    state.tick_control.set_frozen(true);
+    let (out, _, _) = run_tick(
+        state,
+        &[PlayerInput::DropSelected {
+            connection: ConnectionId(1),
+            whole_stack: false,
+        }],
+    );
+    let [id] = out.changes.entities_spawned.as_slice() else {
+        panic!(
+            "expected one Q-drop, got {:?}",
+            out.changes.entities_spawned
+        );
+    };
+    out.snapshot
+        .entities
+        .get(*id)
+        .expect("published Q-drop")
+        .clone()
+}
+
+fn trace_drop(
+    state: &mut TickState,
+    source: &str,
+    spawn: EntityView,
+) -> ([f64; 3], f64, EntityView) {
+    let id = spawn.id;
+    let mut peak = spawn.position[1];
+    let mut previous = spawn.position;
+    let mut first_delta = [0.0; 3];
+    let mut last = spawn;
+    for tick in 0..=30 {
+        let delta = std::array::from_fn(|axis| last.position[axis] - previous[axis]);
+        peak = peak.max(last.position[1]);
+        if tick == 1 {
+            first_delta = delta;
+        }
+        if tick <= 4 || matches!(tick, 8 | 12 | 20 | 30) {
+            let velocity = last.velocity.map(|v| v / 20.0);
+            eprintln!(
+                "{source} tick={tick:02} pos={:.5?} v/block_per_tick={velocity:.5?} \
+                 delta={delta:.5?} grounded={}",
+                last.position, last.on_ground
+            );
+        }
+        if tick == 30 {
+            break;
+        }
+        previous = last.position;
+        let (out, _, _) = run_tick(state, &[]);
+        last = out
+            .snapshot
+            .entities
+            .get(id)
+            .unwrap_or_else(|| panic!("{source}: item {id:?} disappeared on tick {}", tick + 1))
+            .clone();
+    }
+    eprintln!("{source} peak_y={peak:.5}");
+    (first_delta, peak, last)
+}
+
+fn recover_drop(state: &mut TickState, actor: EntityId, item_id: u32, last: EntityView) {
+    let actor_slot = state.entities.slot_of(actor).unwrap();
+    state.entities.set_pos(actor_slot, last.position);
+    for _ in 0..12 {
+        run_tick(state, &[]);
+    }
+    assert!(
+        state.entities.slot_of(last.id).is_none(),
+        "item must be collected"
+    );
+    assert_eq!(
+        state.players[&actor]
+            .inventory
+            .slots
+            .iter()
+            .filter(|s| s.item_id == item_id)
+            .map(|s| s.count)
+            .sum::<i32>(),
+        2,
+        "the Q-drop must return exactly the one debited item"
+    );
 }
 
 #[test]
@@ -78,58 +170,68 @@ fn item_motion_q_throw_travels_forward_lands_then_can_be_picked_up() {
     state.gamerules.insert("spawn_mobs".into(), "false".into());
     let item = stack(&state, "dirt", 2);
     let actor_slot = state.entities.slot_of(actor).unwrap();
-    state.entities.set_rot(actor_slot, 0.0, 0.0);
+    state.entities.set_rot(actor_slot, -90.0, -30.0);
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = item.clone();
-    let (out, _, _) = run_tick(
-        &mut state,
-        &[PlayerInput::DropSelected {
-            connection: ConnectionId(1),
-            whole_stack: false,
-        }],
-    );
-    let id = out
-        .changes
-        .entities_spawned
-        .iter()
-        .copied()
-        .find(|id| {
-            state
-                .entities
-                .slot_of(*id)
-                .is_some_and(|slot| state.entities.row(slot).item.is_some())
-        })
-        .unwrap();
-    let slot = state.entities.slot_of(id).unwrap();
-    assert!(state.entities.pos(slot)[2] > pos[2]);
-    assert!(state.entities.vel(slot)[2] > 5.0);
-    assert!(state.entities.body(slot).pickup_delay >= 39);
-    for _ in 0..30 {
-        run_tick(&mut state, &[]);
-    }
-    let slot = state
-        .entities
-        .slot_of(id)
-        .expect("not picked up before forty ticks");
-    let at = state.entities.pos(slot);
-    assert!(at[2] > pos[2] + 2.0, "landed at {at:?}, owner {pos:?}");
-    assert!((at[1] - pos[1]).abs() < 1e-6 && state.entities.ground(slot));
+    let spawn = q_drop_before_physics(&mut state);
+    let slot = state.entities.slot_of(spawn.id).unwrap();
+    assert_eq!(state.entities.body(slot).pickup_delay, 40);
+    assert_eq!(spawn.appearance.item, Some(ItemStack::new(item.item_id, 1)));
     assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
-    let actor_slot = state.entities.slot_of(actor).unwrap();
-    state.entities.set_pos(actor_slot, at);
-    for _ in 0..12 {
-        run_tick(&mut state, &[]);
-    }
-    assert!(state.entities.slot_of(id).is_none());
-    assert_eq!(
+    let launch_y = spawn.position[1];
+    assert!((launch_y - pos[1] - 1.32).abs() < 1e-5);
+    state.tick_control.set_frozen(false);
+    let (first, peak, last) = trace_drop(&mut state, "Q/-30deg", spawn);
+    // Stock look throw: 0.3 along the look vector, +0.1 vertical with
+    // triangular jitter ±0.1, then the first dry tick subtracts 0.04.
+    assert!((0.11..0.31).contains(&first[1]), "{first:?}");
+    assert!(
+        (0.23..0.29).contains(&first[0]) && first[2].abs() < 0.021,
+        "{first:?}"
+    );
+    // Even without air drag the largest stock vertical launch adds at most
+    // 0.31 + 0.27 + ... + 0.03 = 1.36 blocks before it starts falling.
+    assert!((0.0..=1.360_001).contains(&(peak - launch_y)) && peak > launch_y);
+    assert!(last.position[0] > pos[0] + 2.0);
+    assert!((last.position[1] - pos[1]).abs() < 1e-6 && last.on_ground);
+    recover_drop(&mut state, actor, item.item_id, last);
+}
+
+#[test]
+fn item_first_motion_respects_authored_lifetime_before_pickup() {
+    let (mut state, actor, _) = flat_player_fixture();
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    let summon = |age: i32, delay: u32| PlayerInput::Command {
+        connection: ConnectionId(1),
+        command: format!(
+            "summon minecraft:item ~ ~ ~ {{Item:{{id:'minecraft:diamond',count:1}},Age:{age}s,PickupDelay:{delay}s}}"
+        ),
+        permission_level: 4,
+    };
+    let (output, _, _) = run_tick(
+        &mut state,
+        &[summon(5999, 1), summon(-32768, 32767), summon(12, 3)],
+    );
+    let [expired, infinite, ordinary] = output.changes.entities_spawned[..] else {
+        panic!("expected three summoned items");
+    };
+    assert!(output.changes.entities_removed.contains(&expired));
+    assert!(state.entities.slot_of_any(expired).is_none());
+    assert!(
         state.players[&actor]
             .inventory
             .slots
             .iter()
-            .filter(|s| s.item_id == item.item_id)
-            .map(|s| s.count)
-            .sum::<i32>(),
-        2
+            .all(ItemStack::is_empty)
     );
+    let clocks = |id| {
+        let slot = state.entities.slot_of(id).unwrap();
+        (
+            state.entities.row(slot).age,
+            state.entities.body(slot).pickup_delay,
+        )
+    };
+    assert_eq!(clocks(infinite), (crate::entities::ITEM_AGE_NEVER, 32767));
+    assert_eq!(clocks(ordinary), (13, 2));
 }
 
 #[test]
@@ -179,18 +281,27 @@ fn item_motion_block_drop_lands_near_its_block_and_keeps_custody() {
                 .is_some_and(|slot| state.entities.row(slot).item.is_some())
         })
         .expect("block loot");
-    for _ in 0..30 {
-        run_tick(&mut state, &[]);
-    }
-    let slot = state
+    let spawn = out
+        .snapshot
         .entities
-        .slot_of(id)
-        .expect("nearby drop not in owner pickup range");
-    let landed = state.entities.pos(slot);
+        .get(id)
+        .expect("published block loot")
+        .clone();
+    let dirt = stack(&state, "dirt", 1);
+    assert_eq!(spawn.appearance.item.as_ref(), Some(&dirt));
+    assert_eq!(
+        state.world.block_at(at.x, at.y, at.z),
+        Some(state.registry.states.air)
+    );
+    let (first, peak, last) = trace_drop(&mut state, "dig/dirt", spawn);
+    let landed = last.position;
+    // A stock dry Block.popResource launch has vy=0.2 blocks/tick,
+    // i.e. its first rise is 0.16 after gravity. Check for excess rise.
+    assert!(first[1] <= 0.16 + 1e-6 && peak <= f64::from(at.y) + 0.625 + 0.4);
     assert!((landed[0] - (f64::from(at.x) + 0.5)).abs() < 0.5);
     assert!((landed[2] - (f64::from(at.z) + 0.5)).abs() < 0.5);
-    assert!((landed[1] - pos[1]).abs() < 1e-6 && state.entities.ground(slot));
-    assert_eq!(state.entities.row(slot).item.as_ref().unwrap().count, 1);
+    assert!((landed[1] - pos[1]).abs() < 1e-6 && last.on_ground);
+    assert_eq!(last.appearance.item.as_ref(), Some(&dirt));
     assert_eq!(
         state.players[&actor]
             .inventory
@@ -200,6 +311,96 @@ fn item_motion_block_drop_lands_near_its_block_and_keeps_custody() {
             .sum::<i32>(),
         0
     );
+}
+
+#[test]
+fn item_motion_mob_drop_from_lethal_hit_lands_beside_the_mob() {
+    let (mut state, actor, pos) = flat_player_fixture();
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    state.tick = 20;
+    let sword = stack(&state, "wooden_sword", 1);
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = sword;
+    let at = [pos[0] + 2.5, pos[1], pos[2]];
+    let target = state.spawn_mob(state.registry.cow_type_id, at, 1.0);
+    let slot = state.entities.slot_of(target).unwrap();
+    state.entities.row_mut(slot).controls.no_ai = true;
+    let (out, _, _) = run_tick(
+        &mut state,
+        &[PlayerInput::Attack {
+            connection: ConnectionId(1),
+            target,
+        }],
+    );
+    let beef = stack(&state, "beef", 1);
+    let spawn = out
+        .changes
+        .entities_spawned
+        .iter()
+        .find_map(|id| {
+            let view = out.snapshot.entities.get(*id)?;
+            (view.appearance.item.as_ref()?.item_id == beef.item_id).then(|| view.clone())
+        })
+        .expect("a lethal survival hit must produce beef");
+    let loot = spawn.appearance.item.clone();
+    let launch_y = spawn.position[1];
+    let (first, peak, last) = trace_drop(&mut state, "attack/cow/beef", spawn);
+    // Stock LivingEntity loot uses spawnAtLocation, the same +0.2
+    // blocks/tick default constructor launch, from the floor here.
+    assert!(first[1] <= 0.16 + 1e-6 && peak - launch_y <= 0.4 + 1e-6);
+    assert!((last.position[1] - at[1]).abs() < 1e-6 && last.on_ground);
+    assert!((last.position[0] - at[0]).abs() < 1.0 && last.appearance.item == loot);
+}
+
+#[test]
+fn item_motion_embedded_drop_escapes_sideways_before_rising() {
+    let (mut state, actor, pos) = flat_player_fixture();
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    let item = stack(&state, "dirt", 2);
+    let slot = state.entities.slot_of(actor).unwrap();
+    // The drop's AABB reaches the east face; its centre is closer to
+    // that open cell than to the open space above the new stone.
+    let launch_x = pos[0] + 0.375;
+    state.entities.set_pos(slot, [launch_x, pos[1], pos[2]]);
+    state.entities.set_rot(slot, 0.0, -90.0);
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = item.clone();
+    let spawn = q_drop_before_physics(&mut state);
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
+    // Move the fixture's actor clear, then enclose the already spawned Q
+    // item via the normal in-game block-change path, without editing its pose.
+    state.entities.set_pos(slot, [pos[0] - 2.0, pos[1], pos[2]]);
+    let [x, y, z] = spawn.position.map(|p| p.floor() as i32);
+    run_tick(
+        &mut state,
+        &[PlayerInput::Command {
+            connection: ConnectionId(1),
+            command: format!("setblock {x} {y} {z} minecraft:stone"),
+            permission_level: 4,
+        }],
+    );
+    let stone = state
+        .registry
+        .blocks
+        .block(&Identifier::parse("minecraft:stone").unwrap())
+        .unwrap()
+        .default
+        .0;
+    assert_eq!(state.world.block_at(x, y, z), Some(stone));
+    state.tick_control.set_frozen(false);
+    let stock_rise = (spawn.velocity[1] / 20.0 - 0.04) * 0.75;
+    let (first, _, last) = trace_drop(&mut state, "Q/-90deg enclosed/stone", spawn);
+    // Stock ejection replaces the chosen X velocity with [0.1, 0.3]
+    // and retains only 75% of post-gravity Y. Even the maximum stock
+    // vertical launch (0.5) cannot rise by more than 0.345 on this step.
+    assert!(
+        (0.1..=0.300_001).contains(&first[0]) && (first[1] - stock_rise).abs() < 1e-6,
+        "an east escape must shed upward momentum on the first embedded step: delta={first:?}"
+    );
+    assert!(last.position[0] > f64::from(x) + 1.125 && last.on_ground);
+    assert!(
+        (last.position[1] - pos[1]).abs() < 1e-6,
+        "land beside the stone, not on top"
+    );
+    recover_drop(&mut state, actor, item.item_id, last);
 }
 
 #[test]

@@ -12,6 +12,51 @@ impl NativeCheckpointReader {
         pos: ChunkPos,
         skip_referenced: bool,
     ) -> Result<Option<Vec<GeneratedStructureSite>>, NativeError> {
+        if let Some(fields) = self.structure_metadata(dimension, pos)? {
+            return crate::structure_starts::read(&fields, pos, skip_referenced)
+                .map(Some)
+                .map_err(NativeError::Source);
+        }
+        Ok(self.has_updates(dimension, pos)?.then(Vec::new))
+    }
+
+    fn has_updates(&self, dimension: u32, pos: ChunkPos) -> Result<bool, NativeError> {
+        let key = super::chunk_key(dimension, pos);
+        if db(db(self.tx.open_table(super::APPLIED))?.get(key.as_slice()))?.is_some() {
+            return Ok(true);
+        }
+        let overlays = db(self.tx.open_table(super::OVERLAYS))?;
+        let covered = db(overlays.range(key.as_slice()..))?
+            .next()
+            .transpose()
+            .map_err(|error| NativeError::Database(error.into()))?
+            .is_some_and(|(stored, _)| stored.value().starts_with(&key));
+        Ok(covered)
+    }
+
+    /// Same validation and saved-coverage precedence as `structure_starts_at`.
+    pub fn native_structure_bounds_at(
+        &self,
+        dimension: u32,
+        pos: ChunkPos,
+        name: &str,
+    ) -> Result<crate::structure_starts::NativeStart, NativeError> {
+        use crate::structure_starts::{NativeStart, native_bounds};
+        if let Some(fields) = self.structure_metadata(dimension, pos)? {
+            return native_bounds(&fields, pos, name).map_err(NativeError::Source);
+        }
+        Ok(if self.has_updates(dimension, pos)? {
+            NativeStart::CoveredEmpty
+        } else {
+            NativeStart::Uncovered
+        })
+    }
+
+    fn structure_metadata(
+        &self,
+        dimension: u32,
+        pos: ChunkPos,
+    ) -> Result<Option<Vec<(String, Tag)>>, NativeError> {
         let key = super::chunk_key(dimension, pos);
         let metadata = db(self.tx.open_table(super::METADATA))?;
         let imported = db(self.tx.open_table(super::IMPORTED))?;
@@ -24,19 +69,8 @@ impl NativeCheckpointReader {
             let Tag::Compound(fields) = root else {
                 return Err(NativeError::Invalid("structure metadata root"));
             };
-            return crate::structure_starts::read(&fields, pos, skip_referenced)
-                .map(Some)
-                .map_err(NativeError::Source);
+            return Ok(Some(fields));
         }
-        if db(db(self.tx.open_table(super::APPLIED))?.get(key.as_slice()))?.is_some() {
-            return Ok(Some(Vec::new()));
-        }
-        let overlays = db(self.tx.open_table(super::OVERLAYS))?;
-        let covered = db(overlays.range(key.as_slice()..))?
-            .next()
-            .transpose()
-            .map_err(|error| NativeError::Database(error.into()))?
-            .is_some_and(|(stored, _)| stored.value().starts_with(&key));
-        Ok(covered.then(Vec::new))
+        Ok(None)
     }
 }

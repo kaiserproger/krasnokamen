@@ -186,6 +186,166 @@ fn lumberjack_collects_output_without_starting_smelting_work() {
     assert_eq!(counts(&state), before);
 }
 
+fn hire_cooking_tender_as_mason(state: &mut TickState, slot: EntitySlot) {
+    use crate::settlements::buildings;
+
+    let id = town(state, slot);
+    let raw = mining::item_id(state, "raw_iron").unwrap();
+    let coal = mining::item_id(state, "coal").unwrap();
+    let mut hauled = false;
+    for _ in 0..1_000 {
+        crate::tick::run_tick(state, &[]);
+        hauled |= carried(state, slot, raw) == 2 && carried(state, slot, coal) == 1;
+        let resident = state.entities.row(slot).villager.as_ref().unwrap();
+        let fire = state.block_entities[&FURNACE].furnace.as_ref().unwrap();
+        if fire.cook_progress > 0 && resident.smelting.is_none() {
+            break;
+        }
+    }
+    let resident = state.entities.row(slot).villager.as_ref().unwrap();
+    assert_eq!(resident.data.profession, VillagerProfession::None);
+    assert!(hauled && resident.smelting.is_none());
+    let furnace = &state.block_entities[&FURNACE];
+    assert!(furnace.furnace.as_ref().unwrap().cook_progress > 0);
+    assert_eq!(furnace.slots[0], ItemStack::new(raw, 2));
+
+    // Offer a real job away from the furnace. Only the allocator and brain
+    // may assign the station, walk there and change the tender's profession.
+    let job = BlockPos { x: 8, y: 201, z: 7 };
+    let cutter = mining_tests::block(state, "stonecutter");
+    state.world.set_block(job.x, job.y, job.z, cutter);
+    state.world.fold_overlay();
+    buildings::certify(
+        state,
+        id,
+        BuildingKind::Workshop(VillagerProfession::Mason),
+        mc_script::ScriptWorldBounds::new([7, 200, 6], [9, 203, 8]).unwrap(),
+    )
+    .unwrap();
+    for _ in 0..400 {
+        crate::tick::run_tick(state, &[]);
+        let resident = state.entities.row(slot).villager.as_ref().unwrap();
+        if resident.data.profession == VillagerProfession::Mason {
+            break;
+        }
+    }
+    let resident = state.entities.row(slot).villager.as_ref().unwrap();
+    assert_eq!(resident.job_site, Some(job));
+    assert_eq!(resident.data.profession, VillagerProfession::Mason);
+    assert!(resident.smelting.is_none());
+    assert_eq!(
+        state.block_entities[&FURNACE].slots[0],
+        ItemStack::new(raw, 2)
+    );
+}
+
+#[test]
+fn newly_employed_mason_banks_only_owned_native_iron_after_house_cancellation() {
+    use crate::settlements::{allocator, bind, construction};
+
+    let (mut state, worker, _) = setup();
+    let slot = state.entities.slot_of(worker).unwrap();
+    let id = town(&state, slot);
+    let raw = mining::item_id(&state, "raw_iron").unwrap();
+    let coal = mining::item_id(&state, "coal").unwrap();
+    let iron = mining::item_id(&state, "iron_ingot").unwrap();
+    assert_eq!(construction::iron_demand(&state, id, None), 2);
+
+    // A closer, uncertified furnace gets a head start, not a planted output.
+    let foreign = (6, 201, 7);
+    let block = mining_tests::block(&state, "furnace");
+    state
+        .world
+        .set_block(foreign.0, foreign.1, foreign.2, block);
+    state.block_entities.insert(
+        foreign,
+        crate::tick::BlockEntityState {
+            slots: vec![
+                ItemStack::new(raw, 1),
+                ItemStack::new(coal, 1),
+                ItemStack::EMPTY,
+            ],
+            furnace: Some(Default::default()),
+        },
+    );
+    state.world.fold_overlay();
+    let mut expected = counts(&state);
+    hire_cooking_tender_as_mason(&mut state, slot);
+    construction::request_build(&mut state, id, "storage").unwrap();
+    construction::cancel_pending(&mut state, id).unwrap();
+    assert_eq!(construction::iron_demand(&state, id, None), 0);
+    let nitwit = allocator::tests::villager(&mut state, [10.5, 201.0, 3.5]);
+    let entity = state.entities.body(nitwit).id;
+    bind(&mut state, id, entity).unwrap();
+    let neighbor = state.entities.row_mut(nitwit).villager.as_mut().unwrap();
+    neighbor.data.profession = VillagerProfession::Nitwit;
+
+    // Job acquisition and cooking have independent clocks. Observe the first
+    // completed foreign cook before any town ingot becomes available.
+    for _ in 0..200 {
+        if !state.block_entities[&foreign].slots[2].is_empty() {
+            break;
+        }
+        crate::tick::run_tick(&mut state, &[]);
+    }
+    let foreign_stock = [ItemStack::EMPTY, ItemStack::EMPTY, ItemStack::new(iron, 1)];
+    assert_eq!(state.block_entities[&foreign].slots, foreign_stock);
+    *expected.get_mut(&coal).unwrap() -= 2; // one ignition per furnace
+    *expected.get_mut(&raw).unwrap() -= 1; // the foreign cook
+    expected.insert(iron, 1);
+    assert_eq!(counts(&state), expected);
+    let mut last = (0, 0, 0);
+    for _ in 0..2_000 {
+        crate::tick::run_tick(&mut state, &[]);
+        let mason = state.entities.row(slot).villager.as_ref().unwrap();
+        assert_eq!(mason.data.profession, VillagerProfession::Mason);
+        assert_eq!(state.block_entities[&foreign].slots, foreign_stock);
+        assert_eq!(carried(&state, nitwit, iron), 0);
+        assert_eq!((stored(&state, raw), stored(&state, coal)), (7, 2));
+        let furnace = &state.block_entities[&FURNACE];
+        let fire = furnace.furnace.as_ref().unwrap();
+        let cooked = fire
+            .recipes_used
+            .get("minecraft:iron_ingot_from_smelting_raw_iron")
+            .copied()
+            .unwrap_or(0);
+        assert_eq!(furnace.slots[0].count + cooked, 2);
+        assert!(furnace.slots[1].is_empty());
+        let output = &furnace.slots[2];
+        let hand = carried(&state, slot, iron);
+        let bank = stored(&state, iron);
+        assert_eq!(output.count + hand + bank, cooked);
+        if !output.is_empty() {
+            assert_eq!(output.item_id, iron);
+        }
+        if last != (output.count, hand, bank) {
+            let demand = construction::iron_demand(&state, id, None);
+            println!(
+                "tick={} Mason demand={demand} cooked={cooked} output={} carry={hand} stored={bank}",
+                state.tick, output.count
+            );
+            assert_eq!(demand, 0);
+            // Every credit needs a prior physical observation at its source.
+            let (prior_output, prior_hand, prior_bank) = last;
+            assert!(bank <= prior_hand + prior_bank);
+            assert!(hand + bank <= prior_output + prior_hand + prior_bank);
+            last = (output.count, hand, bank);
+        }
+        *expected.get_mut(&raw).unwrap() = 9 - cooked;
+        *expected.get_mut(&iron).unwrap() = 1 + cooked;
+        assert_eq!(counts(&state), expected, "all slots, carries and drops");
+        if bank == 2 {
+            break;
+        }
+    }
+    assert_eq!(construction::iron_demand(&state, id, None), 0);
+    assert_eq!(
+        stored(&state, iron),
+        2,
+        "new Mason must bank both ingots: (output, carry, storage) = {last:?}"
+    );
+}
+
 #[test]
 fn real_furnace_output_is_carried_to_storage_without_tender_crafting() {
     let (mut state, worker, _) = setup();

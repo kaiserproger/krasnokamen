@@ -187,7 +187,7 @@ fn gossip_valid(gossip: &Gossip) -> bool {
             "major_negative" | "minor_negative" | "minor_positive" | "major_positive" | "trading"
         )
 }
-fn stack_valid(stack: &ItemStack) -> bool {
+pub(crate) fn stack_valid(stack: &ItemStack) -> bool {
     !stack.is_empty()
         && stack.count > 0
         && stack.count <= 64
@@ -465,6 +465,7 @@ pub(crate) fn journal_image(state: &VillagerState) -> VillagerState {
         partner: state.partner,
         navigation_path: Vec::new(),
         navigation_target: None,
+        route_owner: Default::default(),
         work_navigation: None,
         navigation_chunks: Vec::new(),
         navigation_search_failed: false,

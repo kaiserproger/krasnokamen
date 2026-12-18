@@ -91,6 +91,28 @@ fn damage_command_commits_default_damage_and_reports_actual_rejection() {
 }
 
 #[test]
+fn standalone_damage_has_no_future_player_step_to_publish_health() {
+    let (mut state, actor, _) = crate::hostile_tests::setup(8.0);
+    state.outbox.clear();
+    run(&mut state, actor, "damage @s 0.5 minecraft:generic");
+    run(&mut state, actor, "damage @s 1 minecraft:generic");
+    let changes = &state.outbox[&ConnectionId(1)];
+    let health = changes.iter().filter_map(|change| match change {
+        PlayerChange::Health { health, .. } => Some(*health),
+        _ => None,
+    });
+    assert!(health.eq([19.5, 19.0]));
+    assert_eq!(
+        changes
+            .iter()
+            .filter(|c| matches!(c, PlayerChange::Damage { .. }))
+            .count(),
+        1
+    );
+    assert!(feedback(&state, "commands.damage.success"));
+}
+
+#[test]
 fn damage_command_retains_explicit_position_and_direct_cause_identity() {
     let (mut state, actor, centre) = crate::hostile_tests::setup(8.0);
     let actor_slot = state.entities.slot_of(actor).unwrap();
@@ -115,6 +137,76 @@ fn damage_command_retains_explicit_position_and_direct_cause_identity() {
     assert!(changes.entity_events.iter().any(|event| matches!(event,
         EntityEvent::Damage { entity, source_type_id, cause: Some(cause), direct: Some(direct), source_position: None }
         if *entity == actor && *cause == actor && *direct == pig && *source_type_id == type_id)));
+}
+
+#[test]
+fn damage_without_origin_tracks_passive_travel_but_actual_origins_apply_knockback() {
+    use crate::boundary::PlayerInput;
+    use crate::tick::run_tick;
+    let connection = ConnectionId(1);
+    for origin in [
+        "",
+        " at ~ ~ ~",
+        " at ~2 ~ ~",
+        " by @e[type=pig,limit=1]",
+        " by @e[type=pig,limit=1] from @s",
+    ] {
+        let (mut state, player, centre) = crate::hostile_tests::setup(8.0);
+        let slot = state.entities.slot_of(player).unwrap();
+        let actor = state.players.get_mut(&player).unwrap();
+        actor.awaiting_teleport = None;
+        actor.game_mode = crate::commands::GameMode::Survival;
+        state.entities.set_ground(slot, true);
+        run_tick(&mut state, &[]);
+        assert!(state.entities.ground(slot));
+        if origin.starts_with(" by") {
+            state.spawn_mob(
+                state.registry.entity_type_id("minecraft:pig").unwrap(),
+                centre,
+                10.0,
+            );
+        }
+        let hit = PlayerInput::Command {
+            connection,
+            permission_level: 4,
+            command: format!("damage @s 1 minecraft:generic{origin}"),
+        };
+        let mut impulses = Vec::new();
+        // No second impulse for a rejected repeat in the same hurt window.
+        for tick in 0..3 {
+            let inputs = if tick < 2 {
+                std::slice::from_ref(&hit)
+            } else {
+                &[]
+            };
+            let (_, messages, _) = run_tick(&mut state, inputs);
+            for (id, changes) in messages {
+                for change in changes {
+                    if let PlayerChange::Motion { entity, velocity } = change {
+                        assert_eq!((id, entity), (connection, player));
+                        impulses.push((tick, velocity));
+                    }
+                }
+            }
+            assert_eq!(state.players[&player].vitals.health, 19.0, "{origin}");
+        }
+        let [(0, [x, y, z])] = impulses.as_slice() else {
+            panic!("{origin}: {impulses:?}")
+        };
+        match origin {
+            "" => {
+                assert_eq!([*x, *z], [0.0; 2]);
+                assert!((*y / 20.0 + 0.0784000015258789).abs() < 1e-12);
+                assert_eq!(state.entities.vel(slot), [0.0; 3]);
+                assert_eq!(state.entities.horizontal_impulse(slot), [0.0; 2]);
+            }
+            " at ~ ~ ~" => {
+                assert!((mc_physics::mth::length2(*x, *z) - 8.0).abs() < 0.001);
+                assert_eq!(*y, 8.0);
+            }
+            _ => assert_eq!([*x, *y, *z], [-8.0, 8.0, 0.0], "{origin}"),
+        }
+    }
 }
 
 #[test]

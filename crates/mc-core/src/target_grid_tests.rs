@@ -242,6 +242,18 @@ fn bounded_existence_matches_linear_at_despawn_boundaries() {
 }
 
 #[test]
+fn indexed_existence_handles_unbounded_reach_without_losing_the_last_target() {
+    let targets: Vec<_> = (0..100)
+        .map(|id| (EntityId(id), [f64::from(id) * 160.0, 0.0, -32.0]))
+        .collect();
+    let grid = TargetGrid::indexed(&targets);
+    for radius in [32_000_000_000.0, f64::INFINITY] {
+        assert!(grid.any([0.0; 3], radius, |&(id, _)| id == EntityId(99)));
+        assert!(!grid.any([0.0; 3], radius, |&(id, _)| id == EntityId(100)));
+    }
+}
+
+#[test]
 fn bounded_existence_skips_distant_players_and_stops_on_first_hit() {
     let targets: Vec<_> = (0..100)
         .map(|id| (EntityId(id), [f64::from(id) * 160.0 + 0.5, 0.0, 0.5]))

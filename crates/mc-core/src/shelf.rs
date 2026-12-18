@@ -218,8 +218,7 @@ pub(crate) fn decode_chunk(
 fn register(state: &mut TickState, pos: BlockPos) {
     state
         .block_entities
-        .entry(key(pos))
-        .or_insert_with(|| BlockEntityState {
+        .get_or_insert_with(key(pos), || BlockEntityState {
             slots: vec![ItemStack::EMPTY; 3],
             furnace: None,
         });
@@ -252,9 +251,6 @@ pub(crate) fn use_on(
     let Some(block) = at(state, pos) else {
         return false;
     };
-    if crate::chiseled_shelf::is_chiseled(block.block.id.path()) {
-        return crate::chiseled_shelf::use_on(state, actor, hand, pos, face, cursor);
-    }
     if !is_shelf(block.block.id.path()) || hand != Hand::Main {
         return false;
     }

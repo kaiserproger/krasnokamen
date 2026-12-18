@@ -73,6 +73,16 @@ pub(crate) fn prepare(
     Ok(Some(image))
 }
 
+// A command's NBT can precede a second slot edit in this tick. Even if
+// the final inventory equals the last WAL image, it must accompany that
+// NBT. An unopened loot source has no live slots to publish.
+fn journal_command_image(state: &mut TickState, pos: BlockPos, bytes: Vec<u8>) {
+    let cell = (pos.x, pos.y, pos.z);
+    state.journaled_block_entities.remove(&cell);
+    state.opaque_changes.push((pos, Some(bytes)));
+    state.block_entities.mark_dirty(cell);
+}
+
 pub(crate) fn install(state: &mut TickState, pos: BlockPos, mut image: Prepared) {
     let cell = (pos.x, pos.y, pos.z);
     let wakes = crate::command_blocks::wakes_on_load(&image.fields);
@@ -94,12 +104,11 @@ pub(crate) fn install(state: &mut TickState, pos: BlockPos, mut image: Prepared)
     state.trial_spawners.remove(&cell);
     state.vaults.remove(&cell);
     state.world.install_command_block_entity(pos, bytes.clone());
-    state.opaque_changes.push((pos, Some(bytes)));
     if let Some(storage) = image.storage {
         state.block_entities.insert(cell, storage);
     }
     crate::monster_spawner::forget(&mut state.monster_spawners, pos);
-    state.block_entities.mark_dirty(cell);
+    journal_command_image(state, pos, bytes);
     state.world.mark_block_entity_visible(pos);
     publish(state, pos);
     if wakes {
@@ -168,6 +177,17 @@ fn prepare_fields(
     fields.retain(|(name, _)| !matches!(name.as_str(), "id" | "x" | "y" | "z"));
     fields.push(("id".into(), Tag::String(kind.vanilla_id().into())));
     mc_data::storage_blocks::validate(&fields, &state.registry.items)?;
+    if matches!(
+        kind,
+        BlockEntityKind::Chest | BlockEntityKind::TrappedChest | BlockEntityKind::Barrel
+    ) && fields
+        .iter()
+        .any(|(key, _)| matches!(key.as_str(), "LootTable" | "LootTableSeed"))
+    {
+        // Use the same table identifier and seed types as the stored image.
+        mc_world::anvil::chunk_nbt::decode_chest(&fields, &state.registry.items)
+            .map_err(|error| error.to_string())?;
+    }
     mc_data::trial_nbt::validate(&fields, Some(&state.registry.items))?;
     if kind == BlockEntityKind::Conduit {
         mc_data::conduit_nbt::target(&fields)?;

@@ -9,12 +9,12 @@ pub(crate) fn load_dimension_state(
     registry: Arc<CoreRegistry>,
     dimension: crate::dimensions::Dimension,
     root_manifest: &CheckpointManifest,
-    replay: Replay,
+    mut replay: Replay,
     store: Arc<mc_world::native::NativeStore>,
     settlement_globals: &std::collections::BTreeMap<String, mc_world::native::NativeDomainRecord>,
     inputs: Option<&crate::datapacks::worldgen::Inputs>,
 ) -> Result<TickState, CoreError> {
-    let manifest_now = if dimension == crate::dimensions::Dimension::Overworld {
+    let mut manifest_now = if dimension == crate::dimensions::Dimension::Overworld {
         root_manifest.clone()
     } else {
         root_manifest
@@ -25,6 +25,7 @@ pub(crate) fn load_dimension_state(
     };
     let manifest_tick = root_manifest.tick;
     crate::mounts::persistence::validate_replay(&replay)?;
+    crate::vehicles::validate_wagons(&registry, &replay)?;
     crate::journal::validate_replay(&replay)?;
     crate::battle::persistence::validate_replay(&replay, &registry)?;
     let recovered_tick = replay.tick.max(manifest_tick);
@@ -61,6 +62,13 @@ pub(crate) fn load_dimension_state(
         }
         crate::dimensions::Dimension::End => Arc::new(end_terrain(&generator_config, &registry)?),
     };
+    crate::native_checkpoint::resolve_live_owners(
+        &registry,
+        &store,
+        dimension,
+        &mut replay,
+        generator.as_ref(),
+    )?;
     let mut world = ChunkWorld::new_native(
         config.seed,
         store,
@@ -71,19 +79,30 @@ pub(crate) fn load_dimension_state(
         world_spawn,
         dimension.geometry(),
     );
+    // Install the complete paid image before any replay-driven chunk admission.
+    // Only a genuinely fresh world keeps its constructor's initial atmosphere.
+    if let Some(hydro) = replay.hydro.take() {
+        world.hydro = hydro;
+    }
     world.set_world_spawn(world_spawn, manifest_now.world_spawn_rotation);
     world.restore_inhabited_time(&replay, Some(&manifest_now));
     world.restore_sim_debt(&replay, Some(&manifest_now))?;
 
+    // Replay reduces block writes to their final state. A removed chest
+    // can have been replaced by the same block before the crash.
+    for &(x, y, z) in &replay.removed_containers {
+        world.remove_container_storage(crate::boundary::BlockPos { x, y, z });
+    }
     // Replay absolute block post-images into the overlay, then fold once
     // chunks load (fold keeps homeless writes in the overlay).
     for ((x, y, z), state) in &replay.blocks {
         world.set_block_catch_up(*x, *y, *z, *state);
     }
-    if !replay.blocks.is_empty() {
+    if !replay.blocks.is_empty() || !replay.crop_yields.is_empty() {
         let want = replay
             .blocks
             .keys()
+            .chain(replay.crop_yields.keys())
             .map(|(x, _, z)| {
                 (
                     crate::boundary::ChunkPos {
@@ -94,36 +113,21 @@ pub(crate) fn load_dimension_state(
                 )
             })
             .collect();
-        world.ensure_blocking(&want);
+        world.ensure_for_replay(&want);
         world.fold_overlay();
+        world.restore_crop_yields(&replay)?;
     }
     // Fold replayed blocks before installing their opaque entities:
     // replacing a block clears any old sign NBT in the base chunk.
-    for ((x, y, z), nbt) in &replay.opaque_block_entities {
-        if let Some(bytes) = nbt {
-            let tag = mc_nbt::read_network(&mut bytes.as_slice()).map_err(|error| {
-                CoreError::Storage(format!("storage block entity at ({x},{y},{z}): {error}"))
-            })?;
-            if let mc_nbt::Tag::Compound(fields) = tag {
-                mc_data::storage_blocks::validate(&fields, &registry.items).map_err(|error| {
-                    CoreError::Storage(format!("storage block entity at ({x},{y},{z}): {error}"))
-                })?;
-            }
-        }
+    for ((x, y, z), nbt) in std::mem::take(&mut replay.opaque_block_entities) {
+        let pos = crate::boundary::BlockPos { x, y, z };
         let chunk = crate::boundary::ChunkPos {
             x: x.div_euclid(16),
             z: z.div_euclid(16),
         };
-        world.ensure_blocking(&[(chunk, 0)].into_iter().collect());
+        world.ensure_for_replay(&[(chunk, 0)].into_iter().collect());
         world.fold_overlay();
-        world.set_opaque_block_entity(
-            crate::boundary::BlockPos {
-                x: *x,
-                y: *y,
-                z: *z,
-            },
-            nbt.clone(),
-        );
+        world.restore_opaque_block_entity(chunk, pos, nbt, &replay, &registry)?;
     }
     // Replay adoption is already durable. Do not re-journal its replacement
     // removals on the first live tick after installing the final opaque images.
@@ -139,11 +143,13 @@ pub(crate) fn load_dimension_state(
     tick_state.max_airtime_ticks = config.max_airtime_ticks;
     tick_state.enable_command_block = config.enable_command_block;
     tick_state.spawn_protection = config.spawn_protection;
+    tick_state.overworld_monster_cap = config.overworld_monster_cap;
     tick_state.mob_griefing = config.mob_griefing;
     tick_state.test_acceleration = config.test_acceleration;
     tick_state.config_view_distance = i32::from(config.view_distance);
     tick_state.dimension = dimension;
     tick_state.tick = recovered_tick;
+    tick_state.journal_scan.atmosphere = tick_state.world.hydro.atmosphere;
     if let Some(since) = replay.sim_debt_anchored_since {
         tick_state.tick_control.restore_debt_anchor(since);
     }
@@ -165,17 +171,14 @@ pub(crate) fn load_dimension_state(
     }
     tick_state.plugins = replay.plugins;
     tick_state.plugins.validate()?;
+    let skipped = &manifest_now.unprojected_tick_chunks;
+    retain_projected_blocks(skipped, &mut manifest_now.block_ticks);
     tick_state.block_ticks = crate::block_ticks::BlockTicks::from_image(
         replay.block_ticks,
         Some(&manifest_now.block_ticks),
     );
     tick_state.fluid_ticks =
-        crate::fluids::FluidTicks::from_image(replay.fluid_ticks, Some(&manifest_now.fluid_ticks));
-    // Startup chunks predate normal admission callbacks. Import their
-    // native delays only when no manifest/WAL coverage already owns them.
-    for chunk in tick_state.world.chunks() {
-        tick_state.fluid_ticks.hydrate(chunk, recovered_tick);
-    }
+        crate::fluids::FluidTicks::from_replay(replay.fluid_ticks, &replay.fluid_tail, skipped);
     tick_state.gamerules = replay.gamerules.into_iter().collect();
     replay.border.validate()?;
     tick_state.border = replay.border;
@@ -247,6 +250,7 @@ pub(crate) fn load_dimension_state(
             changed.push(EntityId(id));
         }
     }
+    crate::vehicles::carriage::restore_seats(&mut tick_state);
     // Restored rows equal their stored rows at the manifest tick, except what
     // the WAL tail or a restore projection changed (ADR 0020).
     let removed = replay
@@ -313,6 +317,11 @@ pub(crate) fn load_dimension_state(
     if let Some(error) = tick_state.world.load_errors().next() {
         return Err(CoreError::Storage(error.to_string()));
     }
+    // Corrupt typed-only columns retain the existing deferred refusal:
+    // the world opens, but admission and checkpoint cannot publish them.
+    tick_state
+        .world
+        .restore_cold_owners(&tick_state.block_entities);
     Ok(tick_state)
 }
 
@@ -342,6 +351,10 @@ pub(crate) fn recover_dimension_state(
         &recovered.checkpoint.globals,
         None,
     )?;
+    recovered
+        .checkpoint
+        .globals
+        .retain(|key, _| !key.starts_with("fluid_ticks/"));
     state.native_globals = recovered.checkpoint.globals;
     crate::settlements::persistence::finish_recovery(&mut state)?;
     Ok(state)
@@ -405,13 +418,17 @@ pub(crate) fn recover_tick_state(
     } else {
         // Opening the sole writer may repair redb's allocator bookkeeping.
         // Semantic refusal below never publishes a new checkpoint transaction.
-        let recovered = crate::native_checkpoint::recover_with_reader(
+        let mut recovered = crate::native_checkpoint::read_for_startup(
             config,
             Arc::clone(registry),
             store
                 .checkpoint_reader()
                 .map_err(|e| CoreError::Storage(e.to_string()))?,
         )?;
+        recovered
+            .checkpoint
+            .globals
+            .retain(|key, _| !key.starts_with("hydro/") && !key.starts_with("fluid_ticks/"));
         (
             recovered.manifest,
             recovered.dimensions,
@@ -586,7 +603,7 @@ pub(crate) fn restore_entity(
                         .expect("restored entity type"),
                 ));
         if baby {
-            state.entities.set_half_width(slot, half_width * 0.5);
+            crate::entity_life::resize_for_age(state, slot, true);
         }
         state
             .entities
@@ -623,7 +640,6 @@ pub(crate) fn restore_entity(
         }
         if baby {
             Arc::make_mut(&mut row.appearance).baby = true;
-            body.height *= 0.5;
         }
         crate::entity_loot::restore(state, slot);
         crate::armor_stand::restore(state, slot);
@@ -718,12 +734,15 @@ pub(super) fn restore_appearance(
         saddle: record.state.loot.saddle.as_deref().cloned(),
         passengers: Vec::new(),
         leash_holder: None,
+        wagon: false,
+        wagon_passenger: false,
         villager_seat: None,
         baby: image.baby,
         pose: image.pose,
         shared_flags: image.shared_flags,
         mob_bow_pose: None,
         health: record.health,
+        synced_attributes: None,
         respawn_count: 0,
         custom_name: image.custom_name.clone(),
         custom_name_visible: image.custom_name_visible,

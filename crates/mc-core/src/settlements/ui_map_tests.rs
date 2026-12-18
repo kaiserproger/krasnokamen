@@ -360,6 +360,19 @@ fn refresh_redraws_live_state_and_tracks_the_viewer() {
     assert!(!grid.legend.iter().any(|(color, _)| *color == YOU));
 }
 
+#[test]
+fn a_paid_farm_with_a_missing_floor_is_still_a_blocked_site_on_the_map() {
+    let (state, id, _, _) = crate::settlements::construction::floor_tests::paid_farm_over_water();
+    let map = render(&state, id);
+    let site = at(&map, 7, 8);
+    assert_eq!(site.color, PAUSED_SITE, "{}", site.hover);
+    assert!(
+        site.hover.contains("Floor missing: 7 200 8"),
+        "{}",
+        site.hover
+    );
+}
+
 /// The site is the box the active project reserved in the structure ledger
 /// (buildings, roads and lamp posts alike): here the storage the planner put
 /// on the first street lot, turned to face the avenue.

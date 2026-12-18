@@ -42,6 +42,9 @@ mod floor_tests;
 #[path = "plan/shared_moves_tests.rs"]
 mod shared_moves_tests;
 
+#[path = "plan/wagon_tests.rs"]
+mod wagon_tests;
+
 #[path = "plan/entity_type_flags_tests.rs"]
 mod entity_type_flags_tests;
 
@@ -240,6 +243,7 @@ fn permission_updates_target_joined_self_reliably_in_order() {
             yaw: 0.0,
             pitch: 0.0,
             game_mode: 0,
+            selected_slot: 0,
         },
         PlayerChange::PermissionLevel { level: 2 },
         PlayerChange::PermissionLevel { level: 4 },
@@ -601,6 +605,7 @@ fn effect_appearance_reaches_other_viewers_and_clears_particles_and_flags() {
             ..Default::default()
         });
         let mut viewer = viewer_at(7, [8.0, 64.0, 8.0]);
+        list_player(&mut viewer, &target);
         let first = output(
             vec![(pos, Arc::clone(&chunk))],
             vec![target.clone()],
@@ -897,6 +902,30 @@ fn armor_and_toughness_are_presented_to_player() {
     );
 }
 
+#[test]
+fn mining_efficiency_uses_vanilla_attribute_id_24() {
+    use mc_core::boundary::PlayerAttribute;
+    use mc_data::item_components::ItemAttributeModifier;
+    use mc_protocol::packets::play::ClientboundUpdateEntityAttributes;
+    let mut viewer = viewer_at(7, [0.0; 3]);
+    let attributes = vec![PlayerAttribute {
+        kind: "mining_efficiency",
+        base: 0.0,
+        modifiers: vec![ItemAttributeModifier {
+            kind: "minecraft:mining_efficiency".into(),
+            id: "minecraft:enchantment.efficiency".into(),
+            amount: 26.0,
+            operation: "add_value".into(),
+            slot: None,
+        }],
+    }];
+    let packets = plan_player_changes(&[PlayerChange::Attributes { attributes }], &mut viewer);
+    let mut body = body_of(&packets[0]);
+    let packet = ClientboundUpdateEntityAttributes::decode(&mut body).unwrap();
+    assert_eq!(packet.attributes[0].attribute_id.raw(), 24);
+    assert_eq!(packet.attributes[0].modifiers[0].amount, 26.0);
+}
+
 fn chunk_at(x: i32, z: i32) -> (ChunkPos, Arc<mc_world::chunk::Chunk>) {
     let mut chunk = mc_world::chunk::Chunk::empty(
         mc_world::chunk::ChunkPos { x, z },
@@ -916,6 +945,21 @@ fn viewer_at(conn: u64, pos: [f64; 3]) -> ViewerState {
     // pacing and actual queue admission have dedicated chunk_batch tests.
     viewer.chunk_batches.lock().acknowledge(64.0);
     viewer
+}
+
+/// Establish the tab-list prerequisite for fixtures testing other player packets.
+fn list_player(viewer: &mut ViewerState, player: &EntityView) {
+    let roster = PlayerChange::Roster {
+        players: Arc::from([mc_core::dimensions::RosterPlayer {
+            connection: ConnectionId(player.id.0 as u64),
+            entity: player.id,
+            uuid: player.uuid,
+            name: format!("Player{}", player.id.0),
+            game_mode: 0,
+        }]),
+        removed: Arc::from([]),
+    };
+    plan_player_changes(&[roster], viewer);
 }
 
 fn entity(id: i32, pos: [f64; 3]) -> EntityView {
@@ -1856,7 +1900,16 @@ fn causal_damage_maps_self_and_visible_entities_without_unknown_victims() {
                 source_position: None,
             });
         }
-        let packets = plan_viewer(
+        let mut packets = plan_player_changes(
+            &[PlayerChange::Damage {
+                source_type_id: 7,
+                cause: None,
+                direct: None,
+                source_position: None,
+            }],
+            &mut viewer,
+        );
+        packets.extend(plan_viewer(
             &output(
                 vec![(pos, chunk)],
                 vec![entity(5, [8.0, 64.0, 8.0])],
@@ -1865,12 +1918,13 @@ fn causal_damage_maps_self_and_visible_entities_without_unknown_victims() {
             &mut viewer,
             0,
             cache,
-        );
+        ));
         let damage: Vec<_> = packets
             .iter()
             .filter(|packet| packet.id == ClientboundDamageEvent::ID)
             .collect();
         assert_eq!(damage.len(), 2);
+        assert!(damage[0].reliable && !damage[1].reliable);
         assert_eq!(damage[0].id, 0x19, "local 26.1.2 GameProtocols");
         assert_eq!(body_of(damage[0]).as_ref(), &[1, 7, 0, 0, 0]);
         assert_eq!(body_of(damage[1]).as_ref(), &[5, 7, 7, 9, 0]);
@@ -1968,6 +2022,53 @@ fn pickup_and_death_precede_removal_and_are_not_replayed_after_a_drop() {
 }
 
 #[test]
+fn snowball_fragment_status_precedes_its_removal_for_tracking_clients() {
+    with_cache(|cache| {
+        let (pos, chunk) = chunk_at(0, 0);
+        let mut projectile = entity(6, [9.0, 64.0, 8.0]);
+        projectile.type_id = mc_data::entity_types::krasnokamen_required_entity_types()
+            .id_of(&mc_data::Identifier::parse("minecraft:snowball").unwrap())
+            .unwrap();
+        let shot = projectile.id;
+        let ready = output(
+            vec![(pos, chunk.clone())],
+            vec![projectile],
+            ChangeSet::default(),
+        );
+        let mut ended = output(
+            vec![(pos, chunk)],
+            vec![],
+            ChangeSet {
+                entities_removed: vec![shot],
+                entity_events: vec![BoundaryEvent::Status {
+                    entity: shot,
+                    event: 3,
+                }],
+                ..Default::default()
+            },
+        );
+        ended.tick = 2;
+        Arc::get_mut(&mut ended.snapshot).unwrap().tick = ended.tick;
+        let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+        plan_viewer(&ready, &mut viewer, 1, cache);
+        let packets = plan_viewer(&ended, &mut viewer, 1, cache);
+        let mut terminal = packets
+            .iter()
+            .filter(|packet| matches!(packet.id, WireEntityEvent::ID | RemoveEntities::ID));
+        let status = terminal.next().unwrap();
+        assert_eq!(status.id, WireEntityEvent::ID);
+        assert!(!status.reliable);
+        let status = WireEntityEvent::decode(&mut body_of(status)).unwrap();
+        assert_eq!((status.entity_id, status.event_id), (shot.0, 3));
+        let remove = terminal.next().unwrap();
+        assert_eq!(remove.id, RemoveEntities::ID);
+        assert!(!remove.reliable);
+        let remove = RemoveEntities::decode(&mut body_of(remove)).unwrap();
+        assert_eq!(remove.entity_ids, [shot.0]);
+        assert!(terminal.next().is_none());
+    });
+}
+#[test]
 fn disconnect_plans_one_reliable_kick() {
     with_cache(|_| {
         let mut v = viewer_at(1, [8.0, 64.0, 8.0]);
@@ -1999,6 +2100,7 @@ fn joined_adopts_core_entity_id() {
                 yaw: 0.0,
                 pitch: 0.0,
                 game_mode: 0,
+                selected_slot: 0,
             }],
             &mut v,
         );
@@ -2012,9 +2114,10 @@ fn joined_adopts_core_entity_id() {
 
 #[test]
 fn pre_join_burst_tail_maps_to_reliable() {
-    // Guards the P1 join race: when the whole ordered burst is stashed
-    // pre-registration, replaying it through `plan_player_changes` must
-    // yield the authoritative tail (not just the Joined sync packet).
+    use mc_protocol::packets::play::{
+        ClientboundContainerSetContent, ClientboundSetExperience, ClientboundSetHealth,
+        SynchronizePlayerPosition,
+    };
     with_cache(|_| {
         let id = ConnectionId(3);
         let changes = vec![
@@ -2025,6 +2128,7 @@ fn pre_join_burst_tail_maps_to_reliable() {
                 yaw: 0.0,
                 pitch: 0.0,
                 game_mode: 0,
+                selected_slot: 0,
             },
             PlayerChange::MenuContents {
                 window: 0,
@@ -2033,30 +2137,31 @@ fn pre_join_burst_tail_maps_to_reliable() {
                 cursor: None,
             },
             PlayerChange::Health {
-                health: 20.0,
-                food: 20,
-                saturation: 5.0,
+                health: 7.5,
+                food: 13,
+                saturation: 0.5,
             },
             PlayerChange::Experience {
-                progress: 0.0,
-                level: 0,
-                total: 0,
+                progress: 0.5,
+                level: 1,
+                total: 11,
             },
         ];
         let mut v = ViewerState::new(id, EntityId(3), [0.5, 64.0, 0.5]);
         let planned = plan_player_changes(&changes, &mut v);
         assert_eq!(v.entity_id, EntityId(41));
-        for want in [
-            mc_protocol::packets::play::SynchronizePlayerPosition::ID,
-            mc_protocol::packets::play::ClientboundContainerSetContent::ID,
-            mc_protocol::packets::play::ClientboundSetHealth::ID,
-            mc_protocol::packets::play::ClientboundSetExperience::ID,
-        ] {
-            assert!(
-                planned.iter().any(|p| p.id == want && p.reliable),
-                "missing reliable burst packet {want:#04x}"
-            );
-        }
+        assert!(planned.iter().all(|p| p.reliable));
+        assert_eq!(
+            planned.iter().map(|p| p.id).collect::<Vec<_>>(),
+            [
+                SynchronizePlayerPosition::ID,
+                ClientboundContainerSetContent::ID,
+                ClientboundSetHealth::ID,
+                ClientboundSetExperience::ID,
+            ]
+        );
+        let hp = ClientboundSetHealth::decode(&mut &body_of(&planned[2])[..]).unwrap();
+        assert_eq!((hp.health, hp.food, hp.saturation), (7.5, 13, 0.5));
     });
 }
 
@@ -2270,6 +2375,24 @@ fn assert_reliable_clock(packets: &[PlannedPacket], expected: ClientboundSetTime
         expected
     );
     assert!(clocks.next().is_none(), "one clock update per projection");
+}
+
+#[test]
+fn first_clock_and_heartbeat_use_world_age_even_after_held_ticks() {
+    with_cache(|cache| {
+        for (age, rate) in [(0, 0.0), (1, 1.0)] {
+            let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+            for elapsed in [0, 20] {
+                let day = 100 + (elapsed as f32 * rate) as i64;
+                let mut out = clock_output(40 + elapsed, day, rate);
+                Arc::make_mut(&mut out.snapshot).game_time = age + elapsed;
+                assert_reliable_clock(
+                    &plan_viewer(&out, &mut viewer, 0, cache),
+                    ClientboundSetTime::overworld((age + elapsed) as i64, day, rate),
+                );
+            }
+        }
+    });
 }
 
 #[test]
@@ -2639,6 +2762,49 @@ fn skipped_outputs_are_reconciled_from_the_snapshot() {
         assert!(ids(&after_skip).contains(&ClientboundSetEntityData::ID));
         assert!(!v.skipped);
     });
+}
+
+#[test]
+fn terrain_last_byte_rotates_to_held_motion_then_back_to_admission() {
+    use crate::fanout::{Priority, publish};
+    let mut mob = entity(10, [8.0, 64.0, 8.0]);
+    let chunks = (-2..=2)
+        .flat_map(|x| (-2..=2).map(move |z| chunk_at(x, z)))
+        .collect();
+    let mut scene = output(chunks, vec![mob.clone()], ChangeSet::default());
+    let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+    publish(&scene, [&mut viewer].into_iter(), 1);
+    assert!(viewer.tracked_entities.contains_key(&mob.id));
+    mob.position[0] += 0.125;
+    Arc::get_mut(&mut scene.snapshot).unwrap().entities = vec![mob].into();
+    viewer.world_bytes = 1;
+    let mut batches = Vec::new();
+    let mut moves = Vec::new();
+    for turn in 0..3 {
+        scene.tick = turn + 2;
+        Arc::get_mut(&mut scene.snapshot).unwrap().tick = scene.tick;
+        let wire = publish(&scene, [&mut viewer].into_iter(), 2);
+        for packet in wire {
+            if let Priority::ChunkBatch(count) = packet.priority {
+                batches.push((turn, count));
+            }
+            let mut bytes = BytesMut::from(packet.data.as_ref());
+            let frame =
+                mc_protocol::frame::try_decode_frame(&mut bytes, Compression::Threshold(256))
+                    .unwrap()
+                    .unwrap();
+            if frame.id == MoveEntityPos::ID {
+                let movement = MoveEntityPos::decode(&mut frame.body.as_ref()).unwrap();
+                moves.push((turn, movement.entity_id, movement.delta_x));
+            }
+        }
+    }
+    assert_eq!(
+        moves,
+        [(1, 10, 512)],
+        "a stationary endpoint must not wait for the whole window"
+    );
+    assert_eq!(batches, [(0, 1), (2, 1)], "one soft overshoot per grant");
 }
 
 #[test]
@@ -3041,10 +3207,20 @@ fn command_sound_and_particle_changes_encode_packets() {
             speed: 0.0,
             count: 1,
             force: false,
+            alternative: false,
+        },
+        PlayerChange::CommandParticle {
+            particle_id: 65,
+            position: [1.0, 60.0, 2.0],
+            delta: [1.0; 3],
+            speed: 0.0,
+            count: 8,
+            force: false,
+            alternative: true,
         },
     ];
     let packets = plan_player_changes(&changes, &mut viewer_at(1, [1.0, 60.0, 2.0]));
-    assert_eq!(packets.len(), 2);
+    assert_eq!(packets.len(), 3);
     assert_eq!(packets[0].id, ClientboundSound::ID);
     let sound = ClientboundSound::decode(&mut &body_of(&packets[0])[..]).unwrap();
     assert_eq!(sound.sound.as_str(), "minecraft:block.bell.use");
@@ -3053,6 +3229,14 @@ fn command_sound_and_particle_changes_encode_packets() {
     let particle = ClientboundCommandParticle::decode(&mut &body_of(&packets[1])[..]).unwrap();
     assert_eq!(particle.particle_id, 77);
     assert_eq!(particle.count, 1);
+    assert!(body_of(&packets[1]).ends_with(&[1, 0]));
+    // 26.3 ClientboundLevelParticlesPacket: two VarInts, count then randomization.
+    let smoke = body_of(&packets[2]);
+    assert_eq!(&smoke[..3], &[65, 0, 0]);
+    assert!(smoke.ends_with(&[8, 1]));
+    let smoke = ClientboundCommandParticle::decode(&mut &smoke[..]).unwrap();
+    assert_eq!(smoke.particle_id, 65);
+    assert!(smoke.alternative);
 }
 
 #[test]
@@ -3630,6 +3814,7 @@ fn player_equipment_reaches_trackers_but_never_the_owner() {
             ..Default::default()
         });
         let equipment_for = |viewer: &mut ViewerState| {
+            list_player(viewer, &player);
             plan_viewer(
                 &output(
                     vec![(pos, Arc::clone(&chunk))],
@@ -3782,6 +3967,7 @@ fn edge_plan_scale_bench() {
                 if scene == "sparse" {
                     let mut own = entity(cell + 1, [f64::from(x * 16) + 8.0, 64.0, 8.0]);
                     own.type_id = player_entity_type_id();
+                    own.uuid = uuid::Uuid::from_u128(own.id.0 as u128);
                     entities.push(own);
                 }
             }
@@ -3789,6 +3975,7 @@ fn edge_plan_scale_bench() {
                 for id in 1..=players {
                     let mut own = entity(id, [8.0, 64.0, 8.0]);
                     own.type_id = player_entity_type_id();
+                    own.uuid = uuid::Uuid::from_u128(own.id.0 as u128);
                     entities.push(own);
                 }
             }
@@ -3797,6 +3984,10 @@ fn edge_plan_scale_bench() {
                 .map(|n| {
                     let x = if scene == "dense" { 0 } else { n * 16 };
                     let mut viewer = viewer_at(n as u64 + 1, [f64::from(x * 16) + 8.0, 64.0, 8.0]);
+                    let count = if scene == "dense" { players } else { 1000 };
+                    viewer.player_profiles.extend(
+                        (1..=count).map(|id| (EntityId(id), uuid::Uuid::from_u128(id as u128))),
+                    );
                     viewer.loaded_chunks.insert((x, 0), 0);
                     viewer.world_credit = 512;
                     viewer
@@ -4190,6 +4381,75 @@ fn filled_map_slot_update_is_planned_for_the_client() {
             planned[0].id,
             mc_protocol::packets::play::ClientboundContainerSetSlot::ID
         );
+    });
+}
+
+#[test]
+fn captured_bucket_entity_data_survives_slot_and_content_inventory_publication() {
+    use mc_protocol::packets::Packet;
+    use mc_protocol::packets::play::{ClientboundContainerSetContent, ClientboundContainerSetSlot};
+    with_cache(|_| {
+        let items = mc_data::items::krasnokamen_required_items();
+        // Match capture_mob, which creates a preserved payload directly,
+        // independently of command component admission.
+        let id = items
+            .id_of(&mc_data::Identifier::parse("minecraft:axolotl_bucket").unwrap())
+            .unwrap();
+        let mut bucket = mc_data::ItemStack::new(id, 1);
+        let mut value = Vec::new();
+        mc_nbt::write_network_value(
+            &mut value,
+            &mc_nbt::Tag::Compound(vec![
+                ("Health".into(), mc_nbt::Tag::Float(7.5)),
+                ("Age".into(), mc_nbt::Tag::Int(-5)),
+                ("AgeLocked".into(), mc_nbt::Tag::Byte(1)),
+            ]),
+        )
+        .unwrap();
+        bucket.extended_mut().preserved_components.push(
+            mc_data::item_stack::PreservedItemComponent {
+                name: "minecraft:bucket_entity_data".into(),
+                value,
+                baseline: None,
+            },
+        );
+        let mut viewer = ViewerState::new(ConnectionId(3), EntityId(41), [8.0, 64.0, 8.0]);
+        let planned = plan_player_changes(
+            &[PlayerChange::MenuSlot {
+                window: 0,
+                state_id: 2,
+                slot: 36,
+                item: Some(bucket.clone()),
+            }],
+            &mut viewer,
+        );
+        let [packet] = planned.as_slice() else {
+            panic!("missing bucket slot update")
+        };
+        assert_eq!(packet.id, ClientboundContainerSetSlot::ID);
+        let slot = ClientboundContainerSetSlot::decode(&mut body_of(packet)).unwrap();
+        assert_eq!((slot.container_id, slot.state_id, slot.slot), (0, 2, 36));
+        assert_eq!(slot.item_stack, bucket);
+        let mut slots = vec![None; 46];
+        slots[36] = Some(bucket.clone());
+        let planned = plan_player_changes(
+            &[PlayerChange::MenuContents {
+                window: 0,
+                state_id: 3,
+                slots,
+                cursor: None,
+            }],
+            &mut viewer,
+        );
+        let [packet] = planned.as_slice() else {
+            panic!("missing bucket inventory update")
+        };
+        assert_eq!(packet.id, ClientboundContainerSetContent::ID);
+        let full = ClientboundContainerSetContent::decode(&mut body_of(packet)).unwrap();
+        assert_eq!((full.container_id, full.state_id), (0, 3));
+        assert_eq!(full.items.len(), 46);
+        assert_eq!(full.items[36], bucket);
+        assert!(full.carried_item.is_empty());
     });
 }
 

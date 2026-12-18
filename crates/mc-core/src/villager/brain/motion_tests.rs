@@ -1,5 +1,141 @@
 use super::*;
 
+fn walled_street() -> (TickState, EntitySlot, BlockPos) {
+    let (mut state, _, slot) = crate::settlements::construction::tests::fixture();
+    state.entities.set_pos(slot, [4.5, 201.0, 14.5]);
+    state.entities.set_ground(slot, true);
+    for z in 0..16 {
+        for y in 201..205 {
+            state.world.set_block(8, y, z, state.registry.states.stone);
+        }
+    }
+    state.world.fold_overlay();
+    let target = BlockPos {
+        x: 12,
+        y: 201,
+        z: 14,
+    };
+    (state, slot, target)
+}
+
+#[test]
+fn repeated_miss_pays_every_node_but_a_tight_budget_commits_the_prefix() {
+    let (mut state, slot, target) = walled_street();
+    let mut cache = PoiCache::default();
+    let mut v = state.entities.row_mut(slot).villager.take().unwrap();
+    let available = state.tick_budget.remaining(Kind::PathNode);
+    move_to(&mut state, &mut cache, slot, &mut v, Some(target), true);
+    let nodes = available - state.tick_budget.remaining(Kind::PathNode);
+    assert!(nodes > 1 && v.navigation_search_failed && v.navigation_path.is_empty());
+
+    for extra in [1, 0] {
+        state.tick = v.navigation_repath_at;
+        state.tick_budget.reset(state.tick);
+        let budget = &mut state.tick_budget;
+        let allowance = budget.allowance(state.dimension, Consumer::Brain, Kind::PathNode);
+        assert!(budget.try_charge(
+            state.dimension,
+            Consumer::Brain,
+            Kind::PathNode,
+            allowance - nodes - extra,
+        ));
+        move_to(&mut state, &mut cache, slot, &mut v, Some(target), true);
+        assert_eq!(
+            state
+                .tick_budget
+                .allowance(state.dimension, Consumer::Brain, Kind::PathNode),
+            extra
+        );
+        assert_eq!(v.navigation_repath_at, state.tick + 40);
+        assert_eq!(v.navigation_search_failed, extra != 0);
+        assert_eq!(v.navigation_path.is_empty(), extra != 0);
+    }
+    assert!(state.entities.pos(slot)[0] > 4.5);
+}
+
+#[test]
+fn a_failed_exact_route_allows_interaction_and_rechecks_a_pushed_body() {
+    for interaction in [true, false] {
+        let (mut state, slot, mut target) = walled_street();
+        if interaction {
+            target.x = 8; // The wall itself: impossible to occupy, reachable from its face.
+        }
+        let mut cache = PoiCache::default();
+        let mut v = state.entities.row_mut(slot).villager.take().unwrap();
+        move_to(&mut state, &mut cache, slot, &mut v, Some(target), true);
+        assert!(v.navigation_search_failed);
+        state.tick = v.navigation_repath_at;
+        state.tick_budget.reset(state.tick);
+        if !interaction {
+            state.entities.set_pos(slot, [9.5, 201.0, 14.5]);
+        }
+        move_to(
+            &mut state,
+            &mut cache,
+            slot,
+            &mut v,
+            Some(target),
+            !interaction,
+        );
+        assert!(!v.navigation_search_failed);
+        let end = v.navigation_path.first().unwrap();
+        assert_eq!(end.x, if interaction { 7 } else { target.x });
+    }
+}
+
+#[test]
+fn blocked_route_sees_a_detour_open_outside_its_endpoint_chunks() {
+    for (activate, fold) in [(true, true), (false, true), (false, false)] {
+        let (mut state, slot, target) = walled_street();
+        let detour = ChunkPos { x: 0, z: 1 };
+        state
+            .world
+            .ensure_blocking(&rustc_hash::FxHashMap::from_iter([(detour, 0)]));
+        for x in 0..16 {
+            for z in 16..32 {
+                state
+                    .world
+                    .set_block(x, 200, z, state.registry.states.stone);
+                for y in 201..205 {
+                    let block = if !activate && x == 8 {
+                        state.registry.states.stone
+                    } else {
+                        state.registry.states.air
+                    };
+                    state.world.set_block(x, y, z, block);
+                }
+            }
+        }
+        state.world.fold_overlay();
+        if !activate {
+            state.tickets.insert("detour".into(), (detour, 0));
+            state.refresh_active_chunks(state.tick);
+        }
+        let mut v = state.entities.row_mut(slot).villager.take().unwrap();
+        let mut cache = PoiCache::default();
+        move_to(&mut state, &mut cache, slot, &mut v, Some(target), true);
+        assert!(v.navigation_search_failed && v.navigation_path.is_empty());
+        state.tick = v.navigation_repath_at;
+        state.tick_budget.reset(state.tick);
+        if activate {
+            state.tickets.insert("detour".into(), (detour, 0));
+            state.refresh_active_chunks(state.tick);
+        } else {
+            for y in 201..205 {
+                state.world.set_block(8, y, 16, state.registry.states.air);
+            }
+            if fold {
+                state.world.fold_overlay();
+            }
+        }
+        assert!(!route_changed(&state, &v));
+        move_to(&mut state, &mut cache, slot, &mut v, Some(target), true);
+        assert!(!v.navigation_search_failed);
+        assert_eq!(v.navigation_path.first(), Some(&target));
+        assert!(v.navigation_path.iter().any(|cell| cell.z >= 16));
+    }
+}
+
 #[test]
 fn a_lower_committed_waypoint_does_not_reverse_horizontal_motion_while_falling() {
     for activity in [Activity::Work, Activity::Idle] {

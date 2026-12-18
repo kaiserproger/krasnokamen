@@ -169,11 +169,18 @@ impl Drill {
         crate::tick::sync_chunk_block_entities(&mut self.state);
     }
     fn capture_tick(&mut self, inputs: &[PlayerInput]) -> Batch {
-        let (output, _, _) = crate::tick::run_tick(&mut self.state, inputs);
-        Batch {
+        self.capture_with_changes(inputs).0
+    }
+    fn capture_with_changes(
+        &mut self,
+        inputs: &[PlayerInput],
+    ) -> (Batch, Vec<(ConnectionId, Vec<PlayerChange>)>) {
+        let (output, changes, _) = crate::tick::run_tick(&mut self.state, inputs);
+        let batch = Batch {
             tick: output.tick,
             entries: journal_entries_for_tick(&mut self.state, &output).unwrap(),
-        }
+        };
+        (batch, changes)
     }
     fn append(&mut self, batch: &Batch) -> Result<(), CoreError> {
         self.writer
@@ -582,6 +589,622 @@ fn fixture(directory: &std::path::Path) -> Drill {
     drill
 }
 
+fn command_chest_tail(checkpoint: bool, commands: &[&str]) {
+    let directory = tempfile::tempdir().unwrap();
+    let mut config = CoreConfig::new(directory.path().to_owned(), 42);
+    config.view_distance = 0;
+    config.simulation_distance = 0;
+    let mut drill = Drill::open(config);
+    drill.join();
+    drill.hydrate();
+    let connection = ConnectionId(1);
+    let command = |text: &str| PlayerInput::Command {
+        connection,
+        command: text.into(),
+        permission_level: 4,
+    };
+    drill
+        .run(&[command("setblock 34 200 40 minecraft:chest")])
+        .unwrap();
+    let (_, window, _) = drill.open_chest().expect("placed chest opens");
+    drill
+        .run(&[PlayerInput::ContainerClose { connection, window }])
+        .unwrap();
+    drill.writer.as_mut().unwrap().flush().unwrap();
+    let journal = directory.path().join("journal");
+    let cell = (POS.x, POS.y, POS.z);
+    let before = crate::journal::read_complete_batches_after_test(&journal, 0).unwrap();
+    assert!(before.iter().flat_map(|batch| &batch.2).any(|entry| matches!(entry,
+        JournalEntry::BlockEntity { pos, slots, .. } if *pos == [POS.x, POS.y, POS.z] && slots.iter().all(mc_data::ItemStack::is_empty)
+    )), "first opening must save an empty inventory");
+    if checkpoint {
+        drill.checkpoint();
+        assert!(
+            crate::journal::read_complete_batches_after_test(&journal, 0)
+                .unwrap()
+                .is_empty(),
+            "covered batches must be pruned"
+        );
+    }
+    let inputs = commands
+        .iter()
+        .map(|text| command(text))
+        .collect::<Vec<_>>();
+    let (batch, replies) = drill.capture_with_changes(&inputs);
+    let changes = &replies.iter().find(|(id, _)| *id == connection).unwrap().1;
+    for text in commands {
+        let success = match text.split_whitespace().next().unwrap() {
+            "data" => "commands.data.block.modified",
+            "item" => "Replaced item in 1 slot(s)",
+            "setblock" => "Changed 1 block(s)",
+            _ => unreachable!(),
+        };
+        assert!(
+            changes.iter().any(|change| match change {
+                PlayerChange::Chat { message } => message == success,
+                PlayerChange::StyledChat {
+                    content: mc_nbt::Tag::Compound(fields),
+                    ..
+                } => fields
+                    .iter()
+                    .any(|(_, value)| matches!(value, mc_nbt::Tag::String(msg) if msg == success)),
+                _ => false,
+            }),
+            "{text}: {changes:?}"
+        );
+    }
+    assert!(
+        drill.state.block_entities[&cell]
+            .slots
+            .iter()
+            .all(mc_data::ItemStack::is_empty),
+        "live chest must be empty"
+    );
+    drill.append(&batch).unwrap();
+    drill.writer.as_mut().unwrap().flush().unwrap();
+    let tail =
+        crate::journal::read_complete_batches_after_test(&journal, drill.manifest.tick).unwrap();
+    assert!(
+        tail.iter().any(|(_, tick, _)| *tick == batch.tick),
+        "command tick must survive in the tail"
+    );
+    assert_empty_chest_menu_after_crash(drill);
+}
+
+fn assert_empty_chest_menu_after_crash(drill: Drill) {
+    let connection = ConnectionId(1);
+    let cell = (POS.x, POS.y, POS.z);
+    let mut recovered = drill.crash();
+    recovered.join();
+    let (_, deliveries) = recovered.capture_with_changes(&[PlayerInput::UseItemOn {
+        connection,
+        position: POS,
+        hand: Hand::Main,
+        face: 1,
+        cursor: [0.5; 3],
+        sequence: 1,
+    }]);
+    let player = recovered.state.connections.entity_of(connection).unwrap();
+    let window = recovered.state.players[&player]
+        .open
+        .as_ref()
+        .unwrap()
+        .window;
+    let slots = deliveries
+        .iter()
+        .filter(|(id, _)| *id == connection)
+        .flat_map(|(_, changes)| changes)
+        .find_map(|change| match change {
+            PlayerChange::MenuContents {
+                window: id, slots, ..
+            } if *id == window => Some(slots),
+            _ => None,
+        })
+        .expect("contents of reopened chest");
+    assert!(
+        slots[..27].iter().all(Option::is_none),
+        "reopened chest acquired items: {:?}",
+        &slots[..27]
+    );
+    assert!(
+        recovered.state.block_entities[&cell]
+            .slots
+            .iter()
+            .all(mc_data::ItemStack::is_empty)
+    );
+}
+
+#[test]
+fn same_tick_data_merge_then_item_replace_empty_chest_survives_crash() {
+    command_chest_tail(
+        true,
+        &[
+            "data merge block 34 200 40 {Items:[{Slot:0b,id:'minecraft:stone',count:3}]}",
+            "item replace block 34 200 40 container.0 from block 34 200 40 container.1",
+        ],
+    );
+}
+
+#[test]
+fn same_state_chest_loot_command_does_not_reroll_after_crash() {
+    for checkpoint in [false, true] {
+        command_chest_tail(
+            checkpoint,
+            &[
+                "setblock 34 200 40 minecraft:chest{LootTable:'minecraft:chests/simple_dungeon',LootTableSeed:123L}",
+            ],
+        );
+    }
+}
+
+#[test]
+fn historical_clean_chest_keeps_checkpoint_slots_after_command_tail() {
+    historical_chest_after_ack(Some(mc_world::ChestBlockEntity::default()), false);
+}
+
+#[test]
+fn historical_chest_without_record_keeps_empty_opened_inventory() {
+    historical_chest_after_ack(None, false);
+}
+
+#[test]
+fn historical_hopper_probe_keeps_final_empty_chest_after_ack() {
+    // An empty hopper used to register the neighbouring chest without
+    // dirtying its column. The ACK pruned its only empty slot image.
+    for invalid_seed in [false, true] {
+        let sealed = mc_world::ChestBlockEntity {
+            loot_table: Some(
+                mc_data::Identifier::parse("minecraft:chests/simple_dungeon").unwrap(),
+            ),
+            loot_seed: 123,
+            ..Default::default()
+        };
+        historical_chest_after_ack(Some(sealed), invalid_seed);
+    }
+}
+
+fn historical_chest_after_ack(base_chest: Option<mc_world::ChestBlockEntity>, invalid_seed: bool) {
+    use mc_nbt::Tag;
+    use mc_world::{BlockStateId, Chunk};
+    let directory = tempfile::tempdir().unwrap();
+    let mut config = CoreConfig::new(directory.path().to_owned(), 42);
+    config.view_distance = 2;
+    config.simulation_distance = 0;
+    let mut drill = Drill::open(config);
+    let registry = Arc::clone(&drill.state.registry);
+    let mut base = Chunk::empty(
+        CHUNK,
+        BlockStateId(registry.states.air),
+        mc_data::Identifier::parse("minecraft:plains").unwrap(),
+    );
+    let chest = crate::crafter::tests::block(&drill.state, "chest", &[]);
+    base.set_block(2, POS.y, 8, BlockStateId(chest)).unwrap();
+    let stored = base_chest.is_some();
+    let sealed = base_chest.as_ref().is_some_and(|c| c.loot_table.is_some());
+    if let Some(chest) = base_chest {
+        base.chests.insert(POS, chest);
+    }
+    let store = fixture_store(&drill.config).unwrap();
+    store
+        .fill_generated(0, &[base], &registry.blocks, &registry.items)
+        .unwrap();
+    drill.join();
+    let player = drill.state.connections.entity_of(ConnectionId(1)).unwrap();
+    let actor = drill.state.entities.slot_of(player).unwrap();
+    drill.state.entities.set_pos(actor, [31.5, 200.0, 42.5]);
+    drill.hydrate();
+    if stored {
+        drill.run(&[]).unwrap();
+    } else {
+        let connection = ConnectionId(1);
+        drill
+            .run(&[PlayerInput::UseItemOn {
+                connection,
+                position: POS,
+                hand: Hand::Main,
+                face: 1,
+                cursor: [0.5; 3],
+                sequence: 1,
+            }])
+            .unwrap();
+        let window = drill.state.players[&player].open.as_ref().unwrap().window;
+        drill
+            .run(&[PlayerInput::ContainerClose { connection, window }])
+            .unwrap();
+    }
+    drill.checkpoint();
+    let saved = store
+        .read_chunk(
+            0,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(drill.manifest.tick > 0 && saved.world_journal_lsn() == 0);
+    assert_eq!(saved.chests.contains_key(&POS), stored);
+    drop(store);
+    // Historical writer: /data set three stones, /item emptied the slot in
+    // the same tick. Only the first command's opaque NBT followed the ACK.
+    let mut fields = vec![
+        ("id".into(), Tag::String("minecraft:chest".into())),
+        ("x".into(), Tag::Int(POS.x)),
+        ("y".into(), Tag::Int(POS.y)),
+        ("z".into(), Tag::Int(POS.z)),
+    ];
+    if sealed {
+        let table = saved.chests[&POS].loot_table.as_ref().unwrap();
+        fields.push(("LootTable".into(), Tag::String(table.to_string())));
+        let seed = if invalid_seed {
+            Tag::String("invalid".into())
+        } else {
+            Tag::Long(123)
+        };
+        fields.push(("LootTableSeed".into(), seed));
+    }
+    if !invalid_seed {
+        let stone = crate::crafter::tests::stack(&drill.state, "stone", 3);
+        mc_data::storage_blocks::encode_items(&mut fields, &[stone], &registry.items);
+    }
+    let mut bytes = Vec::new();
+    mc_nbt::write_network(&mut bytes, &Tag::Compound(fields)).unwrap();
+    let tick = drill.manifest.tick + 1;
+    let writer = drill.writer.as_mut().unwrap();
+    writer
+        .append(
+            tick,
+            tick,
+            &[JournalEntry::OpaqueBlockEntity {
+                pos: [POS.x, POS.y, POS.z],
+                nbt: Some(bytes),
+            }],
+        )
+        .unwrap();
+    writer.flush().unwrap();
+    assert_empty_chest_menu_after_crash(drill);
+}
+
+fn data_chest_wal_case(checkpoint: bool, initial: i32, change_slots: bool, invalid_seed: bool) {
+    let directory = tempfile::tempdir().unwrap();
+    let mut config = CoreConfig::new(directory.path().to_owned(), 42);
+    config.view_distance = 0;
+    config.simulation_distance = 0;
+    let mut drill = Drill::open(config);
+    drill.join();
+    drill.hydrate();
+    let chest = crate::crafter::tests::block(&drill.state, "chest", &[]);
+    let placement = drill.capture_tick(&[PlayerInput::Command {
+        connection: ConnectionId(1),
+        command: "setblock 34 200 40 minecraft:chest".into(),
+        permission_level: 4,
+    }]);
+    assert_eq!(drill.state.world.block_at(POS.x, POS.y, POS.z), Some(chest));
+    assert!(placement.entries.iter().any(|entry| matches!(entry, JournalEntry::Block { pos, .. } if *pos == [POS.x, POS.y, POS.z])), "placement must be in WAL");
+    drill.append(&placement).unwrap();
+    let stone = crate::crafter::tests::stack(&drill.state, "stone", 1).item_id;
+    let mut slots = vec![mc_data::ItemStack::EMPTY; 27];
+    if initial != 0 {
+        slots[0] = mc_data::ItemStack::new(stone, initial);
+    }
+    drill.state.block_entities.insert(
+        (POS.x, POS.y, POS.z),
+        crate::tick::BlockEntityState {
+            slots,
+            furnace: None,
+        },
+    );
+    let initial_batch = drill.capture_tick(&[]);
+
+    drill.append(&initial_batch).unwrap();
+    drill.writer.as_mut().unwrap().flush().unwrap();
+    if checkpoint {
+        drill.checkpoint();
+    }
+    if change_slots {
+        let result = crate::command_data::command(
+            &mut drill.state,
+            crate::command_console::CONNECTION,
+            crate::command_console::EXECUTOR,
+            "data merge block 34 200 40 {Items:[{Slot:0b,id:'minecraft:stone',count:3}]}",
+        );
+        assert!(
+            matches!(result, crate::command_execution::CommandResult::Success(_)),
+            "slot change: {result:?}"
+        );
+        let batch = drill.capture_tick(&[]);
+
+        drill.append(&batch).unwrap();
+        drill.writer.as_mut().unwrap().flush().unwrap();
+    }
+    let expected = if change_slots { 3 } else { initial };
+    assert_eq!(
+        drill.state.block_entities[&(POS.x, POS.y, POS.z)].slots[0].count,
+        expected,
+        "precondition live slots"
+    );
+    let command = if invalid_seed {
+        "data merge block 34 200 40 {LootTable:'minecraft:chests/simple_dungeon',LootTableSeed:'invalid'}"
+    } else {
+        "data merge block 34 200 40 {LootTable:'minecraft:chests/simple_dungeon'}"
+    };
+    let result = crate::command_data::command(
+        &mut drill.state,
+        crate::command_console::CONNECTION,
+        crate::command_console::EXECUTOR,
+        command,
+    );
+
+    if invalid_seed {
+        assert!(
+            matches!(result, crate::command_execution::CommandResult::Failed),
+            "malformed seed accepted: {result:?}"
+        );
+    } else {
+        assert!(
+            matches!(result, crate::command_execution::CommandResult::Success(_)),
+            "merge must succeed: {result:?}"
+        );
+    }
+    let batch = drill.capture_tick(&[]);
+
+    drill.append(&batch).unwrap();
+    drill.writer.as_mut().unwrap().flush().unwrap();
+    drill.hydrate();
+    let cell = (POS.x, POS.y, POS.z);
+    let live = &drill.state.block_entities[&cell].slots;
+    assert_eq!(live[0].count, expected);
+    assert!(live.iter().skip(1).all(mc_data::ItemStack::is_empty));
+    let expected_slots = live.clone();
+    let mc_nbt::Tag::Compound(public) = crate::command_data::block(&drill.state, POS).unwrap()
+    else {
+        panic!("chest data")
+    };
+    assert!(mc_data::item_nbt::field(&public, "LootTable").is_none());
+    assert_eq!(
+        mc_data::storage_blocks::decode_slots(&public, &drill.state.registry.items, 27).unwrap(),
+        expected_slots
+    );
+    let mut recovered = drill.crash();
+    let slots = &recovered
+        .state
+        .block_entities
+        .get(&cell)
+        .expect("materialized chest, not unopened loot")
+        .slots;
+    assert_eq!(
+        slots, &expected_slots,
+        "hydrated inventory must survive WAL replay"
+    );
+    let (id, _, _) = recovered.open_chest().expect("recovered chest opens");
+    assert!(recovered.state.players[&id].open.is_some());
+    assert_eq!(
+        recovered.state.block_entities[&cell].slots, expected_slots,
+        "opening must not reroll a materialized chest"
+    );
+}
+
+#[test]
+fn data_chest_wal_checkpoint_five_stone() {
+    data_chest_wal_case(true, 5, false, false);
+}
+#[test]
+fn data_chest_wal_no_checkpoint_five_stone() {
+    data_chest_wal_case(false, 5, false, false);
+}
+#[test]
+fn data_chest_wal_checkpoint_empty() {
+    data_chest_wal_case(true, 0, false, false);
+}
+#[test]
+fn data_chest_wal_checkpoint_changed_slots() {
+    data_chest_wal_case(true, 5, true, false);
+}
+#[test]
+fn data_chest_wal_invalid_seed_does_not_lose_world() {
+    data_chest_wal_case(true, 5, false, true);
+}
+
+#[test]
+fn historical_opaque_chest_wal_opens_correct_slots_across_checkpoint() {
+    use crate::crafter::tests::{block, stack};
+    use mc_nbt::Tag;
+    use mc_world::{BlockStateId, ChestBlockEntity, Chunk, FurnaceSlot};
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut config = CoreConfig::new(directory.path().to_owned(), 42);
+    config.view_distance = 0;
+    config.simulation_distance = 0;
+    let mut drill = Drill::open(config.clone());
+    let registry = Arc::clone(&drill.state.registry);
+    let chest = block(&drill.state, "chest", &[]);
+    let facing = block(&drill.state, "chest", &[("facing", "east")]);
+    let barrel = block(&drill.state, "barrel", &[]);
+    let emerald = stack(&drill.state, "emerald", 1).item_id;
+    let column = mc_world::ChunkPos { x: 0, z: 0 };
+    let pos = |x| BlockPos { x, y: 80, z: 1 };
+    let mut base = Chunk::empty(
+        column,
+        BlockStateId(registry.states.air),
+        mc_data::Identifier::parse("minecraft:plains").unwrap(),
+    );
+    for x in [5, 7, 9, 11, 13, 15] {
+        base.set_block(x, 80, 1, BlockStateId(chest)).unwrap();
+        base.set_block(x, 79, 3, BlockStateId(registry.states.stone))
+            .unwrap();
+    }
+    let mut old = ChestBlockEntity::default();
+    old.slots[2] = FurnaceSlot {
+        item_id: stack(&drill.state, "diamond", 1).item_id,
+        count: 11,
+        ..FurnaceSlot::EMPTY
+    };
+    base.chests.insert(pos(9), old);
+    fixture_store(&config)
+        .unwrap()
+        .fill_generated(0, &[base], &registry.blocks, &registry.items)
+        .unwrap();
+
+    let slots = |count| {
+        let mut slots = vec![mc_data::ItemStack::EMPTY; 27];
+        if count != 0 {
+            slots[5] = mc_data::ItemStack::new(emerald, count);
+        }
+        slots
+    };
+    let typed = |x, count, tick| JournalEntry::BlockEntity {
+        pos: [x, 80, 1],
+        slots: slots(count),
+        furnace: None,
+        tick,
+    };
+    let table = "minecraft:chests/simple_dungeon";
+    let opaque = |x, id: &str, count| {
+        let mut fields = vec![
+            ("id".into(), Tag::String(id.into())),
+            ("x".into(), Tag::Int(x)),
+            ("y".into(), Tag::Int(80)),
+            ("z".into(), Tag::Int(1)),
+        ];
+        if let Some(count) = count {
+            mc_data::storage_blocks::encode_items(&mut fields, &slots(count), &registry.items);
+            if x == 15 {
+                // Older /data accepted a non-numeric seed alongside live Items.
+                fields.push(("LootTable".into(), Tag::String(table.into())));
+                fields.push(("LootTableSeed".into(), Tag::String("invalid".into())));
+            }
+        } else {
+            fields.push(("LootTable".into(), Tag::String(table.into())));
+            fields.push(("LootTableSeed".into(), Tag::Long(17)));
+        }
+        let mut bytes = Vec::new();
+        mc_nbt::write_network(&mut bytes, &Tag::Compound(fields)).unwrap();
+        JournalEntry::OpaqueBlockEntity {
+            pos: [x, 80, 1],
+            nbt: Some(bytes),
+        }
+    };
+    // Historical WAL: no removal before the barrel replacement. The facing
+    // edit retains only the chest's NBT; the other two have newer typed slots.
+    let writer = drill.writer.as_mut().unwrap();
+    writer
+        .append(
+            1,
+            1,
+            &[
+                typed(5, 4, 1),
+                opaque(5, "minecraft:chest", Some(4)),
+                opaque(9, "minecraft:chest", Some(4)),
+                opaque(13, "minecraft:chest", None),
+                opaque(15, "minecraft:chest", Some(5)),
+            ],
+        )
+        .unwrap();
+    writer
+        .append(
+            2,
+            2,
+            &[
+                typed(7, 6, 2),
+                typed(11, 0, 2),
+                JournalEntry::Block {
+                    pos: [5, 80, 1],
+                    state: barrel,
+                },
+                JournalEntry::Block {
+                    pos: [9, 80, 1],
+                    state: facing,
+                },
+                opaque(5, "minecraft:barrel", Some(7)),
+                opaque(7, "minecraft:chest", Some(4)),
+                opaque(11, "minecraft:chest", Some(4)),
+            ],
+        )
+        .unwrap();
+    writer.flush().unwrap();
+    drop(drill);
+
+    let connection = ConnectionId(1);
+    for source in ["WAL", "checkpoint"] {
+        let mut drill = Drill::open(config.clone());
+        drill.join();
+        drill
+            .state
+            .world
+            .ensure_blocking(&[(column, 0)].into_iter().collect());
+        crate::tick::sync_chunk_block_entities(&mut drill.state);
+        let actor = drill.state.connections.entity_of(connection).unwrap();
+        let player = drill.state.entities.slot_of(actor).unwrap();
+        let mut menus = Vec::new();
+        for (x, block) in [
+            (5, barrel),
+            (7, chest),
+            (9, facing),
+            (11, chest),
+            (15, chest),
+        ] {
+            assert_eq!(drill.state.world.block_at(x, 80, 1), Some(block));
+            drill
+                .state
+                .entities
+                .set_pos(player, [f64::from(x) + 0.5, 80.0, 3.5]);
+            let (batch, changes) = drill.capture_with_changes(&[PlayerInput::UseItemOn {
+                connection,
+                position: pos(x),
+                hand: Hand::Main,
+                face: 1,
+                cursor: [0.5; 3],
+                sequence: x,
+            }]);
+            drill.append(&batch).unwrap();
+            assert_eq!(
+                drill.state.open_containers.menu_at(&actor),
+                Some(&(x, 80, 1))
+            );
+            let window = drill.state.players[&actor].open.as_ref().unwrap().window;
+            let slots = changes
+                .iter()
+                .filter(|(id, _)| *id == connection)
+                .flat_map(|(_, changes)| changes)
+                .find_map(|change| match change {
+                    PlayerChange::MenuContents {
+                        window: id, slots, ..
+                    } if *id == window => Some(slots),
+                    _ => None,
+                })
+                .expect("contents of the opened window");
+            let items = slots[..27]
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, item)| item.as_ref().map(|s| (slot, s.item_id, s.count)))
+                .collect::<Vec<_>>();
+            menus.push((x, items));
+            drill
+                .run(&[PlayerInput::ContainerClose { connection, window }])
+                .unwrap();
+        }
+        assert_eq!(
+            menus,
+            [
+                (5, vec![(5, emerald, 7)]),
+                (7, vec![(5, emerald, 6)]),
+                (9, vec![(5, emerald, 4)]),
+                (11, vec![]),
+                (15, vec![(5, emerald, 5)]),
+            ],
+            "{source}: player-visible slots"
+        );
+        assert!(!drill.state.block_entities.contains_key(&(13, 80, 1)));
+        let sealed = &drill.state.world.chunk(column).unwrap().chests[&pos(13)];
+        assert_eq!(sealed.loot_table.as_ref().unwrap().as_str(), table);
+        assert_eq!(sealed.loot_seed, 17);
+        if source == "WAL" {
+            drill.checkpoint();
+        }
+    }
+}
+
 /// Checkpoint the preparation so the only tail frame is a genuine container
 /// transfer, frozen independently before handing it to a WAL owner.
 fn prepared_transfer(directory: &std::path::Path) -> (Drill, Batch, Layout, Layout) {
@@ -948,6 +1571,12 @@ mod battle_resume;
 
 #[path = "native_game_clock_drill_tests.rs"]
 mod game_clock_tests;
+
+#[path = "native_fluid_clock_drill_tests.rs"]
+mod fluid_clock_tests;
+
+#[path = "native_hydro_drill_tests.rs"]
+mod hydro_tests;
 
 #[path = "native_clock_conversion_drill_tests.rs"]
 mod clock_conversion_tests;

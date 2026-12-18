@@ -383,6 +383,82 @@ fn biome_transitions_split_runs() {
 }
 
 #[test]
+fn nonresident_native_nether_dh_runs_keep_block_light_but_never_old_sky() {
+    use mc_core::dimensions::Dimension;
+    use mc_core::native_checkpoint::dimension_id;
+    use mc_core::registry::CoreRegistry;
+    use mc_world::native::NativeStore;
+
+    let dir = tempfile::tempdir().unwrap();
+    let registry = CoreRegistry::load(Some(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"),
+    ))
+    .unwrap();
+    let store = Arc::new(NativeStore::create(&dir.path().join("state.redb"), [1; 32]).unwrap());
+    let dimensions = serde_json::json!({
+        "0": {"name":"minecraft:overworld", "min_y":-64,"height":384,"generator":"fixture","seed":42,"revision":1},
+        "1": {"name":"minecraft:the_nether", "min_y":0,"height":256,"generator":"fixture","seed":42,"revision":1},
+        "2": {"name":"minecraft:the_end", "min_y":0,"height":256,"generator":"fixture","seed":42,"revision":1}
+    });
+    store
+        .initialize_dimensions(&mc_world::native::NativeDomainRecord {
+            version: 1,
+            captured_tick: 0,
+            payload: serde_json::to_vec(&dimensions).unwrap(),
+        })
+        .unwrap();
+    let dim = dimension_id(Dimension::Nether);
+    let geometry = Dimension::Nether.geometry();
+    let source = mc_core::world::worker_source(
+        42,
+        Some(Arc::clone(&store)),
+        dim,
+        Arc::new(mc_worldgen::NetherGenerator::try_new(42, Arc::clone(&registry.blocks)).unwrap()),
+        &registry,
+        geometry,
+    );
+    let mut chunks = Vec::new();
+    for x in 0..4 {
+        for z in 0..4 {
+            let pos = ChunkPos { x, z };
+            let mut chunk = Chunk::empty_with_geometry(
+                pos,
+                BlockStateId(registry.states.air),
+                plains(),
+                geometry,
+            );
+            if x == 0 && z < 2 {
+                // A final T3 image whose block channel includes light from a neighbour.
+                for layer in &mut chunk.section_lights {
+                    layer.sky = Some(LightSection::uniform(0xff));
+                    layer.block = Some(LightSection::uniform(0));
+                }
+                if z == 1 {
+                    chunk.section_lights[5].sky = None;
+                }
+                chunk.section_lights[5].block.as_mut().unwrap().set(0, 13);
+                store
+                    .import_chunk(dim, &chunk, &registry.blocks, &registry.items)
+                    .unwrap();
+                let (effective, generated) = source.load_or_generate(pos).unwrap();
+                assert!(!generated);
+                chunk = effective;
+            }
+            chunks.push(Arc::new(chunk));
+        }
+    }
+    let result = columns_for_section(&chunks, &registry.blocks, &VerbatimProjector, 0, 0).unwrap();
+    for column in [&result.columns[0], &result.columns[16]] {
+        assert!(column.iter().all(|run| (run >> 56) & 15 == 0));
+        assert!(
+            column
+                .iter()
+                .any(|run| (run >> 44) & 4095 == 80 && run >> 60 == 13)
+        );
+    }
+}
+
+#[test]
 fn missing_baked_light_reads_zero() {
     let registry = fixture_registry();
     let mut chunk = Chunk::empty(ChunkPos { x: 20, z: -12 }, AIR, plains());
