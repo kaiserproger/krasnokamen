@@ -310,7 +310,10 @@ pub(crate) fn hydrate(
     chunks: &[crate::boundary::ChunkPos],
     unloaded: &[crate::boundary::ChunkPos],
 ) {
-    state.fluid_ticks.runoff.evict(unloaded);
+    state
+        .fluid_ticks
+        .runoff
+        .evict(unloaded, &mut state.world.hydro.inlets);
     for pos in chunks {
         if let Some(chunk) = state.world.chunk(*pos) {
             state.fluid_ticks.hydrate(chunk, now(state));

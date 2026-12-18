@@ -85,7 +85,7 @@ impl super::Runoff {
                 false,
             ));
         }
-        if !self.unspent(s, from.pos, at) {
+        if !self.unspent(s, from.pos, at, false) {
             // A just-drained lip will wake this pool on its next deadline.
             if self.used.contains(&at)
                 && hydro::free(s, at, kind) == Some(0)

@@ -1431,6 +1431,8 @@ impl ChunkWorld {
                 .get(&mc_world::BlockPos { x, y, z })
                 .copied()
         });
+        let cell = mc_world::BlockPos { x, y, z };
+        self.hydro.inlets.cancel(cell);
         let old = previous.and_then(|id| self.source.blocks.by_id(BlockStateId(id)));
         let same_family = previous
             .is_some_and(|from| Self::same_storage_family(&self.source.blocks, from, state));
@@ -1439,15 +1441,13 @@ impl ChunkWorld {
         if old.is_some_and(|old| {
             crate::farming::harvest::ends_planting(&self.source.blocks, old, state)
         }) {
-            self.set_fertilized(mc_world::BlockPos { x, y, z }, false);
+            self.set_fertilized(cell, false);
         }
         let replaced = !same_family && previous.is_some();
         if cold {
-            self.checkpoint_comparator_sources
-                .insert(mc_world::BlockPos { x, y, z });
+            self.checkpoint_comparator_sources.insert(cell);
         }
         if replaced {
-            let cell = mc_world::BlockPos { x, y, z };
             if let Some(resident) = self.chunks.get_mut(&chunk) {
                 if Self::discard_storage(resident, cell) {
                     self.block_entity_removed.push(cell);

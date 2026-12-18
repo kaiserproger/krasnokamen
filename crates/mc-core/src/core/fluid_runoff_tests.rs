@@ -13,6 +13,8 @@ mod canal;
 mod feed;
 #[path = "fluid_runoff_lake_tests.rs"]
 mod lake;
+#[path = "fluid_runoff_reentry_tests.rs"]
+mod reentry;
 
 const Y: i32 = 200;
 const BUCKET: u32 = 48_000;

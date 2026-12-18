@@ -15,6 +15,8 @@ use rustc_hash::FxHashSet;
 mod admission;
 #[path = "fluid_runoff_faces.rs"]
 mod faces;
+#[path = "fluid_runoff_inlets.rs"]
+pub(super) mod inlets;
 #[path = "fluid_runoff_lake.rs"]
 mod lake;
 #[path = "fluid_runoff_payments.rs"]
@@ -34,6 +36,9 @@ const VISITS_PER_EXTRA_ROW: usize = 32;
 #[derive(Debug, Default)]
 pub(super) struct Runoff {
     admissions: Admissions,
+    // At most four horizontal contacts per visited pipe cell. Reuse the
+    // scratch only for pressure; a surface bank never registers an inlet.
+    cold_pipes: Vec<inlets::Seam>,
     faces: faces::Faces,
     used: FxHashSet<BlockPos>,
     visits: usize,
@@ -127,8 +132,8 @@ impl Runoff {
     pub(super) fn admit(&mut self, pos: ChunkPos) {
         self.admissions.request(pos);
     }
-    pub(super) fn evict(&mut self, chunks: &[ChunkPos]) {
-        self.admissions.evict(chunks);
+    pub(super) fn evict(&mut self, chunks: &[ChunkPos], inlets: &mut inlets::Inlets) {
+        self.admissions.evict(chunks, inlets);
     }
 
     // The row passed the initial filter, but a subsequent wash withdrew
@@ -262,9 +267,7 @@ impl Runoff {
             {
                 continue;
             }
-            let pressurised = kind == Fluid::Water
-                && hydro::free(s, below, kind) == Some(BUCKET)
-                && self.surface(s, pos, kind);
+            let pressurised = kind == Fluid::Water && Self::has_head(s, pos, below);
             // Start no earlier than the first pressure query. A transfer
             // (including q-only), a spent pipe or a reserved pool leaves
             // used cells for the rest of this wave: never reuse across one.
@@ -370,20 +373,23 @@ impl Runoff {
 
     /// An unavailable face never acts as a sink. Its original column is
     /// rediscovered on activation, even if the other side was completely dry.
-    fn unspent(&mut self, s: &TickState, from: BlockPos, to: BlockPos) -> bool {
+    fn unspent(&mut self, s: &TickState, from: BlockPos, to: BlockPos, pipe: bool) -> bool {
         let target = chunk(to);
         // Every search head has already been admitted. A vertical step
         // or an interior edge cannot leave its active column.
         let owner = chunk(from);
         if owner != target && !s.world.is_block_active(target.x, target.z) {
-            self.admissions.wait(target, owner);
+            let seam = self.admissions.wait(target, owner);
+            if pipe && self.cold_pipes.last() != Some(&seam) {
+                self.cold_pipes.push(seam);
+            }
             return false;
         }
         !self.used.contains(&to)
     }
 
     fn available(&mut self, s: &TickState, from: BlockPos, to: BlockPos) -> bool {
-        self.unspent(s, from, to) && vessel_active(s, to)
+        self.unspent(s, from, to, true) && vessel_active(s, to)
     }
 
     fn transfer(
@@ -402,8 +408,12 @@ impl Runoff {
         u32::from(q)
     }
 
-    fn surface(&self, s: &TickState, p: BlockPos, kind: Fluid) -> bool {
-        !hydro::free(s, offset(p, UP), kind).is_some_and(|q| q >= LAYER)
+    fn has_head(s: &TickState, p: BlockPos, below: BlockPos) -> bool {
+        hydro::free(s, below, Fluid::Water) == Some(BUCKET) && Self::surface(s, p)
+    }
+
+    fn surface(s: &TickState, p: BlockPos) -> bool {
+        !hydro::free(s, offset(p, UP), Fluid::Water).is_some_and(|q| q >= LAYER)
     }
 
     /// Communicating vessels: only the two free surfaces change. The path
@@ -411,14 +421,13 @@ impl Runoff {
     /// unused this wave. Never infer head through an air gap or a waterfall.
     fn pressure(
         &mut self,
-        s: &TickState,
+        s: &mut TickState,
         source: Cell,
         lake: &mut Option<Lake>,
     ) -> Option<(Cell, u16)> {
         if lake.as_ref().is_some_and(|proof| !proof.same_head(source)) {
             *lake = None;
         }
-        let water = Fluid::Water;
         let first = offset(source.pos, DOWN);
         if !self.available(s, source.pos, first) {
             return None;
@@ -458,7 +467,8 @@ impl Runoff {
                     - i32::from(to.q);
                 let q = (difference / 2).clamp(0, i32::from(LAYER)) as u16;
                 let q = q.min(BUCKET - to.q);
-                if q > 0 && to.q + q >= LAYER && self.surface(s, above, water) {
+                if q > 0 && to.q + q >= LAYER && Self::surface(s, above) {
+                    self.cold_pipes.clear();
                     let mut i = head;
                     loop {
                         self.used.insert(queue[i].0);
@@ -497,6 +507,8 @@ impl Runoff {
             }
             head += 1;
         }
+        s.world.hydro.inlets.remember(source.pos, &self.cold_pipes);
+        self.cold_pipes.clear();
         None
     }
 }

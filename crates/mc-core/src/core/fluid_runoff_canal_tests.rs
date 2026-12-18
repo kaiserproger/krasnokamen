@@ -91,6 +91,59 @@ fn reversing_initial_writes_still_delivers_to_the_lower_end() {
 }
 
 #[test]
+fn a_full_submerged_pipe_wakes_when_its_far_column_returns() {
+    let inlet = at(14, 8);
+    let outlet = at(17, 8);
+    let id = mc_data::Identifier::parse("minecraft:water").unwrap();
+    for cold in [false, true] {
+        let mut state = flat();
+        let b = state.registry.states;
+        trench(&mut state, |x, z| {
+            [inlet, outlet].contains(&at(x, z)).then_some(Y)
+        });
+        roof(&mut state, [inlet, outlet]);
+        // The only cross-column passage is the full layer at Y-1, not
+        // the surface of the inlet. Neither end can flow sideways.
+        for x in inlet.x..=outlet.x {
+            state.world.set_block(x, Y - 1, 8, b.water);
+        }
+        state.world.set_block(inlet.x, Y, inlet.z, b.water);
+        state.world.fold_overlay();
+        if cold {
+            state.tickets.remove("test:bed_1_0");
+            state.refresh_active_chunks(state.tick);
+            assert!(!state.world.is_block_active(1, 0));
+        }
+        assert!(state.fluid_ticks.schedule(inlet, &id, 1, 0));
+        run(&mut state, 1);
+        let ends = |s: &TickState| [inlet, outlet].map(|p| water(s, p));
+        if !cold {
+            assert_eq!(ends(&state), [BUCKET - LAYER, LAYER]);
+            continue;
+        }
+        run(&mut state, 7);
+        assert!(!state.world.is_block_active(1, 0));
+        assert_eq!(ends(&state), [BUCKET, 0]);
+
+        ticket(&mut state, 1, 0);
+        run(&mut state, 5);
+        assert!(state.world.is_block_active(1, 0));
+        assert_eq!(ends(&state), [BUCKET, 0]);
+        run(&mut state, 59);
+        for p in row(8, inlet.x..=outlet.x) {
+            assert_eq!(water(&state, BlockPos { y: Y - 1, ..p }), BUCKET);
+        }
+        let [donor, receiver] = ends(&state);
+        assert_eq!(donor + receiver, BUCKET);
+        assert!(
+            receiver >= LAYER,
+            "64 active ticks after readmission: donor={donor}, receiver={receiver}, pending={:?}",
+            state.fluid_ticks.image().due
+        );
+    }
+}
+
+#[test]
 fn lower_bed_extends_only_when_the_next_layer_is_paid() {
     for (q, reach) in [
         (19_013, 3),

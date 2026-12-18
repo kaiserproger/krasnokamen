@@ -94,6 +94,8 @@ pub(crate) struct Hydrology {
     pub(crate) vapour: Table<u64, u64>,
     pub(crate) stats: FlowStats,
     pub(crate) totals: FlowStats,
+    // Only live pressure observations. Neither stock nor durable deadlines.
+    pub(crate) inlets: super::runoff::inlets::Inlets,
 }
 
 impl Hydrology {
@@ -312,6 +314,7 @@ pub(crate) fn write(
     }
     state.world.hydro.cells.put(pos, exact);
     if !changed {
+        state.world.hydro.inlets.cancel(pos);
         schedule_around(state, pos);
     }
 }

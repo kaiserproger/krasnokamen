@@ -1,7 +1,8 @@
 //! A closed face at a cold boundary must wake when both columns are active.
 //! Seed from actual stock, never from the fact that a saved tick once existed.
+use super::inlets::{Inlets, Seam};
 use super::{
-    BlockPos, ChunkPos, SIDES, TickState, descent, fluid_at, hydro, offset, vessel_active,
+    BlockPos, ChunkPos, Fluid, SIDES, TickState, descent, fluid_at, hydro, offset, vessel_active,
 };
 use mc_world::SECTION_VOLUME;
 use rustc_hash::FxHashMap;
@@ -44,6 +45,14 @@ impl Cursor {
     }
 }
 
+#[derive(Debug)]
+struct Wait {
+    turn: u64,
+    // A parked remote inlet must not restart a whole column scan on
+    // unrelated activity changes after the actual boundary already woke.
+    scan: bool,
+}
+
 #[derive(Default, Debug)]
 pub(super) struct Admissions {
     scans: FxHashMap<ChunkPos, Cursor>,
@@ -53,10 +62,11 @@ pub(super) struct Admissions {
     turn: u64,
     // One dependency per (owner, cold) pair. Index both ways so eviction
     // cancels only this owner's waits without leaving stale queue entries.
-    waiting: BTreeMap<[i32; 4], u64>,
-    asleep: BTreeMap<u64, [i32; 4]>,
+    waiting: BTreeMap<Seam, Wait>,
+    asleep: BTreeMap<u64, Seam>,
     revision: u64,
     wake_through: u64,
+    inlet_through: u64,
 }
 
 impl Admissions {
@@ -75,8 +85,9 @@ impl Admissions {
         self.ready.insert(cursor.turn, pos);
     }
 
-    pub(super) fn evict(&mut self, chunks: &[ChunkPos]) {
+    pub(super) fn evict(&mut self, chunks: &[ChunkPos], inlets: &mut Inlets) {
         for &pos in chunks {
+            inlets.evict(pos);
             if let Some(cursor) = self.scans.get(&pos) {
                 self.ready.remove(&cursor.turn);
                 self.evicted.insert(cursor.turn, pos);
@@ -87,27 +98,77 @@ impl Admissions {
             }
             let first = [pos.x, pos.z, i32::MIN, i32::MIN];
             let last = [pos.x, pos.z, i32::MAX, i32::MAX];
-            while let Some((&pair, &turn)) = self.waiting.range(first..=last).next() {
+            while let Some((&pair, wait)) = self.waiting.range(first..=last).next() {
+                self.asleep.remove(&wait.turn);
                 self.waiting.remove(&pair);
-                self.asleep.remove(&turn);
+                while let Some((id, at)) = inlets.first(pair) {
+                    inlets.release(pair, id, at);
+                }
             }
         }
     }
 
-    pub(super) fn wait(&mut self, cold: ChunkPos, owner: ChunkPos) {
+    pub(super) fn wait(&mut self, cold: ChunkPos, owner: ChunkPos) -> Seam {
         let pair = [owner.x, owner.z, cold.x, cold.z];
-        if let Entry::Vacant(entry) = self.waiting.entry(pair) {
-            self.turn += 1;
-            entry.insert(self.turn);
-            self.asleep.insert(self.turn, pair);
+        self.sleep(pair, true);
+        pair
+    }
+
+    fn sleep(&mut self, pair: Seam, scan: bool) {
+        match self.waiting.entry(pair) {
+            Entry::Occupied(mut entry) => entry.get_mut().scan |= scan,
+            Entry::Vacant(entry) => {
+                self.turn += 1;
+                entry.insert(Wait {
+                    turn: self.turn,
+                    scan,
+                });
+                self.asleep.insert(self.turn, pair);
+            }
         }
     }
 
-    fn wake(&mut self, state: &TickState) {
-        let world = &state.world;
-        if self.revision != world.active_revision() {
-            self.revision = world.active_revision();
+    fn resume_inlet(state: &mut TickState, pair: Seam, id: u64, at: BlockPos, budget: &mut Budget) {
+        let source = super::chunk(at);
+        if state.world.has_chunk(source.x, source.z)
+            && !state.world.is_block_active(source.x, source.z)
+        {
+            state.world.hydro.inlets.postpone(pair, id, at);
+            return;
+        }
+        state.world.hydro.inlets.release(pair, id, at);
+        let below = offset(at, super::DOWN);
+        if state.fluid_ticks.queued_at(at)
+            || !vessel_active(state, at)
+            || !hydro::active_in_column(state, below)
+            || !super::Runoff::has_head(state, at, below)
+        {
+            return;
+        }
+        let Some(q) = hydro::free(state, at, Fluid::Water).filter(|&q| q >= hydro::LAYER) else {
+            return;
+        };
+        let deadline = crate::fluids::now(state) + Fluid::Water.delay(state.dimension);
+        state
+            .fluid_ticks
+            .schedule_resolved(at, (Fluid::Water, q != hydro::BUCKET), deadline, 0);
+        budget.seeds -= 1;
+    }
+
+    fn wake(&mut self, state: &mut TickState, budget: &mut Budget) {
+        // Finish the current prefix before admitting postponed sources
+        // again. Otherwise repeated ticket churn can trap every wake slot
+        // behind the same inactive inlets.
+        if self.revision != state.world.active_revision()
+            && (self.inlet_through == state.world.hydro.inlets.through()
+                || self
+                    .asleep
+                    .first_key_value()
+                    .is_none_or(|(&turn, _)| turn > self.wake_through))
+        {
+            self.revision = state.world.active_revision();
             self.wake_through = self.turn;
+            self.inlet_through = state.world.hydro.inlets.through();
         }
         for _ in 0..WAKE_BUDGET {
             let Some(entry) = self.asleep.first_entry() else {
@@ -116,31 +177,54 @@ impl Admissions {
             if *entry.key() > self.wake_through {
                 break;
             }
-            let pair @ [x, z, cx, cz] = entry.remove();
-            self.waiting.remove(&pair);
+            let pair @ [x, z, cx, cz] = *entry.get();
             let owner = ChunkPos { x, z };
-            if !world.has_chunk(x, z) {
+            if !state.world.has_chunk(x, z) {
                 // A rejected resident can disappear outside normal eviction.
-                self.evict(&[owner]);
-            } else if world.is_block_active(cx, cz) {
+                self.evict(&[owner], &mut state.world.hydro.inlets);
+                continue;
+            }
+            let active = state.world.is_block_active(cx, cz);
+            let mut pending = false;
+            if active && let Some((id, at)) = state.world.hydro.inlets.first(pair) {
+                pending = true;
+                if id <= self.inlet_through && state.world.is_block_active(x, z) {
+                    if budget.spent() {
+                        break;
+                    }
+                    // One inlet per wake slot. Keep the original turn until
+                    // its entire prefix is consumed, including across ticks.
+                    budget.cells -= 1;
+                    Self::resume_inlet(state, pair, id, at, budget);
+                    let next = state.world.hydro.inlets.first(pair);
+                    if next.is_some_and(|(n, _)| n <= self.inlet_through) {
+                        continue;
+                    }
+                    pending = next.is_some();
+                }
+            }
+            entry.remove();
+            let wait = self.waiting.remove(&pair).expect("indexed seam");
+            if active && wait.scan {
                 self.request(owner);
-            } else {
-                self.wait(ChunkPos { x: cx, z: cz }, owner);
+            }
+            if !active || pending {
+                self.sleep(pair, !active && wait.scan);
             }
         }
     }
 
     pub(super) fn scan(&mut self, state: &mut TickState) {
-        self.wake(state);
-        if self.ready.is_empty() {
-            return;
-        }
-        let now = crate::fluids::now(state);
         let mut budget = Budget {
             sections: SECTION_BUDGET,
             cells: CELL_BUDGET,
             seeds: SEED_BUDGET,
         };
+        self.wake(state, &mut budget);
+        if self.ready.is_empty() {
+            return;
+        }
+        let now = crate::fluids::now(state);
         while !budget.spent()
             && let Some((_, pos)) = self.ready.pop_first()
         {
