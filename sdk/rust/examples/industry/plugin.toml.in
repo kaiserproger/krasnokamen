@@ -1,0 +1,13 @@
+id = "industry"
+name = "Industrial mining"
+version = "0.9.0"
+api = "0.9.0"
+entry = "plugin.wasm"
+player_commands = ["industry"]
+capabilities = ["world_structures", "storage", "inventory_storage_transactions"]
+required_features = ["world_structures"]
+
+# Exclusive carriers: gray, blue and pink glazed terracotta. Do not combine
+# with computer:monitor, Ruby or Sapphire; duplicate carriers reject startup.
+[client]
+schema = 2

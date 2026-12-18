@@ -1,0 +1,13 @@
+[package]
+name = "krasnokamen-carriages-plugin"
+description = "Craft a wooden wagon and harness to haul animals and freight over land"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+krasnokamen-plugin-sdk.workspace = true
+wit-bindgen.workspace = true

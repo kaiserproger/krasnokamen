@@ -2,8 +2,10 @@
 resolver = "2"
 members = [
     "krasnokamen-plugin-sdk",
+    "examples/carriages",
     "examples/first-plugin",
     "examples/hello",
+    "examples/industry",
     "examples/sky-creeper",
 ]
 

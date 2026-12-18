@@ -1,0 +1,22 @@
+id = "carriages"
+name = "Animal-drawn wooden wagons"
+version = "0.9.0"
+api = "0.9.0"
+entry = "plugin.wasm"
+player_commands = ["carriage"]
+capabilities = ["inventory_transfers"]
+required_features = ["inventory_transfers"]
+
+[client]
+schema = 2
+
+[[client.bundles]]
+id = "harness"
+version = "2.0.0"
+required = false
+artifact = "harness.zip"
+size_bytes = 90930
+sha256 = "598692a62625e95a37060d2686546048bc2cfbbc464eef77668e755c0a4fff7c"
+loaders = ["fabric", "neoforge", "forge", "native"]
+content = ["items", "assets"]
+permissions = ["register_items", "load_assets"]

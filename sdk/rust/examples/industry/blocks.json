@@ -1,0 +1,24 @@
+{
+  "drill": {
+    "name": "Rotary drill",
+    "carrier": "minecraft:gray_glazed_terracotta",
+    "side": "piston_side",
+    "top": "piston_top",
+    "bottom": "piston_bottom"
+  },
+  "cable": {
+    "name": "Insulated copper cable",
+    "carrier": "minecraft:blue_glazed_terracotta",
+    "side": "cut_copper",
+    "top": "chiseled_copper",
+    "bottom": "chiseled_copper",
+    "redstone_conductor": true
+  },
+  "dynamo": {
+    "name": "Water and coal dynamo",
+    "carrier": "minecraft:pink_glazed_terracotta",
+    "side": "blast_furnace_side",
+    "top": "copper_grate",
+    "bottom": "blast_furnace_top"
+  }
+}
