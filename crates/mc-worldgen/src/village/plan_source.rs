@@ -21,11 +21,11 @@
 //! not re-derived copies. The lookup assembles on demand by enumerating the
 //! candidate structure-start chunks within [`NEIGHBOURHOOD_CHUNK_RADIUS`] of the
 //! chunk and keeping every one whose affected box overlaps it, and it keeps the
-//! assemblies it has already run in a bounded memo keyed by start chunk
-//! ([`AssemblyCache`]), because the work is per start chunk while the questions
+//! plans it has already assembled in a bounded memo keyed by start chunk
+//! ([`PlanCache`]), because the work is per start chunk while the questions
 //! arrive per column: a column query, an ore halo and a chunk's own fill all
 //! keep asking about the same candidates. A miss runs the solver and stores the
-//! result; evicting is never observable, because an assembly is a pure function
+//! plan; evicting is never observable, because a plan is a pure function
 //! of the world seed and its start chunk.
 //!
 //! A chunk can need more than one village. Vanilla's `random_spread` grid puts
@@ -186,7 +186,7 @@ pub struct PlanPiece {
 #[derive(Debug, Clone, PartialEq)]
 pub struct VillagePlan {
     /// Shared with the memo that holds the start chunk's assembly
-    /// ([`AssemblyCache`]) and with every plan assembled from it.
+    /// ([`PlanCache`]) and with every plan assembled from it.
     assembly: Arc<VillageAssembly>,
     junctions: Vec<BeardJunction>,
     affected_min: BlockPos,
@@ -467,18 +467,18 @@ pub struct VillagePlanSource {
     blocks: Arc<BlockRegistry>,
     block_tags: Arc<dyn BlockTagIndex + Send + Sync>,
     biome_tags: Arc<dyn BiomeTagIndex + Send + Sync>,
-    assemblies: Mutex<AssemblyCache>,
+    plans: Mutex<PlanCache>,
     neighbourhood_radius: i32,
 }
 
-/// How many start chunks' assemblies the memo keeps. Placement puts a village
+/// How many start chunks' plans the memo keeps. Placement puts a village
 /// in roughly one chunk in 230 (`random_spread` spacing 34, separation 8, five
 /// structures), and a village's region spans a handful of chunks, so this holds
 /// the villages a sweep of the world keeps asking about and bounds what a long
 /// session can keep.
-const ASSEMBLY_CACHE_CAPACITY: usize = 64;
+const PLAN_CACHE_CAPACITY: usize = 64;
 
-/// The assemblies the solver has already run, keyed by start chunk.
+/// The assembled plans, keyed by start chunk.
 ///
 /// The lookup is asked about one chunk at a time, but the work is per *start*
 /// chunk: a column query re-derives its chunk's plan set, a chunk's plan set
@@ -500,17 +500,17 @@ const ASSEMBLY_CACHE_CAPACITY: usize = 64;
 /// Only placement candidates enter the memo. Non-candidates cost the placement
 /// formula alone, while a real candidate rejected by every biome gate still
 /// projects start pieces through expensive terrain heights. Retain that exact
-/// negative result alongside successful assemblies, without filling the cache
+/// negative result alongside successful plans, without filling the cache
 /// with every non-candidate column's empty answer.
 ///
 /// Eviction is insertion-ordered and bounded: the memo is a cache, never a
-/// source of truth, so evicting an entry costs only the assembly it holds.
-struct AssemblyCache {
+/// source of truth, so evicting an entry costs only the plan it holds.
+struct PlanCache {
     order: VecDeque<(i32, i32)>,
-    entries: HashMap<(i32, i32), Option<Arc<VillageAssembly>>>,
+    entries: HashMap<(i32, i32), Option<Arc<VillagePlan>>>,
 }
 
-impl AssemblyCache {
+impl PlanCache {
     fn new() -> Self {
         Self {
             order: VecDeque::new(),
@@ -518,11 +518,11 @@ impl AssemblyCache {
         }
     }
 
-    fn insert(&mut self, key: (i32, i32), assembly: &Option<Arc<VillageAssembly>>) {
-        if self.entries.insert(key, assembly.clone()).is_none() {
+    fn insert(&mut self, key: (i32, i32), plan: &Option<Arc<VillagePlan>>) {
+        if self.entries.insert(key, plan.clone()).is_none() {
             self.order.push_back(key);
         }
-        while self.order.len() > ASSEMBLY_CACHE_CAPACITY {
+        while self.order.len() > PLAN_CACHE_CAPACITY {
             if let Some(evicted) = self.order.pop_front() {
                 self.entries.remove(&evicted);
             }
@@ -581,7 +581,7 @@ impl VillagePlanSource {
             blocks,
             block_tags,
             biome_tags,
-            assemblies: Mutex::new(AssemblyCache::new()),
+            plans: Mutex::new(PlanCache::new()),
             neighbourhood_radius,
         };
         source.validate()?;
@@ -642,12 +642,13 @@ impl VillagePlanSource {
                 if (start_x - chunk_x).abs() > radius || (start_z - chunk_z).abs() > radius {
                     continue;
                 }
-                let Some(plan) = self.plan_for_start_chunk(start_x, start_z, free_height, biome_at)
+                let Some(plan) =
+                    self.cached_plan_for_start_chunk(start_x, start_z, free_height, biome_at)
                 else {
                     continue;
                 };
                 if plan.affects_chunk(chunk_x, chunk_z) {
-                    plans.push(Arc::new(plan));
+                    plans.push(plan);
                 }
             }
         }
@@ -702,7 +703,8 @@ impl VillagePlanSource {
         let mut sites = Vec::new();
         for chunk_z in min_chunk.1..=max_chunk.1 {
             for chunk_x in min_chunk.0..=max_chunk.0 {
-                let Some(plan) = self.plan_for_start_chunk(chunk_x, chunk_z, free_height, biome_at)
+                let Some(plan) =
+                    self.cached_plan_for_start_chunk(chunk_x, chunk_z, free_height, biome_at)
                 else {
                     continue;
                 };
@@ -734,11 +736,8 @@ impl VillagePlanSource {
                 if x < min_chunk.0 || x > max_chunk.0 || z < min_chunk.1 || z > max_chunk.1 {
                     continue;
                 }
-                if let Some(assembly) =
-                    self.assembly_for(x, z, free_height, biome_at, |tag, biome| {
-                        self.biome_tags.biome_in_tag(tag, biome)
-                    })
-                {
+                if let Some(plan) = self.cached_plan_for_start_chunk(x, z, free_height, biome_at) {
+                    let assembly = plan.assembly();
                     sites.push(mc_world::chunk::GeneratedStructureSite {
                         structure: assembly.structure.clone(),
                         start_chunk: assembly.chunk,
@@ -788,15 +787,12 @@ impl VillagePlanSource {
         {
             return Vec::new();
         }
-        let Some(assembly) = self.assembly_for(
-            start_chunk.x,
-            start_chunk.z,
-            free_height,
-            biome_at,
-            |tag, biome| self.biome_tags.biome_in_tag(tag, biome),
-        ) else {
+        let Some(plan) =
+            self.cached_plan_for_start_chunk(start_chunk.x, start_chunk.z, free_height, biome_at)
+        else {
             return Vec::new();
         };
+        let assembly = plan.assembly();
         if !targets.contains(&assembly.structure) {
             return Vec::new();
         }
@@ -840,27 +836,23 @@ impl VillagePlanSource {
         free_height: &dyn HeightQuery,
         biome_at: &dyn Fn(i32, i32, i32) -> Identifier,
     ) -> Option<VillagePlan> {
-        let biome_matches =
-            |tag: &Identifier, biome: &Identifier| self.biome_tags.biome_in_tag(tag, biome);
-        let assembly = self.assembly_for(chunk_x, chunk_z, free_height, biome_at, biome_matches)?;
-        self.plan_from(assembly)
+        self.cached_plan_for_start_chunk(chunk_x, chunk_z, free_height, biome_at)
+            .map(|plan| plan.as_ref().clone())
     }
 
-    /// The start chunk's assembly, from the memo when this source has already
-    /// run it ([`AssemblyCache`]), or `None` when the chunk cannot start a
-    /// village.
+    /// The start chunk's plan, from the memo when this source has already run
+    /// it ([`PlanCache`]), or `None` when the chunk cannot start a village.
     ///
     /// A miss is solved outside the lock: two threads that miss the same start
-    /// chunk both run the solver and store equal assemblies, which is the same
-    /// work the memo removes for every other caller and never a wrong answer.
-    fn assembly_for(
+    /// chunk both run the solver and store equal plans, which is the same work
+    /// the memo removes for every other caller and never a wrong answer.
+    fn cached_plan_for_start_chunk(
         &self,
         chunk_x: i32,
         chunk_z: i32,
         free_height: &dyn HeightQuery,
         biome_at: &dyn Fn(i32, i32, i32) -> Identifier,
-        biome_matches: impl Fn(&Identifier, &Identifier) -> bool,
-    ) -> Option<Arc<VillageAssembly>> {
+    ) -> Option<Arc<VillagePlan>> {
         if !self
             .closure
             .placement
@@ -869,15 +861,17 @@ impl VillagePlanSource {
             return None;
         }
         if let Some(hit) = self
-            .assemblies
+            .plans
             .lock()
-            .expect("the assembly memo is never held across a panic")
+            .expect("the plan memo is never held across a panic")
             .entries
             .get(&(chunk_x, chunk_z))
         {
             return hit.clone();
         }
-        let assembly = assemble_village(
+        let biome_matches =
+            |tag: &Identifier, biome: &Identifier| self.biome_tags.biome_in_tag(tag, biome);
+        let plan = assemble_village(
             &self.closure,
             self.seed,
             chunk_x,
@@ -886,12 +880,13 @@ impl VillagePlanSource {
             biome_matches,
             free_height,
         )
+        .and_then(|assembly| self.plan_from(Arc::new(assembly)))
         .map(Arc::new);
-        self.assemblies
+        self.plans
             .lock()
-            .expect("the assembly memo is never held across a panic")
-            .insert((chunk_x, chunk_z), &assembly);
-        assembly
+            .expect("the plan memo is never held across a panic")
+            .insert((chunk_x, chunk_z), &plan);
+        plan
     }
 
     /// Turn the solver's assembly into the plan, resolving per piece the

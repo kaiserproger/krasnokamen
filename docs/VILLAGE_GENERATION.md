@@ -299,10 +299,10 @@ once per chunk. Piece placement and surface columns share those plans;
 `TerrainGenerator::surface_height` and `TerrainGenerator::diagnostic_sample`
 use the same lookup outside generation.
 
-`VillagePlanSource` keeps a per-world `AssemblyCache` (64 entries) keyed by
-start chunk. Cache successful assemblies and biome refusals: both require
-terrain projection. Skip cheap placement-grid misses. Seed, free height and
-biome belong to that world, so eviction changes cost, not results.
+`VillagePlanSource` keeps a per-world `PlanCache` (64 entries) keyed by start
+chunk. Cache successful plans and biome refusals: both require terrain
+projection. Skip cheap placement-grid misses. Seed, free height and biome
+belong to that world, so eviction changes cost, not results.
 
 Measured on the live village proof (`cargo test -p mc-worldgen --lib
 live_village_plan_moves_columns_and_writes_blocks`, debug, one plains village of
