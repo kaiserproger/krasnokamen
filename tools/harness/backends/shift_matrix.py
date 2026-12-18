@@ -18,7 +18,7 @@ from .probe_steps import ProbeSteps
 def capture(steps: ProbeSteps, artifact: Path, label: str, java: bool) -> str:
     if java:
         # The retained 26.1.2 Java agent's framebuffer screenshot method is
-        # incompatible; capture this harness-owned Xvfb window itself instead.
+        # incompatible; capture this harness-owned Weston window itself instead.
         from PIL import ImageGrab
         window = steps.client.p4_window
         pointer = Pointer(window)
@@ -46,7 +46,7 @@ def capture(steps: ProbeSteps, artifact: Path, label: str, java: bool) -> str:
                                 bbox=(left.value, top.value, left.value + width.value,
                                       top.value + height.value)) as image:
                 image.save(path)
-            steps.report.setdefault('java_xvfb_captures', []).append({
+            steps.report.setdefault('java_weston_captures', []).append({
                 'path': str(path), 'window_id': pointer.window,
                 'bounds': [left.value, top.value, width.value, height.value]})
             return str(path)
@@ -88,13 +88,13 @@ def _keys(pointer: Pointer) -> int:
     pointer.xt.XTestFakeKeyEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
     key = pointer.x.XKeysymToKeycode(pointer.display, 0xffe1)
     if not key:
-        raise RuntimeError('owned Xvfb has no Shift_L key')
+        raise RuntimeError('owned Weston has no Shift_L key')
     return key
 
 
 def _key(pointer: Pointer, key: int, down: bool) -> None:
     if not pointer.xt.XTestFakeKeyEvent(pointer.display, key, int(down), 0):
-        raise RuntimeError('owned Xvfb refused key event')
+        raise RuntimeError('owned Weston refused key event')
     pointer.x.XSync(pointer.display, 0)
 
 
@@ -378,7 +378,7 @@ def _menu_close(steps: ProbeSteps, artifact: Path, window: dict[str, Any], java:
         escape = pointer.x.XKeysymToKeycode(pointer.display, 0xff1b)
         inventory = pointer.x.XKeysymToKeycode(pointer.display, ord('e'))
         if not escape or not inventory:
-            raise RuntimeError('owned Xvfb lacks Escape or inventory key')
+            raise RuntimeError('owned Weston lacks Escape or inventory key')
         _key(pointer, escape, True)
         _key(pointer, escape, False)
         if java:
@@ -389,13 +389,13 @@ def _menu_close(steps: ProbeSteps, artifact: Path, window: dict[str, Any], java:
             # Opening the Java screen resets the pointer to the window centre.
             # Queue a real XTest motion after that keybind tick, followed by the
             # press; the wire assertion requires the same slot after reopening.
-            left, top, _, _ = steps.report['java_xvfb_captures'][-1]['bounds']
+            left, top, _, _ = steps.report['java_weston_captures'][-1]['bounds']
             pointer.xt.XTestFakeMotionEvent.argtypes = [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_ulong]
             if not pointer.xt.XTestFakeMotionEvent(pointer.display, 0, left + click_position[0],
                                                    top + click_position[1], 140):
-                raise RuntimeError('owned Xvfb refused paced mouse motion')
+                raise RuntimeError('owned Weston refused paced mouse motion')
             if not pointer.xt.XTestFakeButtonEvent(pointer.display, 1, 1, 20):
-                raise RuntimeError('owned Xvfb refused paced mouse press')
+                raise RuntimeError('owned Weston refused paced mouse press')
             pointer.down = 1
             pointer.x.XSync(pointer.display, 0)
         else:

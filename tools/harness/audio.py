@@ -50,6 +50,12 @@ class SoundCapture:
             "pactl", "load-module", "module-null-sink", f"sink_name={self.sink}",
             "rate=48000", "channels=2", f"sink_properties=device.description={description}",
         ], text=True).strip()
+        self._start(artifact_dir, [
+            "parec", f"--device={self.sink}.monitor", "--format=float32le",
+            "--rate=48000", "--channels=2", "--latency-msec=20",
+        ])
+
+    def _start(self, artifact_dir: Path, command: list[str]) -> None:
         self.condition = threading.Condition()
         self.written = 0
         self.ended = False
@@ -57,16 +63,16 @@ class SoundCapture:
         self.process: subprocess.Popen[bytes] | None = None
         self.thread: threading.Thread | None = None
         try:
-            self.process = subprocess.Popen([
-                "parec", f"--device={self.sink}.monitor", "--format=float32le",
-                "--rate=48000", "--channels=2", "--latency-msec=20",
-            ], stdout=subprocess.PIPE, stderr=(artifact_dir / f"{self.sink}-capture.log").open("wb"))
+            with (artifact_dir / f"{self.sink}-capture.log").open("wb") as log:
+                self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log)
             self.thread = threading.Thread(target=self._read, daemon=True)
             self.thread.start()
-            self.sample(0.1)  # Readiness means actual monitor samples, not elapsed time.
+            self.sample(0.1)  # Readiness requires actual monitor samples.
         except BaseException:
-            self._record_graph(artifact_dir)
-            self.close()
+            try:
+                self._record_graph(artifact_dir)
+            finally:
+                self.close()
             raise
 
     def _record_graph(self, artifact_dir: Path) -> None:
@@ -126,7 +132,7 @@ class SoundCapture:
         start = self.position()
         return self.segment(start, start + int(seconds * self.RATE) * self.BYTES_PER_FRAME, frequencies)
 
-    def close(self) -> None:
+    def _stop(self) -> None:
         if self.process is not None:
             self.process.terminate()
             try:
@@ -136,7 +142,54 @@ class SoundCapture:
                 self.process.wait(timeout=5)
         if self.thread is not None:
             self.thread.join(timeout=5)
+
+    def close(self) -> None:
+        self._stop()
         subprocess.run(["pactl", "unload-module", self.module], check=True)
+
+
+class JavaSoundCapture(SoundCapture):
+    """Monitor a null sink owned by a single screen_audio_graph.sh run."""
+
+    def __init__(self, root: Path, sink: str):
+        private_audio_preflight(root / "audio-preflight", require_alsa=True)
+        self.sink = sink
+        self.path = root / f"{sink}.f32le"
+        subprocess.run(["pw-cli", "create-node", "adapter",
+                        "{ factory.name=support.null-audio-sink "
+                        f"node.name={sink} node.description={sink} "
+                        "media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] }"],
+                       check=True, timeout=10)
+        self._start(root, [
+            "pw-record", "--remote", os.environ["PIPEWIRE_REMOTE"], "--target", sink,
+            "--properties", "{ stream.capture.sink = true }", "--raw", "--format", "f32",
+            "--rate", str(self.RATE), "--channels", "2", "--latency", "20ms", "-",
+        ])
+
+    def _record_graph(self, artifact_dir: Path) -> None:
+        with (artifact_dir / "failed-graph.json").open("wb") as out:
+            subprocess.run(["pw-dump"], stdout=out, timeout=10)
+
+    def java_producer(self) -> dict[str, Any]:
+        graph = json.loads(subprocess.check_output(["pw-dump"], timeout=10))
+        self.path.with_name("connected-graph.json").write_text(json.dumps(graph, indent=2) + "\n")
+        nodes = {e["id"]: e["info"].get("props", {}) for e in graph
+                 if e["type"] == "PipeWire:Interface:Node"}
+        targets = [k for k, p in nodes.items() if p.get("node.name") == self.sink]
+        if len(targets) != 1:
+            raise RuntimeError(f"expected one private sink {self.sink}, got {targets}")
+        sources = {e["info"]["output-node-id"] for e in graph if e["type"] == "PipeWire:Interface:Link"
+                   and e["info"]["input-node-id"] == targets[0]}
+        if len(sources) != 1:
+            raise RuntimeError(f"expected one producer on {self.sink}, got {sources}")
+        props = nodes[sources.pop()]
+        if (props.get("media.class") != "Stream/Output/Audio"
+                or props.get("application.process.binary") != "java"):
+            raise RuntimeError(f"unexpected audio producer on {self.sink}: {props.get('node.name')}")
+        return props
+
+    def close(self) -> None:
+        self._stop()
 
 
 def exercise_sounds(

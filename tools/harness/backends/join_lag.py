@@ -40,7 +40,7 @@ failed with that reason), never `false` — `ledger._failing_verdict` reads
 `false` as the row's symptom, so an unreached condition must not look like a red
 control.
 
-Xvfb + `--windowed` is the graphical evidence (`native_client.capture` at each
+Weston + `--windowed` is the graphical evidence (`native_client.capture` at each
 step); a headless run is received-state evidence only.
 """
 from __future__ import annotations
@@ -544,7 +544,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     previous_xdg = os.environ.get("XDG_DATA_HOME")
     os.environ["XDG_DATA_HOME"] = private_xdg_root(artifact)
     server = None
-    xvfb = None
+    weston = None
     clients: list[tuple[subprocess.Popen[Any], Any]] = []
     server_log = None
     server_log_path = artifact / "server.log"
@@ -563,8 +563,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         runtime.wait_port(server_port, timeout, server, log_path=server_log_path)
         display = None
         if ctx.windowed:
-            xvfb, display, _ = runtime.start_xvfb(artifact)
-            ctx.logs.append(str(artifact / "xvfb.log"))
+            weston, display, _ = runtime.start_weston(artifact)
+            ctx.logs.append(str(artifact / "weston.log"))
 
         def launch(owner: ProfileContext, username: str, *,
                    display: str | None) -> tuple[subprocess.Popen[Any], Any]:
@@ -610,7 +610,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 pass
             runtime.stop_process(process)
         runtime.stop_process(server, interrupt=True)
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         if server_log is not None:
             server_log.close()
         if previous_xdg is None:

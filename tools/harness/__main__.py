@@ -314,7 +314,7 @@ def cmd_run(argv: list[str]) -> int:
     parser.add_argument("--plugins-dir", type=Path, default=None,
                         help="existing candidate plugin directory for native gameplay, Java P5 towns or v2 Loader")
     parser.add_argument("--windowed", action="store_true",
-                        help="native graphical validation under owned Xvfb, with GPU capture")
+                        help="native graphical validation under owned Weston, with GPU capture")
     parser.add_argument("--server-bin", type=Path, default=None,
                         help="immutable krasnokamen executable (loader-live or matrix profiles)")
     parser.add_argument("--parts", type=int, default=1,
@@ -661,7 +661,7 @@ DEFAULT_MEMORY_HIGH = "off"
 DEFAULT_MEMORY_MAX = "4G"
 DEFAULT_TEST_MEMORY_MAX = "12G"
 DEFAULT_MEMORY_SWAP_MAX = "1G"
-# A real Java client, its Xvfb and the release server do not fit 4G: java-battle-functional was
+# A real Java client, its Weston and the release server do not fit 4G: java-battle-functional was
 # killed by the scope on 2/2 runs of receipts/JavaGateBreaker, so these get the test-wide cap. The
 # battle recovery gate runs a 3,000-soldier release server, two Horizon clients and the recorder.
 MEMORY_HEAVY_PROFILES = {"java-battle-functional", "java", "loader-live", "scene-shot", "battle-crash-recovery"}

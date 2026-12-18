@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from .runtime import REPO_ROOT, ChildExited, PHASES, sibling_root, start_xvfb, stop_process, tag_failure
+from .runtime import REPO_ROOT, ChildExited, PHASES, sibling_root, start_weston, stop_process, tag_failure, use_weston
 
 BACKENDS = REPO_ROOT / "tools" / "harness" / "backends"
 
@@ -162,7 +162,7 @@ def run_split(ctx: ProfileContext, profile: str, parts: list[SplitPart], *,
     """Run every part as its own `tools.harness run <profile>` child, then judge them.
 
     `sequential` starts the next part only after the previous receipt is read;
-    screens-voice-qa sets it because two overlapping full legs (server, client and Xvfb
+    screens-voice-qa sets it because two overlapping full legs (server, client and Weston
     display each) exceeded one 12 GiB mem-run scope and were OOM-killed before any verdict
     (HARNESS-SCREENS-VOICE-PARTS-OOM). Other split gates keep the concurrent start, which
     their parts fit. Every part gets its own full `ctx.timeout_seconds` budget from its own
@@ -370,12 +370,50 @@ def run_clippy(ctx: ProfileContext) -> dict[str, Any]:
     )
 
 
+def _code_health_summary(report: Path) -> int | None:
+    data = json.loads(report.read_text(encoding="utf-8"))
+    if not data["complete"]:
+        print(f"[harness] code-health analysis incomplete; see {report}", flush=True)
+        return None
+    # Keep every site in the report. Five branches of one cascade should
+    # not hide a second, independently actionable loop from the terminal.
+    groups = set()
+    count = 0
+    for item in data["findings"]:
+        if item["severity"] != "warn":
+            continue
+        count += 1
+        key = (item["rule"], item["path"], item["symbol"])
+        if item["rule"].startswith("PERF"):
+            key += (item["loop_line"], item["receiver"])
+        else:
+            key += (item["line"],)
+        if key not in groups:
+            if len(groups) < 5:
+                print(item["text"])
+            groups.add(key)
+    print(f"[harness] code-health warnings={count} groups={len(groups)} report={report}", flush=True)
+    return count
+
+
 def run_code_health(ctx: ProfileContext) -> dict[str, Any]:
-    return _run_command(
-        ["cargo", "run", "-p", "xtask", "--", "code-health"],
-        ctx,
-        "code-health.log",
-    )
+    report = ctx.artifact_dir / "code-health.json"
+    try:
+        details = _run_command(
+            ["cargo", "run", "-p", "xtask", "--", "code-health", "--report", str(report)],
+            ctx,
+            "code-health.log",
+        )
+    except ChildExited as error:
+        # A completed scan with hard failures can still have advisories.
+        if error.returncode == 1 and report.is_file():
+            _code_health_summary(report)
+        raise
+    count = _code_health_summary(report)
+    if count is None:
+        raise RuntimeError(f"code-health analysis incomplete; see {report}")
+    details.update(code_health_warnings=count, code_health_report=report.name)
+    return details
 
 
 def _test_scope_memory(
@@ -931,15 +969,14 @@ def _run_client_backend(
 ) -> dict[str, Any]:
     if not any(mode in argv for mode in ("--run", "--real-client", "--all")):
         return _run_command(argv, ctx, log_name, env=env, phase_name=None)
-    xvfb, display, display_log = start_xvfb(ctx.artifact_dir)
+    weston, display, display_log = start_weston(ctx.artifact_dir)
     try:
-        env["DISPLAY"] = display
-        env.pop("WAYLAND_DISPLAY", None)
+        use_weston(env, display)
         result = _run_command(argv, ctx, log_name, env=env, phase_name=None)
         result["display"] = display
         return result
     finally:
-        stop_process(xvfb)
+        stop_process(weston)
         display_log.close()
         ctx.logs.append(str(display_log.name))
 
@@ -1452,7 +1489,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     },
     "settlement-quickwins-horizon": {
         "scope": "real-client",
-        "description": "Settlement quick wins walk on the pinned Horizon client (offscreen, harness Xvfb): dashboard, map, storage, certify, order, receipt; harness-owned processes and receipt",
+        "description": "Settlement quick wins walk on the pinned Horizon client (offscreen, harness Weston): dashboard, map, storage, certify, order, receipt; harness-owned processes and receipt",
         "run": run_settlement_quickwins_horizon,
     },
     "claim-only-qa": {
@@ -1602,7 +1639,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     },
     "horizon-lod-live": {
         "scope": "real-client",
-        "description": "Real Horizon client (offscreen, harness Xvfb) at view 4 / LOD 64 draws far terrain from our server; OFF control with clean game folders",
+        "description": "Real Horizon client (offscreen, harness Weston) at view 4 / LOD 64 draws far terrain from our server; OFF control with clean game folders",
         "run": run_horizon_lod_live,
     },
     "fauna-float": {
@@ -1757,13 +1794,13 @@ PROFILES: dict[str, dict[str, Any]] = {
 # windowed requirements respectively.  Empty tuples are explicit declarations.
 _NONE = ((), (), (), ())
 _NATIVE = (("server_binary",), ("client_binary", "client_data"), (),
-           ("windowed_assets", "xvfb"))
+           ("windowed_assets", "weston"))
 _NATIVE_BUILD = (("optional_server_binary",), ("client_binary", "client_data"), (),
-                 ("windowed_assets", "xvfb"))
+                 ("windowed_assets", "weston"))
 _SHARED_BUILD = (("optional_server_binary",), ("client_binary", "client_data"),
-                 ("loader", "xvfb"), ("windowed_assets", "xvfb"))
+                 ("loader", "weston"), ("windowed_assets", "weston"))
 _SHARED = (("server_binary",), ("client_binary", "client_data"),
-           ("loader", "xvfb"), ("windowed_assets", "xvfb"))
+           ("loader", "weston"), ("windowed_assets", "weston"))
 PROFILE_PREREQUISITES = {
     "regressions": _NONE,
     # The regression runner requires a registered pin-release server for its exact tree.
@@ -1805,7 +1842,7 @@ PROFILE_PREREQUISITES = {
     "screen-share": _NATIVE,
     "datapack-reload": _NATIVE,
     "atm-structures": _NATIVE,
-    "atm-full": (("server_binary", "xvfb"), (), (), ()),
+    "atm-full": (("server_binary", "weston"), (), (), ()),
     "block-log": _NATIVE,
     "chisel": _SHARED,
     "core-client": _SHARED_BUILD,
@@ -1816,26 +1853,26 @@ PROFILE_PREREQUISITES = {
     "native-scale": _NATIVE_BUILD,
     "protocol-matrix": (("server_binary",), (), (), ()),
     "matrix-random": (("server_binary",), (), (), ()),
-    "java-matrix": (("server_binary", "loader", "xvfb"), (), (), ()),
-    "native-matrix": (("server_binary", "client_binary", "client_data", "xvfb"), (), (), ()),
+    "java-matrix": (("server_binary", "loader", "weston"), (), (), ()),
+    "native-matrix": (("server_binary", "client_binary", "client_data", "weston"), (), (), ()),
     "pause-empty": (("optional_server_binary",), (), (), ()),
     "horizon-lod": (("optional_server_binary",), (), (), ()),
-    "horizon-lod-live": (("optional_server_binary", "xvfb"), (), (), ()),
-    "fauna-float": (("server_binary", "xvfb"), (), (), ()),
-    "mob-footsteps": (("server_binary", "xvfb"), (), (), ()),
-    "actor-mining-audio": (("server_binary", "xvfb"), (), (), ()),
-    "settlement-quickwins-horizon": (("optional_server_binary", "xvfb"), (), (), ()),
+    "horizon-lod-live": (("optional_server_binary", "weston"), (), (), ()),
+    "fauna-float": (("server_binary", "weston"), (), (), ()),
+    "mob-footsteps": (("server_binary", "weston"), (), (), ()),
+    "actor-mining-audio": (("server_binary", "weston"), (), (), ()),
+    "settlement-quickwins-horizon": (("optional_server_binary", "weston"), (), (), ()),
     "item-merge": (("optional_server_binary",), (), (), ()),
     "graves": (("optional_server_binary", "plugins_dir"), (), (), ()),
-    "loader-live": (("server_binary", "loader", "xvfb", "plugins_dir"), (), (), ()),
-    "dh-gate": (("server_binary", "loader", "xvfb"), (), (), ()),
-    "java-battle-functional": (("server_binary", "loader", "xvfb"), (), (), ()),
-    "battle-crash-recovery": (("server_binary", "xvfb"), (), (), ()),
-    "battle-live": (("server_binary", "xvfb"), (), (), ()),
-    "battle-dismount": (("server_binary", "xvfb"), (), (), ()),
-    "battle-cavalry-yaw": (("server_binary", "xvfb"), ("client_binary", "client_data", "windowed_assets"), (), ()),
-    "battle-foot-steering": (("server_binary", "xvfb"), ("client_binary", "client_data", "windowed_assets"), (), ()),
-    "battle-holder-cave": (("server_binary", "xvfb"), ("client_binary", "client_data", "windowed_assets"), (), ()),
+    "loader-live": (("server_binary", "loader", "weston", "plugins_dir"), (), (), ()),
+    "dh-gate": (("server_binary", "loader", "weston"), (), (), ()),
+    "java-battle-functional": (("server_binary", "loader", "weston"), (), (), ()),
+    "battle-crash-recovery": (("server_binary", "weston"), (), (), ()),
+    "battle-live": (("server_binary", "weston"), (), (), ()),
+    "battle-dismount": (("server_binary", "weston"), (), (), ()),
+    "battle-cavalry-yaw": (("server_binary", "weston"), ("client_binary", "client_data", "windowed_assets"), (), ()),
+    "battle-foot-steering": (("server_binary", "weston"), ("client_binary", "client_data", "windowed_assets"), (), ()),
+    "battle-holder-cave": (("server_binary", "weston"), ("client_binary", "client_data", "windowed_assets"), (), ()),
     "regression": ((), (), ("regression_client",), ()),
     "playable": ((), (), ("regression_client",), ()),
     "replay": ((), (), ("regression_client",), ()),
@@ -1866,11 +1903,11 @@ def prerequisites(spec: dict[str, Any], ctx: ProfileContext) -> frozenset[str]:
         if "--check" in ctx.extra_args:
             needs.add("loader")
         elif not any(flag in ctx.extra_args for flag in ("--prepare", "--validate-run", "--help", "-h")):
-            needs.update(("loader", "xvfb"))
+            needs.update(("loader", "weston"))
     if "seed_review_client" in needs:
         needs.remove("seed_review_client")
         if "--check" not in ctx.extra_args:
-            needs.update(("loader", "xvfb"))
+            needs.update(("loader", "weston"))
     return frozenset(needs)
 
 

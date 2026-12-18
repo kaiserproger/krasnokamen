@@ -128,7 +128,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     evidence.update(server_address=address, server_binary_path=str(binary),
                     server_binary_sha256=server_hash, world_dir=str(artifact / "world"),
                     seed=SEED)
-    server = client_process = xvfb = mcp = None
+    server = client_process = weston = mcp = None
     server_log = None
     server_log_path = artifact / "server.log"
     env = os.environ.copy()
@@ -147,8 +147,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         server = start_server()
         display = None
         if ctx.windowed:
-            xvfb, display, _ = runtime.start_xvfb(artifact)
-            ctx.logs.append(str(artifact / "xvfb.log"))
+            weston, display, _ = runtime.start_weston(artifact)
+            ctx.logs.append(str(artifact / "weston.log"))
         client_process, _client_log, mcp = native_client.start(
             ctx, native_client.resolve_binary(ctx), address, USERNAME, timeout, display=display)
         if ctx.windowed:
@@ -178,7 +178,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 pass
         runtime.stop_process(client_process)
         runtime.stop_process(server, interrupt=True)
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         if server_log is not None:
             server_log.close()
 

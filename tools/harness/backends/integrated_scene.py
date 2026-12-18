@@ -39,16 +39,16 @@ def run(ctx: ProfileContext, scenario: dict[str, Any]) -> dict[str, Any]:
     require_play = scenario.get("require_play", True)
     if type(require_play) is not bool:
         raise ValueError("require_play must be boolean")
-    client = client_log = mcp = xvfb = pointer = None
+    client = client_log = mcp = weston = pointer = None
     try:
-        xvfb, display, _ = runtime.start_xvfb(artifact)
-        ctx.logs.append(str(artifact / "xvfb.log"))
+        weston, display, _ = runtime.start_weston(artifact)
+        ctx.logs.append(str(artifact / "weston.log"))
         client, client_log, mcp = scene_shot.start_java(
             ctx, artifact, None, scene_shot.scene_username(scenario), timeout, display, 8, 70)
         mcp.request_timeout_seconds = min(timeout + 10, 130.0)
         window = scene_shot.find_java_window(display)
         if window is None:
-            raise RuntimeError("vanilla Java opened no window on the harness Xvfb")
+            raise RuntimeError("vanilla Java opened no window on the harness Weston")
         owned = {"display": display, "window_id": window}
         scene_shot.resize_window(owned, scene_shot.WINDOW)
         mcp.p4_window = owned
@@ -102,4 +102,4 @@ def run(ctx: ProfileContext, scenario: dict[str, Any]) -> dict[str, Any]:
             ctx.exits[ctx.client_evidence["command_index"]] = client.returncode
         if client_log is not None:
             client_log.close()
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)

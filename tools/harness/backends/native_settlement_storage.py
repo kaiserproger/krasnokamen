@@ -1,4 +1,4 @@
-"""Settlement storage and icon menus on the canonical native/Xvfb harness (issue #1, item 7).
+"""Settlement storage and icon menus on the canonical native/Weston harness (issue #1, item 7).
 
 Scenario leg of `native-v2-settlement-storage`: `native_v2.run` calls `run(steps,
 origin)` inside `client_probes`' windowed lifecycle, after the declared obsidian
@@ -10,11 +10,11 @@ Evidence classes:
 - fixture, recorded in `fixture_commands` and never counted as behaviour:
   settlement create, fill/setblock, certify, give/clear, summon/bind, tp, time and
   gamerules, temporary resident cages, and stocking the chests through the vanilla chest menu;
-- owner behaviour: physical XTest pointer and keyboard input into the owned Xvfb
+- owner behaviour: physical XTest pointer and keyboard input into the owned Weston
   window (left, right and Shift click, Escape, wheel) on dialog buttons and menu
   slots located by the client's own `ui_nodes` bounds; dialogs are entered by
   the typed `/settlement` commands. Assertions read only received server state;
-- guest behaviour: the peer's window shares the owned Xvfb; X input focus moves
+- guest behaviour: the peer's window shares the owned Weston; X input focus moves
   to it for each guest leg (an unfocused window refuses input tools) and back to
   the owner afterwards. Its clicks go through the MCP container/dialog executor
   (declared; not physical input);
@@ -72,7 +72,7 @@ COBBLE, BREAD, DIRT = "minecraft:cobblestone", "minecraft:bread", "minecraft:dir
 ICONS, PAGE, MENU_SLOTS = 54, 45, 90
 BACK, INFO = 45, 49
 BUILDING_ICON, BUILDING_UPGRADE, BUILDING_PLACES = 4, 6, 18
-DENIED = "Only the owner or an operator can change this settlement."
+DENIED = "Only the owner, a manager or an operator can change this settlement."
 GUEST_TOOLS = frozenset({
     "minecraft_observe", "minecraft_wait_for_state_change", "minecraft_send_chat",
     "minecraft_click_container_slot", "minecraft_quick_move_container_slot",
@@ -82,7 +82,7 @@ UI_WAIT = 60.0
 
 
 class Input(Pointer):
-    """Owned-Xvfb XTest input: any mouse button, wheel, Shift and Escape."""
+    """Owned-Weston XTest input: any mouse button, wheel, Shift and Escape."""
 
     def __init__(self, owned: dict[str, Any]) -> None:
         super().__init__(owned)
@@ -97,9 +97,9 @@ class Input(Pointer):
     def _key(self, name: str, down: bool) -> None:
         code = self.x.XKeysymToKeycode(self.display, self.x.XStringToKeysym(name.encode()))
         if not code:
-            raise RuntimeError(f"owned Xvfb has no keycode for {name}")
+            raise RuntimeError(f"owned Weston has no keycode for {name}")
         if not self.xt.XTestFakeKeyEvent(self.display, code, int(down), 0):
-            raise RuntimeError(f"owned Xvfb refused key {name}")
+            raise RuntimeError(f"owned Weston refused key {name}")
         if down:
             self.keys.append(code)
         elif code in self.keys:
@@ -108,7 +108,7 @@ class Input(Pointer):
 
     def _button(self, number: int, down: bool) -> None:
         if not self.xt.XTestFakeButtonEvent(self.display, number, int(down), 0):
-            raise RuntimeError(f"owned Xvfb refused mouse button {number}")
+            raise RuntimeError(f"owned Weston refused mouse button {number}")
         if down:
             self.buttons.append(number)
         elif number in self.buttons:
@@ -411,7 +411,7 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int]) -> None:
     owned = getattr(steps.client, "p4_window", None)
     guest = getattr(steps.client, "storage_guest", None)
     if not owned:
-        raise RuntimeError("settlement storage requires the harness-owned windowed Xvfb client")
+        raise RuntimeError("settlement storage requires the harness-owned windowed Weston client")
     if guest is None:
         raise RuntimeError("settlement storage requires the lifecycle's non-operator StorageGuest peer")
     require_tools(guest[0].list_tools(), set(GUEST_TOOLS), "native-v2-settlement-storage guest")

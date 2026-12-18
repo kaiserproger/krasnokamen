@@ -1,0 +1,139 @@
+{
+  "seed": 24,
+  "username": "DoorNight",
+  "java_plain": true,
+  "java_hide_chat": true,
+  "operator": false,
+  "server_console": true,
+  "client_settings": {
+    "render_distance": 4,
+    "fov": 70,
+    "gui_scale": 1,
+    "screen_size": [
+      1280,
+      720
+    ]
+  },
+  "steps": [
+    {
+      "cmd": "difficulty peaceful"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_time false"
+    },
+    {
+      "cmd": "time set night"
+    },
+    {
+      "cmd": "weather clear 12000t"
+    },
+    {
+      "cmd": "gamemode spectator @s"
+    },
+    {
+      "cmd": "tp @s 152.5 116 -265.5 180 8"
+    },
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "fill 146 115 -270 158 115 -258 minecraft:gray_concrete"
+    },
+    {
+      "cmd": "fill 147 116 -269 157 119 -259 minecraft:air"
+    },
+    {
+      "cmd": "fill 146 120 -270 158 120 -258 minecraft:stone"
+    },
+    {
+      "cmd": "fill 146 116 -270 158 119 -270 minecraft:stone"
+    },
+    {
+      "cmd": "fill 146 116 -258 158 119 -258 minecraft:stone"
+    },
+    {
+      "cmd": "fill 146 116 -269 146 119 -259 minecraft:stone"
+    },
+    {
+      "cmd": "fill 158 116 -269 158 119 -259 minecraft:stone"
+    },
+    {
+      "cmd": "fill 151 116 -271 151 119 -271 minecraft:stone"
+    },
+    {
+      "cmd": "fill 153 116 -271 153 119 -271 minecraft:stone"
+    },
+    {
+      "cmd": "fill 151 116 -272 153 119 -272 minecraft:stone"
+    },
+    {
+      "cmd": "fill 151 115 -272 153 115 -271 minecraft:stone"
+    },
+    {
+      "cmd": "fill 151 120 -272 153 120 -271 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 152 117 -271 minecraft:sea_lantern"
+    },
+    {
+      "cmd": "fill 151 116 -257 151 119 -257 minecraft:stone"
+    },
+    {
+      "cmd": "fill 153 116 -257 153 119 -257 minecraft:stone"
+    },
+    {
+      "cmd": "fill 151 116 -256 153 119 -256 minecraft:stone"
+    },
+    {
+      "cmd": "fill 151 115 -257 153 115 -256 minecraft:stone"
+    },
+    {
+      "cmd": "fill 151 120 -257 153 120 -256 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 152 117 -257 minecraft:sea_lantern"
+    },
+    {
+      "cmd": "fill 145 116 -265 145 119 -265 minecraft:stone"
+    },
+    {
+      "cmd": "fill 145 116 -263 145 119 -263 minecraft:stone"
+    },
+    {
+      "cmd": "fill 144 116 -265 144 119 -263 minecraft:stone"
+    },
+    {
+      "cmd": "fill 144 115 -265 145 115 -263 minecraft:stone"
+    },
+    {
+      "cmd": "fill 144 120 -265 145 120 -263 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 145 117 -264 minecraft:sea_lantern"
+    },
+    {
+      "cmd": "fill 159 116 -265 159 119 -265 minecraft:stone"
+    },
+    {
+      "cmd": "fill 159 116 -263 159 119 -263 minecraft:stone"
+    },
+    {
+      "cmd": "fill 160 116 -265 160 119 -263 minecraft:stone"
+    },
+    {
+      "cmd": "fill 159 115 -265 160 115 -263 minecraft:stone"
+    },
+    {
+      "cmd": "fill 159 120 -265 160 120 -263 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 159 117 -264 minecraft:sea_lantern"
+    },
+    {
+      "cmd": "gamemode survival @s"
+    }
+  ]
+}

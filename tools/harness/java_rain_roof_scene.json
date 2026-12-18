@@ -1,0 +1,61 @@
+{
+  "seed": 24,
+  "username": "RainRoof",
+  "java_plain": true,
+  "java_hide_chat": true,
+  "operator": false,
+  "server_console": true,
+  "client_settings": {
+    "render_distance": 4,
+    "fov": 70,
+    "gui_scale": 1,
+    "screen_size": [
+      1280,
+      720
+    ]
+  },
+  "steps": [
+    {
+      "cmd": "difficulty peaceful"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_time false"
+    },
+    {
+      "cmd": "time set noon"
+    },
+    {
+      "cmd": "weather clear 12000t"
+    },
+    {
+      "cmd": "gamemode spectator @s"
+    },
+    {
+      "cmd": "tp @s 152.5 116 -268.5 0 10"
+    },
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "fill 146 115 -270 158 120 -258 minecraft:gray_concrete"
+    },
+    {
+      "cmd": "fill 147 116 -269 157 120 -259 minecraft:air"
+    },
+    {
+      "cmd": "fill 146 119 -270 158 119 -270 minecraft:sea_lantern"
+    },
+    {
+      "cmd": "fill 146 119 -258 158 119 -258 minecraft:sea_lantern"
+    },
+    {
+      "cmd": "fill 146 118 -258 158 118 -258 minecraft:red_concrete"
+    },
+    {
+      "cmd": "gamemode survival @s"
+    }
+  ]
+}

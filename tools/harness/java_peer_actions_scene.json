@@ -1,0 +1,42 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "java_hide_chat": true,
+  "client_settings": {
+    "fov": 70,
+    "gui_scale": 2,
+    "render_distance": 4
+  },
+  "steps": [
+    {
+      "cmd": "fill 160 143 160 175 143 175 minecraft:lime_concrete"
+    },
+    {
+      "cmd": "fill 160 144 160 175 152 175 minecraft:air"
+    },
+    {
+      "cmd": "fill 160 144 174 175 152 174 minecraft:lime_concrete"
+    },
+    {
+      "cmd": "setblock 169 144 169 minecraft:stone"
+    },
+    {
+      "cmd": "gamemode survival @a"
+    },
+    {
+      "cmd": "clear JMatrix00"
+    },
+    {
+      "cmd": "effect give JMatrix00 minecraft:mining_fatigue 180 0 true"
+    },
+    {
+      "cmd": "teleport JMatrix00 167.5 144 168.5 90 -5"
+    },
+    {
+      "cmd": "teleport JMatrix01 168.5 144 164.5 0 7"
+    }
+  ]
+}

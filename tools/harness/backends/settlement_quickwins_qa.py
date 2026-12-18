@@ -10,7 +10,7 @@ One Russian-locale native client walks the owner's path on a fresh pad:
 Buildings list -> order a House (empty storage) -> Russian outcome with the storage link -> Back
 -> stock the chest and bind residents -> the active project's icon and status -> certify a small
 house by marking its two floor corners while standing on its floor -> Buildings list and map ->
-`/settlement guide`. Every GUI step is physical XTest input into the harness-owned Xvfb window;
+`/settlement guide`. Every GUI step is physical XTest input into the harness-owned Weston window;
 fixtures (pad, bell, house blocks, teleports, villagers, chest stock) go through the privileged
 chat path and are listed in `fixture_commands`. A step records a screenshot and the structured
 state it was judged from (`details` of the receipt: `scenario.quickwins`).

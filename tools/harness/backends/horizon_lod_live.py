@@ -2,7 +2,7 @@
 
 Horizon (MIT, pin bd431b38; built binaries and prepared resources named by
 `--horizon-client`, `--horizon-ctl`, `--horizon-resources` or the
-`KRASNOKAMEN_HORIZON_*` variables) runs offscreen under the harness's own Xvfb,
+`KRASNOKAMEN_HORIZON_*` variables) runs offscreen under the harness's own Weston,
 never on the owner's desktop (owner D56). It joins our server with its render
 distance at 4 and LOD Distance at 64, twice on the same pregenerated stored
 world, each time with its own clean game folder (Horizon keeps every chunk it
@@ -149,7 +149,6 @@ def play(args: argparse.Namespace, ctx: ProfileContext, binary: Path, artifact: 
     env.update(HORIZON_NO_AUDIO="1", HORIZON_LAUNCHER_NO_SELF_UPDATE="1", ALSOFT_DRIVERS="null",
                SDL_VIDEODRIVER="x11", PULSE_SERVER="unix:/nonexistent", PIPEWIRE_REMOTE="/nonexistent",
                MIMALLOC_VERBOSE="0", MIMALLOC_SHOW_STATS="0")
-    env.pop("WAYLAND_DISPLAY", None)
     horizon_lod = (f"\n[horizon_lod]\nenabled = true\ndistance_chunks = {args.lod_distance}\n"
                    if mode == "on" else None)
     server = Server(ctx, binary, artifact, f"server-{mode}",
@@ -167,10 +166,10 @@ def play(args: argparse.Namespace, ctx: ProfileContext, binary: Path, artifact: 
         server.start()
         cleanup.callback(server.stop)
         server.wait_ready(timeout)
-        xvfb, display, display_log = runtime.start_xvfb(directory)
+        weston, display, display_log = runtime.start_weston(directory)
         cleanup.callback(display_log.close)
-        cleanup.callback(runtime.stop_process, xvfb)
-        env["DISPLAY"] = display
+        cleanup.callback(runtime.stop_process, weston)
+        runtime.use_weston(env, display)
         client_log = cleanup.enter_context((directory / "client.log").open("wb"))
         command = [str(args.horizon_client), "--control-socket", str(socket), "--offscreen",
                    "--resources", str(args.horizon_resources), "--game-dir", str(game),
@@ -184,6 +183,7 @@ def play(args: argparse.Namespace, ctx: ProfileContext, binary: Path, artifact: 
         ctl("hello")
         ctl("connect", f"127.0.0.1:{port}", USERNAME)
         ctl("wait-for", "loaded", "--timeout", timeout)
+        runtime.horizon_renderer(directory / "client.log")
         # The same camera in both runs (the world remembers the player between them, so the pose is
         # absolute): spectator, noon, clear sky, no animated clouds, 120 blocks up over the spawn
         # column, looking down at the horizon.
@@ -280,7 +280,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     world.mkdir(parents=True, exist_ok=True)
     checks = Checks()
     report: dict[str, Any] = {
-        "scope": "real Horizon client, offscreen under the harness Xvfb: far terrain beyond the sent chunks over horizon:lod",
+        "scope": "real Horizon client, offscreen under the harness Weston: far terrain beyond the sent chunks over horizon:lod",
         "horizon_client": str(args.horizon_client), "seed": args.seed, "view_distance": args.view_distance,
         "lod_distance": args.lod_distance, "pregenerate_radius": args.pregenerate_radius,
         "checks": checks.rows,

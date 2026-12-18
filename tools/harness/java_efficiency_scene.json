@@ -1,0 +1,42 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "steps": [
+    {
+      "cmd": "difficulty peaceful"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:fall_damage false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_time false"
+    },
+    {
+      "cmd": "time set noon"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "cmd": "fill 165 143 164 171 143 172 minecraft:stone"
+    },
+    {
+      "cmd": "fill 165 144 164 171 149 172 minecraft:air"
+    },
+    {
+      "cmd": "tp JMatrix00 168.5 144 166.5 0 0"
+    },
+    {
+      "cmd": "gamemode survival JMatrix00"
+    },
+    {
+      "cmd": "effect clear JMatrix00"
+    }
+  ]
+}

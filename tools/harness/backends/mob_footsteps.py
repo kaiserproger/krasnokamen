@@ -90,9 +90,9 @@ class SoundWire:
 def _launch(stack: ExitStack, artifact: Path, kit: dict[str, Path], sink: str, timeout: float, commands: list) -> Ctl:
     root = artifact / "horizon"
     root.mkdir()
-    xvfb, display, xvfb_log = runtime.start_xvfb(root)
-    stack.callback(xvfb_log.close)
-    stack.callback(runtime.stop_process, xvfb)
+    weston, display, weston_log = runtime.start_weston(root)
+    stack.callback(weston_log.close)
+    stack.callback(runtime.stop_process, weston)
     sock = Path(stack.enter_context(TemporaryDirectory(prefix="footstep-ctl-", dir="/tmp"))) / "ctl.sock"
     env = os.environ.copy()
     # Keep XDG_RUNTIME_DIR on the verified PipeWire graph; isolate persisted client files.
@@ -104,7 +104,8 @@ def _launch(stack: ExitStack, artifact: Path, kit: dict[str, Path], sink: str, t
         env.pop(key, None)
     alsa = root / "audio.conf"
     alsa.write_text(Path(env["ALSA_CONFIG_PATH"]).read_text().replace('device "agents-null"', f'device "{sink}"'))
-    env.update(DISPLAY=display, ALSA_CONFIG_PATH=str(alsa), PULSE_SINK=sink, HORIZON_LAUNCHER_NO_SELF_UPDATE="1")
+    runtime.use_weston(env, display)
+    env.update(ALSA_CONFIG_PATH=str(alsa), PULSE_SINK=sink, HORIZON_LAUNCHER_NO_SELF_UPDATE="1")
     game = root / "game"
     game.mkdir()
     client_log = stack.enter_context((root / "client.log").open("wb"))
@@ -217,6 +218,7 @@ def run(ctx: ProfileContext) -> dict:
         report["hello"] = ctl("hello")
         ctl("connect", proxy.address, LISTENER)
         ctl("wait-for", "loaded", "--timeout", timeout)
+        runtime.horizon_renderer(artifact / "client.log")
         for command in ("fill 2 143 2 18 143 30 minecraft:stone", "fill 2 144 2 18 151 30 minecraft:air",
                         f"teleport {LISTENER} 8.5 144 8.5 180 0", f"gamemode survival {LISTENER}"):
             server.command(command)

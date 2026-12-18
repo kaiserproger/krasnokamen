@@ -1,0 +1,16 @@
+{
+  "steps": [],
+  "seed": 101,
+  "java_plain": true,
+  "operator": false,
+  "server_console": true,
+  "username": "JMatrix00",
+  "client_settings": {
+    "gui_scale": 2,
+    "screen_size": [
+      1280,
+      720
+    ],
+    "render_distance": 4
+  }
+}

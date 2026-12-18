@@ -815,7 +815,7 @@ def _automation_storage(steps: ProbeSteps, origin: tuple[int, int, int]) -> None
     steps.report["sensor_active_wait"] = active
     read = steps.call("minecraft_read_block", sensor)
     steps.check("sensor_ordinary_use_vibration_power", int(read["properties"]["power"]) > 0)
-    # Cooldown lasts ten ticks, shorter than a software-rendered client frame, so
+    # Cooldown lasts ten ticks and can fall between two observations, so
     # an observer may legitimately see active and then inactive. The cooldown
     # phase itself is asserted by the Rust sculk tests; here the client must see
     # the pulse and then a quiet sensor.
@@ -985,7 +985,7 @@ def _craft_drag(steps: ProbeSteps, _origin: tuple[int, int, int]) -> None:
     from . import native_craft_drag
 
     if not getattr(steps.client, "p4_window", None):
-        raise RuntimeError("craft drag requires the harness-owned windowed Xvfb client")
+        raise RuntimeError("craft drag requires the harness-owned windowed Weston client")
     _give(steps, "minecraft:oak_log", 0)
     _give(steps, "minecraft:diamond", 1)
     _echo(steps, "craft_drag_fixture_ordered")
@@ -1000,7 +1000,7 @@ def _shift_double_click(steps: ProbeSteps, origin: tuple[int, int, int]) -> None
     from . import native_shift_double_click, shift_matrix
 
     if not getattr(steps.client, "p4_window", None):
-        raise RuntimeError("shift double-click requires the harness-owned Xvfb window")
+        raise RuntimeError("shift double-click requires the harness-owned Weston window")
     native_shift_double_click.run(steps, steps.artifact_dir.parent, steps.client.p4_window)
     shift_matrix.run(steps, origin, steps.artifact_dir.parent, steps.client.p4_window)
 
@@ -1009,7 +1009,7 @@ def _shift_components(steps: ProbeSteps, _origin: tuple[int, int, int]) -> None:
     from . import shift_matrix
 
     if not getattr(steps.client, "p4_window", None):
-        raise RuntimeError("shift components requires the harness-owned Xvfb window")
+        raise RuntimeError("shift components requires the harness-owned Weston window")
     shift_matrix.run_different(steps, steps.artifact_dir.parent, steps.client.p4_window)
 
 
@@ -1017,7 +1017,7 @@ def _shift_chest_correction(steps: ProbeSteps, origin: tuple[int, int, int]) -> 
     from . import shift_matrix
 
     if not getattr(steps.client, "p4_window", None):
-        raise RuntimeError("shift chest correction requires the harness-owned Xvfb window")
+        raise RuntimeError("shift chest correction requires the harness-owned Weston window")
     shift_matrix.run_chest(steps, origin, steps.artifact_dir.parent, steps.client.p4_window)
 
 
@@ -1025,7 +1025,7 @@ def _craft_drag_paced(steps: ProbeSteps, _origin: tuple[int, int, int]) -> None:
     from . import native_craft_drag_paced
 
     if not getattr(steps.client, "p4_window", None):
-        raise RuntimeError("paced craft drag requires the harness-owned windowed Xvfb client")
+        raise RuntimeError("paced craft drag requires the harness-owned windowed Weston client")
     _give(steps, "minecraft:oak_log", 0)
     _echo(steps, "paced_drag_fixture_ordered")
     steps.call("minecraft_open_inventory")

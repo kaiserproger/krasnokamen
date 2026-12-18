@@ -1,0 +1,51 @@
+{
+  "seed": 81,
+  "server_view_distance": 8,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "steps": [
+    {
+      "cmd": "difficulty normal"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:mob_griefing false"
+    },
+    {
+      "cmd": "gamemode spectator JMatrix00"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run forceload add 144 144 239 191"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run forceload add 408 168"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 157 191 156 180 191 181 minecraft:netherrack"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 214 191 148 216 191 190 minecraft:netherrack"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 213 192 174 213 207 190 minecraft:obsidian"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 213 195 174 217 195 190 minecraft:obsidian"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 217 192 174 217 194 190 minecraft:obsidian"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 405 191 165 411 191 172 minecraft:netherrack"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run forceload remove 192 144 239 191"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run forceload remove 408 168"
+    }
+  ]
+}

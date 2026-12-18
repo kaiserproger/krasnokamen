@@ -85,7 +85,7 @@ def teleport(probe: ProbeSteps, xyz: list[float], label: str) -> None:
 
 
 def session(ctx, binary: Path, config: Path, port: int, label: str, timeout: float, action):
-    server = client = xvfb = mcp = server_log = xvfb_log = client_log = None
+    server = client = weston = mcp = server_log = weston_log = client_log = None
     artifact = ctx.artifact_dir / label
     artifact.mkdir()
     try:
@@ -100,8 +100,8 @@ def session(ctx, binary: Path, config: Path, port: int, label: str, timeout: flo
         server = runtime.start_server(command, cwd=runtime.REPO_ROOT, stdout=server_log,
                                       stderr=subprocess.STDOUT, start_new_session=True)
         runtime.wait_port(port, timeout, server, log_path=log_path)
-        xvfb, display, xvfb_log = runtime.start_xvfb(artifact)
-        ctx.logs.append(str(artifact / "xvfb.log"))
+        weston, display, weston_log = runtime.start_weston(artifact)
+        ctx.logs.append(str(artifact / "weston.log"))
         # Native start owns command/client pin evidence and writes into this phase's directory.
         previous = ctx.artifact_dir
         ctx.artifact_dir = artifact
@@ -122,10 +122,10 @@ def session(ctx, binary: Path, config: Path, port: int, label: str, timeout: flo
     finally:
         # Every child is reaped even if another child's shutdown or MCP close fails.
         with ExitStack() as cleanup:
-            for handle in (client_log, xvfb_log, server_log):
+            for handle in (client_log, weston_log, server_log):
                 if handle is not None:
                     cleanup.callback(handle.close)
-            cleanup.callback(runtime.stop_process, xvfb)
+            cleanup.callback(runtime.stop_process, weston)
             cleanup.callback(runtime.stop_process, server, interrupt=True)
             cleanup.callback(runtime.stop_process, client)
             if mcp is not None:

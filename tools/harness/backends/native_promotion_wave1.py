@@ -600,5 +600,5 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int], kind: str) -> None:
     if kind not in KINDS:
         raise ValueError(f"unknown wave-1 promotion probe: {kind}")
     if not getattr(steps.client, "p4_window", None):
-        raise RuntimeError("wave-1 promotion probes require the harness-owned windowed Xvfb client")
+        raise RuntimeError("wave-1 promotion probes require the harness-owned windowed Weston client")
     KINDS[kind](steps, origin)

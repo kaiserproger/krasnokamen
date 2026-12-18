@@ -7,7 +7,6 @@ import struct
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
-from unittest.mock import patch
 
 from .. import runtime
 from ..java_clients import client_group
@@ -53,17 +52,10 @@ class MiningWire:
 
 @contextmanager
 def java_miner(artifact: Path, address: str, timeout: float):
-    displays = []
-    start_xvfb = runtime.start_xvfb
-
-    def launch(*args, **kwargs):
-        result = start_xvfb(*args, **kwargs)
-        displays.append(result[1])
-        return result
-
-    with patch.object(runtime, 'start_xvfb', launch), client_group(
-            artifact/'java-miner', 1, address, client_profile='vanilla', timeout_seconds=timeout) as group:
-        pointer = Pointer(acquire_window(displays[0], min(10., timeout)))
+    root = artifact / 'java-miner'
+    with client_group(root, 1, address, client_profile='vanilla', timeout_seconds=timeout) as group:
+        display = json.loads((root / 'group.json').read_bytes())['display']
+        pointer = Pointer(acquire_window(display, min(10., timeout)))
         try:
             yield JavaMatrixClient(ACTOR, group[0], address, artifact), pointer
         finally:

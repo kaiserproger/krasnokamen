@@ -126,7 +126,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                     world_dir=str(artifact / "world"), seed=81, operators=operators,
                     peak_client_rss_kib=None, client_rss_source="Linux /proc/PID/status VmHWM",
                     client_cpu=None, client_cpu_source="Linux /proc/PID/stat utime+stime, starttime")
-    server = client_process = xvfb = mcp = None
+    server = client_process = weston = mcp = None
     server_log = client_log = display_log = None
     try:
         server_log = (artifact / "server.log").open("wb")
@@ -140,13 +140,13 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
 
             display = None
             if ctx.windowed:
-                xvfb, display, display_log = runtime.start_xvfb(artifact)
-                ctx.logs.append(str(artifact / "xvfb.log"))
+                weston, display, display_log = runtime.start_weston(artifact)
+                ctx.logs.append(str(artifact / "weston.log"))
             native_binary = native_client.resolve_binary(ctx)
             client_process, client_log, mcp = native_client.start(
                 ctx, native_binary, address, "HarnessSurvival", timeout, display=display)
         else:
-            xvfb, display, display_log = runtime.start_xvfb(artifact)
+            weston, display, display_log = runtime.start_weston(artifact)
             token = secrets.token_urlsafe(32)
             mcp_port = runtime.reserve_port()
             client_process, client_log = runtime.start_client(
@@ -208,7 +208,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         if ctx.client == "native" and client_process is not None:
             ctx.exits[ctx.client_evidence["command_index"]] = client_process.returncode
         runtime.stop_process(server, interrupt=True)
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         for log in (server_log, client_log, display_log):
             if log is not None:
                 log.close()

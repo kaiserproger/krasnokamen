@@ -178,8 +178,8 @@ def run(timeout_seconds: float, seed: int = SEED, village_view: list[float] | No
         raise RuntimeError(f"fresh-world path already exists before server start: {world_dir}")
     token = f"seed-owner-{seed}-{os.getpid()}-{time.time_ns()}"
 
-    xvfb = server = client_process = None
-    xvfb_log = server_log = client_log = None
+    weston = server = client_process = None
+    weston_log = server_log = client_log = None
     mcp = None
     result: dict[str, Any] = {
         "run_id": run_id,
@@ -214,7 +214,7 @@ def run(timeout_seconds: float, seed: int = SEED, village_view: list[float] | No
             result["status"] = "prepared"
             return result
         current_phase = "client_start"
-        xvfb, display, xvfb_log = helpers.start_xvfb(run_dir)
+        weston, display, weston_log = helpers.start_weston(run_dir)
         current_phase = "server_start"
         server_log = (run_dir / "server.log").open("wb")
         server = subprocess.Popen(
@@ -316,8 +316,8 @@ def run(timeout_seconds: float, seed: int = SEED, village_view: list[float] | No
                     pass
             helpers.stop_process(client_process)
             helpers.stop_process(server, interrupt=True)
-            helpers.stop_process(xvfb)
-            for handle in (client_log, server_log, xvfb_log):
+            helpers.stop_process(weston)
+            for handle in (client_log, server_log, weston_log):
                 if handle is not None:
                     handle.close()
         except Exception:

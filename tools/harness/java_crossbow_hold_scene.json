@@ -1,0 +1,32 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "hold_ticks": 100,
+  "steps": [
+    {
+      "cmd": "fill 160 143 160 175 143 175 minecraft:stone"
+    },
+    {
+      "cmd": "fill 160 144 160 175 150 175 minecraft:air"
+    },
+    {
+      "cmd": "clear @a"
+    },
+    {
+      "cmd": "tp JMatrix00 168.5 144 168.5 0 0"
+    },
+    {
+      "cmd": "tp JMatrix01 168.5 144 164.5 0 0"
+    },
+    {
+      "cmd": "gamemode survival JMatrix00"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.0 with minecraft:crossbow"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.1 with minecraft:arrow 3"
+    }
+  ],
+  "java_plain": true
+}

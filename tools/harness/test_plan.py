@@ -251,7 +251,7 @@ class InnovationTests(unittest.TestCase):
         self.assertEqual(self.records(unchanged), [])
 
     def test_new_prerequisite_token_is_innovation_but_reuse_is_not(self):
-        text = ('_NONE = ((), (), (), ())\n_X = (("xvfb",), (), (), ())\n'
+        text = ('_NONE = ((), (), (), ())\n_X = (("weston",), (), (), ())\n'
                 'PROFILE_PREREQUISITES = {"a": _NONE, "b": _X}\n')
         path = "tools/harness/profiles.py"
         reuse = text.replace('"a": _NONE', '"a": _X')

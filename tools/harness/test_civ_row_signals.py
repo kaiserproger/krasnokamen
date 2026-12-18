@@ -69,6 +69,17 @@ class RowSignalTest(unittest.TestCase):
         self.assert_red_green("first_farm_gets_seeds_from_cleared_ground", red, green)
         observe = signals.first_farm_gets_seeds_from_cleared_ground
         self.assertIsNone(observe(green[:-1]), "funded, but still no resident-built Farm")
+        for reason in ("waiting for a meadow search", "no suitable meadow found; bring seeds to storage",
+                       "meadow clearing needs a free builder", "meadow clearing needs a free project slot",
+                       "collecting seeds by clearing grass"):
+            with self.subTest(reason=reason):
+                observations = [{**row, "farm_seed_card": "Wheat Seeds ×12\n" + reason} for row in red]
+                self.assertIsNone(observe(observations), "no circular source reported")
+                self.assertIsNone(observe([*observations, funded]), "funding is not certification")
+                self.assertIs(observe([*observations[:2], funded, completed]), True)
+                partial = {**observations[0], "storage": {"minecraft:wheat_seeds": 3},
+                           "farm_seed_card": "Wheat Seeds ×9\n" + reason}
+                self.assertIs(observe([partial, funded, completed]), True)
         self.assertIsNone(observe([*green[:-2], {**funded, "storage": {"minecraft:wheat_seeds": 11}},
                                    completed]), "11 seeds cannot pay the bill")
         self.assertIsNone(observe([*green[:-2], {**completed, "storage": funded["storage"]}]),

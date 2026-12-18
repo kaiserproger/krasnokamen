@@ -1,0 +1,60 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "steps": [
+    {
+      "cmd": "difficulty normal"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_time false"
+    },
+    {
+      "cmd": "gamerule minecraft:fall_damage false"
+    },
+    {
+      "cmd": "time set noon"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "cmd": "fill 156 139 162 212 143 178 minecraft:stone"
+    },
+    {
+      "cmd": "fill 156 144 162 212 150 178 minecraft:air"
+    },
+    {
+      "cmd": "fill 156 144 166 212 147 166 minecraft:stone"
+    },
+    {
+      "cmd": "fill 156 144 172 212 147 172 minecraft:stone"
+    },
+    {
+      "cmd": "fill 156 144 167 157 147 171 minecraft:stone"
+    },
+    {
+      "cmd": "fill 209 144 167 212 147 171 minecraft:stone"
+    },
+    {
+      "cmd": "fill 176 142 167 189 143 171 minecraft:air"
+    },
+    {
+      "cmd": "fill 176 142 167 189 143 171 minecraft:water"
+    },
+    {
+      "cmd": "tp JMatrix00 174.5 144 169 0 0"
+    },
+    {
+      "cmd": "gamemode survival JMatrix00"
+    },
+    {
+      "cmd": "effect clear JMatrix00"
+    }
+  ]
+}

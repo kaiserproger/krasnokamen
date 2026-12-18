@@ -104,7 +104,7 @@ class MarkerTest(unittest.TestCase):
                 with patch.object(recovery, "resolve_inputs", return_value=inputs), \
                         patch.object(recovery, "_launch", side_effect=start_runner), \
                         patch.object(recovery, "_runner_module", return_value=SimpleNamespace(watch_ready=fail_ready)), \
-                        patch.object(battle_live.runtime, "start_xvfb", return_value=(None, ":0", io.StringIO())):
+                        patch.object(battle_live.runtime, "start_weston", return_value=(None, ":99", io.StringIO())):
                     with self.assertRaisesRegex(RuntimeError, "scene runner did not become ready"):
                         battle_live.run(ctx)
                 self.assertIsNotNone(child.poll(), "failed scene left its runner alive")

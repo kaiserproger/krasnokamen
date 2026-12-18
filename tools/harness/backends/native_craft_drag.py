@@ -1,4 +1,4 @@
-"""Craft-drag scenario leg for the canonical native/Xvfb harness.
+"""Craft-drag scenario leg for the canonical native/Weston harness.
 
 Call run(probe, artifact, owned_window) INSIDE the existing windowed native
 lifecycle after joining an isolated operator-fixture world. This module never
@@ -18,7 +18,7 @@ from tools.harness.backends.probe_steps import ProbeSteps, container_slot
 
 
 class Pointer:
-    """XTest input directed solely to the harness-owned Xvfb window."""
+    """XTest input directed solely to the harness-owned Weston window."""
     def __init__(self, owned: dict[str, Any]) -> None:
         self.x = c.CDLL(ctypes.util.find_library("X11"))
         self.xt = c.CDLL(ctypes.util.find_library("Xtst"))
@@ -31,7 +31,7 @@ class Pointer:
         self.xt.XTestFakeButtonEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
         self.display = self.x.XOpenDisplay(owned["display"].encode())
         if not self.display:
-            raise RuntimeError("cannot open owned Xvfb display")
+            raise RuntimeError("cannot open owned Weston display")
         self.window = owned["window_id"]
         self.down: int | None = None
 
@@ -41,7 +41,7 @@ class Pointer:
 
     def button(self, down: bool, button: int = 1) -> None:
         if not self.xt.XTestFakeButtonEvent(self.display, button, int(down), 0):
-            raise RuntimeError("owned Xvfb refused mouse button")
+            raise RuntimeError("owned Weston refused mouse button")
         self.down = button if down else None
         self.x.XSync(self.display, 0)
 
@@ -169,7 +169,7 @@ def run(probe: ProbeSteps, artifact: Path, owned_window: dict[str, Any]) -> None
                     and count(refused, "minecraft:oak_log") == 1)
         native_client.capture(probe.client, artifact, "craft-drag-output-rejected")
         probe.report["craft_drag_scope"] = {
-            "input": "owned Xvfb pointer down/move/up", "fixture": "operator-granted log and diamond",
+            "input": "owned Weston pointer down/move/up", "fixture": "operator-granted log and diamond",
             "frames": [before["frame_id"], held["frame_id"], after_release["frame_id"], after["frame_id"]],
             "visual_review_required": True,
             "limits": "does not prove generic in-flight reconciliation, all recipes or vanilla parity",

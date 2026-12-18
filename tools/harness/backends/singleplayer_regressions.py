@@ -11,6 +11,7 @@ import signal
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 
 from .. import runtime
 from ..profiles import ProfileContext
@@ -125,22 +126,29 @@ def run(ctx: ProfileContext) -> dict:
     env = {"KRASNOKAMEN_CLIENT_ROOT": str(root), "XDG_DATA_HOME": str(root.parent),
            "HOME": str(artifact / "home"), "XDG_CACHE_HOME": str(artifact / "cache"),
            "XDG_CONFIG_HOME": str(artifact / "config"), "ALSOFT_DRIVERS": "null"}
-    if ctx.scenario_id in (SLOW, WEAK):
-        env.update({"LIBGL_ALWAYS_SOFTWARE": "1", "VK_ICD_FILENAMES": "/usr/share/vulkan/icd.d/lvp_icd.json",
-                    "VK_DRIVER_FILES": "/usr/share/vulkan/icd.d/lvp_icd.json"})
     previous = {name: os.environ.get(name) for name in env}
     os.environ.update(env)
     ctx.client_evidence.update(server_binary_path=str(server), server_binary_sha256=server_hash)
-    xvfb = client = mcp = None
+    cleanup = ExitStack()
     holder = None
     holder_fd = None
     world = None
     probe = None
     try:
-        xvfb, display, _ = runtime.start_xvfb(artifact)
-        ctx.logs.append(str(artifact / "xvfb.log"))
-        client, _, mcp = native_client.start(ctx, client_copy, None, None, min(timeout, 180), display=display)
-        mcp.request_timeout_seconds = timeout + 10
+        ctx.logs.append(str(artifact / "weston.log"))
+        weston, display, weston_log = runtime.start_weston(artifact)
+        cleanup.callback(weston_log.close)
+        cleanup.callback(runtime.stop_process, weston)
+
+        def launch_client():
+            client, log, mcp = native_client.start(ctx, client_copy, None, None, min(timeout, 180), display=display)
+            cleanup.callback(log.close)
+            cleanup.callback(runtime.stop_process, client)
+            cleanup.callback(mcp.close)
+            mcp.request_timeout_seconds = timeout + 10
+            return client, mcp
+
+        client, mcp = launch_client()
         with _TitleProbeSteps(mcp, artifact / "singleplayer", timeout, ctx.scenario_id) as probe:
             title = probe.call("minecraft_observe")
             probe.check("title_open", title["screen"].get("class") == TITLE_CLASS)
@@ -162,7 +170,7 @@ def run(ctx: ProfileContext) -> dict:
                 raise RuntimeError(f"expected one fresh world, found {len(worlds)}")
             world = worlds[0].parent
             if ctx.scenario_id in (SLOW, WEAK):
-                singleplayer_slow.capture(probe, artifact, "slow-before-play")
+                native_client.capture(mcp, artifact, "slow-before-play")
                 started = time.monotonic()
                 _click(probe, state, "Play Selected World")
                 if ctx.scenario_id == SLOW:
@@ -170,7 +178,7 @@ def run(ctx: ProfileContext) -> dict:
                         lambda s: s["screen"].get("class") == "net.minecraft.client.gui.screens.GenericMessageScreen",
                         "slow_start_screen")
                     probe.report["slow_start_observation"] = starting
-                    singleplayer_slow.capture(probe, artifact, "slow-starting")
+                    native_client.capture(mcp, artifact, "slow-starting")
                 log = world / "logs" / "server.log"
                 try:
                     def startup_progress(text):
@@ -178,7 +186,7 @@ def run(ctx: ProfileContext) -> dict:
                         probe.wait(
                             lambda s: s["state_version"] > starting["state_version"],
                             "startup_progress_published")
-                        singleplayer_slow.capture(probe, artifact, "slow-server-progress")
+                        native_client.capture(mcp, artifact, "slow-server-progress")
 
                     result = singleplayer_slow.wait_server(
                         pidfile, log, probe.remaining(limit=None),
@@ -243,11 +251,12 @@ def run(ctx: ProfileContext) -> dict:
                     probe.report["play_to_control_seconds"] = time.monotonic() - started
                     probe.report["rss"] = singleplayer_slow.rss(
                         client.pid, int((artifact / "server-process.pid").read_text()))
-                    singleplayer_slow.capture(probe, artifact, "slow-final")
+                    native_client.capture(mcp, artifact, "slow-final")
                 except BaseException:
                     try:
                         probe.report["slow_failure_observation"] = probe.call("minecraft_observe")
-                        singleplayer_slow.capture(probe, artifact, "slow-failure")
+                        # A diagnostic frame must not overwrite the failing GPU assertion.
+                        native_client.capture(mcp, artifact, "slow-failure")
                     except Exception as capture_error:
                         probe.report["slow_failure_capture_error"] = str(capture_error)
                     raise
@@ -322,13 +331,11 @@ def run(ctx: ProfileContext) -> dict:
                 probe.wait(lambda s: s["screen"].get("class") == TITLE_CLASS, "save_quit")
                 signal.pidfd_send_signal(holder_fd, signal.SIGTERM)
                 mcp.close()
-                mcp = None
                 client.terminate()
                 client.wait(timeout=60)
                 if select.select([holder_fd], [], [], 0)[0]:
                     raise RuntimeError("old server exited before lease contention")
-                client, _, mcp = native_client.start(ctx, client_copy, None, None, min(timeout, 180), display=display)
-                mcp.request_timeout_seconds = timeout + 10
+                client, mcp = launch_client()
                 probe.client = mcp
                 title = probe.wait(lambda s: s["screen"].get("class") == TITLE_CLASS, "relaunched_title")
                 _click(probe, title, "Singleplayer")
@@ -363,28 +370,27 @@ def run(ctx: ProfileContext) -> dict:
             ctx.failure_scenario = dict(probe.report)
         raise
     finally:
-        if holder_fd is not None:
-            try:
-                signal.pidfd_send_signal(holder_fd, signal.SIGCONT)
-                if not select.select([holder_fd], [], [], 15)[0]:
-                    signal.pidfd_send_signal(holder_fd, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            finally:
-                os.close(holder_fd)
-        if mcp is not None:
-            mcp.close()
-        runtime.stop_process(client)
-        if unit is not None:
-            subprocess.run(["systemctl", "--user", "stop", unit + ".scope"],
-                           check=False, capture_output=True, timeout=30)
-        if world is not None:
-            log = world / "logs" / "server.log"
-            if log.is_file():
-                shutil.copy2(log, artifact / "singleplayer-server.log")
-        runtime.stop_process(xvfb)
-        for name, value in previous.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
+        try:
+            with cleanup:
+                if holder_fd is not None:
+                    try:
+                        signal.pidfd_send_signal(holder_fd, signal.SIGCONT)
+                        if not select.select([holder_fd], [], [], 15)[0]:
+                            signal.pidfd_send_signal(holder_fd, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    finally:
+                        os.close(holder_fd)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            if unit is not None:
+                subprocess.run(["systemctl", "--user", "stop", unit + ".scope"],
+                               check=False, capture_output=True, timeout=30)
+            if world is not None:
+                log = world / "logs" / "server.log"
+                if log.is_file():
+                    shutil.copy2(log, artifact / "singleplayer-server.log")

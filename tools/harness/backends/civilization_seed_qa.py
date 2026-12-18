@@ -146,31 +146,17 @@ def merge_seed_parts(blocks: list[dict[str, Any]],
 
 
 def stall_signature(status: dict[str, Any]) -> tuple[Any, ...]:
-    """What must change within a day: the active project's own progress and the buildings.
-
-    The status dialog also lists waiting projects. While a project holds the
-    slot their gathered materials are unrelated resource growth and must not
-    conceal its stall; without an active project they are the progress.
-    """
-    # `_planner_status` reports every project it parsed on the live dialog, in
-    # display order: the project that holds the slot comes first (2026-11-24: this
-    # read `status["project"]`, a key nobody writes, so the oracle never saw an
-    # active project and the whole dialog text - including a waiting project's
-    # gathered materials - was the signature).
-    projects = status.get("projects") or []
-    ui = status.get("project_ui") or []
+    """Observe progress on active projects, or waiting orders when none are active."""
+    buildings = village._listed_buildings(status["buildings_now"])
+    projects = status.get("projects")
     if projects:
-        # Every parsed project up to the dialog's MAX_PROJECTS slots counts, not
-        # only the slot holder: a completion may be any of them (review D123Civ6
-        # note a). The parsed rows are complete on their own: on the native
-        # dialog (retained run 20261204T103507, tick 1998) `dialog/body/0` is
-        # the aggregate header ("Active projects / Pending orders / Head") and
-        # the roads are `dialog/body/1`-`2`, already parsed into `projects`.
-        # Signing any dialog text while a project is active lets header or
-        # waiting-order churn restart the stall timer without active work, so
-        # the signature is the parsed progress and the buildings only.
-        return tuple(projects[:8]), [], village._listed_buildings(status["buildings_now"])
-    return None, ui, village._listed_buildings(status["buildings_now"])
+        # The native dialog lists the header and waiting orders separately from
+        # these parsed active projects. All visible projects can advance, but a
+        # trapped builder can be replaced without advancing the site.
+        progress = tuple({k: v for k, v in project.items() if k != "builder"}
+                         for project in projects)
+        return progress, [], buildings
+    return None, status.get("project_ui") or [], buildings
 
 
 def population(lines: list[str], name: str) -> int:
@@ -422,17 +408,8 @@ def entity_census(probe: ProbeSteps, entity_type: str | None = None) -> dict[str
     raise AssertionError("unreachable")
 
 
-# A completed house can stand farther from the observer than the client's loaded
-# radius: on the final pin (run 20261126T092432) the door was at 96,64,-297, 89.2
-# blocks from the observer at 132.2,77.0,-215.5, against the gate's own
-# `view_distance = 4` (64 blocks). `minecraft_navigate_to_block` refuses a
-# destination chunk the client does not hold (src/minecraft/navigation.rs:233,
-# `retryable: false`), and a hop can then be refused as `unreachable` when the
-# straight line crosses a wall or a ravine (candidate run 20261126T190711), so the
-# walk asks for one loaded cell at the door first, hops with lateral candidates,
-# and - where the gate holds a console teleport, the same scaffolding
-# `capture_target` uses for a remote building - moves the creative observer beside
-# the door and back afterwards. Every ladder ends in a named error.
+# The house and plaza can be farther apart than the client's view distance.
+# Both walks need local, supported waypoints as new terrain streams in.
 DOOR_HOP_BLOCKS = 40
 DOOR_HOP_LIMIT = 8
 DOOR_LOADED_TIMEOUT = 120.0
@@ -454,65 +431,67 @@ def _is_walk_refusal(error: Exception) -> bool:
     return "chunk is not client-loaded" in str(error) or "unreachable" in str(error)
 
 
-def _walk_to_door(probe: ProbeSteps, door: dict[str, Any]) -> None:
-    """Walk to a received house door, loading it and hopping through loaded cells."""
-    position = _door_position(door)
+def _waypoint_height(probe: ProbeSteps, x: int, z: int, expected: float) -> int | None:
+    base = math.floor(expected)
+    scan = probe.call("minecraft_scan_blocks", {
+        "min_x": x, "max_x": x, "min_y": base - 12, "max_y": base + 14,
+        "min_z": z, "max_z": z,
+    })
+    return standable_height(scan["blocks"], expected)
+
+
+def _walk_house_route(probe: ProbeSteps, position: dict[str, int]) -> None:
+    """Let native navigation own each leg. A loaded air block is not a foothold."""
     try:
         probe.call("minecraft_wait_for_loaded_block", {
             **position, "timeout_seconds": min(DOOR_INITIAL_LOAD_TIMEOUT, probe.remaining())})
-    except RuntimeError:
-        # A load that never lands is reported by the walk below with its own code.
-        pass
-    try:
-        probe.call("minecraft_navigate_to_block", {**position, "timeout_seconds": 120.0})
-        return
     except RuntimeError as error:
-        if not _is_walk_refusal(error):
+        if "client block did not reach expected state" not in str(error) and not _is_walk_refusal(error):
             raise
-        refused = str(error)
-    for hop in range(1, DOOR_HOP_LIMIT + 1):
+    for hop in range(DOOR_HOP_LIMIT + 1):
+        try:
+            probe.call("minecraft_navigate_to_block", {**position, "timeout_seconds": _approach_timeout(probe)})
+            return
+        except RuntimeError as error:
+            if not _is_walk_refusal(error):
+                raise
+            refused = str(error)
         player = probe.observe()["player"]
         dx, dz = position["x"] - player["x"], position["z"] - player["z"]
         distance = math.hypot(dx, dz)
-        if distance <= 1.0:
-            break
-        step = min(DOOR_HOP_BLOCKS, distance - 1.0)
+        if hop == DOOR_HOP_LIMIT or distance <= DOOR_SIDESTEP_BLOCKS:
+            raise _DoorOutOfReach(f"house route to {position} refused after {hop} hops: {refused}")
+        step = min(DOOR_HOP_BLOCKS, distance / 2)
         ahead = (player["x"] + dx / distance * step, player["z"] + dz / distance * step)
         sideways = (dx / distance * DOOR_SIDESTEP_BLOCKS, dz / distance * DOOR_SIDESTEP_BLOCKS)
         candidates = (ahead,
                       (ahead[0] - sideways[1], ahead[1] + sideways[0]),
                       (ahead[0] + sideways[1], ahead[1] - sideways[0]))
-        moved, refusals = False, []
+        expected = player["y"] + (position["y"] - player["y"]) * step / distance
+        refusals = []
         for cx, cz in candidates:
-            waypoint = (math.floor(cx), math.floor(player["y"]), math.floor(cz))
+            x, z = math.floor(cx), math.floor(cz)
             try:
-                probe.call("minecraft_wait_for_loaded_block", {
-                    "x": waypoint[0], "y": waypoint[1], "z": waypoint[2],
-                    "timeout_seconds": DOOR_LOADED_TIMEOUT})
+                _wait_scan_loaded(probe, [x, math.floor(expected), z], [x, math.floor(expected), z])
+                y = _waypoint_height(probe, x, z, expected)
+                if y is None:
+                    refusals.append(f"{x}, {z}: no supported waypoint")
+                    continue
                 probe.call("minecraft_navigate_to_block", {
-                    "x": waypoint[0], "y": waypoint[1], "z": waypoint[2], "timeout_seconds": 120.0})
+                    "x": x, "y": y, "z": z, "timeout_seconds": _approach_timeout(probe)})
             except RuntimeError as error:
-                refusals.append(f"{waypoint}: {error}")
+                if not _is_walk_refusal(error):
+                    raise
+                refusals.append(f"{x}, {z}: {error}")
                 continue
             now = probe.observe()["player"]
-            if math.hypot(now["x"] - player["x"], now["z"] - player["z"]) < 1.0:
-                refusals.append(f"{waypoint}: no progress")
-                continue
-            moved = True
-            break
-        if not moved:
+            if math.hypot(position["x"] - now["x"], position["z"] - now["z"]) <= distance - 1.0:
+                break
+            refusals.append(f"{x}, {z}: no progress towards destination")
+        else:
             raise _DoorOutOfReach(
-                f"house door {tuple(position[axis] for axis in ('x', 'y', 'z'))} is out of the "
-                f"client's loaded radius: hop {hop} was refused on every candidate "
-                f"({'; '.join(refusals)[:400]}); the direct walk was refused ({refused[:160]})")
-    try:
-        probe.call("minecraft_navigate_to_block", {**position, "timeout_seconds": 120.0})
-    except RuntimeError as error:
-        if not _is_walk_refusal(error):
-            raise
-        raise _DoorOutOfReach(
-            f"house door {tuple(position[axis] for axis in ('x', 'y', 'z'))} is out of the "
-            f"client's loaded radius after {DOOR_HOP_LIMIT} hops: {error}") from None
+                f"house route to {position}: hop {hop + 1} was refused on every candidate "
+                f"({'; '.join(refusals)[:400]}); direct walk: {refused[:160]}")
 
 
 # The side a player stands on to open a door: `capture_house` clicks the face
@@ -533,9 +512,39 @@ def _door_approach_spot(door: dict[str, Any], player: dict[str, Any]) -> tuple[f
     return (door["x"] + 0.5 + dx * 1.5, float(door["y"]), door["z"] + 0.5 + dz * 1.5)
 
 
+def _walk_outside_house(probe: ProbeSteps, building: dict[str, Any], entrance: dict[str, int],
+                        facing: str, bed: tuple[float, float, float]) -> dict[str, float]:
+    # Facing selects the door's axis, not the exterior side (which may be opposite).
+    axis, index = ("x", 0) if facing in ("east", "west") else ("z", 2)
+    lower, upper = building["min"][index], building["max"][index]
+    door_cell = entrance[axis]
+    low_distance, high_distance = door_cell - lower, upper - door_cell
+    outward = -1 if (low_distance < high_distance
+                     or (low_distance == high_distance and bed[index] >= door_cell + 0.5)) else 1
+    boundary = lower if outward < 0 else upper + 1
+    destination = entrance.copy()
+    # Navigation can report arrival short of its target. Aim three cells out
+    # rather than at the threshold or the first cell beyond the certificate.
+    destination[axis] = (lower if outward < 0 else upper) + 3 * outward
+    x, y, z = (destination[key] for key in ("x", "y", "z"))
+    _wait_scan_loaded(probe, [x, y - 4, z], [x, y + 4, z])
+    scan = probe.call("minecraft_scan_blocks", {
+        "min_x": x, "max_x": x, "min_y": y - 4, "max_y": y + 4, "min_z": z, "max_z": z,
+    })
+    height = standable_height(scan["blocks"], y)
+    if height is None:
+        raise RuntimeError(f"house exit has no received supported standing cell at ({x}, {z})")
+    destination["y"] = height
+    probe.call("minecraft_navigate_to_block", {**destination, "timeout_seconds": _approach_timeout(probe)})
+    player = probe.observe()["player"]
+    if outward * (player[axis] - boundary) < 0.3:  # clear the plane with the full player width
+        raise RuntimeError(f"house observer did not cross exterior boundary {axis}={boundary}: {player[axis]}")
+    return {key: player[key] for key in ("x", "y", "z")}
+
+
 def capture_house(probe: ProbeSteps, artifact: Path, label: str,
                   target: tuple[float, float, float],
-                  blocks: list[dict[str, Any]],
+                  blocks: list[dict[str, Any]], *, building: dict[str, Any],
                   teleport: Teleport | None = None) -> dict[str, Any]:
     """Open the received entrance, prove the exact bed, then return outside."""
     door = next((block for block in blocks
@@ -548,14 +557,11 @@ def capture_house(probe: ProbeSteps, artifact: Path, label: str,
     position = _door_position(door)
     teleported = False
     try:
-        _walk_to_door(probe, door)
-    except _DoorOutOfReach as error:
+        _walk_house_route(probe, position)
+    except _DoorOutOfReach:
         if teleport is None:
             raise
-        # A door the walking observer cannot reach (seed 24: the house stands behind
-        # a wall from the bell) is observed from where the creative observer is
-        # moved through the server console - the scaffolding capture_target already
-        # uses for a remote building - and moved back afterwards.
+        # The cold-chunk fixture measures the load fence, not a walking route.
         stand = _door_approach_spot(door, initial)
         teleport(stand[0], stand[1], stand[2])
         probe.call("minecraft_wait_ticks", {"ticks": 20})
@@ -566,9 +572,9 @@ def capture_house(probe: ProbeSteps, artifact: Path, label: str,
     current = probe.call("minecraft_read_block", position)
     if current.get("block_id") != door["block_id"]:
         raise RuntimeError("house entrance changed before ordinary use")
-    if current.get("properties", {}).get("open") != "true":
-        face = {"north": "south", "south": "north",
-                "east": "west", "west": "east"}[current["properties"]["facing"]]
+    facing = current["properties"]["facing"]
+    if current["properties"].get("open") != "true":
+        face = {"north": "south", "south": "north", "east": "west", "west": "east"}[facing]
         probe.call("minecraft_look_at_block", {**position, "face": face})
         probe.call("minecraft_use_item_on", {**position, "face": face, "hand": "main_hand"})
     for offset, half in ((0, "lower"), (1, "upper")):
@@ -576,20 +582,20 @@ def capture_house(probe: ProbeSteps, artifact: Path, label: str,
             **position, "y": position["y"] + offset, "block_id": door["block_id"],
             "properties": {"half": half, "open": "true"}, "timeout_seconds": 10.0,
         })
-    shot = capture_target(probe, artifact, label, target)
+    shot = capture_target(probe, artifact, label, target, return_to_start=False)
+    shot["observer_exterior"] = _walk_outside_house(probe, building, position, facing, target)
     shot["observer_teleported"] = teleported
     if teleported and teleport is not None:
         teleport(initial["x"], initial["y"], initial["z"])
-        probe.call("minecraft_wait_ticks", {"ticks": 20})
-        return shot
-    try:
-        probe.call("minecraft_navigate_to_block", {
-            "x": math.floor(initial["x"]), "y": math.floor(initial["y"]),
-            "z": math.floor(initial["z"]), "timeout_seconds": 120.0,
-        })
-    except RuntimeError as error:
-        if "unreachable" not in str(error):
-            raise
+        probe.wait(lambda state: _observer_state_horizontal(state, initial),
+                   "house_capture_teleport_restored", timeout_seconds=probe.remaining(limit=OBSERVER_MOVE_TIMEOUT))
+    else:
+        destination = {axis: math.floor(initial[axis]) for axis in ("x", "y", "z")}
+        _walk_house_route(probe, destination)
+        player = probe.observe()["player"]
+        if (math.hypot(player["x"] - destination["x"] - 0.5, player["z"] - destination["z"] - 0.5) > 1.5
+                or abs(player["y"] - initial["y"]) > 1.25):
+            raise RuntimeError(f"house observer did not return to {destination}: {player}")
     return shot
 
 
@@ -735,7 +741,8 @@ def capture_target(probe: ProbeSteps, artifact: Path, label: str,
                    entity: dict[str, Any] | None = None,
                    building: dict[str, Any] | None = None,
                    solid: list[dict[str, Any]] | None = None,
-                   teleport: Teleport | None = None) -> dict[str, Any]:
+                   teleport: Teleport | None = None,
+                   return_to_start: bool = True) -> dict[str, Any]:
     probe.call("minecraft_close_screen", {})
     initial = probe.observe()["player"]
     teleported = False
@@ -854,6 +861,8 @@ def capture_target(probe: ProbeSteps, artifact: Path, label: str,
     shot = native_client.capture(probe.client, artifact, label)
     shot["observed_target"] = observed
     shot["observer_teleported"] = teleported
+    if not return_to_start:
+        return shot
     if teleported and teleport is not None:
         teleport(initial["x"], initial["y"], initial["z"])
         probe.call("minecraft_wait_ticks", {"ticks": 20})
@@ -1272,12 +1281,7 @@ def walk_to_village(probe: ProbeSteps, detail: dict[str, Any]) -> dict[str, Any]
         advanced = False
         for cx, cz in candidates:
             x, z = math.floor(cx), math.floor(cz)
-            base = math.floor(py)
-            scan = probe.call("minecraft_scan_blocks", {
-                "min_x": x, "max_x": x, "min_y": base - 12, "max_y": base + 14,
-                "min_z": z, "max_z": z,
-            })
-            y = standable_height(scan.get("blocks", []), py)
+            y = _waypoint_height(probe, x, z, py)
             if y is None:
                 detail["approach_legs"].append({"column": [x, z], "error": "no loaded dry standable cell"})
                 continue
@@ -1597,7 +1601,6 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
     previous = None
     unchanged_since = 0
     seen_furnaces: set[tuple[int, int, int]] = set()
-    iron_captured: set[tuple[int, int, int]] = set()
     unread_iron_recipes: set[tuple[int, int, int]] = set()
     advanced = 0
     observer_diagnostic = {"armed": False, "detail": detail, "server_log": server_log}
@@ -1663,27 +1666,32 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
                 workstation_shots.append(native_client.capture(
                     probe.client, artifact, f"civilization-workstation-{advanced:06d}"))
                 seen_furnaces.add(pos)
-            if "iron_smelted" not in detail["milestones"]:
-                evidence = iron_evidence(furnace, baseline=pos in baseline_furnaces)
-                if evidence == "output_slot" and pos not in iron_captured:
-                    iron_menu = capture_iron_menu(probe, server, read_container, artifact, pos, advanced)
-                    if iron_menu is None:
-                        furnace["iron_menu_skipped"] = "output collected before the simulation hold"
-                    else:
-                        furnace["iron_menu"] = iron_menu
-                        iron_captured.add(pos)
-                        detail["milestones"]["iron_smelted"] = {
-                            "sprint_ticks": advanced, "screenshot": iron_menu["screenshot"],
-                            "furnace": pos, "menu": iron_menu["container"],
-                            "source": "output_slot",
-                        }
-                if "iron_smelted" not in detail["milestones"] and evidence == "furnace_recipes":
+            if verdicts.get("iron_output_captured") is True:
+                continue
+            # A recipe proves smelting, but only a retained menu proves capture.
+            evidence = iron_evidence(furnace, baseline=pos in baseline_furnaces)
+            if evidence == "output_slot":
+                iron_menu = capture_iron_menu(probe, server, read_container, artifact, pos, advanced)
+                if iron_menu is None:
+                    furnace["iron_menu_skipped"] = "output collected before the simulation hold"
+                    # This same sample can still prove a smelt, even on the last sprint.
+                    if village.iron_smelted_by_recipes(furnace.get("recipes_used")):
+                        evidence = "furnace_recipes"
+                else:
+                    furnace["iron_menu"] = iron_menu
                     detail["milestones"]["iron_smelted"] = {
-                        "sprint_ticks": advanced, "furnace": pos,
-                        "recipes_used": furnace["recipes_used"],
-                        "source": "furnace_recipes",
-                        "note": "persistent RecipesUsed counter; the ingot was collected between samples",
+                        "sprint_ticks": advanced, "screenshot": iron_menu["screenshot"],
+                        "furnace": pos, "menu": iron_menu["container"],
+                        "source": "output_slot",
                     }
+                    verdicts["iron_output_captured"] = True
+            if evidence == "furnace_recipes" and "iron_smelted" not in detail["milestones"]:
+                detail["milestones"]["iron_smelted"] = {
+                    "sprint_ticks": advanced, "furnace": pos,
+                    "recipes_used": furnace["recipes_used"],
+                    "source": "furnace_recipes",
+                    "note": "persistent RecipesUsed counter; the ingot was collected between samples",
+                }
         shot = native_client.capture(probe.client, artifact, f"civilization-{advanced:06d}")
         row = {"sprint_ticks": advanced, "elapsed_seconds": time.monotonic() - started,
                "client_game_time": village._gametime(probe),
@@ -1766,9 +1774,7 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server: 
                         "sprint_ticks": advanced, "building": building, "project": project, "bed": bed,
                         "screenshot": capture_house(
                             probe, artifact, f"civilization-house-{advanced:06d}",
-                            target, evidence.get("blocks", []),
-                            teleport=lambda x, y, z: item_merge._console(
-                                server, f"tp {village.USERNAME} {x:.2f} {y:.2f} {z:.2f}")),
+                            target, evidence.get("blocks", []), building=building),
                     }
             elif "second_building" not in detail["milestones"]:
                 target = building_aim_point(building, evidence.get("solid", []))

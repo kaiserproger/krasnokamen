@@ -1,0 +1,51 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "steps": [
+    {
+      "cmd": "fill 162 151 162 173 158 173 minecraft:air"
+    },
+    {
+      "cmd": "fill 162 150 162 173 150 173 minecraft:stone"
+    },
+    {
+      "cmd": "fill 162 151 164 171 151 164 minecraft:stone"
+    },
+    {
+      "cmd": "fill 162 151 166 171 151 166 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 162 151 165 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 171 151 165 minecraft:stone"
+    },
+    {
+      "cmd": "fill 162 151 170 171 151 170 minecraft:stone"
+    },
+    {
+      "cmd": "fill 162 151 172 171 151 172 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 162 151 171 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 171 151 171 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 163 151 165 minecraft:lava[level=0]"
+    },
+    {
+      "cmd": "setblock 170 151 165 minecraft:lava[level=0]"
+    },
+    {
+      "cmd": "setblock 163 151 171 minecraft:lava[level=0]"
+    },
+    {
+      "cmd": "setblock 170 151 171 minecraft:lava[level=0]"
+    }
+  ]
+}

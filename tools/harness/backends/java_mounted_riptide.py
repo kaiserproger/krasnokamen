@@ -16,7 +16,6 @@ from ..audio import private_audio_preflight
 from ..java_clients import client_group
 from ..java_matrix_client import JavaMatrixClient
 from ..profiles import ProfileContext, _server_binary
-from . import java_sprint_swim as mixed
 from .gameplay import require_tools
 from .light_wire import LightWireProxy, Reader
 from .probe_steps import ProbeSteps
@@ -184,11 +183,10 @@ def run(ctx: ProfileContext) -> dict:
                                    wire.observer("serverbound"), decode_light=False)
             stack.callback(proxy.close)
             java_root = root / "java"
-            with mixed._software_gl():
-                peer, = stack.enter_context(client_group(java_root, 1, proxy.address,
-                    client_profile="vanilla", timeout_seconds=steps.remaining(limit=65)))
+            peer, = stack.enter_context(client_group(java_root, 1, proxy.address,
+                client_profile="vanilla", timeout_seconds=steps.remaining(limit=65)))
             steps.client = peer
-            ctx.logs.extend((str(java_root / "client-00/client.log"), str(java_root / "xvfb.log")))
+            ctx.logs.extend((str(java_root / "client-00/client.log"), str(java_root / "weston.log")))
             ctx.client_evidence["java_group_receipt"] = str(java_root / "group.json")
             require_tools(peer.list_tools(), REQUIRED_TOOLS, SCENARIO)
             java = JavaMatrixClient(PLAYER, peer, proxy.address, root, fixture_command=command,

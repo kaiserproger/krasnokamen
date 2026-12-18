@@ -1,0 +1,105 @@
+{
+  "seed": 81,
+  "java_plain": true,
+  "operator": false,
+  "server_console": true,
+  "username": "JMatrix00",
+  "resource_pack": {
+    "required": true,
+    "item_models": [
+      "carriages:harness",
+      "carriages:wagon",
+      "carriages:wagon_body"
+    ],
+    "prompt_button": "Proceed"
+  },
+  "steps": [
+    {
+      "cmd": "difficulty peaceful"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_time false"
+    },
+    {
+      "cmd": "time set noon"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "cmd": "fill 160 143 160 175 143 223 minecraft:stone"
+    },
+    {
+      "cmd": "fill 160 144 160 175 150 223 minecraft:air"
+    },
+    {
+      "cmd": "setblock 166 144 166 minecraft:crafting_table"
+    },
+    {
+      "cmd": "summon minecraft:donkey 168.5 144 170.85 {NoAI:1b,PersistenceRequired:1b,Age:0,Rotation:[0f,0f]}"
+    },
+    {
+      "cmd": "summon minecraft:cow 171.95 144 169.2 {NoAI:1b,PersistenceRequired:1b,Age:0}"
+    },
+    {
+      "cmd": "clear JMatrix00"
+    },
+    {
+      "cmd": "gamemode survival JMatrix00"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.0 with minecraft:saddle 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.1 with minecraft:chest 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.2 with minecraft:lead 2"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.4 with minecraft:golden_apple 10"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.5 with minecraft:leather 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.6 with minecraft:string 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.7 with minecraft:iron_ingot 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 inventory.0 with minecraft:diamond[minecraft:custom_name={text:\"Wagon-41\"}] 7"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 inventory.1 with minecraft:emerald[minecraft:custom_name={text:\"Pack-38\"}] 5"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 inventory.2 with minecraft:oak_planks 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 inventory.3 with minecraft:oak_planks 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 inventory.4 with minecraft:oak_planks 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 inventory.5 with minecraft:oak_planks 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 inventory.6 with minecraft:oak_planks 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 inventory.7 with minecraft:iron_ingot 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 inventory.8 with minecraft:stick 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 inventory.9 with minecraft:iron_ingot 1"
+    }
+  ]
+}

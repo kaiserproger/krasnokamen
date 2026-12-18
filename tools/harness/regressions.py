@@ -329,7 +329,7 @@ _BOOLEAN_PROFILE_VERDICTS = {
         'join_behind_slow_pump', 'live_pump_does_not_halt',
     }),
     'civilization-seed-qa': frozenset({
-        'new_house', 'births', 'second_building', 'iron_smelted', 'all',
+        'new_house', 'births', 'second_building', 'iron_smelted', 'iron_output_captured', 'all',
         'embedded_storage_reply_read',
         'planner_read_blocked_by_status_dialog',
         'local_building_scan_waits_for_chunks',
@@ -481,7 +481,7 @@ def _profile_command(profile, verdict):
 
         if verdict not in FROZEN_LEDGER_CELLS:
             raise ValueError(f'unknown verdict {profile}:{verdict}')
-        # java-matrix owns its Xvfb window; the generic --windowed switch is native-only here.
+        # java-matrix owns its Weston window; the generic --windowed switch is native-only here.
         return [sys.executable, '-m', 'tools.harness', 'run', profile, '--client', 'java',
                 '--timeout-seconds', '90', '--id', verdict]
 
@@ -851,7 +851,7 @@ def _client_receipt(ctx, profiles, command, env, profile, check, is_profile, cwd
                    '--matrix', str(root / 'tools/harness/matrix_specs/matrix.yaml'),
                    '--ledger', str(ctx.artifact_dir / f'{Path(log_name).stem}-matrix.jsonl'),
                    '--data-dir', str(data_root / 'vanilla')]
-    if profile in {'mob-footsteps', 'actor-mining-audio'}:
+    if profile in {'mob-footsteps', 'actor-mining-audio'} or check in {'java-peer-chest', 'java-mob-audio'}:
         root = Path(cwd) if cwd is not None else REPO_ROOT
         graph = ctx.artifact_dir / f'{Path(log_name).stem}-audio'
         graph.mkdir()

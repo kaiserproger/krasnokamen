@@ -103,7 +103,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     evidence.update(server_address=address, server_binary_path=str(binary),
                     server_binary_sha256=server_hash,
                     world_dir=str(artifact / "world"), seed=81)
-    server = client_process = xvfb = mcp = observer = None
+    server = client_process = weston = mcp = observer = None
     server_log = client_log = None
     try:
         server_log = (artifact / "server.log").open("wb")
@@ -115,8 +115,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         runtime.wait_port(server_port, timeout, server, log_path=artifact / "server.log")
         display = None
         if ctx.windowed:
-            xvfb, display, _ = runtime.start_xvfb(artifact)
-            ctx.logs.append(str(artifact / "xvfb.log"))
+            weston, display, _ = runtime.start_weston(artifact)
+            ctx.logs.append(str(artifact / "weston.log"))
         if ctx.scenario_id == "native-startup-first-map":
             if not display:
                 raise ValueError("native-startup-first-map requires --windowed")
@@ -231,4 +231,4 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 pass
         runtime.stop_process(client_process)
         runtime.stop_process(server, interrupt=True)
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)

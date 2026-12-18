@@ -190,7 +190,7 @@ def _stage_mods(game_dir: Path, mods: list[dict]) -> dict[str, Path]:
 
 def pure_target_fabric_command(profile: str, *, game_dir: Path, username: str, agent_jar: Path,
                                gradle_home: Path | None = None, window_size: tuple[int, int] | None = None) -> list[str]:
-    """Stage verified jars and return argv; caller owns Xvfb, audio, MCP credentials and wait lifecycle."""
+    """Stage verified jars and return argv; caller owns Weston, audio, MCP credentials and wait lifecycle."""
     if os.environ.get("KRASNOKAMEN_JAVA_VERSION") != _VERSION:
         raise MissingCapability(f"pure-target Fabric: set KRASNOKAMEN_JAVA_VERSION={_VERSION}")
     if window_size is not None and min(window_size) < 1:

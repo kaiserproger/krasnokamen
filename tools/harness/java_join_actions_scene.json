@@ -1,0 +1,27 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "java_hide_chat": true,
+  "client_settings": {
+    "fov": 70,
+    "gui_scale": 2,
+    "render_distance": 4
+  },
+  "steps": [
+    {
+      "cmd": "gamerule minecraft:respawn_radius 0"
+    },
+    {
+      "cmd": "fill 163 143 163 173 143 173 minecraft:stone"
+    },
+    {
+      "cmd": "fill 163 144 163 173 319 173 minecraft:air"
+    },
+    {
+      "cmd": "teleport JMatrix01 165.5 144 167.5 -71.565 2"
+    }
+  ]
+}

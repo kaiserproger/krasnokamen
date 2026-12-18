@@ -782,7 +782,7 @@ SCENARIO_TEMPLATE = {
     "execution_path": "tools/harness (python3 -m tools.harness run ...; single cmd_run, shared lifecycle/receipts) and catalog_mixes.py for composite bot scenarios; this generator only selects/describes scenarios and validates ledger lines",
     "run_wrapper": "every run goes through /run/media/kaiserroman/games/solaris-work/solaris/tools/dev/mem-run.sh -m 6G <harness cmd>; no direct server launches",
     "setup": [
-        "Server: the release krasnokamen binary (its full sha256 is the ledger server_sha) on a fresh isolated world per run; harness owns process/Xvfb lifecycle and receipts",
+        "Server: the release krasnokamen binary (its full sha256 is the ledger server_sha) on a fresh isolated world per run; harness owns process/Weston lifecycle and receipts",
         f"Plugins: [plugins].directory = {LIVE_PLUGINS} (live VPS set of 10: basic-economy, chisel, computer(id krasnokamen), graves, krasnokamen-audit, krasnokamen-auth, krasnokamen-economy, krasnokamen-essentials, krasnokamen-permissions, krasnokamen-towns); copy into the run dir when a plugin writes state. "
         "Plugin-sensitive subjects (ids ending @vanilla/@live) run on the profile their id names: @live = the full set, @vanilla = the set minus the plugins that change their oracle (context.plugin_profile, steps)",
         "Live-set effects on every scenario: krasnokamen-auth locks each player until /register then /login (bots: --auth-password); graves takes death drops into a barrel grave; krasnokamen-essentials owns the /msg root; chisel/computer offer optional Loader bundles",

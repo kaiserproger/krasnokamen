@@ -266,18 +266,26 @@ class LightWireProxy:
                         if not data:
                             return
                         if source is client:
-                            if client_buffer is not None:
-                                client_buffer.extend(data)
-                                self._frames(client_buffer, wire, phase, compressed, serverbound=True)
-                            target.sendall(data)
+                            self._client_data(target, wire, data, phase, compressed, client_buffer)
                             continue
-                        buffer.extend(data)
-                        phase, compressed = self._frames(buffer, wire, phase, compressed)
-                        target.sendall(data)
+                        phase, compressed = self._server_data(target, server, wire, buffer, data, phase,
+                                                              compressed, client_buffer)
         except ConnectionError:
             return  # an ordinary client/server disconnect (restart, shutdown), not a decode failure
         except Exception as error:
             self.errors.append(f"{type(error).__name__}: {error}")
+
+    def _client_data(self, server, wire, data, phase, compressed, client_buffer):
+        if client_buffer is not None:
+            client_buffer.extend(data)
+            self._frames(client_buffer, wire, phase, compressed, serverbound=True)
+        server.sendall(data)
+
+    def _server_data(self, client, server, wire, buffer, data, phase, compressed, client_buffer):
+        buffer.extend(data)
+        phase, compressed = self._frames(buffer, wire, phase, compressed)
+        client.sendall(data)
+        return phase, compressed
 
     def _frames(self, buffer: bytearray, wire: WireLight, phase: str, compressed: bool,
                 *, serverbound: bool = False) -> tuple[str, bool]:

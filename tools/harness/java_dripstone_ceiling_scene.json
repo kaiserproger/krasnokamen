@@ -1,0 +1,61 @@
+{
+  "seed": 100,
+  "java_plain": true,
+  "client_settings": {
+    "render_distance": 4,
+    "fov": 80,
+    "gui_scale": 1
+  },
+  "steps": [
+    {
+      "cmd": "difficulty peaceful"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "cmd": "time set noon"
+    },
+    {
+      "cmd": "fill 5 144 3 11 149 10 minecraft:air"
+    },
+    {
+      "cmd": "fill 5 143 3 11 143 10 minecraft:stone"
+    },
+    {
+      "cmd": "fill 7 148 8 9 148 9 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 8 144 8 minecraft:cauldron"
+    },
+    {
+      "cmd": "setblock 6 146 8 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 10 146 8 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 8 142 4 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 8 143 4 minecraft:water[level=0]"
+    },
+    {
+      "cmd": "clear @s"
+    },
+    {
+      "cmd": "item replace entity @s hotbar.0 with minecraft:pointed_dripstone 9"
+    },
+    {
+      "hotbar": {
+        "slot": 0
+      }
+    },
+    {
+      "cmd": "gamemode survival @s"
+    }
+  ]
+}

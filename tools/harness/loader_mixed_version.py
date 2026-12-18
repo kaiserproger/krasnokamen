@@ -61,9 +61,9 @@ def run(client: Any, runtime: Any, artifact_dir: Path, server_log: Path) -> dict
     try:
         os.environ["KRASNOKAMEN_JAVA_VERSION"] = "26.1.2"
         with contextlib.ExitStack() as stack:
-            xvfb, display, xlog = runtime.start_xvfb(second_root)
+            weston, display, xlog = runtime.start_weston(second_root)
             stack.callback(xlog.close)
-            stack.callback(runtime.stop_process, xvfb)
+            stack.callback(runtime.stop_process, weston)
             token, port = secrets.token_urlsafe(32), runtime.reserve_port()
             process, log = runtime.start_client(
                 game_dir=second_root / "game", log_path=second_root / "client.log",

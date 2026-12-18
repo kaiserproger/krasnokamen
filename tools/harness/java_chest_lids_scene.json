@@ -1,0 +1,57 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "java_hide_chat": true,
+  "client_settings": {
+    "fov": 70,
+    "gui_scale": 1,
+    "render_distance": 4
+  },
+  "steps": [
+    {
+      "cmd": "gamerule minecraft:players_sleeping_percentage 101"
+    },
+    {
+      "cmd": "fill 160 143 160 175 143 175 minecraft:lime_concrete"
+    },
+    {
+      "cmd": "fill 160 144 160 175 151 175 minecraft:air"
+    },
+    {
+      "cmd": "fill 160 144 173 175 150 173 minecraft:lime_concrete"
+    },
+    {
+      "cmd": "setblock 166 144 169 minecraft:chest[facing=north,type=single,waterlogged=false]"
+    },
+    {
+      "cmd": "setblock 170 144 169 minecraft:chest[facing=north,type=left,waterlogged=false]"
+    },
+    {
+      "cmd": "setblock 171 144 169 minecraft:chest[facing=north,type=right,waterlogged=false]"
+    },
+    {
+      "cmd": "setblock 166 144 164 minecraft:red_bed[part=foot,facing=east,occupied=false]"
+    },
+    {
+      "cmd": "setblock 167 144 164 minecraft:red_bed[part=head,facing=east,occupied=false]"
+    },
+    {
+      "cmd": "setblock 170 144 164 minecraft:red_bed[part=foot,facing=east,occupied=false]"
+    },
+    {
+      "cmd": "setblock 171 144 164 minecraft:red_bed[part=head,facing=east,occupied=false]"
+    },
+    {
+      "cmd": "teleport JMatrix00 164.5 144 168.5 -60 25"
+    },
+    {
+      "cmd": "teleport JMatrix01 166.5 144 165.75 30 13"
+    },
+    {
+      "cmd": "gamemode survival @a"
+    }
+  ]
+}

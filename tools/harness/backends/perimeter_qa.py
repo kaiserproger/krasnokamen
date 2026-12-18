@@ -10,7 +10,8 @@ client's block scan, never from the server:
 
 - `walls_absent_before`: the wall line and the plaza corners are empty before the stock arrives,
   so no fixture command placed what is scanned afterwards;
-- `well_built`: a water source ringed by eight cobblestone blocks on a plaza corner;
+- `well_built`: one open basin over the pad, ringed by eight cobblestone blocks. This
+  checks geometry, not rainfall or the volume of water collected;
 - `gates_built`: four gatehouses, seven columns of four blocks with an oak door in the centre;
 - `wall_built`: every other wall column is three cobblestone blocks;
 - `enclosed`: no column of the 240-column line is open at foot or head height;
@@ -70,6 +71,7 @@ COBBLE_STACKS = 12
 DOORS = 4
 COBBLE, DOOR, AIR, WATER = ("minecraft:cobblestone", "minecraft:oak_door", "minecraft:air",
                             "minecraft:water")
+GRASS, DIRT = "minecraft:grass_block", "minecraft:dirt"
 PATH = "minecraft:dirt_path"
 SEEDS = "minecraft:wheat_seeds"
 # Seconds the Builders get to place the first block of the fortification, then to finish it.
@@ -117,7 +119,11 @@ def scan_ring(probe: ProbeSteps, ax: int, ay: int, az: int,
 def scan_wells(probe: ProbeSteps, ax: int, ay: int, az: int) -> dict[tuple[int, int, int], str]:
     blocks: dict[tuple[int, int, int], str] = {}
     for cx, cz in wells(ax, az):
-        blocks.update(_scan_box(probe, (cx - 1, ay - 1, cz - 1), (cx + 1, ay, cz + 1)))
+        blocks.update(_scan_box(probe, (cx - 1, ay - 1, cz - 1), (cx + 1, ay + 1, cz + 1)))
+        # A sparse scan is not proof of air. Read omitted centre cells explicitly.
+        for pos in ((cx, ay, cz), (cx, ay + 1, cz)):
+            if pos not in blocks:
+                blocks[pos] = _block_id(_read(probe, pos))
     return blocks
 
 
@@ -146,7 +152,11 @@ def door_opens(before: dict[str, Any], after: dict[str, Any]) -> bool:
 def well_standing(blocks: dict[tuple[int, int, int], str], ay: int,
                   centre: tuple[int, int]) -> bool:
     cx, cz = centre
-    if blocks.get((cx, ay - 1, cz)) != WATER:
+    # Bare grass or the dirt it becomes under water is the fixture's floor.
+    # A film still reads as air, and every visible water level shares one id.
+    if (blocks.get((cx, ay - 1, cz)) not in (GRASS, DIRT)
+            or blocks.get((cx, ay, cz)) not in (AIR, WATER)
+            or blocks.get((cx, ay + 1, cz)) != AIR):
         return False
     return all(blocks.get((cx + dx, ay, cz + dz)) == COBBLE
                for dx in (-1, 0, 1) for dz in (-1, 0, 1) if (dx, dz) != (0, 0))
@@ -390,7 +400,7 @@ def scenario(probe: ProbeSteps, detail: dict[str, Any], ctx: ProfileContext, art
     _check_project_names(probe, sub, labels)
     wall, gate = counts["wall_columns"], counts["gate_columns"]
     _verdict(sub, "well_built", "PASS" if len(counts["wells"]) == 1 else "FAIL",
-             f"standing wells {counts['wells']} (water source ringed by eight cobblestone)")
+             f"standing wells {counts['wells']} (open basin over the pad, eight cobblestone)")
     _verdict(sub, "gates_built",
              "PASS" if gate["built"] == 4 * (2 * GATE_HALF + 1) and counts["doors"] == 4 else "FAIL",
              f"gate columns {gate}, doors {counts['doors']}")

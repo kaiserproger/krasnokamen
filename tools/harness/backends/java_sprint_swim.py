@@ -5,7 +5,6 @@ import hashlib
 import json
 import math
 import os
-import platform
 import re
 import statistics
 import struct
@@ -18,6 +17,7 @@ from pathlib import Path
 from threading import Condition
 
 from .. import runtime
+from ..audio import force_java_audio_isolation
 from ..java_clients import client_group
 from ..java_matrix_client import JavaMatrixClient
 from ..profiles import ProfileContext, _server_binary
@@ -37,8 +37,6 @@ REQUIRED_TOOLS = frozenset({
 PLAYERS = {"horizon": "HzWitness", "java": "JMatrix00"}
 MOVES = {"move_player_pos": 25, "move_player_pos_rot": 33}
 TRACKING = {"move_entity_pos", "move_entity_pos_rot", "entity_position_sync"}
-GL_SOFTWARE = {"LIBGL_ALWAYS_SOFTWARE": "1", "LIBGL_DRI3_DISABLE": "1",
-               "GALLIUM_DRIVER": "llvmpipe", "LP_NUM_THREADS": "4"}
 
 
 class SwimWire:
@@ -168,59 +166,46 @@ def _horizon_inputs():
     return paths
 
 
-@contextmanager
-def _software_gl():
-    before = {key: os.environ.get(key) for key in GL_SOFTWARE}
-    os.environ.update(GL_SOFTWARE)
-    try:
-        yield
-    finally:
-        for key, old in before.items():
-            if old is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = old
+def _weston_env(display):
+    env = os.environ.copy()
+    runtime.use_weston(env, display)
+    env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+    return env
 
 
-def _start_horizon(ctx, stack, root, inputs, steps):
+def _start_horizon(ctx, stack, root, inputs, steps, address):
     root.mkdir()
-    xvfb, display, display_log = runtime.start_xvfb(root)
+    log_path = root / "client.log"
+    ctx.logs.extend((str(log_path), str(root / "weston.log")))
+    weston, display, display_log = runtime.start_weston(root)
     stack.callback(display_log.close)
-    stack.callback(runtime.stop_process, xvfb)
-    env = {**os.environ, **GL_SOFTWARE}
-    env.pop("WAYLAND_DISPLAY", None)
-    icd_dir = Path("/usr/share/vulkan/icd.d")
-    icds = (icd_dir / "lvp_icd.json", icd_dir / f"lvp_icd.{platform.machine()}.json")
-    icd = next((path for path in icds if path.is_file()), None)
-    if icd is None:
-        raise RuntimeError(f"{SCENARIO} needs the llvmpipe Vulkan ICD: {icds}")
+    stack.callback(runtime.stop_process, weston)
+    env = _weston_env(display)
     for key in ("HOME", "HORIZON_HOME", "HORIZON_LAUNCHER_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME",
-                "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
+                "XDG_CACHE_HOME"):
         path = root / key.lower()
         path.mkdir(mode=0o700)
         env[key] = str(path)
-    env.update(DISPLAY=display, SDL_VIDEODRIVER="x11", VK_DRIVER_FILES=str(icd), HORIZON_NO_AUDIO="1",
-               HORIZON_LAUNCHER_NO_SELF_UPDATE="1", ALSOFT_DRIVERS="null",
-               PULSE_SERVER="unix:/nonexistent", PIPEWIRE_REMOTE="/nonexistent")
+    env.update(HORIZON_NO_AUDIO="1", HORIZON_LAUNCHER_NO_SELF_UPDATE="1")
     game = root / "game"
     game.mkdir()
+    force_java_audio_isolation(env, game)
     socket = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="swim-ctl-", dir="/tmp"))) / "ctl.sock"
-    log_path = root / "client.log"
     log = stack.enter_context(log_path.open("wb"))
     command = [str(inputs["client"]), "--control-socket", str(socket), "--offscreen",
                "--resources", str(inputs["resources"]), "--game-dir", str(game), "--render-distance", "4"]
-    ctx.logs.extend((str(log_path), str(root / "xvfb.log")))
     process = subprocess.Popen(command, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT,
                                start_new_session=True)
     stack.callback(runtime.stop_process, process)
     runtime._wait_for_file(socket, steps.remaining(limit=55), process)
-    return Ctl(inputs["ctl"], socket, root, env, steps.remaining(limit=20), steps.report["horizon_controls"])
+    hz = Ctl(inputs["ctl"], socket, root, env, steps.remaining(limit=20), steps.report["horizon_controls"])
+    hz("connect", address, PLAYERS["horizon"])
+    hz("wait-for", "loaded", "--timeout", steps.remaining(limit=45))
+    steps.report["horizon_renderer"] = runtime.horizon_renderer(log_path)
+    return hz
 
 
-def _java_keys(display):
-    if not re.fullmatch(r":\d+", display):
-        raise RuntimeError(f"not a private Java Xvfb display: {display!r}")
-    env = {**os.environ, "DISPLAY": display}
+def _focus_java(env):
     tree = subprocess.check_output(["xwininfo", "-root", "-tree"], env=env, text=True, timeout=5)
     windows = [ident for ident, width, height in re.findall(
         r"^\s+(0x[0-9a-f]+).*?\s(\d+)x(\d+)[+-]\d+[+-]\d+", tree, re.M)
@@ -228,6 +213,11 @@ def _java_keys(display):
     if len(windows) != 1:
         raise RuntimeError(f"no unique Java window on harness display: {tree}")
     subprocess.run(["xdotool", "windowfocus", str(int(windows[0], 16))], env=env, check=True, timeout=5)
+
+
+def _java_keys(display):
+    env = _weston_env(display)
+    _focus_java(env)
 
     def key(name, action):
         value = "Control_L" if name == "ctrl" else name
@@ -429,22 +419,16 @@ def run(ctx: ProfileContext) -> dict:
                 stack.callback(proxy.close)
             jroot = root / "java"
             jaddr = proxies["java"].address
-            with _software_gl():
-                java_client, = stack.enter_context(client_group(jroot, 1, jaddr, client_profile="vanilla",
-                                                               timeout_seconds=steps.remaining(limit=65)))
+            java_client, = stack.enter_context(client_group(jroot, 1, jaddr, client_profile="vanilla",
+                                                           timeout_seconds=steps.remaining(limit=65)))
             steps.client = java_client
-            ctx.logs.extend((str(jroot / "client-00/client.log"), str(jroot / "xvfb.log")))
+            ctx.logs.extend((str(jroot / "client-00/client.log"), str(jroot / "weston.log")))
             require_tools(java_client.list_tools(), REQUIRED_TOOLS, SCENARIO)
             java = JavaMatrixClient(PLAYERS["java"], java_client, jaddr, root)
             java.wait_for_chunk((12, 144, 5))
             xkey = _java_keys(json.loads((jroot / "group.json").read_bytes())["display"])
             steps.report["geometry"] = _course(command)
-            hroot = root / "horizon"
-            hz = _start_horizon(ctx, stack, hroot, inputs, steps)
-            hz("connect", proxies["horizon"].address, PLAYERS["horizon"])
-            hz("wait-for", "loaded", "--timeout", steps.remaining(limit=45))
-            if "Horizon renderer: llvmpipe" not in (hroot / "client.log").read_text(errors="replace"):
-                raise RuntimeError(f"{SCENARIO} requires the private software Horizon renderer")
+            hz = _start_horizon(ctx, stack, root / "horizon", inputs, steps, proxies["horizon"].address)
             for name in PLAYERS.values():
                 command(f"gamemode survival {name}")
             java_id = java.call("minecraft_observe")["player"]["entity_id"]

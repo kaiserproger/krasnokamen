@@ -1,6 +1,6 @@
 """The Horizon quick-wins walk as a harness profile: lifecycle, receipt, and no wall-clock sleep.
 
-The walk used to be a standalone `main()`: nothing stopped the server/Xvfb/client when it failed
+The walk used to be a standalone `main()`: nothing stopped the server/Weston/client when it failed
 before its own `try`, and `result.json` named neither tree nor pin. `run(ctx)` owns every process in
 one `ExitStack`, records the pin, and the harness writes the tree fingerprint; these tests pin those
 contracts without starting a real client. `Probe.wait` still polls (`time.sleep`): Horizon has no
@@ -209,9 +209,10 @@ class LaunchTest(unittest.TestCase):
         FakeServer.instances.clear()
 
     def start(self, control_error: str | None = None):
-        def start_xvfb(artifact, *_):
-            self.processes["xvfb"] = FakeProcess(["Xvfb"])
-            return self.processes["xvfb"], ":99", io.BytesIO()
+        self.enterContext(horizon.runtime._client_authority(":99", bytes(16)))
+        def start_weston(artifact, *_):
+            self.processes["weston"] = FakeProcess(["Weston"])
+            return self.processes["weston"], ":99", io.BytesIO()
 
         def popen(command, **_):
             self.processes["client"] = FakeProcess(command)
@@ -232,7 +233,7 @@ class LaunchTest(unittest.TestCase):
         with mock.patch.object(horizon, "Server", FakeServer), \
                 mock.patch.object(horizon, "control", control), \
                 mock.patch.object(horizon.subprocess, "Popen", popen), \
-                mock.patch.object(horizon.runtime, "start_xvfb", start_xvfb), \
+                mock.patch.object(horizon.runtime, "start_weston", start_weston), \
                 mock.patch.object(horizon.runtime, "stop_process", stop_process), \
                 mock.patch.object(horizon.runtime, "_wait_for_file", lambda *a, **k: None), \
                 mock.patch.object(horizon.runtime, "reserve_port", lambda: 25599), \
@@ -247,7 +248,7 @@ class LaunchTest(unittest.TestCase):
         self.assertEqual(len(FakeServer.instances), 1)
         self.assertEqual(FakeServer.instances[0].starts, 1)
         self.assertEqual(FakeServer.instances[0].stops, 1, "the started server was not stopped")
-        self.assertIn(self.processes["xvfb"], self.stop_calls, "the started Xvfb was not stopped")
+        self.assertIn(self.processes["weston"], self.stop_calls, "the started Weston was not stopped")
         self.assertIn(self.processes["client"], self.stop_calls, "the started client was not stopped")
         self.assertEqual(self.processes["client"].command[0], str(self.client))
         self.assertEqual(self.processes["client"].returncode, 0)

@@ -14,11 +14,12 @@ from .backends.probe_steps import ProbeSteps
 
 class LifecyclePhases(unittest.TestCase):
     def test_default_bucket_run_uses_private_display(self):
+        self.enterContext(runtime._client_authority(':456', bytes(16)))
         with tempfile.TemporaryDirectory() as directory:
             ctx = profiles.ProfileContext(Path(directory))
             display_log = Mock(name='display_log')
-            display_log.name = str(Path(directory) / 'xvfb.log')
-            with patch.object(profiles, 'start_xvfb', return_value=(object(), ':456', display_log)) as start, \
+            display_log.name = str(Path(directory) / 'weston.log')
+            with patch.object(profiles, 'start_weston', return_value=(object(), ':456', display_log)) as start, \
                  patch.object(profiles, '_run_command', return_value={}), \
                  patch.object(profiles, 'stop_process'):
                 profiles.run_bucket_resync(ctx)
@@ -44,7 +45,7 @@ class LifecyclePhases(unittest.TestCase):
                                           'KRASNOKAMEN_SERVER_BINARY': '/bin/true'}), \
                  patch.object(seed_review, 'write_config', return_value=(config, root / 'world')), \
                  patch.object(seed_review, 'prepare_operator_fixture'), \
-                 patch.object(runtime, 'start_xvfb', side_effect=RuntimeError('display failed')):
+                 patch.object(runtime, 'start_weston', side_effect=RuntimeError('display failed')):
                 with self.assertRaisesRegex(RuntimeError, 'display failed'):
                     seed_review.run(10)
             import json
@@ -60,7 +61,7 @@ class LifecyclePhases(unittest.TestCase):
                                           'KRASNOKAMEN_SERVER_BINARY': '/bin/true'}), \
                  patch.object(seed_review, 'write_config', return_value=(config, root / 'world')), \
                  patch.object(seed_review, 'prepare_operator_fixture'), \
-                 patch.object(runtime, 'start_xvfb', side_effect=RuntimeError('display failed')), \
+                 patch.object(runtime, 'start_weston', side_effect=RuntimeError('display failed')), \
                  patch.object(runtime, 'stop_process', side_effect=RuntimeError('stop failed')):
                 with self.assertRaisesRegex(RuntimeError, 'stop failed'):
                     seed_review.run(10)
@@ -80,6 +81,7 @@ class LifecyclePhases(unittest.TestCase):
                     self.assertEqual(runtime.child_exit(caught.exception).returncode, 23)
 
     def test_java_client_exit_during_start_is_client_start(self):
+        self.enterContext(runtime._client_authority(':999', bytes(16)))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             wrapper = root / 'gradlew'

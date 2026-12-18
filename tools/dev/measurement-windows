@@ -25,3 +25,11 @@
 2026-11-22T23:00/2026-11-23T11:00
 # D78: exact D76 host RC6 weak-hw benchmark only; no reuse by Perf1M or other jobs.
 2026-11-23T23:00/2026-11-24T11:00
+# Friends: Y3/T1 frozen pins, 88004 only. One admission ABBA, one steady ABBA.
+2026-12-15T02:02/2026-12-15T02:35
+# Friends: 88004 only, moving Overworld/Nether ABBA on frozen Y3/T2.
+2026-12-15T02:39/2026-12-15T03:10
+# FRIENDS-T3-MOVING-ABBA-20261215: 88004 only, frozen Y3 T3 T3 Y3.
+2026-12-15T03:30/2026-12-15T04:00
+# Friends: 88004 only, moving Overworld/Nether ABBA on frozen T3/T4s.
+2026-12-15T11:12/2026-12-15T11:45

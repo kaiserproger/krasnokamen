@@ -161,7 +161,7 @@ def house_door(probe: ProbeSteps, detail: dict[str, Any], artifact: Path, server
         shot = civ.capture_house(
             probe, artifact, HOUSE_DOOR,
             tuple(float(bed[axis]) + 0.5 for axis in ("x", "y", "z")), scan["solid"],
-            teleport=lambda x, y, z: _teleport(server, (x, y, z)),
+            building=building, teleport=lambda x, y, z: _teleport(server, (x, y, z)),
         )
     except RuntimeError as exc:
         error = str(exc)

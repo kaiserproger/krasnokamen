@@ -115,11 +115,11 @@ def _horizon(stack, artifact, address, timeout, commands, kit):
         home = directory / key.lower()
         home.mkdir(mode=0o700)
         env[key] = str(home)
-    env.pop("WAYLAND_DISPLAY", None)
-    xvfb, display, log = runtime.start_xvfb(directory)
+    weston, display, log = runtime.start_weston(directory)
     stack.callback(log.close)
-    stack.callback(runtime.stop_process, xvfb)
-    env.update(DISPLAY=display, HORIZON_NO_AUDIO="1", HORIZON_LAUNCHER_NO_SELF_UPDATE="1",
+    stack.callback(runtime.stop_process, weston)
+    runtime.use_weston(env, display)
+    env.update(HORIZON_NO_AUDIO="1", HORIZON_LAUNCHER_NO_SELF_UPDATE="1",
                ALSOFT_DRIVERS="null", PULSE_SERVER="unix:/nonexistent", PIPEWIRE_REMOTE="/nonexistent")
     socket = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="fauna-ctl-", dir="/tmp"))) / "ctl.sock"
     logfile = stack.enter_context((directory / "client.log").open("wb"))
@@ -132,6 +132,7 @@ def _horizon(stack, artifact, address, timeout, commands, kit):
     ctl = Ctl(kit["ctl"], socket, directory, env, timeout, commands)
     ctl("connect", address, "HzWitness")
     ctl("wait-for", "loaded", "--timeout", timeout)
+    runtime.horizon_renderer(directory / "client.log")
     return ctl
 
 

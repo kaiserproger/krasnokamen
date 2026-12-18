@@ -1,6 +1,6 @@
 """Civil settlement UI through the real vanilla/native GUI.
 
-The scene-shot lifecycle owns the server, observer, private Xvfb and pin. Fixture
+The scene-shot lifecycle owns the server, observer, private Weston and pin. Fixture
 commands are recorded separately; navigation never substitutes a menu command
 for a failed click. Java's observer has no widget geometry, so dialog labels are
 located in the captured frame using the running vanilla version's bitmap font.
@@ -149,7 +149,7 @@ class Gui:
         self.probe, self.artifact, self.client, self.scale, self.size = probe, artifact, client, scale, size
         owned = getattr(probe.client, "p4_window", None)
         if not owned:
-            raise RuntimeError("civil GUI requires the lifecycle-owned Xvfb window")
+            raise RuntimeError("civil GUI requires the lifecycle-owned Weston window")
         self.input = Input(owned)
         self.capture = scene_shot.capture_java if client == "java" else scene_shot.capture_native
         home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle"))

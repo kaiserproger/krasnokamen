@@ -385,6 +385,7 @@ class SceneShotTests(unittest.TestCase):
             self.assertEqual(evidence["spec"]["tolerance"], 0.45)
 
     def test_every_registered_scene_runs_its_own_fixture_without_an_override(self):
+        battle_scenes = set()
         for name, entry in scenarios.SCENARIOS.items():
             if entry.profile != "scene-shot":
                 continue
@@ -393,8 +394,16 @@ class SceneShotTests(unittest.TestCase):
                 self.assertEqual(len(fixture), 1)
                 path = scene_shot.runtime.REPO_ROOT / fixture[0]
                 if entry.scenario_id in battle_owner_acceptance.OWNER_SCENES:
+                    battle_scenes.add(entry.scenario_id)
+                    # The battle adapter's preflight requires a native windowed run;
+                    # a catalog client change must fail here, not only at launch.
+                    self.assertEqual(entry.client, "native")
                     self.assertEqual(path, battle_owner_acceptance.SCENE)
-                    battle_owner_acceptance.load_scene(path)
+                    scene = battle_owner_acceptance.load_scene(path)
+                    expected_scene = json.loads(path.read_text())
+                    expected_scene["screen"] = scene_shot.runtime.validate_screen_size(
+                        expected_scene["screen"])
+                    self.assertEqual(scene, expected_scene)
                     continue
 
                 class Context:
@@ -413,6 +422,9 @@ class SceneShotTests(unittest.TestCase):
                 elif name == "java-fractional-fall-damage":
                     expected += fixture_data["fractional_steps"] + fixture_data["bed_steps"]
                 self.assertEqual(scenario["steps"], expected)
+        # Every battle-owned scene must be registered: dropping one from the
+        # catalog must not silently shrink the adapter coverage to five.
+        self.assertEqual(battle_scenes, set(battle_owner_acceptance.OWNER_SCENES))
 
     def test_named_java_chat_scene_preserves_fixture_and_rejects_overrides(self):
         class Context:
@@ -849,21 +861,13 @@ class SceneShotTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "clamping"):
             scene_shot.java_options(8, 70, gui_scale=3, screen_size=(640, 480))
 
-    def test_private_xvfb_size_is_validated_and_preserved_by_fallback(self):
+    def test_private_display_size_is_validated_before_start(self):
         runtime = scene_shot.runtime
-        for size, expected in (((1280, 720), "1280x720x24"), ((1920, 1080), "1920x1080x24")):
-            with self.subTest(size=size), tempfile.TemporaryDirectory() as tmp, \
-                    patch.object(runtime.subprocess, "Popen", side_effect=FileNotFoundError) as start, \
-                    patch.object(runtime, "_start_xvfb_scan", return_value=(None, ":99", None)) as fallback:
-                runtime.start_xvfb(Path(tmp), size)
-                self.assertIn(expected, start.call_args.args[0])
-                self.assertEqual(fallback.call_args.args[2], expected)
-                fallback.call_args.args[1].close()
         for size in (None, [1280], [True, 720], [1280, 720.0], [0, 720], [3841, 720], [1280, 2161]):
             with self.subTest(size=size), tempfile.TemporaryDirectory() as tmp, \
                     patch.object(runtime.subprocess, "Popen") as start:
                 with self.assertRaises(ValueError):
-                    runtime.start_xvfb(Path(tmp) / "must-not-exist", size)
+                    runtime.start_weston(Path(tmp) / "must-not-exist", size)
                 start.assert_not_called()
                 self.assertFalse((Path(tmp) / "must-not-exist").exists())
 

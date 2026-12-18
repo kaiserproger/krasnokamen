@@ -1,4 +1,4 @@
-"""Observe the first mapped large window on a private Xvfb before client startup returns."""
+"""Observe the first mapped large window on a private Weston before client startup returns."""
 from __future__ import annotations
 
 import ctypes as c

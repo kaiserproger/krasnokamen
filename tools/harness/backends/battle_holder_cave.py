@@ -94,7 +94,7 @@ def run(ctx: ProfileContext) -> dict:
             '--live-player', f'{HOLDER}:red', '--allow-marker-gaps', '--no-phase-log']
     report = {'scenario': SCENARIO, 'assertions': {}, 'entry': ENTRY}
     ctx.failure_scenario = report
-    display_process, display, display_log = runtime.start_xvfb(ctx.artifact_dir)
+    display_process, display, display_log = runtime.start_weston(ctx.artifact_dir)
     runner = process = client = log = None
     try:
         runner_log = ctx.artifact_dir / 'battle-runner.log'

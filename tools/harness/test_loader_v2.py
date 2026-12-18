@@ -17,6 +17,9 @@ def setUpModule() -> None:
 
 
 class LoaderV2Tests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(runtime._client_authority(":99", bytes(16)))
+
     def test_java_clients_use_private_home_for_all_platforms(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -82,7 +85,7 @@ class LoaderV2Tests(unittest.TestCase):
             artifact.mkdir()
             deploy = mock.Mock()
             with mock.patch.object(runtime, "port_open", return_value=False), \
-                 mock.patch.object(runtime, "start_xvfb", side_effect=RuntimeError("config fence")):
+                 mock.patch.object(runtime, "start_weston", side_effect=RuntimeError("config fence")):
                 with self.assertRaisesRegex(RuntimeError, "config fence"):
                     loader.run("fabric", 10, artifact, {"run": mock.Mock(), "deploy": deploy},
                         server_bin=binary, plugins_dir=plugins, client_ready_timeout_seconds=1800)
@@ -95,7 +98,7 @@ class LoaderV2Tests(unittest.TestCase):
             deploy.assert_not_called()
 
     def _configured_run(self, root: Path, name: str) -> dict:
-        """One loader.run up to the Xvfb fence; returns the config port and scenario record."""
+        """One loader.run up to the Weston fence; returns the config port and scenario record."""
         binary = root / "frozen"
         binary.write_text("#!/bin/false\n")
         binary.chmod(0o700)
@@ -103,7 +106,7 @@ class LoaderV2Tests(unittest.TestCase):
         plugins.mkdir(exist_ok=True)
         artifact = root / name
         artifact.mkdir()
-        with mock.patch.object(runtime, "start_xvfb", side_effect=RuntimeError("config fence")):
+        with mock.patch.object(runtime, "start_weston", side_effect=RuntimeError("config fence")):
             with self.assertRaisesRegex(RuntimeError, "config fence"):
                 loader.run("fabric", 10, artifact, {"run": mock.Mock()},
                            server_bin=binary, plugins_dir=plugins, client_ready_timeout_seconds=1800)
@@ -159,7 +162,7 @@ class LoaderV2Tests(unittest.TestCase):
             artifact.mkdir()
             allowance = profiles.PROFILES["loader-live"]["client_ready_timeout_seconds"]
             self.assertIsNone(allowance)
-            with mock.patch.object(runtime, "start_xvfb", return_value=(mock.Mock(), ":99", None)), \
+            with mock.patch.object(runtime, "start_weston", return_value=(mock.Mock(), ":99", None)), \
                  mock.patch.object(runtime, "sibling_root", return_value=root / "loader"), \
                  mock.patch.object(runtime, "ensure_loader_gradle_home"), \
                  mock.patch.object(runtime.subprocess, "Popen"), \

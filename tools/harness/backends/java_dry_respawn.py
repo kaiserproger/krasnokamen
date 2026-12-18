@@ -169,21 +169,15 @@ def run(ctx: ProfileContext) -> dict:
                 stack.callback(proxy.close)
             jroot = root / "java"
             address = proxies["java"].address
-            with swim._software_gl():
-                client, = stack.enter_context(client_group(jroot, 1, address, client_profile="vanilla",
-                                                           timeout_seconds=steps.remaining(limit=65)))
+            client, = stack.enter_context(client_group(jroot, 1, address, client_profile="vanilla",
+                                                       timeout_seconds=steps.remaining(limit=65)))
             steps.client = client
-            ctx.logs.extend((str(jroot / "client-00/client.log"), str(jroot / "xvfb.log")))
+            ctx.logs.extend((str(jroot / "client-00/client.log"), str(jroot / "weston.log")))
             require_tools(client.list_tools(), swim.REQUIRED_TOOLS, SCENARIO)
             java = JavaMatrixClient("JMatrix00", client, address, root)
             java.wait_for_chunk((12, 144, 5))
             steps.report["geometry"] = swim._course(command)
-            hroot = root / "horizon"
-            hz = swim._start_horizon(ctx, stack, hroot, inputs, steps)
-            hz("connect", proxies["horizon"].address, "HzWitness")
-            hz("wait-for", "loaded", "--timeout", steps.remaining(limit=45))
-            if "Horizon renderer: llvmpipe" not in (hroot / "client.log").read_text(errors="replace"):
-                raise RuntimeError(f"{SCENARIO} requires the private software Horizon renderer")
+            hz = swim._start_horizon(ctx, stack, root / "horizon", inputs, steps, proxies["horizon"].address)
             identity = java.wait_until(lambda: next((row for row in java.call("minecraft_list_entities",
                 {"radius": 32, "limit": 32})["entities"] if row["name"] == "HzWitness"), None),
                 description="initial Horizon incarnation", timeout_seconds=steps.remaining(limit=12))

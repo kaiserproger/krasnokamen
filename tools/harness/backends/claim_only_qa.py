@@ -96,7 +96,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         village_center=list(va.VILLAGE_CENTER),
         resumed_from=str(_src),
     )
-    server = client_process = xvfb = mcp = None
+    server = client_process = weston = mcp = None
     peer_process = peer_mcp = None
     peer_log = None
     peer_command_index = None
@@ -121,8 +121,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         env=env,)
         ctx.logs.append(str(server_log_path))
         runtime.wait_port(server_port, timeout, server, log_path=server_log_path)
-        xvfb, display, _ = runtime.start_xvfb(artifact)
-        ctx.logs.append(str(artifact / "xvfb.log"))
+        weston, display, _ = runtime.start_weston(artifact)
+        ctx.logs.append(str(artifact / "weston.log"))
         client_process, _client_log, mcp = native_client.start(
             ctx, native_client.resolve_binary(ctx), address, USERNAME, timeout, display=display
         )
@@ -307,7 +307,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             except Exception:
                 pass
         runtime.stop_process(server, interrupt=True)
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         if peer_log is not None:
             try:
                 peer_log.close()

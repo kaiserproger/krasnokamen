@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -75,7 +76,8 @@ class DrainVerdictTest(unittest.TestCase):
         lines = [('{"Dimension":{"dimension":"' + dimension + '","entries":' + entries + '}}\n').encode()
                  for dimension in dimensions]
         if fluid:
-            lines.insert(0, b'{"FluidTicks":{"image":{"due":[]}}}\n')
+            delta = dict(tick=hi, next_sequence=1, added=[], removed=[], covered=[], retired=[])
+            lines.insert(0, (json.dumps({'FluidTicks': {'delta': delta}}) + '\n').encode())
         if entry_count is not None:
             lines = lines[:entry_count]
         return wal_frame.decode(wal_frame.encode(lo, hi, b''.join(lines), (bytes(16), bytes(8), bytes(8))))

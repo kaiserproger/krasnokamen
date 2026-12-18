@@ -63,7 +63,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         server_binary_sha256=digest, world_dir=str(world), seed=SEED)
     procs: dict[str, Any] = {"server": None}
     logs: list[Any] = []
-    client = xvfb = mcp = None
+    client = weston = mcp = None
 
     def start_server(n: int) -> None:
         log_path = artifact / f"server-{n}.log"
@@ -76,7 +76,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
 
     try:
         start_server(0)
-        xvfb, display, _ = runtime.start_xvfb(artifact)
+        weston, display, _ = runtime.start_weston(artifact)
         client, _, mcp = native_client.start(ctx, native_client.resolve_binary(ctx), address,
                                               USERNAME, timeout, display=display)
         mcp.p4_window = ctx.client_evidence.get("window_focus")
@@ -93,7 +93,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 pass
         runtime.stop_process(client)
         runtime.stop_process(procs["server"], interrupt=True)
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         for log in logs:
             log.close()
 

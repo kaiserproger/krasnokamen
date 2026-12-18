@@ -107,7 +107,7 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int], kind: str) -> None:
     if kind not in ("snow-golem-shear", "peaceful-removal"):
         raise ValueError(f"unknown mob promotion probe: {kind}")
     if not getattr(steps.client, "p4_window", None):
-        raise RuntimeError("mob promotion probe requires the harness-owned windowed Xvfb client")
+        raise RuntimeError("mob promotion probe requires the harness-owned windowed Weston client")
     if kind == "snow-golem-shear":
         _snow(steps, origin)
     else:

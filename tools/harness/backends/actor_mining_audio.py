@@ -167,6 +167,7 @@ def run(ctx: ProfileContext) -> dict:
         report["hello"] = ctl("hello")
         ctl("connect", proxy.address, ACTOR)
         ctl("wait-for", "loaded", "--timeout", timeout)
+        runtime.horizon_renderer(artifact / "client.log")
         for command in ("fill 2 143 2 18 143 18 minecraft:stone", "fill 2 144 2 18 151 18 minecraft:air",
                         "setblock 8 145 11 minecraft:stone", f"teleport {ACTOR} 8.5 144 8.5 0 0",
                         f"gamemode survival {ACTOR}",

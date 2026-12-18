@@ -179,7 +179,11 @@ def lumberjack_delivers_logs_within_a_day(rows: list[dict[str, Any]]) -> bool | 
 
 
 _FIRST_FARM_SEEDS = 12
-_SEED_CARD = re.compile(r"(?m)^Wheat Seeds ×([1-9][0-9]*)\n(needs a farm|awaiting production)$")
+_SEED_CARD = re.compile(
+    r"(?m)^Wheat Seeds ×([1-9][0-9]*)\n(needs a farm|awaiting production|waiting for a meadow search"
+    r"|collecting seeds by clearing grass|meadow clearing needs a free (?:builder|project slot)"
+    r"|no suitable meadow found; bring seeds to storage)$"
+)
 
 
 def first_farm_gets_seeds_from_cleared_ground(rows: list[dict[str, Any]]) -> bool | None:

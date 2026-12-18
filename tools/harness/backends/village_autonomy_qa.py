@@ -214,7 +214,7 @@ CONTAINER_CLASS = "net.minecraft.client.gui.screens.inventory.ContainerScreen"
 PROJECTS_STATUS_SLOT = 52
 CONSTRUCTION_STATUS_SLOT = 10
 CONSTRUCTION_NEXT_PAGE_SLOT = 50
-_FARM_ORDER_HEAD = "Head: Farm L1"
+_FIRST_FARM = "Farm L1"
 
 
 # Since the D63 dialog set `ui_text::Projects` reads "Construction"/"Строительство" and the
@@ -266,30 +266,42 @@ def _project_status(probe: ProbeSteps, capture: Callable[[], Any] | None = None)
     return state
 
 
+def _farm_material_slot(rows: list[dict[str, Any]]) -> int | None:
+    """Select a seed card or the next page only while the first order is still Farm L1."""
+    # The clock name only shows the active count. The first order book is
+    # on the same page as the material icons, even after changing pages.
+    head = next((row for row in rows if row["slot"] == 18), None)
+    if (not head or head.get("item_id") != "minecraft:book"
+            or not (head.get("name") or "").startswith(f"Pending #1: {_FIRST_FARM} · ")):
+        return None
+    next_page = None
+    for row in rows:
+        slot = row["slot"]
+        if 27 <= slot < 45 and row.get("item_id") == "minecraft:wheat_seeds":
+            return slot
+        if slot == CONSTRUCTION_NEXT_PAGE_SLOT and row.get("name") == "Next page":
+            next_page = slot
+    return next_page
+
+
 def _farm_seed_material_card(probe: ProbeSteps) -> str | None:
     """Read the seed shortage's own detail dialog while Farm L1 is still pending first."""
     page = _open_project_page(probe)
     try:
         while True:
-            slots = {row["slot"]: row for row in page["container"]["slots"]}
-            if _FARM_ORDER_HEAD not in slots[CONSTRUCTION_STATUS_SLOT]["name"].splitlines():
-                return None
-            seed = next((row for slot, row in slots.items() if 27 <= slot < 45
-                         and row.get("item_id") == "minecraft:wheat_seeds"), None)
-            if seed is not None:
-                break
-            if slots.get(CONSTRUCTION_NEXT_PAGE_SLOT, {}).get("name") != "Next page":
-                return None
             container = page["container"]
+            slot = _farm_material_slot(container["slots"])
+            if slot is None:
+                return None
             version = container["container_id"], container["container_state_id"]
             probe.call("minecraft_click_container_slot", {
-                "slot": CONSTRUCTION_NEXT_PAGE_SLOT, "button": "primary", "timeout_seconds": probe.remaining()})
+                "slot": slot, "button": "primary", "timeout_seconds": probe.remaining()})
+            if slot != CONSTRUCTION_NEXT_PAGE_SLOT:
+                break
             page = probe.wait(
                 lambda state: _is_project_page(state) and version != (
                     state["container"]["container_id"], state["container"]["container_state_id"]),
                 "farm_seed_next_material_page", timeout_seconds=30.0, record=False)
-        probe.call("minecraft_click_container_slot", {
-            "slot": seed["slot"], "button": "primary", "timeout_seconds": probe.remaining()})
         card = probe.wait(
             lambda state: (state.get("screen") or {}).get("class") == DIALOG_CLASS
             and (_node(state, "dialog/title") or {}).get("label") == "waiting for materials",
@@ -937,7 +949,7 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
         seed=construction_meta.get("seed", SEED),
         **({} if construction_replay else {"village_center": list(VILLAGE_CENTER), "spawn": list(SPAWN)}),
     )
-    server = client_process = xvfb = mcp = None
+    server = client_process = weston = mcp = None
     peer_process = peer_mcp = None
     peer_log = None
     peer_command_index = None
@@ -980,8 +992,8 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
             ctx.logs.append(str(local_proxy.path))
         display = None
         if ctx.windowed:
-            xvfb, display, _ = runtime.start_xvfb(artifact)
-            ctx.logs.append(str(artifact / "xvfb.log"))
+            weston, display, _ = runtime.start_weston(artifact)
+            ctx.logs.append(str(artifact / "weston.log"))
         client_process, _client_log, mcp = native_client.start(
             ctx, native_client.resolve_binary(ctx), address, USERNAME, timeout, display=display
         )
@@ -1138,7 +1150,7 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
         runtime.stop_process(server, interrupt=True)
         if server is not None and server.stdin is not None:
             server.stdin.close()
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         if peer_log is not None:
             try:
                 peer_log.close()
@@ -1779,18 +1791,18 @@ def _scenario(
     # --- (4) player mutations refused while unowned ---
     refused: dict[str, list[str]] = {}
     upgrade_target = _listed_buildings(building_lines)[0]["id"]
-    mutation_cmds = [
-        f"settlement rename {settlement_name} Hijacked",
-        f"settlement build storage",
-        f"settlement building upgrade {upgrade_target}",
-    ]
+    mutation_cmds = {
+        f"settlement rename {settlement_name} Hijacked": "rename a settlement",
+        "settlement build storage": "order construction",
+        f"settlement building upgrade {upgrade_target}": "upgrade buildings",
+    }
     for cmd in mutation_cmds:
         state = _send(probe, cmd)
         refused[cmd] = _recent_chat(state, 6)
     detail["mutation_refusals"] = refused
     mutations_refused = all(
-        any("Only the owner or an operator" in line for line in lines)
-        for lines in refused.values()
+        any(f"Only the owner, a manager or an operator can {action}." in line for line in refused[cmd])
+        for cmd, action in mutation_cmds.items()
     )
     _verdict(detail, "mutations_refused_unowned", "PASS" if mutations_refused else "FAIL",
              str(refused),
@@ -2622,7 +2634,7 @@ def _planner_status(
                 status["storage_error"] = (
                     f"{status['storage_error']} · screen stayed open: {left}")[:900]
     if (observe_first_farm and "projects_error" not in status and "storage_error" not in status
-            and _FARM_ORDER_HEAD in _dialog_body(observed).splitlines()):
+            and f"Head: {_FIRST_FARM}" in _dialog_body(observed).splitlines()):
         status["farm_seed_card"] = _farm_seed_material_card(probe)
     return status
 

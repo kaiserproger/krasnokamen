@@ -248,6 +248,30 @@ class ProtocolWireTests(unittest.TestCase):
             b.close()
 
 
+    def test_262_position_ack_and_spectator_body_boundary(self):
+        a, b = socket.socketpair()
+        b.settimeout(1)
+        observer = None
+        try:
+            with patch.object(wire, 'join_offline_socket', return_value=(a, {})):
+                observer = wire.PlayObserver(('unused', 0), 'Probe',
+                                             account_uuid=None, timeout=1, protocol=776)
+            body = wire.write_varint(301) + struct.pack('>ddddddffi', 1, 80, 2, 0, 0, 0, 45, 10, 0)
+            wire.send_compressed_frame(b, 0x48, body)
+            self.assertEqual(wire.read_compressed_frame(b), (0, wire.write_varint(301)))
+            self.assertEqual(wire.read_compressed_frame(b), (0x1E, struct.pack('>dddB', 1, 80, 2, 1)))
+            self.assertEqual(wire.read_compressed_frame(b), (0x0D, b''))
+            with self.assertRaisesRegex(wire.UnsupportedObservation, 'spectator_action'):
+                observer.send(0x3E, b'\x01')
+            observer.send(0x3F, b'\x00')
+            self.assertEqual(wire.read_compressed_frame(b), (0x3F, b'\x00'))
+        finally:
+            if observer is not None:
+                observer.close()
+            else:
+                a.close()
+            b.close()
+
     def test_263_teleport_confirmation_contains_resulting_pose(self):
         a, b = socket.socketpair()
         b.settimeout(1)

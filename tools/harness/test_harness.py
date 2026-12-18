@@ -12,6 +12,7 @@ import json
 import os
 import select
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -122,11 +123,13 @@ class NativeLaunchEnvironmentTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="native-env-") as directory:
             run = Path(directory)
-            env = launch_environment({"KRASNOKAMEN_CLIENT_DATA_DIR": "/content"},
-                                     windowed=False, display=None, run_dir=run)
+            env = launch_environment(
+                {"KRASNOKAMEN_CLIENT_DATA_DIR": "/content", "DISPLAY": ":0", "WAYLAND_DISPLAY": "owner",
+                 "WAYLAND_SOCKET": "10", "XAUTHORITY": "owner-cookie"},
+                windowed=False, display=None, run_dir=run)
             self.assertEqual(env.get("KRASNOKAMEN_CLIENT_SETTINGS"),
                              str(run / "client-settings.json"))
-            self.assertNotIn("DISPLAY", env)
+            self.assertFalse({"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY"} & env.keys())
 
     def test_a_prepared_settings_file_is_passed_explicitly(self) -> None:
         from .backends.native_client import launch_environment
@@ -149,6 +152,7 @@ class NativeLaunchEnvironmentTests(unittest.TestCase):
     def test_a_windowed_launch_binds_the_run_display(self) -> None:
         from .backends.native_client import launch_environment
 
+        self.enterContext(runtime._client_authority(":99", bytes(16)))
         env = launch_environment({"WAYLAND_DISPLAY": "wayland-0"}, windowed=True,
                                  display=":99", run_dir=Path("/run"))
         self.assertEqual(env["DISPLAY"], ":99")
@@ -165,7 +169,7 @@ class NativeStartupDiagnosticTests(unittest.TestCase):
     def test_renderer_exit_exposes_only_allowlisted_facts(self) -> None:
         from .backends import native_client
 
-        # Recorded private Xvfb stderr plus a value that must not be replayed.
+        # Recorded private Weston stderr plus a value that must not be replayed.
         dri3_line = "MESA: info: vulkan: No DRI3 support detected - required for presentation\n"
         surface = (
             "WARNING: radv is not a conformant Vulkan implementation, testing use only.\n"
@@ -199,6 +203,7 @@ class NativeStartupDiagnosticTests(unittest.TestCase):
                        "KRASNOKAMEN_CLIENT_ASSET_INDEX": str(index)}
                 with mock.patch.object(runtime, "sibling_root", return_value=root), \
                         mock.patch.dict(os.environ, env, clear=True), \
+                        runtime._client_authority(":99", bytes(16)), \
                         self.assertRaises(runtime.ChildExited) as caught:
                     native_client.start(ctx, binary, None, None, 10, display=":99")
                 message = str(caught.exception)
@@ -1000,35 +1005,34 @@ class ReadinessCleanupTests(unittest.TestCase):
                 finally:
                     runtime.stop_process(parent)
 
-    def test_xvfb_closed_display_announcement_stops_process_before_fallback(self) -> None:
+    def test_closed_display_announcement_reaps_the_compositor(self) -> None:
         popen = subprocess.Popen
         processes = []
-        log_handles = []
 
         def launch(argv, **kwargs):
-            if "-displayfd" not in argv:
-                raise FileNotFoundError("fallback Xvfb unavailable")
-            descriptor = argv[argv.index("-displayfd") + 1]
-            process = popen(
-                [sys.executable, "-c",
-                 "import os,signal,sys; os.close(int(sys.argv[1])); signal.pause()",
-                 descriptor],
-                **kwargs,
-            )
-            processes.append(process)
-            log_handles.append(kwargs["stdout"])
-            return process
+            source = f"import os,signal; os.write(1, {announcement!r}); os.close(1); signal.pause()"
+            proc = popen([sys.executable, "-c", source], **kwargs)
+            processes.append((proc, kwargs["stderr"], Path(kwargs["env"]["HOME"])))
+            return proc
 
-        with tempfile.TemporaryDirectory() as tmp:
-            try:
-                with mock.patch.object(runtime.subprocess, "Popen", launch):
-                    with self.assertRaises(FileNotFoundError):
-                        runtime.start_xvfb(Path(tmp))
-                self.assertLess(processes[0].wait(timeout=10), 0)
-                self.assertTrue(log_handles[0].closed)
-            finally:
-                for process in processes:
-                    runtime.stop_process(process)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(runtime, "_X11_ABSTRACT_PREFIX", f"\0{tmp}/X"), \
+                mock.patch.object(runtime, "_WESTON_DISPLAYS", (412,)), \
+                mock.patch.object(runtime.subprocess, "Popen", launch):
+            for announcement, reason in ((b"", "incomplete Xwayland display"), (b"413\n", "expected :412")):
+                with self.subTest(announcement=announcement):
+                    try:
+                        with self.assertRaisesRegex(RuntimeError, reason):
+                            runtime.start_weston(Path(tmp))
+                        proc, log, home = processes[-1]
+                        self.assertLess(proc.wait(timeout=10), 0)
+                        self.assertTrue(log.closed)
+                        self.assertFalse(home.exists())
+                        with socket.socket(socket.AF_UNIX) as released:
+                            released.bind(f"\0{tmp}/X412")
+                    finally:
+                        for process, _, _ in processes:
+                            runtime.stop_process(process)
 
     def test_stop_process_terminates_descendants(self) -> None:
         source = (
@@ -1087,55 +1091,118 @@ def load_tests(loader, tests, pattern):
         "tools.harness.test_matrix_items.ItemAdaptersTest.test_ack_missing_chat_is_capability_failure_not_type_error",
         "tools.harness.test_protocol_wire.ProtocolWireTests.test_received_container_suffix_survives_menu_closure",
         "tools.harness.test_battle_recovery",
+        "tools.harness.test_first_divergence",
     ]))
     return tests
 
 
+class WestonTests(unittest.TestCase):
+    def test_occupied_abstract_displays_refuse_before_launch_without_touching_path_sockets(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup, \
+                mock.patch.object(runtime, "_X11_ABSTRACT_PREFIX", f"\0{tmp}/X"), \
+                mock.patch.dict(os.environ, {"PATH": tmp}):
+            first = runtime._WESTON_DISPLAYS[0]
+            socket_path = Path(tmp) / f"X{first}"
+            lock = Path(tmp) / f".X{first}-lock"
+            lock.write_text("other display\n")
+            foreign = cleanup.enter_context(socket.socket(socket.AF_UNIX))
+            foreign.bind(str(socket_path))
+            foreign.listen()
+            inode = socket_path.stat().st_ino
+
+            # Two overlapping leases must stay reachable at distinct
+            # addresses, even with an unrelated pathname socket of the same name.
+            listeners = {}
+            for _ in range(2):
+                listener = cleanup.enter_context(socket.socket(socket.AF_UNIX))
+                display = runtime._bind_xwayland(listener)
+                self.assertNotIn(display, (":0", ":1"))
+                self.assertNotIn(display, listeners)
+                listeners[display] = listener
+            for display, listener in listeners.items():
+                with socket.socket(socket.AF_UNIX) as peer:
+                    peer.connect(f"\0{tmp}/X{display[1:]}")
+                    self.assertEqual(select.select(list(listeners.values()), [], [], 1)[0], [listener])
+                    listener.accept()[0].close()
+
+            artifact = Path(tmp) / "must-not-start"
+            occupied = [int(display[1:]) for display in listeners]
+            with mock.patch.object(runtime, "_WESTON_DISPLAYS", occupied), \
+                    self.assertRaisesRegex(RuntimeError, "no free private abstract X11 display"):
+                runtime.start_weston(artifact)
+            self.assertFalse(artifact.exists())
+            self.assertEqual(socket_path.stat().st_ino, inode)
+            self.assertEqual(lock.read_text(), "other display\n")
+            self.assertFalse(select.select([foreign], [], [], 0)[0])
+
+    def test_unowned_and_expired_displays_never_reach_a_client(self):
+        with runtime._client_authority(":99", bytes(16)):
+            with self.assertRaisesRegex(RuntimeError, "active lease"):
+                with runtime._client_authority(":99", bytes(16)):
+                    self.fail("duplicate authority replaced a live lease")
+            env = {}
+            runtime.use_weston(env, ":99")
+            self.assertTrue(Path(env["XAUTHORITY"]).is_file())
+        for display in (":0", ":1", ":99", "other:42"):
+            with self.subTest(display=display), self.assertRaisesRegex(ValueError, "private Weston"):
+                runtime.use_weston({}, display)
+
+    def test_missing_compositor_does_not_borrow_the_desktop(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {
+            "PATH": tmp, "DISPLAY": ":0", "WAYLAND_DISPLAY": "owner", "XAUTHORITY": "owner-cookie",
+        }):
+            with self.assertRaises(FileNotFoundError) as error:
+                runtime.start_weston(Path(tmp))
+            self.assertEqual(error.exception.filename, "weston")
+            self.assertEqual(os.environ["XAUTHORITY"], "owner-cookie")
+
+    def test_accelerated_xwayland_does_not_hide_a_software_compositor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "weston.log"
+            log.write_text("[18:00:00] GL renderer: llvmpipe (LLVM)\n"
+                           "    Accelerated: yes\nOpenGL renderer string: AMD Radeon\n")
+            with self.assertRaisesRegex(RuntimeError, "hardware Weston"):
+                runtime._hardware_renderer(log, "Weston", "GL renderer:")
+
+    def test_unaccelerated_gl_stops_before_client_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            before = os.environ.get("XAUTHORITY")
+            with mock.patch.object(runtime.subprocess, "run", return_value=subprocess.CompletedProcess(
+                    ["glxinfo", "-B"], 0, stdout=b"Accelerated: no\n")):
+                with self.assertRaisesRegex(RuntimeError, "no accelerated GLX"):
+                    runtime.start_weston(Path(tmp))
+            self.assertEqual(os.environ.get("XAUTHORITY"), before)
+
+    def test_overlapping_displays_keep_their_geometry_and_authority_in_either_close_order(self):
+        for first in (0, 1):
+            with self.subTest(first=first), tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {
+                "CI": "true", "DISPLAY": ":0", "WAYLAND_DISPLAY": "owner", "XAUTHORITY": "owner-cookie",
+                "LIBGL_ALWAYS_SOFTWARE": "1", "VK_ICD_FILENAMES": "unusable",
+            }), contextlib.ExitStack() as cleanup:
+                clients = []
+                for i, size in enumerate(((1280, 720), (1920, 1080))):
+                    env = os.environ.copy()  # Some callers prepare their child before the compositor.
+                    proc, display, log = runtime.start_weston(Path(tmp) / str(i), size)
+                    cleanup.callback(runtime.stop_process, proc)
+                    runtime.use_weston(env, display)
+                    self.assertNotIn("WAYLAND_DISPLAY", env)
+                    self.assertNotIn("LIBGL_ALWAYS_SOFTWARE", env)
+                    self.assertNotIn("VK_ICD_FILENAMES", env)
+                    self.assertNotEqual(env["XAUTHORITY"], "owner-cookie")
+                    clients.append((proc, env, log, size))
+                self.assertNotEqual(clients[0][1]["DISPLAY"], clients[1][1]["DISPLAY"])
+                for index in (first, 1 - first):
+                    proc, env, log, (width, height) = clients[index]
+                    info = subprocess.check_output(["xdpyinfo"], env=env, text=True, timeout=10)
+                    self.assertRegex(info, rf"dimensions:\s+{width}x{height} pixels")
+                    gpu = subprocess.check_output(["glxinfo", "-B"], env=env, timeout=10)
+                    self.assertIn(b"Accelerated: yes", gpu)
+                    runtime.stop_process(proc)
+                    self.assertTrue(log.closed)
+                    self.assertIsNotNone(proc.returncode)
+                self.assertEqual(os.environ["XAUTHORITY"], "owner-cookie")
+                self.assertFalse(Path(env["XAUTHORITY"]).exists())
+
+
 if __name__ == "__main__":
     raise SystemExit(unittest.main())
-
-
-class XvfbGlExtensionTests(unittest.TestCase):
-    """Java/NeoForge clients need GLX on their display; native scenes do not ask for it."""
-
-    def test_gl_args(self):
-        self.assertEqual(runtime.xvfb_gl_args(True), ["+extension", "GLX"])
-        self.assertEqual(runtime.xvfb_gl_args(False), [])
-
-    def test_gl_start_passes_the_flag_and_starts(self):
-        commands = []
-        real_popen = runtime.subprocess.Popen
-
-        def launch(argv, *args, **kwargs):
-            commands.append([str(part) for part in argv])
-            return real_popen(argv, *args, **kwargs)
-
-        import tempfile
-        with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(runtime.subprocess, "Popen", launch):
-                process, display, handle = runtime.start_xvfb(Path(tmp), gl=True)
-            try:
-                self.assertIn("+extension", commands[0])
-                self.assertIn("GLX", commands[0])
-                self.assertTrue(Path(f"/tmp/.X11-unix/X{display.removeprefix(':')}").exists())
-            finally:
-                runtime.stop_process(process)
-                handle.close()
-
-    def test_plain_start_keeps_the_native_flags(self):
-        commands = []
-        real_popen = runtime.subprocess.Popen
-
-        def launch(argv, *args, **kwargs):
-            commands.append([str(part) for part in argv])
-            return real_popen(argv, *args, **kwargs)
-
-        import tempfile
-        with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(runtime.subprocess, "Popen", launch):
-                process, display, handle = runtime.start_xvfb(Path(tmp))
-            try:
-                self.assertNotIn("GLX", commands[0])
-            finally:
-                runtime.stop_process(process)
-                handle.close()

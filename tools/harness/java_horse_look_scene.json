@@ -1,0 +1,72 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "java_hide_chat": true,
+  "client_settings": {
+    "fov": 50,
+    "gui_scale": 2,
+    "render_distance": 4
+  },
+  "steps": [
+    {
+      "cmd": "fill 160 139 160 175 165 175 minecraft:air"
+    },
+    {
+      "cmd": "fill 160 139 160 175 139 175 minecraft:stone"
+    },
+    {
+      "cmd": "fill 160 140 172 175 153 172 minecraft:lime_concrete"
+    },
+    {
+      "cmd": "fill 166 160 167 170 160 171 minecraft:stone"
+    },
+    {
+      "cmd": "fill 166 140 167 170 149 171 minecraft:barrier"
+    },
+    {
+      "cmd": "fill 167 140 168 169 149 170 minecraft:air"
+    },
+    {
+      "cmd": "fill 166 144 169 166 149 169 minecraft:air"
+    },
+    {
+      "cmd": "fill 170 144 169 170 149 169 minecraft:air"
+    },
+    {
+      "cmd": "fill 166 145 168 166 145 170 minecraft:air"
+    },
+    {
+      "cmd": "fill 170 145 168 170 145 170 minecraft:air"
+    },
+    {
+      "cmd": "setblock 164 142 169 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 172 142 169 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 163 145 169 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 173 145 169 minecraft:stone"
+    },
+    {
+      "cmd": "setblock 168 164 161 minecraft:stone"
+    },
+    {
+      "cmd": "clear @a"
+    },
+    {
+      "cmd": "tp JMatrix01 168.5 144 160.5 0 0"
+    },
+    {
+      "cmd": "tp JMatrix00 168.5 165 161.5 0 0"
+    },
+    {
+      "cmd": "gamemode survival JMatrix00"
+    }
+  ]
+}

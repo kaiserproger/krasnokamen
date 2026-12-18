@@ -202,8 +202,10 @@ def launch_environment(
     if windowed:
         if not display:
             raise ValueError("windowed native launch requires an explicit display")
-        env["DISPLAY"] = display
-        env.pop("WAYLAND_DISPLAY", None)
+        runtime.use_weston(env, display)
+    else:
+        for key in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY"):
+            env.pop(key, None)
     env.pop("KRASNOKAMEN_CLIENT_SETTINGS", None)
     env["KRASNOKAMEN_CLIENT_SETTINGS"] = str(settings or run_dir / "client-settings.json")
     return env
@@ -253,7 +255,7 @@ def play_arguments(
     if ctx.scenario_id in {"native-v2-shift-double-click", "native-v2-shift-components",
                            "native-v2-shift-chest-correction"}:
         # A 320x240 GUI remains legible at scale 1 while minimizing
-        # llvmpipe latency for the sub-250ms correction gesture.
+        # rendering latency for the sub-250ms correction gesture.
         argv.extend(["--width", "320", "--height", "240"])
     return argv
 
@@ -273,7 +275,7 @@ def start(
 
     `settings` is the prepared managed-settings file for this run, if any; the
     operator environment is never consulted. The caller owns the returned
-    process, log and MCP session, and any Xvfb it explicitly creates for
+    process, log and MCP session, and any Weston it explicitly creates for
     windowed mode. Failure never falls back to another client mode; readiness
     uses events, not sleeps or polling.
     """
@@ -340,6 +342,8 @@ def start(
             # receipt's settings digest empty and a replay ambiguous.
             settings_path.parent.mkdir(parents=True, exist_ok=True)
             settings_path.write_text("{}\n")
+        with settings_path.open("rb") as stream:
+            settings_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
         # A receipt must name the settings file and its content: a control and its
         # restore are only comparable when both read the same managed settings.
         evidence.update(
@@ -348,7 +352,7 @@ def start(
                 "artifact_dir": str(artifact_dir),
                 "log": str(log_path),
                 "settings_path": str(settings_path),
-                "settings_sha256": hashlib.file_digest(settings_path.open("rb"), "sha256").hexdigest(),
+                "settings_sha256": settings_sha256,
             }
         )
         argv = play_arguments(ctx, binary, server_addr, username, runtime_dir, artifact_dir)
@@ -477,6 +481,24 @@ def start(
             os.close(pid_fd)
 
 
+def _gpu_renderer(image: dict) -> bool:
+    """Completion alone does not distinguish a hardware adapter from a CPU Vulkan ICD."""
+    metrics = image.get("previous_render_metrics")
+    adapter = metrics.get("adapter") if isinstance(metrics, dict) else None
+    if not isinstance(adapter, dict):
+        return False
+    device = str(adapter.get("device_type")).casefold()
+    if device not in ("discretegpu", "integratedgpu", "discrete_gpu", "integrated_gpu"):
+        return False
+    name = adapter.get("name")
+    if not isinstance(name, str) or not name.strip() or name.strip().casefold() in ("unknown", "n/a"):
+        return False
+    identity = " ".join(str(adapter.get(key, "")) for key in ("name", "driver", "driver_info")).casefold()
+    return not any(marker in identity for marker in (
+        "cpu", "llvmpipe", "lavapipe", "softpipe", "swiftshader", "swrast", "software", "warp",
+    ))
+
+
 def capture(client: McpClient, artifact_dir: Path, name: str = "native-final") -> dict[str, Any]:
     """Retain a completed actual-window GPU target, not a state-only screenshot."""
     metadata = client.call_tool("client_capture", {"name": name})
@@ -487,6 +509,8 @@ def capture(client: McpClient, artifact_dir: Path, name: str = "native-final") -
             or metadata.get("present_requested") is not True
             or any(not metadata.get(key) for key in required)):
         raise RuntimeError(f"native capture lacks actual-window GPU completion evidence: {metadata}")
+    if not _gpu_renderer(metadata):
+        raise RuntimeError(f"native capture lacks a hardware GPU: {metadata.get('previous_render_metrics')}")
     source = Path(metadata["path"])
     screenshots = artifact_dir / "screenshots"
     screenshots.mkdir(exist_ok=True)

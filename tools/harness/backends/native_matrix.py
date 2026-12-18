@@ -434,7 +434,7 @@ class Lane:
         self.contexts: list[Any] = []
         self.names: list[str] = []
         self.server_processes: list[Any] = []
-        self.xvfb = None
+        self.weston = None
         self.steps: ProbeSteps
         self.round = 0
         self.fixture_commands: list[str] = []
@@ -527,7 +527,7 @@ class Lane:
         prepare_access(self.directory,[f'NativeMx{index}' for index in range(count)],context['permission'])
         try:
             self.host.start()
-            self.xvfb,self.display,handle=runtime.start_xvfb(self.directory)
+            self.weston,self.display,handle=runtime.start_weston(self.directory)
             self.handles.append(handle)
             for index in range(count):
                 name=f'NativeMx{index}'
@@ -671,7 +671,7 @@ class Lane:
                 client.close()
             except Exception:
                 pass
-        for process in [*self.processes,self.xvfb]:
+        for process in [*self.processes,self.weston]:
             runtime.stop_process(process)
         self.host.close()
         for process,index in self.server_processes:

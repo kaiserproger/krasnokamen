@@ -67,6 +67,8 @@ from . import wire
 from .matrix_api import MissingCapability
 
 PLAYER_ACTION_ID = 0x29
+# 26.3 ServerboundPlayerActionPacket.Action inserts CHANGE_DESTROY_DIRECTION at 1.
+START_DIG, ABORT_DIG, STOP_DIG = 0, 2, 3
 USE_ITEM_ID = 0x43
 INTERACT_ID = 0x1A
 MOVE_PLAYER_POS_ID = 0x1E
@@ -211,7 +213,8 @@ class ProtocolInputVerbs:
             raise MissingCapability('oracle:block_drop')
         block = _parse_block_position(position)
         _parse_face(face)
-        actions = {'start': (0,), 'abort': (2,), 'stop': (3,), 'complete': (0, 3)}[phase]
+        actions = {'start': (START_DIG,), 'abort': (ABORT_DIG,), 'stop': (STOP_DIG,),
+                   'complete': (START_DIG, STOP_DIG)}[phase]
         for action in actions:
             self.observer.sequence += 1
             self.observer.send(PLAYER_ACTION_ID,

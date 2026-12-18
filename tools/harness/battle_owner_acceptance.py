@@ -172,7 +172,8 @@ def private_env(root, display=None):
         directory.mkdir(mode=0o700)
         env[key] = str(directory)
     if display is not None:
-        env.update(DISPLAY=display, XDG_SESSION_TYPE='x11', WGPU_BACKEND='vulkan',
+        runtime.use_weston(env, display)
+        env.update(WGPU_BACKEND='vulkan',
                    HORIZON_NO_AUDIO='1', HORIZON_NO_DISCORD='1', HORIZON_TELEMETRY_URL='off',
                    HORIZON_LAUNCHER_NO_SELF_UPDATE='1')
     return env
@@ -239,6 +240,7 @@ class Horizon:
         mark = self.leg.console.mark()
         self.ctl('connect', f'127.0.0.1:{self.leg.port}', self.name)
         self.ctl('wait-for', 'widget', 'proceed', '--timeout', 40, timeout=45)
+        runtime.horizon_renderer(self.root / 'horizon.log')
         self.evidence['required_pack_prompt'] = self.ctl('ui')
         self.ctl('click', 'proceed')
         return mark
@@ -395,10 +397,10 @@ required = true
     def launch_client(self, role, name, binary):
         self.cmd(f'battle watch {name}', 'Battle watching:')
         if self.display is None:
-            xvfb, self.display, log = runtime.start_xvfb(self.root / 'xvfb', self.scene['screen'])
+            weston, self.display, log = runtime.start_weston(self.root / 'weston', self.scene['screen'])
             self.stack.callback(log.close)
-            self.stack.callback(runtime.stop_process, xvfb)
-            self.result['display'] = {'pid': xvfb.pid, 'display': self.display, 'offscreen': True}
+            self.stack.callback(runtime.stop_process, weston)
+            self.result['display'] = {'pid': weston.pid, 'display': self.display, 'offscreen': True}
         return Horizon(self, role, name, binary, self.display, self.stack)
 
     def client(self, role, name, binary):
@@ -659,7 +661,8 @@ class Run:
         self.server = self.binary('SERVER_BINARY')
         self.client = self.binary('HORIZON_CLIENT')
         self.ctl = self.binary('HORIZON_CTL')
-        for executable in (pin_path(shutil.which('Xvfb'), 'Xvfb'), Path(sys.executable).resolve(strict=True)):
+        tools = [pin_path(shutil.which(name), name) for name in runtime.WESTON_TOOLS]
+        for executable in (*tools, Path(sys.executable).resolve(strict=True)):
             inputs[executable.name] = {'path': str(executable), 'sha256': digest(executable)}
         self.resources = pin_path(args.resource_root, 'RESOURCE_ROOT', directory=True)
         self.vanilla = pin_path(args.vanilla_data, 'VANILLA_DATA', directory=True)
@@ -820,9 +823,10 @@ def preflight_scene(ctx):
     require(os.environ.get('OWNER_BATTLE_GO') == '1', 'owner battle scene requires Main GO (OWNER_BATTLE_GO=1)')
     require(ctx.client == 'native' and ctx.windowed and ctx.plugins_dir is None,
             'owner battle scene requires --client native --windowed and uses no plugins')
-    require(shutil.which('Xvfb'), 'Xvfb is missing for the private offscreen Horizon client')
+    for name in runtime.WESTON_TOOLS:
+        require(shutil.which(name), f'{name} is missing for the private offscreen Horizon client')
     check_disk(ctx.artifact_dir)
-    return frozenset({'xvfb'})
+    return frozenset({'weston'})
 
 
 def run_scene(ctx):

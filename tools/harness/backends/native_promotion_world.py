@@ -138,7 +138,7 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int], kind: str) -> None:
     if kind not in ("end-restart", "entity-gallery", "console-shutdown"):
         raise ValueError(f"unknown world promotion probe: {kind}")
     if not getattr(steps.client, "p4_window", None):
-        raise RuntimeError("world promotion probe requires the harness-owned windowed Xvfb client")
+        raise RuntimeError("world promotion probe requires the harness-owned windowed Weston client")
     if kind == "console-shutdown":
         _console_shutdown(steps)
     elif kind == "end-restart":

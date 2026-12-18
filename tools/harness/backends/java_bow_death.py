@@ -70,9 +70,8 @@ class BowWire:
 
 
 @contextmanager
-def _right_button(display):
-    mixed._java_keys(display)  # Focuses the unique window on this private Xvfb display.
-    env = {**os.environ, "DISPLAY": display}
+def _right_button(env):
+    mixed._focus_java(env)
     started = time.monotonic_ns()
     subprocess.run(["xdotool", "mousedown", "3"], env=env, check=True, timeout=5)
     try:
@@ -118,7 +117,7 @@ def _arena(command, java, horizon):
     horizon("look-at", 8.5, 145.2, 10.5)
 
 
-def _play(steps, java, horizon, command, display, wire):
+def _play(steps, java, horizon, command, java_env, wire):
     shots = steps.artifact_dir / "screenshots"
     shots.mkdir()
     expected = {0: ("minecraft:bow", 1, 17), 1: ("minecraft:arrow", 4, 0)}
@@ -126,7 +125,7 @@ def _play(steps, java, horizon, command, display, wire):
                         and state["player"]["on_ground"] and state["player"]["health"] == 20,
                         "actor_has_same_damaged_bow_and_known_arrows")
     wire.actor_id = before["player"]["entity_id"]
-    with _right_button(display) as draw_started:
+    with _right_button(java_env) as draw_started:
         steps.check("real_bow_draw_seen_by_peer", wire.wait_for_draw(draw_started, steps.remaining(limit=12)))
         java.wait_ticks(22)
         _capture(java, horizon, shots, "drawn")
@@ -153,7 +152,7 @@ def _play(steps, java, horizon, command, display, wire):
     steps.check(PROVING_ASSERTION, all(not flag & 1 for flag in flags))
 
     java.look_at(8.5, 148, 13.5)
-    with _right_button(display) as started:
+    with _right_button(java_env) as started:
         steps.check("genuine_fresh_draw_after_respawn", wire.wait_for_draw(started, steps.remaining(limit=12)))
         java.wait_ticks(22)
         _capture(java, horizon, shots, "fresh-draw")
@@ -215,19 +214,16 @@ def run(ctx: ProfileContext) -> dict:
                 stack.callback(proxy.close)
             java_root = root / "java"
             address = proxies["java"].address
-            with mixed._software_gl():
-                java_client, = stack.enter_context(client_group(java_root, 1, address,
-                    client_profile="vanilla", timeout_seconds=steps.remaining(limit=65)))
+            java_client, = stack.enter_context(client_group(java_root, 1, address,
+                client_profile="vanilla", timeout_seconds=steps.remaining(limit=65)))
             steps.client = java_client
-            ctx.logs.extend((str(java_root / "client-00/client.log"), str(java_root / "xvfb.log")))
+            ctx.logs.extend((str(java_root / "client-00/client.log"), str(java_root / "weston.log")))
             require_tools(java_client.list_tools(), REQUIRED_TOOLS, SCENARIO)
             java = JavaMatrixClient(JAVA, java_client, address, root)
-            display = json.loads((java_root / "group.json").read_bytes())["display"]
-            horizon = mixed._start_horizon(ctx, stack, root / "horizon", inputs, steps)
-            horizon("connect", proxies["horizon"].address, HORIZON)
-            horizon("wait-for", "loaded", "--timeout", steps.remaining(limit=45))
+            java_env = mixed._weston_env(json.loads((java_root / "group.json").read_bytes())["display"])
+            horizon = mixed._start_horizon(ctx, stack, root / "horizon", inputs, steps, proxies["horizon"].address)
             _arena(command, java, horizon)
-            _play(steps, java, horizon, command, display, wire)
+            _play(steps, java, horizon, command, java_env, wire)
             for role, proxy in proxies.items():
                 if proxy.errors:
                     raise RuntimeError(f"{role} bow wire failed: {proxy.errors}")

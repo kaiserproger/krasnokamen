@@ -1,7 +1,7 @@
 """Settlement quick wins on the owner's client, Horizon 26.3 — harness profile `settlement-quickwins-horizon`.
 
 `python3 -m tools.harness run settlement-quickwins-horizon --timeout-seconds N -- [args]` starts the
-server through the harness `Server` (pinned `KRASNOKAMEN_SERVER_BINARY`), an Xvfb display and the
+server through the harness `Server` (pinned `KRASNOKAMEN_SERVER_BINARY`), a Weston display and the
 pinned Horizon client (`--offscreen`, control socket), then runs the SAME walk
 (`settlement_quickwins_qa.Walk`, `settlement_quickwins_steps.BLOCKS`, the same criteria) with the
 perception and input of Horizon's own agent-control tools (`horizon-ctl mcp`): `state`/`screen`/`ui`
@@ -11,7 +11,7 @@ go through `command`, as in the other clients. Horizon has no `ui_nodes`: the di
 and inputs come from `state.dialog.open` and the button rectangles from `ui`.
 
 Every process lives in the `ExitStack` of `run`, so a failure at any step (including the server or
-Xvfb start) stops what was started; the harness writes `result.json` with the tree fingerprint and
+Weston start) stops what was started; the harness writes `result.json` with the tree fingerprint and
 this module records the server binary path and its sha256, so the receipt names the pin the walk ran
 against. `Probe.wait` is a push: it observes, and if the predicate still fails it blocks on the
 client's `wait-for state-change --since REV` (the `state.revision` the QA kit adds over the film pin),
@@ -423,10 +423,11 @@ def client_env(artifact: Path, display: str) -> dict[str, str]:
     home = artifact / "home"
     (home / "options.txt").write_text("onboardAccessibility:false\nlang:ru_ru\nguiScale:3\n")
     env = os.environ.copy()
+    runtime.use_weston(env, display)
     env.update(
         HOME=str(home), HORIZON_HOME=str(home), HORIZON_LAUNCHER_HOME=str(home / "launcher"),
         XDG_DATA_HOME=str(artifact / "xdg-data"), XDG_CONFIG_HOME=str(artifact / "xdg-config"),
-        XDG_RUNTIME_DIR=str(artifact / "runtime"), DISPLAY=display,
+        XDG_RUNTIME_DIR=str(artifact / "runtime"),
         HORIZON_NO_AUDIO="1", ALSOFT_DRIVERS="null", HORIZON_NO_DISCORD="1",
         HORIZON_TELEMETRY_URL="off", HORIZON_TEST_LOOPBACK="1",
     )
@@ -521,7 +522,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     plugins.mkdir(exist_ok=True)
     port = runtime.reserve_port()
     report: dict[str, Any] = {
-        "scope": "the settlement quick wins walk on the pinned Horizon client (offscreen, harness Xvfb)",
+        "scope": "the settlement quick wins walk on the pinned Horizon client (offscreen, harness Weston)",
         "verdict": {"status": "error"},
     }
     ctx.client_evidence["settlement_quickwins_horizon"] = report
@@ -534,9 +535,9 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             server.start()
             cleanup.callback(server.stop)
             server.wait_ready(timeout)
-        xvfb, display, xvfb_log = runtime.start_xvfb(artifact)
-        cleanup.callback(xvfb_log.close)
-        cleanup.callback(runtime.stop_process, xvfb)
+        weston, display, weston_log = runtime.start_weston(artifact)
+        cleanup.callback(weston_log.close)
+        cleanup.callback(runtime.stop_process, weston)
         env = client_env(artifact, display)
         home = artifact / "home"
         client_log = cleanup.enter_context((artifact / "client.log").open("wb"))
@@ -559,6 +560,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         raw = control(args.horizon_ctl, socket, home, env)
         cleanup.callback(raw.close)
         report["verdict"] = walk(ctx, args, raw, f"127.0.0.1:{port}", artifact, timeout)
+        if report["verdict"]["status"] == "passed":
+            report["renderer"] = runtime.horizon_renderer(artifact / "client.log")
     if report["verdict"]["status"] != "passed":
         raise RuntimeError("settlement quick wins on Horizon failed: "
                            + str(report["verdict"].get("error", report["verdict"]["status"])))

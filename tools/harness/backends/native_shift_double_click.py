@@ -42,11 +42,11 @@ def run(steps: ProbeSteps, artifact: Path, owned_window: dict[str, Any], *, java
     key = x.XKeysymToKeycode(pointer.display, 0xffe1)  # Shift_L
     if not key:
         pointer.close()
-        raise RuntimeError("owned Xvfb has no Shift_L key")
+        raise RuntimeError("owned Weston has no Shift_L key")
     try:
         pointer.move(*slot_center(steps, state, 9, artifact, java))
         if not xt.XTestFakeKeyEvent(pointer.display, key, 1, 0):
-            raise RuntimeError("owned Xvfb refused shift press")
+            raise RuntimeError("owned Weston refused shift press")
         x.XSync(pointer.display, 0)
         started = time.monotonic_ns()
         pointer.button(True)

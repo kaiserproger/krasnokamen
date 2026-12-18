@@ -20,7 +20,9 @@ def standing_town(ax=100, ay=70, az=-40, ring=RING):
         for step, block in enumerate(qa.wanted(across)):
             blocks[(x, ay + step, z)] = block
     cx, cz = qa.wells(ax, az)[0]
-    wells[(cx, ay - 1, cz)] = qa.WATER
+    wells[(cx, ay - 1, cz)] = qa.GRASS
+    wells[(cx, ay, cz)] = qa.AIR
+    wells[(cx, ay + 1, cz)] = qa.AIR
     for dx in (-1, 0, 1):
         for dz in (-1, 0, 1):
             if (dx, dz) != (0, 0):
@@ -55,6 +57,25 @@ class PerimeterScan(unittest.TestCase):
         counts = qa.tally(*standing_town()[:1], {}, ax, ay, az, RING)
         self.assertEqual(counts["wells"], [])
         self.assertFalse(qa.complete(counts))
+
+    def test_an_open_well_can_be_empty_or_wet_but_must_have_a_floor_and_a_complete_rim(self):
+        ring, wells, (ax, ay, az) = standing_town()
+        cx, cz = qa.wells(ax, az)[0]
+        floor, basin, above = [(cx, ay + dy, cz) for dy in (-1, 0, 1)]
+        wells[basin] = qa.WATER
+        wells[floor] = qa.DIRT
+        self.assertTrue(qa.complete(qa.tally(ring, wells, ax, ay, az, RING)))
+        for pos in (floor, basin, above, (cx + 1, ay, cz)):
+            incomplete = wells.copy()
+            del incomplete[pos]
+            self.assertFalse(qa.complete(qa.tally(ring, incomplete, ax, ay, az, RING)), pos)
+        for pos, block in ((floor, qa.AIR), (floor, qa.WATER), (floor, "minecraft:farmland"),
+                           (basin, qa.COBBLE), (above, qa.COBBLE), ((cx - 1, ay, cz - 1), qa.AIR)):
+            damaged = {**wells, pos: block}
+            self.assertFalse(qa.complete(qa.tally(ring, damaged, ax, ay, az, RING)), (pos, block))
+        nx, nz = qa.wells(ax, az)[1]
+        second = {(x + nx - cx, y, z + nz - cz): block for (x, y, z), block in wells.items()}
+        self.assertFalse(qa.complete(qa.tally(ring, {**wells, **second}, ax, ay, az, RING)))
 
     def test_an_empty_world_is_the_baseline(self):
         counts = qa.tally({}, {}, 0, 70, 0, RING)

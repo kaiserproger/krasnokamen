@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ from unittest import mock
 
 from types import SimpleNamespace
 
-from . import java_clients
+from . import java_clients, runtime
 
 from .backends import java_matrix
 
@@ -101,6 +102,37 @@ def _auth_handler(client: FakeMcpClient, name: str, args: dict) -> dict:
     return {}
 
 
+@unittest.skipUnless(hasattr(socket, "SOCK_SEQPACKET") and os.name == "posix", "Unix packet sockets")
+class WestonDisplayTests(unittest.TestCase):
+    def test_split_display_announcement_requires_terminator(self):
+        # A packet socket guarantees distinct reads, independent of scheduling.
+        rx, tx = socket.socketpair(type=socket.SOCK_SEQPACKET)
+        with rx, tx:
+            tx.sendall(b"27")
+            tx.sendall(b"1")
+            tx.sendall(b"\n")
+            tx.shutdown(socket.SHUT_WR)
+            self.assertEqual(runtime._read_display(rx.fileno(), Path("weston.log")), ":271")
+            self.assertEqual(rx.recv(32), b"")
+
+    def test_reserved_and_invalid_announcements_never_name_a_client_display(self):
+        for announcement in (b"0\n", b"1\n", b"01\n", b"-1\n", b"2\n3\n", b"9" * 33):
+            rx, tx = socket.socketpair()
+            with self.subTest(announcement=announcement), rx, tx:
+                tx.sendall(announcement)
+                tx.shutdown(socket.SHUT_WR)
+                with self.assertRaisesRegex(RuntimeError, "Xwayland display"):
+                    runtime._read_display(rx.fileno(), Path("weston.log"))
+
+    def test_truncated_display_number_is_not_a_ready_display(self):
+        rx, tx = socket.socketpair()
+        with rx, tx:
+            tx.sendall(b"27")
+            tx.shutdown(socket.SHUT_WR)
+            with self.assertRaisesRegex(RuntimeError, "incomplete Xwayland display"):
+                runtime._read_display(rx.fileno(), Path("weston.log"))
+
+
 class JavaClientsTests(unittest.TestCase):
     def setUp(self) -> None:
         FakeMcpClient.instances.clear()
@@ -112,8 +144,8 @@ class JavaClientsTests(unittest.TestCase):
         self.start_kwargs: list[dict] = []
         self.handles: list[FakeLogHandle] = []
         self.stopped: list = []
-        self.xvfb_proc = mock.Mock(pid=42)
-        self.xvfb_log = FakeLogHandle()
+        self.weston_proc = mock.Mock(pid=42)
+        self.weston_log = FakeLogHandle()
         self._port_counter = itertools.count(50100)
         self.fail_usernames: set[str] = set([])
 
@@ -136,8 +168,8 @@ class JavaClientsTests(unittest.TestCase):
     def _start_patches(self) -> None:
         patchers = [
             mock.patch.object(
-                java_clients.runtime, "start_xvfb",
-                return_value=(self.xvfb_proc, ":99", self.xvfb_log),
+                java_clients.runtime, "start_weston",
+                return_value=(self.weston_proc, ":99", self.weston_log),
             ),
             mock.patch.object(
                 java_clients.runtime, "reserve_port",
@@ -162,6 +194,23 @@ class JavaClientsTests(unittest.TestCase):
     def _group_text(self) -> str:
         return (self.artifact / "group.json").read_text()
 
+    def test_only_selected_client_receives_private_sink(self) -> None:
+        self._start_patches()
+        with java_clients.client_group(self.artifact, 3, "localhost:25565", sound_sinks={2: "ear"}):
+            pass
+        clients = {kwargs["username"]: kwargs for kwargs in self.start_kwargs}
+        self.assertNotIn("sound_sink", clients["JMatrix00"])
+        self.assertNotIn("sound_sink", clients["JMatrix01"])
+        self.assertEqual(clients["JMatrix02"]["sound_sink"], "ear")
+
+    def test_invalid_client_sink_mapping_is_rejected_before_launch(self) -> None:
+        self._start_patches()
+        for mapping in ({3: "ear"}, {-1: "ear"}, {True: "ear"}, {0: ""}, {0: None}):
+            with self.subTest(mapping=mapping):
+                with self.assertRaises(ValueError):
+                    with java_clients.client_group(self.artifact, 3, "localhost:25565", sound_sinks=mapping):
+                        pass
+        java_clients.runtime.start_weston.assert_not_called()
     def test_matrix_fabric_group_uses_only_private_runtime_launches(self) -> None:
         self._start_patches()
         args = SimpleNamespace(timeout_seconds=20)
@@ -173,14 +222,14 @@ class JavaClientsTests(unittest.TestCase):
                 self.assertEqual(len(clients), 2)
                 self.assertTrue(all(not client.closed for client in clients))
         self.assertEqual(len(self.start_kwargs), 2)
-        java_clients.runtime.start_xvfb.assert_called_once()
+        java_clients.runtime.start_weston.assert_called_once()
         for kwargs in self.start_kwargs:
             self.assertEqual(kwargs["display"], ":99")
             self.assertEqual(kwargs["platform"], "fabric")
             self.assertEqual(kwargs["client_profile"], "loader")
             self.assertNotIn("launch_manifest", kwargs)
-        self.assertTrue(self.xvfb_log.closed)
-        self.assertIn(self.xvfb_proc, self.stopped)
+        self.assertTrue(self.weston_log.closed)
+        self.assertIn(self.weston_proc, self.stopped)
 
     def test_matrix_pure_publisher_groups_do_not_select_loader(self) -> None:
         args = SimpleNamespace(timeout_seconds=20)

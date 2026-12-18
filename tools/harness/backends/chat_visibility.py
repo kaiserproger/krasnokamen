@@ -294,7 +294,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     ctx.client_evidence.update(server_binary_path=str(binary), server_binary_sha256=digest,
                                world_dir=str(world), seed=SEED)
-    server = client = xvfb = mcp = log = proxy = None
+    server = client = weston = mcp = log = proxy = None
     try:
         log_path = artifact / "server.log"
         log = log_path.open("wb")
@@ -305,8 +305,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         proxy = RewritingProxy(port, MODES)
         address = f"127.0.0.1:{proxy.start()}"
         ctx.client_evidence["server_address"] = address
-        xvfb, display, _ = runtime.start_xvfb(artifact)
-        ctx.logs.append(str(artifact / "xvfb.log"))
+        weston, display, _ = runtime.start_weston(artifact)
+        ctx.logs.append(str(artifact / "weston.log"))
         client, _, mcp = native_client.start(ctx, native_client.resolve_binary(ctx), address,
                                               USERNAME, timeout, display=display)
         mcp.p4_window = ctx.client_evidence.get("window_focus")
@@ -328,7 +328,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         if proxy is not None:
             proxy.close()
         runtime.stop_process(server, interrupt=True)
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         if log is not None:
             log.close()
 

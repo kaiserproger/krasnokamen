@@ -295,7 +295,7 @@ seed = 81
                     client_cpu=None, client_cpu_source="Linux /proc/PID/stat utime+stime, starttime")
     if check:
         return {"mode": "prepared", "client_evidence": evidence}
-    server = client_process = xvfb = mcp = wire_trace = None
+    server = client_process = weston = mcp = wire_trace = None
     promotion_receipt = None
     peer_process = peer_mcp = peer_log = None
     peer_evidence: dict[str, Any] = {}
@@ -369,8 +369,8 @@ seed = 81
                 wire_trace = light_wire.LightWireProxy(port, artifact, ghast_receipt.server_packet)
                 client_address = wire_trace.address
             if ctx.windowed:
-                xvfb, display, display_log = runtime.start_xvfb(artifact)
-                ctx.logs.append(str(artifact / "xvfb.log"))
+                weston, display, display_log = runtime.start_weston(artifact)
+                ctx.logs.append(str(artifact / "weston.log"))
             client_process, client_log, mcp = native_client.start(
                 ctx, native_client.resolve_binary(ctx), client_address, username, startup_timeout,
                 display=display)
@@ -463,7 +463,7 @@ seed = 81
                 # Shared (multi-world) command execution only exists while another dimension
                 # is populated: a second, headless client waits in the Nether for the scenario.
                 # BREAK_HS1_ATTACK=feedback glue (not for merge): headless clients report no chat,
-                # so the observing operator runs windowed on the same Xvfb.
+                # so the observing operator runs windowed on the same Weston.
                 peer_windowed = os.environ.get("BREAK_HS1_ATTACK") == "feedback"
                 peer_ctx = replace(ctx, artifact_dir=artifact / "nether-peer",
                                    client_evidence=peer_evidence, windowed=peer_windowed)
@@ -535,7 +535,7 @@ seed = 81
                     decode_light=False)
                 client_address = wire_trace.address
                 evidence["creative_wire_trace"] = str(artifact / "creative-wire.json")
-            xvfb, display, display_log = runtime.start_xvfb(artifact)
+            weston, display, display_log = runtime.start_weston(artifact)
             token, mcp_port = secrets.token_urlsafe(32), runtime.reserve_port()
             java_profile = ("loader" if ctx.scenario_id == "java-blocking-attack"
                             else "vanilla" if respawn_inventory or peer_respawn or food_scenario
@@ -559,7 +559,7 @@ seed = 81
                                     java_agent_jar=str(agent_jar), java_agent_sha256=hashlib.file_digest(source, "sha256").hexdigest())
             mcp = McpClient(f"http://127.0.0.1:{mcp_port}/mcp", token, startup_timeout + 10)
             mcp.initialize()
-            ctx.logs.extend([str(artifact / "client.log"), str(artifact / "xvfb.log")])
+            ctx.logs.extend([str(artifact / "client.log"), str(artifact / "weston.log")])
         mcp.request_timeout_seconds = 130.0
         if ctx.scenario_id in ("native-v2-shift-double-click", "native-v2-shift-chest-correction",
                                "java-v2-p5-shift-double-click"):
@@ -735,7 +735,7 @@ seed = 81
                                       edit=getattr(mcp, "export_edit", None))
                     if getattr(mcp, "wal_forge", None):
                         # The palette digest is a property of this build, so take it (and the
-                        # store id and branch) from a format-3 batch the server itself wrote before it
+                        # store id and branch) from a current batch the server itself wrote before it
                         # stopped; the shutdown checkpoint may still prune the journal, so the
                         # capture happens here, ahead of the stop path above.
                         identity = getattr(mcp, "wal_identity", None)
@@ -831,7 +831,7 @@ seed = 81
         if wire_trace is not None:
             wire_trace.close()
         runtime.stop_process(server, interrupt=True)
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         for log in (server_log, client_log, peer_log, display_log):
             if log is not None:
                 log.close()

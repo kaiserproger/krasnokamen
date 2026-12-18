@@ -1,0 +1,57 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "java_hide_chat": true,
+  "client_settings": {
+    "fov": 70,
+    "gui_scale": 2,
+    "render_distance": 4
+  },
+  "steps": [
+    {
+      "cmd": "fill 160 143 160 175 143 175 minecraft:lime_concrete"
+    },
+    {
+      "cmd": "fill 160 144 160 175 152 175 minecraft:air"
+    },
+    {
+      "cmd": "fill 160 144 161 175 152 161 minecraft:lime_concrete"
+    },
+    {
+      "cmd": "fill 160 144 174 175 152 174 minecraft:lime_concrete"
+    },
+    {
+      "cmd": "fill 160 147 161 175 147 161 minecraft:magenta_concrete"
+    },
+    {
+      "cmd": "fill 160 147 174 175 147 174 minecraft:magenta_concrete"
+    },
+    {
+      "cmd": "setblock 170 144 171 minecraft:torch"
+    },
+    {
+      "cmd": "summon minecraft:pig 164.5 144 171.5 {NoAI:1b,PersistenceRequired:1b,variant:'minecraft:temperate'}"
+    },
+    {
+      "cmd": "summon minecraft:pig 172.5 144 171.5 {NoAI:1b,PersistenceRequired:1b,variant:'minecraft:temperate'}"
+    },
+    {
+      "cmd": "teleport JMatrix00 168.5 144 165.5 0 10"
+    },
+    {
+      "cmd": "teleport JMatrix01 168.5 144 169.5 180 10"
+    },
+    {
+      "cmd": "spawnpoint JMatrix00 168 144 165"
+    },
+    {
+      "cmd": "gamemode survival @a"
+    },
+    {
+      "cmd": "gamerule minecraft:fall_damage true"
+    }
+  ]
+}

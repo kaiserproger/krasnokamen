@@ -12,7 +12,7 @@ already-listening ``address``::
 
 Contract the matrix runner relies on:
 
-* 1-8 clients share one fresh ``runtime.start_xvfb`` display; each client
+* 1-8 clients share one private GLX display; each client
   gets a unique identity (``JMatrix00`` …), its own game dir
   (``<artifact>/client-NN/game`` with ``onboardAccessibility:false``),
   client log, MCP token and MCP port. No server is started here.
@@ -43,7 +43,7 @@ Contract the matrix runner relies on:
   instead writes a failure ``group.json`` (``passed: false`` plus the
   error and per-client stages, still secret-free) so every lane attempt
   leaves exact prerequisite evidence. Either way every launched MCP
-  session, client process, log handle and the shared Xvfb are cleaned up
+  session, client process, log handle and the shared display are cleaned up
   before the error propagates.
 """
 
@@ -208,8 +208,12 @@ def client_group(
     client_profile: str = "vanilla",
     timeout_seconds: float = 180.0,
     authenticate: bool = False,
+    sound_sinks: dict[int, str] | None = None,
+    connect_on_start: bool = True,
 ) -> Iterator[list[McpClient]]:
-    """Bring up ``count`` ready Java clients and yield their MCP sessions."""
+    """Bring up Java MCP sessions; an ordered vanilla scene may own each first login."""
+    if not connect_on_start and (platform is not None or authenticate):
+        raise ValueError("deferred Java connections require vanilla without authentication")
     if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MAX_CLIENTS:
         raise ValueError(f"count must be an int in 1..{MAX_CLIENTS}, got {count!r}")
     if not isinstance(address, str) or not address:
@@ -226,11 +230,13 @@ def client_group(
         raise ValueError(f"timeout_seconds must be positive, got {timeout_seconds!r}")
     if not isinstance(authenticate, bool):
         raise ValueError(f"authenticate must be a bool, got {authenticate!r}")
+    if sound_sinks is not None and (not isinstance(sound_sinks, dict) or any(
+            type(index) is not int or not 0 <= index < count or not isinstance(sink, str) or not sink
+            for index, sink in sound_sinks.items())):
+        raise ValueError("sound_sinks must map client indices to non-empty private sink names")
     timeout_seconds = float(timeout_seconds)
 
     artifact_dir.mkdir(parents=True, exist_ok=True)
-    # The Java client (vanilla, Horizon, NeoForge) needs GLX for its window.
-    xvfb_process, display, xvfb_log = runtime.start_xvfb(artifact_dir, gl=True)
     launched: list[dict[str, Any]] = []
     launched_lock = threading.Lock()
     request_timeout = max(30.0, timeout_seconds + 10.0)
@@ -259,11 +265,7 @@ def client_group(
             pending = list(launched)
         for record in pending:
             close_record(record)
-        runtime.stop_process(xvfb_process)
-        try:
-            xvfb_log.close()
-        except Exception:
-            pass
+
 
     def write_receipt(records: list[dict[str, Any]], error: BaseException | None) -> None:
         payload: dict[str, Any] = {
@@ -271,6 +273,7 @@ def client_group(
             "platform": platform,
             "client_profile": client_profile,
             "display": display,
+            "display_backend": "weston",
             "count": count,
             "authenticate": authenticate,
             "passed": error is None,
@@ -313,6 +316,8 @@ def client_group(
         }
         if platform is not None:
             start_kwargs["platform"] = platform
+        if sound_sinks is not None and index in sound_sinks:
+            start_kwargs["sound_sink"] = sound_sinks[index]
         record: dict[str, Any] = {
             "index": index,
             "username": username,
@@ -344,6 +349,9 @@ def client_group(
         record["stage"] = "initialized"
         runtime.wait_client_ready_for_connect(client, timeout_seconds)
         record["stage"] = "ready"
+        client._matrix_platform = platform
+        if not connect_on_start:
+            return record
         client.call_tool("minecraft_connect", {"server_addr": address})
         record["stage"] = "connected"
         if platform is not None:
@@ -368,9 +376,13 @@ def client_group(
             record["authenticated"] = True
             record["stage"] = "authenticated"
             client._matrix_auth_password = passwords[index]
-        client._matrix_platform = platform
         return record
 
+    resources = contextlib.ExitStack()
+    weston, display, display_log = runtime.start_weston(artifact_dir)
+    resources.callback(display_log.close)
+    resources.callback(runtime.stop_process, weston)
+    resources.callback(close_all)
     _sentinel = object()
     saved_env: dict[str, Any] = {
         name: os.environ.get(name, _sentinel) for name in ("WAYLAND_DISPLAY",)
@@ -407,4 +419,4 @@ def client_group(
                 pass
         raise
     finally:
-        close_all()
+        resources.close()

@@ -437,7 +437,7 @@ class HorizonCtl:
 
 
 class Horizon:
-    """One real Horizon client process under the run's private Xvfb."""
+    """One real Horizon client process under the run's private Weston."""
 
     def __init__(self, ctx: ProfileContext, inputs: dict[str, Any], root: Path, name: str, display: str):
         self.ctx, self.inputs, self.name = ctx, inputs, name
@@ -452,7 +452,8 @@ class Horizon:
             path = self.home / sub
             path.mkdir(mode=0o700, exist_ok=True)
             self.env[key] = str(path)
-        self.env.update(DISPLAY=display, HORIZON_NO_AUDIO="1", ALSOFT_DRIVERS="null", HORIZON_NO_DISCORD="1",
+        runtime.use_weston(self.env, display)
+        self.env.update(HORIZON_NO_AUDIO="1", ALSOFT_DRIVERS="null", HORIZON_NO_DISCORD="1",
                         HORIZON_TELEMETRY_URL="off", HORIZON_TEST_LOOPBACK="1", HORIZON_LAUNCHER_NO_SELF_UPDATE="1")
 
     def launch(self, phase: str) -> None:
@@ -473,6 +474,7 @@ class Horizon:
     def ready(self) -> None:
         self.driver("wait_for", condition="loaded", timeout=400)
         self.driver("wait_ready", seconds=400)
+        runtime.horizon_renderer(Path(self.log.name))
 
     def start(self, address: str, phase: str) -> None:
         self.launch(phase)
@@ -2222,7 +2224,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     else:
         raise ValueError(f"unknown battle-crash-recovery scenario: {scenario}")
     inputs = resolve_inputs(ctx, scenario)
-    display_process, display, display_log = runtime.start_xvfb(ctx.artifact_dir)
+    display_process, display, display_log = runtime.start_weston(ctx.artifact_dir)
     try:
         verdict(ctx, inputs, report, display)
     finally:

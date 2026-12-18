@@ -1,0 +1,50 @@
+{
+  "seed": 81,
+  "java_plain": true,
+  "server_view_distance": 4,
+  "client_settings": {
+    "render_distance": 4,
+    "fov": 95
+  },
+  "steps": [
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_time false"
+    },
+    {
+      "cmd": "time set midnight"
+    },
+    {
+      "cmd": "difficulty normal"
+    },
+    {
+      "cmd": "fill 35 169 1 45 179 13 minecraft:stone"
+    },
+    {
+      "cmd": "fill 36 170 2 44 173 5 minecraft:air"
+    },
+    {
+      "cmd": "fill 36 170 7 44 173 12 minecraft:air"
+    },
+    {
+      "cmd": "fill 36 175 2 44 178 5 minecraft:air"
+    },
+    {
+      "cmd": "fill 36 175 7 44 178 12 minecraft:air"
+    },
+    {
+      "cmd": "fill 36 171 13 44 171 13 minecraft:sea_lantern"
+    },
+    {
+      "cmd": "fill 36 176 13 44 176 13 minecraft:sea_lantern"
+    },
+    {
+      "cmd": "fill 36 171 1 44 171 1 minecraft:sea_lantern"
+    },
+    {
+      "cmd": "fill 36 176 1 44 176 1 minecraft:sea_lantern"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 """The forged WAL batch is the current frame format and carries the world's own bindings.
 
-The frame layout lives in `wal_frame` (format 3: `[magic][version][store 16][branch 8]
+The frame layout lives in `wal_frame` (`[magic][version][store 16][branch 8]
 [palette 8][tick_lo][tick_hi][len][crc]`). Older frames are refused by name before
 replay, so `publish_opaque_batch` takes the identity from a batch the server wrote
 and refuses to invent one.

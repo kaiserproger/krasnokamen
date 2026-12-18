@@ -137,8 +137,8 @@ def run(client: Any, artifact: Path, timeout: float, *, paced: bool = False) -> 
             drag_variants.run(steps, pointer, coordinates,
                               lambda name: java_p5.capture(steps, name), client="java")
             steps.report["craft_drag_scope"] = {
-                "input": "Xvfb down/move/up; ordered server probes, captured frames and client ticks between edges" if paced
-                         else "Xvfb down/move/up with ordered server probes between edges",
+                "input": "Weston down/move/up; ordered server probes, captured frames and client ticks between edges" if paced
+                         else "Weston down/move/up with ordered server probes between edges",
                 "fixture": "operator-granted oak log", "gui_scale": scale,
                 "visual_review_required": True,
             }

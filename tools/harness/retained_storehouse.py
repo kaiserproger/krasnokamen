@@ -218,7 +218,7 @@ def main():
             required.update(material['resource'] for stage in record['snapshot']['stages'] for material in stage['materials'])
             required.update(names[int(item)] for item in record.get('crafting_delta', {}))
     ctx = ProfileContext(out, client='native', windowed=True, timeout_seconds=args.wall_seconds + 600)
-    server = client = xvfb = mcp = client_log = witness = None
+    server = client = weston = mcp = client_log = witness = None
     log_path = out / 'server.log'
     log = trial.PhaseLog(log_path)
     command = [str(binary), '--config', str(config), '--start-frozen']
@@ -237,7 +237,7 @@ def main():
         settings = out / 'client-settings.json'
         dump(settings, {'vsync': False, 'max_fps': 30})
         os.environ['KRASNOKAMEN_CLIENT_SETTINGS'] = str(settings)
-        xvfb, display, _ = runtime.start_xvfb(out)
+        weston, display, _ = runtime.start_weston(out)
         client, client_log, mcp = native_client.start(ctx, native_client.resolve_binary(ctx),
             f'127.0.0.1:{port}', trial.USERNAME, 180, display=display)
         with ProbeSteps(mcp, out / 'probe', args.wall_seconds, 'd54-retained-storehouse') as steps:
@@ -367,7 +367,7 @@ def main():
         if client_log is not None:
             client_log.close()
         runtime.stop_process(server, interrupt=True, timeout_seconds=120)
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         log.close()
         run['elapsed_seconds'] = time.monotonic() - started
         run['original_marker_unchanged'] = hashlib.sha256(marker.read_bytes()).hexdigest() == marker_hash

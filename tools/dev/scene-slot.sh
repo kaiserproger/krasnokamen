@@ -6,8 +6,8 @@
 # exits (an inherited fd >= 10, which mem-run.sh's own fds 3-9 never touch).
 # Two on the 16-thread owner host (owner, 2026-11-15: new gates only below load ~32):
 # six slots plus builds reached load 134 (CPU PSI 75%) and four still reached load 70
-# (PSI 54%): a CPU-rendered native client under Xvfb takes 140-170% CPU, and screen,
-# voice and Java battle scenes run two or three clients, so starved gates timed out falsely.
+# (PSI 54%). Screen, voice and Java battle scenes run two or three clients;
+# starved gates timed out falsely.
 # The command sees KRASNOKAMEN_SCENE_SLOT=<slot>; mem-run.sh then gives its scope a
 # higher CPU weight than tests and builds, so the gate keeps its tick rate.
 # Holders and waiters: tools/dev/fleet-status.

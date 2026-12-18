@@ -143,7 +143,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     ctx.client_evidence.update(server_address=address, server_binary_path=str(binary),
         server_binary_sha256=digest, world_dir=str(world), seed=SEED)
-    server = client = xvfb = mcp = log = None
+    server = client = weston = mcp = log = None
     try:
         log_path = artifact / "server.log"
         log = log_path.open("wb")
@@ -151,8 +151,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         server = runtime.start_server([str(binary), "--config", str(config), "--no-console"],
             cwd=runtime.REPO_ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         runtime.wait_port(port, timeout, server, log_path=log_path)
-        xvfb, display, _ = runtime.start_xvfb(artifact)
-        ctx.logs.append(str(artifact / "xvfb.log"))
+        weston, display, _ = runtime.start_weston(artifact)
+        ctx.logs.append(str(artifact / "weston.log"))
         client, _, mcp = native_client.start(ctx, native_client.resolve_binary(ctx), address,
                                               USERNAME, timeout, display=display)
         mcp.p4_window = ctx.client_evidence.get("window_focus")
@@ -190,7 +190,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                 pass
         runtime.stop_process(client)
         runtime.stop_process(server, interrupt=True)
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         if log is not None:
             log.close()
 

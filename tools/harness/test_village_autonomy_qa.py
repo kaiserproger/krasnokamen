@@ -267,7 +267,7 @@ class VillageAutonomyQaTests(unittest.TestCase):
                 patch.object(qa.subprocess, "Popen", side_effect=start_server),
                 patch.object(qa.runtime, "reserve_port", return_value=25566),
                 patch.object(qa.runtime, "wait_port"),
-                patch.object(qa.runtime, "start_xvfb", return_value=(Mock(), ":100", Mock())),
+                patch.object(qa.runtime, "start_weston", return_value=(Mock(), ":100", Mock())),
                 patch.object(qa.runtime, "stop_process") as stop,
                 patch.object(qa.native_client, "resolve_binary", return_value=Path("unit-test-client")),
                 patch.object(qa.native_client, "start", side_effect=start_primary),
@@ -371,16 +371,16 @@ class VillageAutonomyQaTests(unittest.TestCase):
         title = "waiting for materials"
         catalogue = {"screen": {"class": qa.CONTAINER_CLASS},
                      "container": {"slots": [{"slot": 0, "name": "Farm L1"}]}}
-        summary = "Active projects: 0/8\nPending orders: 1/8\nHead: Farm L1"
+        pending = "Farm L1 · not enough: minecraft:wheat_seeds x12"
 
-        def projects(version, *items):
+        def projects(version, *items, head=pending):
             return {"screen": {"class": qa.CONTAINER_CLASS}, "container": {
                 "container_id": 7, "container_state_id": version,
-                "slots": [{"slot": 10, "name": summary},
+                "slots": [{"slot": 10, "item_id": "minecraft:clock", "name": "Active projects: 0/8"},
+                          {"slot": 18, "item_id": "minecraft:book", "name": f"Pending #1: {head}"},
                           {"slot": 54, "item_id": "minecraft:wheat_seeds"}, *items],
             }}
 
-        pending = "Farm L1 · not enough: minecraft:wheat_seeds x12"
         status = construction_screen(orders=(pending,))
         status["ui_nodes"].append({"id": "dialog/body/4", "label": "Missing:\nWheat Seeds ×12\n"})
         status["screen"] = {"class": qa.DIALOG_CLASS, "title": "Status"}
@@ -391,9 +391,18 @@ class VillageAutonomyQaTests(unittest.TestCase):
                          {"slot": 50, "name": "Next page"})
         wheat = {"slot": 31, "item_id": "minecraft:wheat_seeds", "name": "Wheat Seeds ×12"}
 
-        for outcome in ("card", "missing", "timeout"):
+        for outcome in ("card", "missing", "reordered", "upgrade", "admitted", "timeout"):
             with self.subTest(outcome=outcome):
                 second = projects(2, wheat) if outcome != "missing" else projects(2)
+                if outcome == "reordered":
+                    second = projects(2, wheat, {"slot": 19, "item_id": "minecraft:book",
+                                                 "name": f"Pending #2: {pending}"}, head="House L1 · busy")
+                elif outcome == "upgrade":
+                    second = projects(2, wheat, head="Farm L2 · busy")
+                elif outcome == "admitted":
+                    second["container"]["slots"] = [
+                        {"slot": 0, "name": "Farm L1 · Prepared"},
+                        {"slot": 10, "item_id": "minecraft:clock", "name": "Active projects: 1/8"}, wheat]
                 probe = Mock()
                 screen = {}
 
@@ -406,6 +415,8 @@ class VillageAutonomyQaTests(unittest.TestCase):
                 def act(tool, args):
                     nonlocal screen
                     if tool == "minecraft_click_container_slot":
+                        if args["slot"] == 31:
+                            self.assertIn(outcome, ("card", "timeout"), "seed no longer belongs to pending Farm L1")
                         screen = {52: first, 10: status, 50: second,
                                   31: card if outcome == "card" else {}}[args["slot"]]
                     elif tool == "minecraft_close_screen":

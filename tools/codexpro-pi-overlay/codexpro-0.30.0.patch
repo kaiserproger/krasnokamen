@@ -129,7 +129,7 @@
 +
 +    registerCodexTool(config, server, "spawn_pi_qa_detached", {
 +        title: "Spawn Pi QA Detached",
-+        description: "Launch the standardized Krasnokamen graphical QA agent detached in an h5i box. Uses GPT-5.6 Luna by default and mandates a real graphical Minecraft client in Xvfb, the requested scenario, evidence capture, then an adversarial exploratory pass with severity-ranked criticism.",
++        description: "Launch the standardized Krasnokamen graphical QA agent detached in an h5i box. Uses GPT-5.6 Luna by default and mandates a real graphical Minecraft client in Weston, the requested scenario, evidence capture, then an adversarial exploratory pass with severity-ranked criticism.",
 +        inputSchema: {
 +            workspace_id: z.string().optional().describe("Workspace id from open_workspace. Omit to use the workspace selected for this MCP session."),
 +            prompt: z.string().min(1).describe("Exact feature/scenario to validate plus any acceptance criteria."),
@@ -161,7 +161,7 @@
 +            `Model: ${result.model}`,
 +            `tmux: ${result.tmux_session}`,
 +            `h5i box: ${result.h5i_box_id ?? result.box_name}`,
-+            "Protocol: graphical Minecraft client under Xvfb -> exact requested scenario -> evidence -> bounded adversarial exploration.",
++            "Protocol: graphical Minecraft client under Weston -> exact requested scenario -> evidence -> bounded adversarial exploration.",
 +            `h5i forum: ${result.h5i_forum_available ? "available" : `unavailable (${result.h5i_forum_reason})`}`,
 +            "",
 +            "Use wait_pi_agent with this run_id. Do not poll with shell/tmux commands."
@@ -524,11 +524,11 @@
 +    commonPrompt("QA/reviewer", userPrompt),
 +    "",
 +    "Mandatory Krasnokamen graphical QA protocol:",
-+    "1. This is not a headless-only review. Start a real graphical Minecraft client inside Xvfb. If DISPLAY is absent, start a fresh Xvfb display in this h5i box and use it for the client.",
++    "1. This is not a headless-only review. Run the real graphical client only through the harness on private headless Weston with its own Xwayland. If accelerated GL is unavailable, report the gate blocked.",
 +    "2. Run the exact requested scenario first. Use the repo's real-client bridge/MCP/test runner when available; do not substitute raw TCP/unit tests for the graphical gate.",
 +    "3. Capture evidence: exact commands/scenario, server log, client log, result artifact, and screenshots when visually meaningful.",
 +    "4. After the requested scenario passes, do a bounded adversarial exploratory pass of your own. Actively look for adjacent defects: movement/collision corrections, inventory/entity ordering, chunk seams/residency, disconnects, ghost state, F3/server brand, GUI/Loader behavior, spawn oddities, warnings/errors, and obvious latency/memory regressions relevant to the touched area.",
-+    "5. Treat OpenAL/audio failure under Xvfb as environment-only only if the rest of the client remains in Play. Any server/runtime disconnect, correction storm, desync, missing publication, or graphical failure is a real finding.",
++    "5. Treat OpenAL/audio failure under Weston as environment-only only if the rest of the client remains in Play. Any server/runtime disconnect, correction storm, desync, missing publication, or graphical failure is a real finding.",
 +    "6. Do not edit production code during QA. Evidence-only files are allowed. Report severity-ranked criticism even when the requested test passes.",
 +    "7. Final line must be QA_RESULT=PASS or QA_RESULT=CHANGES or QA_RESULT=BLOCKED."
 +  ].join("\n");

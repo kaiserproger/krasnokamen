@@ -19,7 +19,7 @@ voice    Two Fabric Simple Voice Chat clients (440 and 660 Hz microphones) and
          reconnects to a second server with voice disabled and must drop its
          voice state and microphone.
 
-Every client renders under its own Xvfb and plays and records only on the
+Every client renders under its own Weston and plays and records only on the
 private hardware-free audio graph (tools/harness/screen_audio_graph.sh); the
 profile re-enters itself inside that graph when started outside it.
 """
@@ -136,7 +136,7 @@ def merge_leg_parts(blocks: list[dict[str, Any]], legs: tuple[str, ...]) -> dict
 
 
 def _split_run(ctx: ProfileContext, timeout: float) -> dict[str, Any]:
-    """Run each leg as its own child, each with its own Xvfb and audio graph."""
+    """Run each leg as its own child, each with its own Weston and audio graph."""
     if os.environ.get("KRASNOKAMEN_PW_ROOT"):
         raise ValueError(
             "screens-voice-qa cannot split inside a private audio graph: every part needs its own "
@@ -145,7 +145,7 @@ def _split_run(ctx: ProfileContext, timeout: float) -> dict[str, Any]:
     if len(legs) != ctx.parts:
         raise ValueError(f"--parts {ctx.parts} must equal the number of legs to run "
                          f"({len(legs)}: {', '.join(legs)}); a leg is one client session")
-    # The two legs are complete server+client+Xvfb lifetimes; overlapping them exceeded one
+    # The two legs are complete server+client+Weston lifetimes; overlapping them exceeded one
     # 12 GiB mem-run scope (HARNESS-SCREENS-VOICE-PARTS-OOM), so this gate runs them in sequence.
     blocks = run_split(ctx, "screens-voice-qa", [SplitPart(leg, {LEG_ENV: leg}) for leg in legs],
                        sequential=True)
@@ -450,7 +450,7 @@ class Run:
         return f"127.0.0.1:{port}", log_path
 
     def display(self, name: str) -> str:
-        process, display, log = runtime.start_xvfb(self.root / name)
+        process, display, log = runtime.start_weston(self.root / name)
         self.stack.callback(log.close)
         self.stack.callback(runtime.stop_process, process)
         return display
@@ -528,7 +528,7 @@ class Run:
         if window is None:
             tree = subprocess.run(["xwininfo", "-display", display, "-root", "-children"],
                                   capture_output=True, text=True)
-            raise RuntimeError(f"{name} opened no window on its Xvfb {display}: {tree.stdout}{tree.stderr}; "
+            raise RuntimeError(f"{name} opened no window on its Weston {display}: {tree.stdout}{tree.stderr}; "
                                f"its processes: {_processes_with(f'KRASNOKAMEN_CLIENT_MCP_TOKEN={token}')}")
         mcp.p4_window = {"display": display, "window_id": window}
         resize_window(mcp.p4_window, WINDOW)

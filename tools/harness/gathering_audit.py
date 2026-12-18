@@ -10,9 +10,8 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-import struct
-import zlib
 
+from . import wal_frame
 from .gathering_natural import NaturalObserver
 DIMENSION = 'minecraft:overworld'
 MINING_DROPS = {
@@ -77,21 +76,21 @@ def entries_in(entries, dimension=DIMENSION):
 def batches(archive, start, end):
     """Validate CRC, filename, and the complete contiguous publication interval."""
     frontier = start
+    identity = None
     for path in sorted(Path(archive).glob('batch-*.bin')):
-        data = path.read_bytes()
-        if len(data) < 32:
-            raise ValueError(f'truncated WAL header: {path}')
-        magic, version, lo, hi, size, crc = struct.unpack('<IIQQII', data[:32])
-        if (magic != 0x534F4C4A or version != 1 or size != len(data) - 32
-                or zlib.crc32(data[32:]) != crc
-                or path.name != f'batch-{lo:020d}-{hi:020d}.bin'):
-            raise ValueError(f'invalid WAL frame: {path}')
+        batch = wal_frame.read(path)
+        lo, hi = batch.lo, batch.hi
+        if path.name != wal_frame.batch_name(lo, hi):
+            raise ValueError(f'noncanonical WAL filename: {path}')
         if hi <= start or lo > end:
             continue
         if lo != frontier + 1 or hi > end:
             raise ValueError(f'noncontiguous WAL: {frontier} -> {lo}..{hi}')
+        if identity is not None and identity != batch.identity:
+            raise ValueError(f'WAL identity changed at {path}')
+        identity = batch.identity
         frontier = hi
-        yield path.name, lo, hi, list(entries_in([json.loads(line) for line in data[32:].splitlines()]))
+        yield path.name, lo, hi, list(entries_in(batch.entries()))
     if frontier != end:
         raise ValueError(f'incomplete WAL: {frontier}, expected {end}')
 

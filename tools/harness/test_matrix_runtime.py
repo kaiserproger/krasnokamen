@@ -22,7 +22,11 @@ class MatrixRuntimeTests(unittest.TestCase):
             server.log_path=log
             stdin=Mock()
             server._process=SimpleNamespace(stdin=stdin,poll=lambda:None)
-            def wait(path, timeout, predicate):
+            def wait(path, timeout, predicate, process=None):
+                # run_fenced_command passes its live server process so a dead
+                # server fails at once instead of at the timeout; the double
+                # must accept and verify that wiring, not swallow it.
+                self.assertIs(process, server._process)
                 marker=stdin.write.call_args.args[0].decode().split('scoreboard players list ')[1].strip()
                 fence=f'Scores for {marker}: {{}}'
                 before=log.read_text()

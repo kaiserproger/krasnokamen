@@ -17,6 +17,23 @@ permissions:
   contents: read
 
 jobs:
+  # Never route fork code to a persistent owner machine. The repository
+  # variable names an isolated, single-use Linux GPU image with Weston 14.
+  graphics-runner:
+    name: Require an isolated GPU runner
+    runs-on: ubuntu-24.04
+    outputs:
+      label: ${{ vars.KRASNOKAMEN_GPU_RUNNER }}
+    steps:
+      - name: Check graphics runner configuration
+        env:
+          LABEL: ${{ vars.KRASNOKAMEN_GPU_RUNNER }}
+        run: |
+          if [[ ! "$LABEL" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ || "${LABEL,,}" == self-hosted ]]; then
+            echo '::error::Set KRASNOKAMEN_GPU_RUNNER to the dedicated ephemeral Linux GPU runner label (Weston 14, Xwayland, glxinfo).'
+            exit 1
+          fi
+
   fmt:
     name: cargo fmt
     runs-on: ubuntu-24.04
@@ -46,6 +63,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.99
       - uses: Swatinem/rust-cache@v2
       - run: python3 -m tools.harness run code-health
+      - name: Check generated architecture indexes
+        run: cargo run --locked -p xtask -- architecture --check
   fuzz:
     name: fuzz ${{ matrix.target }}
     runs-on: ubuntu-24.04
@@ -143,11 +162,17 @@ jobs:
 
   test:
     name: cargo test (shard ${{ matrix.shard }}/4)
-    runs-on: ubuntu-24.04
+    needs: graphics-runner
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        include:
+          - shard: 1
+            runner: ${{ needs.graphics-runner.outputs.label }}
+          - { shard: 2, runner: ubuntu-24.04 }
+          - { shard: 3, runner: ubuntu-24.04 }
+          - { shard: 4, runner: ubuntu-24.04 }
     env:
       # Import and all-target test builds share a limited runner disk.
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -317,7 +342,8 @@ jobs:
 
   release-tools:
     name: Release tools
-    runs-on: ubuntu-24.04
+    needs: graphics-runner
+    runs-on: ${{ needs.graphics-runner.outputs.label }}
     steps:
       - uses: actions/checkout@v4
       - name: Validate harness lifecycle and engine syntax

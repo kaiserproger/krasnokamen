@@ -429,6 +429,7 @@ class NativeV2ProbeTests(unittest.TestCase):
 
     def test_java_launcher_validates_platform_before_launch(self) -> None:
         from . import runtime
+        self.enterContext(runtime._client_authority(":99", bytes(16)))
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

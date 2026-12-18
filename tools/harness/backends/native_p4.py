@@ -260,7 +260,7 @@ def _advancement_labels(state: dict[str, Any]) -> dict[str, str]:
 
 
 def _scroll(steps: ProbeSteps, count: int) -> None:
-    """Real wheel events on this runner's focused, owned Xvfb window."""
+    """Real wheel events on this runner's focused, owned Weston window."""
     import ctypes as c
     import ctypes.util
 
@@ -276,13 +276,13 @@ def _scroll(steps: ProbeSteps, count: int) -> None:
     xt.XTestFakeButtonEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
     display = x.XOpenDisplay(owned["display"].encode())
     if not display:
-        raise RuntimeError("cannot open this P4 runner's Xvfb display for ordinary scrolling")
+        raise RuntimeError("cannot open this P4 runner's Weston display for ordinary scrolling")
     try:
         x.XWarpPointer(display, 0, owned["window_id"], 0, 0, 0, 0, 80, 100)
         for _ in range(abs(count)):
             button = 5 if count > 0 else 4
             if not xt.XTestFakeButtonEvent(display, button, 1, 0) or not xt.XTestFakeButtonEvent(display, button, 0, 0):
-                raise RuntimeError("owned Xvfb display refused ordinary wheel input")
+                raise RuntimeError("owned Weston display refused ordinary wheel input")
         x.XSync(display, 0)
     finally:
         x.XCloseDisplay(display)

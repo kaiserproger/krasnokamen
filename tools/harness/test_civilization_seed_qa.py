@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from . import ledger
+from . import ledger, regressions
 from .backends import civilization_seed_qa as qa
 from .backends import civ_remaining_fixtures as focused
 from .backends import civ_read_fixtures as fixture
@@ -107,36 +107,100 @@ class CivilizationEvidenceTests(unittest.TestCase):
             snapshot, "village_00000001", 2, 4, "baby", 3142,
             log.replace("tick=8704", "tick=8705"))["verified"])
 
+    HOUSE_BOUNDS = {"min": [3, 64, 6], "max": [8, 70, 10]}
+    HOUSE_BED = (5.5, 65.5, 7.5)
+    HOUSE_OBSERVER = {"x": 1.5, "y": 64.0, "z": 2.5}
+    HOUSE_EGRESS = {"x": 4, "y": 64, "z": 3}
+
+    def _house_capture_probe(self, *, already_open=False, egress_z=4.85, refused_leg=None):
+        probe = Mock()
+        probe.remaining.return_value = 300.0
+        door = {"block_id": "minecraft:oak_door", "x": 4, "y": 65, "z": 6,
+                "properties": {"half": "lower", "facing": "north",
+                               "open": "true" if already_open else "false"}}
+        player = dict(self.HOUSE_OBSERVER)
+        observed = {}
+        probe.observe.side_effect = lambda: {"player": dict(player), "target": observed}
+
+        def navigate(name, args):
+            if name == "minecraft_read_block":
+                return door
+            if name == "minecraft_scan_blocks":
+                return {"blocks": [{"y": y, "collision_empty": y != 63, "fluid": {"empty": True}}
+                                   for y in (63, 64, 65)]}
+            if name == "minecraft_navigate_to_block":
+                if all(args[axis] == self.HOUSE_EGRESS[axis] for axis in ("x", "y", "z")):
+                    if refused_leg == "exit":
+                        raise RuntimeError("target is unreachable")
+                    player.update(x=4.5, y=64.0, z=egress_z)
+                elif (args["x"], args["z"]) == (1, 2):
+                    if refused_leg == "restore":
+                        raise RuntimeError("target is unreachable")
+                    if refused_leg != "false_restore_arrival":
+                        player.update(self.HOUSE_OBSERVER)
+                elif (args["x"], args["y"], args["z"]) == (5, 65, 7):
+                    player.update(x=5.5, y=65.0, z=6.5)
+                return {"arrived": True}
+            if name == "minecraft_look" and player["z"] == 6.5:
+                observed.update(type="block", x=5, y=65, z=7, block_id="minecraft:white_bed")
+            return {}
+
+        probe.call.side_effect = navigate
+        return probe, door
+
     def test_house_capture_opens_both_halves_before_exact_bed_and_returns_outside(self):
         for already_open in (False, True):
             with self.subTest(already_open=already_open):
-                probe = Mock()
-                probe.remaining.return_value = 300.0
-                door = {"block_id": "minecraft:oak_door", "x": 4, "y": 65, "z": 6,
-                        "properties": {"half": "lower", "facing": "north",
-                                       "open": "true" if already_open else "false"}}
-                probe.observe.return_value = {"player": {"x": 1.5, "y": 64.0, "z": 2.5}}
-                probe.call.return_value = door
-                target = (5.5, 65.5, 7.5)
-                def capture(*args):
-                    self.assertEqual(args, (probe, "artifact", "house", target))
+                probe, door = self._house_capture_probe(already_open=already_open)
+
+                def capture(client, artifact, label):
                     waits = [call.args[1] for call in probe.call.call_args_list
                              if call.args[0] == "minecraft_wait_for_block_state"]
                     self.assertEqual(waits, [
                         {"x": 4, "y": 65 + offset, "z": 6, "block_id": "minecraft:oak_door",
                          "properties": {"half": half, "open": "true"}, "timeout_seconds": 10.0}
                         for offset, half in ((0, "lower"), (1, "upper"))])
+                    self.assertEqual(probe.observe()["player"]["z"], 6.5)
                     return {"retained_path": "house.png"}
-                with patch.object(qa, "capture_target", side_effect=capture):
-                    shot = qa.capture_house(probe, "artifact", "house", target, [door])
+
+                with patch.object(qa.native_client, "capture", side_effect=capture):
+                    shot = qa.capture_house(probe, "artifact", "house", self.HOUSE_BED, [door],
+                                            building=self.HOUSE_BOUNDS)
                 self.assertEqual(shot["retained_path"], "house.png")
+                self.assertEqual(shot["observed_target"],
+                                 {"type": "block", "x": 5, "y": 65, "z": 7, "block_id": "minecraft:white_bed"})
+                self.assertLess(shot["observer_exterior"]["z"], self.HOUSE_BOUNDS["min"][2])
                 uses = [call.args for call in probe.call.call_args_list
                         if call.args[0] == "minecraft_use_item_on"]
                 self.assertEqual(uses, [] if already_open else [
                     ("minecraft_use_item_on", {"x": 4, "y": 65, "z": 6,
                                               "face": "south", "hand": "main_hand"})])
-                self.assertEqual(probe.call.call_args_list[-1].args, (
-                    "minecraft_navigate_to_block", {"x": 1, "y": 64, "z": 2, "timeout_seconds": 120.0}))
+                self.assertEqual(probe.observe()["player"], self.HOUSE_OBSERVER)
+
+    def test_house_capture_rejects_arrival_inside_the_certified_house(self):
+        probe, door = self._house_capture_probe(egress_z=6.415)
+        with patch.object(qa, "capture_target", return_value={"retained_path": "house.png"}):
+            with self.assertRaisesRegex(RuntimeError, "observer did not cross exterior boundary z=6"):
+                qa.capture_house(probe, "artifact", "house", self.HOUSE_BED, [door],
+                                 building=self.HOUSE_BOUNDS)
+
+    def test_house_capture_propagates_refused_walk_without_teleporting(self):
+        for leg in ("exit", "restore"):
+            with self.subTest(leg=leg):
+                probe, door = self._house_capture_probe(refused_leg=leg)
+                teleport = Mock()
+                with patch.object(qa, "capture_target", return_value={"retained_path": "house.png"}):
+                    with self.assertRaisesRegex(RuntimeError, "target is unreachable"):
+                        qa.capture_house(probe, "artifact", "house", self.HOUSE_BED, [door],
+                                         building=self.HOUSE_BOUNDS, teleport=teleport)
+                teleport.assert_not_called()
+
+    def test_house_capture_refuses_an_unobserved_walking_restore(self):
+        probe, door = self._house_capture_probe(refused_leg="false_restore_arrival")
+        with patch.object(qa, "capture_target", return_value={"retained_path": "house.png"}):
+            with self.assertRaisesRegex(RuntimeError, "house observer did not return"):
+                qa.capture_house(probe, "artifact", "house", self.HOUSE_BED, [door],
+                                 building=self.HOUSE_BOUNDS)
 
     def test_house_capture_refuses_missing_or_changed_entrance_before_capture(self):
         probe = Mock()
@@ -147,9 +211,11 @@ class CivilizationEvidenceTests(unittest.TestCase):
         probe.call.return_value = {"block_id": "minecraft:air"}
         with patch.object(qa, "capture_target") as capture:
             with self.assertRaisesRegex(RuntimeError, "no received entrance door"):
-                qa.capture_house(probe, "artifact", "house", (5.5, 65.5, 7.5), [])
+                qa.capture_house(probe, "artifact", "house", self.HOUSE_BED, [],
+                                 building=self.HOUSE_BOUNDS)
             with self.assertRaisesRegex(RuntimeError, "entrance changed"):
-                qa.capture_house(probe, "artifact", "house", (5.5, 65.5, 7.5), [door])
+                qa.capture_house(probe, "artifact", "house", self.HOUSE_BED, [door],
+                                 building=self.HOUSE_BOUNDS)
         capture.assert_not_called()
 
     def test_building_capture_uses_supported_exterior_not_sealed_volume_midpoint(self):
@@ -451,28 +517,28 @@ class CivilizationEvidenceTests(unittest.TestCase):
         return path
 
     @staticmethod
-    def _retained_road_status(header: str, second_done: int = 0) -> dict:
-        # Retained native dialog (20261204T103507-civilization-seed-qa-3w29mn4x,
-        # tick 1998): exact node order/ids and road labels; only the aggregate
-        # header and the second road's parsed progress vary between calls.
-        projects = [
-            {"blueprint": "road", "level": 1, "phase": "Prepared", "done": 0, "total": 16,
-             "origin": [130, 76, -229], "builder": "Ирина"},
-            {"blueprint": "road", "level": 1, "phase": "Prepared", "done": second_done, "total": 6,
-             "origin": [130, 76, -218], "builder": "Елена"},
-        ]
-        return {"buildings_now": [], "projects": projects, "project_ui": [
+    def _project_dialog_status(*paragraphs: str) -> dict:
+        # Status dialog node order from 20261204T103507-civilization-seed-qa-3w29mn4x.
+        nodes = [
             {"id": "screen/background", "role": "presentation", "label": ""},
             {"id": "dialog/title", "role": "text", "label": "Status"},
             {"id": "dialog/action/2", "role": "button", "label": "Close"},
-            {"id": "dialog/body/0", "role": "text", "label": header},
-            {"id": "dialog/body/1", "role": "text",
-             "label": "Road L1 · Prepared\n0/16\n130 76 -229\nBuilder: Ирина"},
-            {"id": "dialog/body/2", "role": "text",
-             "label": f"Road L1 · Prepared\n{second_done}/6\n130 76 -218\nBuilder: Елена"},
+            *({"id": f"dialog/body/{i}", "role": "text", "label": label}
+              for i, label in enumerate(paragraphs)),
             {"id": "dialog/action/0", "role": "button", "label": "Storage"},
             {"id": "dialog/action/1", "role": "button", "label": "Back"},
-        ]}
+        ]
+        return {"buildings_now": [], "project_ui": nodes,
+                "projects": village._project_progress({"ui_nodes": nodes}, clipped_ok=True)}
+
+    def _retained_road_status(self, header: str, second_done: int = 0,
+                              second_builder: str = "Елена") -> dict:
+        # Road labels from the retained tick 1998 dialog, varied by the tests.
+        return self._project_dialog_status(
+            header,
+            "Road L1 · Prepared\n0/16\n130 76 -229\nBuilder: Ирина",
+            f"Road L1 · Prepared\n{second_done}/6\n130 76 -218\nBuilder: {second_builder}",
+        )
 
     def observe(self, sprint, error="completion event awaited", workstations=(),
                 read_container=None, wait=None, planner=None, *, server_log=None,
@@ -551,6 +617,12 @@ class CivilizationEvidenceTests(unittest.TestCase):
                 door_open = True
             if method == "minecraft_wait_for_block_state" and door_open:
                 open_halves.add(args["properties"]["half"])
+            if method == "minecraft_scan_blocks":
+                # The south entrance faces inward; the supported exit is beyond max Z.
+                if args["min_x"] == 4 and args["min_z"] > house["max"][2]:
+                    return {"blocks": [{"y": y, "collision_empty": y != 70, "fluid": {"empty": True}}
+                                       for y in (70, 71, 72)]}
+                return {"blocks": []}
             if method == "minecraft_navigate_to_block":
                 cell = tuple(args[axis] for axis in ("x", "y", "z"))
                 if cell == bed_cell and open_halves != {"lower", "upper"}:
@@ -573,7 +645,9 @@ class CivilizationEvidenceTests(unittest.TestCase):
 
         detail = self.observe(sprint, planner=planner, building_scan=lambda *_: next(scans))
         self.assertTrue(detail["verdicts"]["new_house"])
-        self.assertEqual(detail["milestones"]["new_house"]["screenshot"]["observed_target"], bed_hit)
+        shot = detail["milestones"]["new_house"]["screenshot"]
+        self.assertEqual(shot["observed_target"], bed_hit)
+        self.assertGreater(shot["observer_exterior"]["z"], house["max"][2] + 1)
         self.assertEqual(received["player"], outside)
 
     def test_canonical_farm_verdict_requires_a_full_day_from_the_material_card(self):
@@ -592,7 +666,15 @@ class CivilizationEvidenceTests(unittest.TestCase):
             nonlocal observed_game_tick
             observed_game_tick += ticks
 
-        for card in (None, "Wheat Seeds ×12\nneeds a farm"):
+        cases = [
+            (None, "sustained unchanged project status and buildings", None),
+            ("Wheat Seeds ×12\nneeds a farm",
+             "assertion failed: first_farm_gets_seeds_from_cleared_ground", False),
+            # The Status node's own text is not the material card: it must not
+            # manufacture the Farm verdict (or any verdict) on its own.
+            ("Missing:\nWheat Seeds ×12\n", "sustained unchanged project status and buildings", None),
+        ]
+        for card, failure, expected in cases:
             with self.subTest(card=card):
                 observed_game_tick = 1000
 
@@ -600,11 +682,60 @@ class CivilizationEvidenceTests(unittest.TestCase):
                     capture()
                     return {**status, "farm_seed_card": card} if observe_first_farm else status
 
-                failure = ("assertion failed: first_farm_gets_seeds_from_cleared_ground" if card else
-                           "sustained unchanged project status and buildings")
                 detail = self.observe(sprint, failure, planner=planner, game_time=lambda _: observed_game_tick)
-                self.assertIs(detail["verdicts"].get("first_farm_gets_seeds_from_cleared_ground"),
-                              False if card else None)
+                self.assertIs(detail["verdicts"].get("first_farm_gets_seeds_from_cleared_ground"), expected)
+
+    def test_canonical_farm_turns_green_only_after_funding_and_certification(self):
+        """One canonical row-signal series: the exact material card is sampled while no
+        Farm exists, the 12-seed funding peak is recorded, and only the certified
+        authored Farm turns the original signal True."""
+        observed_game_tick = 1000
+        storage_line = "Buildings: #1 storage level 1 [1, 70, 1]-[3, 73, 3]"
+        farmer_building = {"id": 2, "kind": "farmer", "level": 1,
+                           "min": [1, 70, 1], "max": [7, 74, 10], "natural": False}
+        farm_project = {"blueprint": "farm", "level": 1, "origin": [1, 70, 1]}
+        stage = {"name": "pending"}
+        sampled = []
+
+        def planner(_probe, _detail, _chest, _reader, capture, *, observe_first_farm=False, **_kwargs):
+            capture()
+            sampled.append(observe_first_farm)
+            if stage["name"] == "pending":
+                stage["name"] = "funded"
+                return {"buildings_now": [storage_line], "project_ui": [], "projects": [],
+                        "storage_now": {}, "farm_seed_card": "Wheat Seeds ×12\ncollecting seeds by clearing grass"}
+            if stage["name"] == "funded":
+                stage["name"] = "certified"
+                return {"buildings_now": [storage_line], "project_ui": [], "projects": [],
+                        "storage_now": {"minecraft:wheat_seeds": 12}, "farm_seed_card": None}
+            return {"buildings_now": [storage_line,
+                                      "Buildings: #2 farmer level 1 [1, 70, 1]-[7, 74, 10]"],
+                    "project_ui": [], "projects": [farm_project],
+                    "storage_now": {"minecraft:wheat_seeds": 12}, "farm_seed_card": None}
+
+        def sprint(_server, _log, ticks, _timeout):
+            nonlocal observed_game_tick
+            observed_game_tick += ticks
+
+        def building_scan(_probe, lines, _server, _diagnostic):
+            return ([{"building": farmer_building, "blocks": []}]
+                    if any("farmer" in line for line in lines) else [])
+
+        # The milestone screenshot of the completed Farm is not this signal's seam.
+        with patch.object(qa, "capture_target", return_value={"path": "frame.png"}):
+            detail = self.observe(sprint, "sustained unchanged project status and buildings",
+                                  planner=planner, building_scan=building_scan,
+                                  game_time=lambda _: observed_game_tick)
+        self.assertTrue(sampled and all(sampled))
+        self.assertIs(detail["verdicts"]["first_farm_gets_seeds_from_cleared_ground"], True)
+        rows = detail["row_signals"]
+        certified = next(i for i, row in enumerate(rows) if row["farm_certified"] is True)
+        signal = qa.civ_row_signals.SIGNALS["first_farm_gets_seeds_from_cleared_ground"]
+        self.assertIsNone(signal(rows[:certified]),
+                          "funding without a certified Farm cannot turn the signal green")
+        self.assertEqual(rows[0]["farm_seed_card"], "Wheat Seeds ×12\ncollecting seeds by clearing grass")
+        self.assertTrue(any(row["storage"] == {"minecraft:wheat_seeds": 12} for row in rows[:certified]))
+        self.assertIsNotNone(rows[certified]["authored_farm"])
 
     def test_empty_status_with_a_new_remote_store_keeps_the_snapshot(self):
         # Final native observation at sprint 96000, 20261129T104856.
@@ -779,21 +910,33 @@ class CivilizationEvidenceTests(unittest.TestCase):
         self.assertEqual(detail["stop"]["since_sprint_tick"], 1800)
         self.assertEqual(detail["stop"]["at_sprint_tick"], 27000)
 
+    def test_rebinding_a_stalled_active_project_builder_does_not_reset_the_day(self):
+        # The server can release and replace a trapped builder separately from
+        # placing blocks. Loss/rebind across shifts must not look like road work.
+        def planner(probe, detail, chest, read_container, capture, **_kwargs):
+            capture()
+            builder = ("Елена", "unbound", "Ирина", "unbound")[len(detail["snapshots"]) // 4 % 4]
+            return self._retained_road_status(
+                "Active projects: 2/8\nPending orders: 0/8\nHead: none", second_builder=builder)
+
+        detail = self.observe(lambda *_: "", "one full game day", planner=planner)
+        self.assertEqual(detail["stop"]["since_sprint_tick"], 0)
+        self.assertEqual(detail["stop"]["at_sprint_tick"], qa.STALL_TICKS)
+
     def test_waiting_project_materials_do_not_hide_a_stalled_active_project(self):
         # Seed-24 run ufgbv77d: Road 0/33 held the only project slot from sprint
         # 45000 to the 96000 limit while the waiting Farm's dirt rose 3 -> 16; the
         # whole dialog text changed, so the one-day stall oracle never fired.
-        # Registered by docs/bugs/rows/CIV-STALL-ORACLE-WAITING-MATERIALS.toml;
-        # kept alongside the faithful retained-dialog header test above.
-        road = {"blueprint": "road", "level": 1, "done": 0, "total": 33, "origin": [158, 71, -257]}
-        dirt = iter(range(1000))
-
+        # Reconstruct that observation with today's native Status paragraphs.
         def planner(probe, detail, chest, read_container, capture, **_kwargs):
             capture()
-            return {"buildings_now": [], "projects": [road], "project_ui": [
-                {"id": "dialog/body/0", "role": "text", "label": "Road L1 · Building\n0/33\n158 71 -257"},
-                {"id": "dialog/body/1", "role": "text",
-                 "label": f"Farm:\nDirt {next(dirt)}/30 — awaiting production"}]}
+            missing = max(1, 27 - len(detail["snapshots"]) // 2)
+            return self._project_dialog_status(
+                "Active projects: 1/8\nPending orders: 1/8\nHead: Farm L1",
+                "Road L1 · Building\n0/33\n158 71 -257\nBuilder: Ирина",
+                f"Pending #1: Farm L1 · not enough: minecraft:dirt x{missing}",
+                f"Missing:\nDirt ×{missing}\n",
+            )
 
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "server.log"
@@ -805,18 +948,22 @@ class CivilizationEvidenceTests(unittest.TestCase):
         self.assertIs(detail["verdicts"].get("iron_smelted"), False)
 
     def test_waiting_projects_count_as_progress_without_an_active_project(self):
-        dirt = iter(range(1000))
-
         def planner(probe, detail, chest, read_container, capture, **_kwargs):
             capture()
-            return {"buildings_now": [], "projects": [], "project_ui": [
-                {"id": "dialog/body/0", "role": "text",
-                 "label": f"Farm:\nDirt {next(dirt)}/30 — awaiting production"}]}
+            missing = max(1, 27 - len(detail["snapshots"]) // 2)
+            return self._project_dialog_status(
+                "Active projects: 0/8\nPending orders: 1/8\nHead: Farm L1",
+                f"Pending #1: Farm L1 · not enough: minecraft:dirt x{missing}",
+                f"Missing:\nDirt ×{missing}\n",
+            )
 
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "server.log"
             log.write_text("")
-            self.observe(lambda *_: "", "bounded observation limit", planner=planner, server_log=log)
+            with patch.object(qa, "MAX_TICKS", 4 * qa.STALL_TICKS):
+                detail = self.observe(lambda *_: "", "bounded observation limit",
+                                      planner=planner, server_log=log)
+        self.assertEqual(detail["stop"]["at_sprint_tick"], 4 * qa.STALL_TICKS)
 
     def test_bounded_birth_diagnostic_distinguishes_birth_from_net_growth(self):
         dirt = iter(range(1000))
@@ -858,9 +1005,8 @@ class CivilizationEvidenceTests(unittest.TestCase):
         # Only authored blueprints can be matched to a certificate; the street
         # project is recorded as visible but never becomes a completion candidate.
         self.assertEqual(detail["projects_observed"], [house])
-        # Every parsed project is signed, not only the slot holder: a completion may
-        # be any of them (review D123Civ6 note a), so a waiting project's progress
-        # also keeps the day from counting as a stall.
+        # Every parsed active project is signed, not only the first in the dialog:
+        # a completion may be any of them (review D123Civ6 note a).
         self.assertEqual(qa.stall_signature(
             {"projects": [house, lamp], "project_ui": [], "buildings_now": []})[0],
             (house, lamp))
@@ -934,6 +1080,106 @@ class CivilizationEvidenceTests(unittest.TestCase):
         furnace = detail["snapshots"][0]["workstation_blocks"][0]
         self.assertEqual(furnace["iron_menu_skipped"], "output collected before the simulation hold")
 
+    def test_last_sample_collection_keeps_the_same_furnaces_recipe_not_a_capture(self):
+        town = {"x": 134, "y": 78, "z": -217, "block_id": "minecraft:furnace"}
+        recipes = {qa.village.IRON_SMELT_RECIPE: 1}
+        reads = Mock(side_effect=[{qa.IRON_INGOT: 1}, {}])
+        with patch.object(qa, "MAX_TICKS", 0), patch.object(qa.village, "read_recipes", return_value=recipes):
+            detail = self.observe(lambda *_: "", "bounded observation limit",
+                                  workstations=[town], read_container=reads)
+        self.assertTrue(detail["verdicts"]["iron_smelted"])
+        self.assertNotIn("iron_output_captured", detail["verdicts"])
+        milestone = detail["milestones"]["iron_smelted"]
+        self.assertEqual(milestone["source"], "furnace_recipes")
+        self.assertEqual(milestone["recipes_used"], recipes)
+        self.assertNotIn("screenshot", milestone)
+        self.assertEqual(town["iron_menu_skipped"], "output collected before the simulation hold")
+
+    def test_later_furnace_output_upgrades_recipe_without_reopening_after_capture(self):
+        baseline, town = (132, 78, -217), (134, 78, -217)
+
+        def furnace(pos):
+            return dict(zip(("x", "y", "z"), pos, strict=True), block_id="minecraft:furnace")
+
+        scans = iter([[furnace(baseline)]] + [[furnace(baseline), furnace(town)] for _ in range(4)])
+        recipe = {qa.village.IRON_SMELT_RECIPE: 1}
+        observations = []
+        held = False
+        holds = []
+        menu = {"container_id": 4, "menu_class": "net.minecraft.world.inventory.FurnaceMenu",
+                "slots": [{"slot": 2, "item_id": "minecraft:iron_ingot", "count": 2}]}
+        player = {"player": {"x": 1.0, "y": 70.0, "z": 1.0}}
+
+        def planner(_probe, detail, _chest, _reader, capture, **_kwargs):
+            observations.append((detail["milestones"].get("iron_smelted"), dict(detail["verdicts"])))
+            capture()
+            return {"buildings_now": []}
+
+        def console(_server, command):
+            nonlocal held
+            if command in ("tick freeze", "tick unfreeze"):
+                held = command == "tick freeze"
+                holds.append((len(observations), held))
+
+        def read(pos):
+            if pos == baseline:
+                return {"minecraft:iron_ingot": 8}
+            self.assertEqual(pos, town)
+            # Recipe only, then a resident wins before freeze, then two outputs
+            # survive the hold, then a later output that must not reopen the menu.
+            count = (0, 0 if held else 1, 2, 3)[len(observations) - 1]
+            return {"minecraft:iron_ingot": count} if count else {}
+
+        def wait(predicate, label, **_kwargs):
+            if label != "furnace_iron_output_visible":
+                return player
+            state = {"container": menu}
+            self.assertTrue(held)
+            self.assertTrue(predicate(state))
+            return state
+
+        with patch.object(qa.village, "read_recipes", return_value=recipe):
+            detail = self.observe(Mock(side_effect=["", "", "", RuntimeError("completion event awaited")]),
+                                  read_container=read, wait=wait, planner=planner, console=console,
+                                  workstation_scan=lambda *_: next(scans))
+
+        milestone = detail["milestones"]["iron_smelted"]
+        self.assertEqual(milestone["source"], "output_slot")
+        self.assertEqual(milestone["furnace"], town)
+        self.assertEqual(milestone["sprint_ticks"], 600)
+        self.assertEqual(milestone["menu"], menu)
+        self.assertEqual(milestone["screenshot"], {"path": "frame.png"})
+        self.assertTrue(detail["verdicts"]["iron_output_captured"])
+        self.assertEqual(holds, [(2, True), (2, False), (3, True), (3, False)])
+
+        recipe_only, prior_verdicts = observations[2]
+        self.assertEqual(recipe_only["source"], "furnace_recipes")
+        self.assertEqual(recipe_only["sprint_ticks"], 0)
+        self.assertEqual(recipe_only, observations[1][0])
+        self.assertTrue(prior_verdicts["iron_smelted"])
+        self.assertNotIn("iron_output_captured", prior_verdicts)
+        self.assertEqual(detail["snapshots"][1]["workstation_blocks"][1]["iron_menu_skipped"],
+                         "output collected before the simulation hold")
+
+    def test_iron_capture_ref_does_not_accept_a_recipe_only_receipt(self):
+        profile = "civilization-seed-qa"
+        smelt_ref = f"harness:{profile}:iron_smelted"
+        capture_ref = f"harness:{profile}:iron_output_captured"
+        _, run_profile, verdict = regressions._parse_ref(capture_ref)
+        command, is_profile = regressions._check_command(run_profile, verdict)
+        self.assertTrue(is_profile)
+        self.assertEqual(command, regressions._profile_command(profile, "iron_smelted"))
+        self.assertIn("--windowed", command)
+        self.assertNotIn("--scenario", command)
+
+        details = {"verdicts": {"iron_smelted": True},
+                   "milestones": {"iron_smelted": {"source": "furnace_recipes"}}}
+        receipt = {"status": "passed", "profile": profile, "details": details}
+        self.assertEqual(ledger._client_ref_states(receipt, [smelt_ref, capture_ref]),
+                         {smelt_ref: ledger.GREEN, capture_ref: None})
+        with self.assertRaisesRegex(regressions.VerdictNotMet, "iron_output_captured verdict is None"):
+            regressions._profile_verdict(receipt, profile, verdict)
+
     def test_local_building_waits_for_its_chunks_before_the_scan(self):
         # HANDOFF-47 run 3 (20261125T220300-12zuxr8_): a scan of a house 13
         # blocks from the bell failed with "client chunk is not loaded" 122 s
@@ -996,6 +1242,8 @@ class CivilizationEvidenceTests(unittest.TestCase):
 
         def wait(predicate, label, **kwargs):
             self.assertFalse(predicate(empty))
+            self.assertFalse(predicate({"container": {**full["container"],
+                "slots": [{"slot": 0, "item_id": "minecraft:iron_ingot", "count": 2}]}}))
             self.assertTrue(predicate(full))
             events.append("menu")
             return full
@@ -1004,8 +1252,12 @@ class CivilizationEvidenceTests(unittest.TestCase):
             events.append(("read", pos))
             return {"minecraft:iron_ingot": 2}
 
+        def frame(*_args):
+            events.append("frame")
+            return {"retained_path": "iron.png"}
+
         probe.wait.side_effect = wait
-        with patch.object(qa.native_client, "capture", return_value={"retained_path": "iron.png"}) as capture, \
+        with patch.object(qa.native_client, "capture", side_effect=frame) as capture, \
              patch.object(qa.item_merge, "_console", side_effect=lambda _, command: events.append(command)):
             result = qa.capture_iron_menu(probe, "server", read, "artifact", (1, 2, 3), 600)
         self.assertEqual(result["container"], full["container"])
@@ -1013,7 +1265,7 @@ class CivilizationEvidenceTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in probe.call.call_args_list],
                          ["minecraft_close_screen", "minecraft_set_hotbar_slot",
                           "minecraft_use_item_on", "minecraft_close_screen"])
-        self.assertEqual(events, ["tick freeze", ("read", (1, 2, 3)), "menu", "tick unfreeze"])
+        self.assertEqual(events, ["tick freeze", ("read", (1, 2, 3)), "menu", "frame", "tick unfreeze"])
 
     def test_iron_collected_by_a_resident_before_the_hold_is_retried_not_fatal(self):
         # Seed-24 run o31rlnkb: the console read saw one ingot, a resident
@@ -1597,6 +1849,9 @@ class RemoteHouseDoorTests(unittest.TestCase):
     DOOR = {"block_id": "minecraft:oak_door", "x": 96, "y": 64, "z": -297,
             "properties": {"half": "lower", "facing": "north", "open": "true"}}
     DOOR_XYZ = (96, 64, -297)
+    HOUSE = {"min": [93, 63, -297], "max": [99, 67, -291]}
+    BED = (98.5, 64.5, -292.5)
+    EXTERIOR = (96, 64, -300)
 
     def _focused_door_with_failed_load(self, failure):
         artifact = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -1620,7 +1875,7 @@ class RemoteHouseDoorTests(unittest.TestCase):
         probe = qa.ProbeSteps(client, artifact, 30.0, "house")
         detail = {"verdicts": {}}
         bed = {"x": 96, "y": 64, "z": -296}
-        with (patch.object(focused, "_furnished_house", return_value=({}, {"solid": self._blocks()}, self.DOOR, bed)),
+        with (patch.object(focused, "_furnished_house", return_value=(self.HOUSE, {"solid": self._blocks()}, self.DOOR, bed)),
               patch.object(focused.item_merge, "_console"), patch.object(focused, "_move"),
               self.assertRaises((RuntimeError, TimeoutError)) as caught):
             focused.house_door(probe, detail, artifact, Mock())
@@ -1675,6 +1930,9 @@ class RemoteHouseDoorTests(unittest.TestCase):
                 return {"block_id": "minecraft:cobblestone"}
             if name == "minecraft_read_block":
                 return self.DOOR
+            if name == "minecraft_scan_blocks":
+                return {"blocks": [{"y": y, "collision_empty": y != 63, "fluid": {"empty": True}}
+                                   for y in (63, 64, 65)]}
             return {}
         probe.call.side_effect = call
         return probe
@@ -1682,9 +1940,8 @@ class RemoteHouseDoorTests(unittest.TestCase):
     def test_a_remote_door_loads_its_chunk_then_walks_straight_to_the_capture(self):
         player = {"x": 132.2, "y": 77.0, "z": -215.5}
         probe = self._probe(player, lambda arguments: None)
-        target = (96.5, 64.5, -297.5)
         with patch.object(qa, "capture_target", return_value={"retained_path": "house.png"}) as capture:
-            shot = qa.capture_house(probe, "artifact", "house", target, self._blocks())
+            shot = qa.capture_house(probe, "artifact", "house", self.BED, self._blocks(), building=self.HOUSE)
         self.assertEqual(shot["retained_path"], "house.png")
         self.assertFalse(shot["observer_teleported"])
         loaded = [call.args[1] for call in probe.call.call_args_list
@@ -1701,8 +1958,9 @@ class RemoteHouseDoorTests(unittest.TestCase):
         walks = [call.args[1] for call in probe.call.call_args_list
                  if call.args[0] == "minecraft_navigate_to_block"]
         self.assertEqual((walks[0]["x"], walks[0]["z"]), (96, -297))
+        self.assertLess(shot["observer_exterior"]["z"], self.HOUSE["min"][2])
         self.assertEqual((walks[-1]["x"], walks[-1]["z"]), (132, -216))
-        self.assertEqual(capture.call_args.args, (probe, "artifact", "house", target))
+        capture.assert_called_once_with(probe, "artifact", "house", self.BED, return_to_start=False)
 
     def test_a_refused_straight_walk_takes_a_lateral_hop_then_the_door(self):
         player = {"x": 132.2, "y": 77.0, "z": -215.5}
@@ -1723,11 +1981,11 @@ class RemoteHouseDoorTests(unittest.TestCase):
             return None
         probe = self._probe(player, walk)
         with patch.object(qa, "capture_target", return_value={"retained_path": "house.png"}) as capture:
-            shot = qa.capture_house(probe, "artifact", "house", (96.5, 64.5, -297.5), self._blocks())
+            shot = qa.capture_house(probe, "artifact", "house", self.BED, self._blocks(), building=self.HOUSE)
         self.assertFalse(shot["observer_teleported"])
         walks = [call.args[1] for call in probe.call.call_args_list
                  if call.args[0] == "minecraft_navigate_to_block"]
-        hops = [walk for walk in walks[:-1]          # the last walk is the return to outside
+        hops = [walk for walk in walks[:-2]          # the last two walks exit and restore the observer
                 if (walk["x"], walk["y"], walk["z"]) != self.DOOR_XYZ]
         self.assertGreaterEqual(len(hops), 2)         # ahead refused, a lateral one walked
         start = (132, -216)
@@ -1736,15 +1994,69 @@ class RemoteHouseDoorTests(unittest.TestCase):
             self.assertLessEqual(math.dist(previous, following), qa.DOOR_HOP_BLOCKS + qa.DOOR_SIDESTEP_BLOCKS)
         capture.assert_called_once()
 
-    def test_a_door_no_hop_can_reach_is_observed_from_the_console_teleport(self):
-        player = {"x": 132.2, "y": 77.0, "z": -215.5}
+    def test_house_round_trip_uses_supported_heights_when_both_endpoints_stream_out(self):
+        player = {"x": 131.81, "y": 76.9375, "z": -215.5}
+        plaza = (131, 76, -216)
+        reached = []
+
+        def walk(arguments):
+            xyz = tuple(arguments[key] for key in "xyz")
+            if xyz in (plaza, self.DOOR_XYZ):
+                if math.hypot(xyz[0] - player["x"], xyz[2] - player["z"]) > 64:
+                    return "target chunk is not client-loaded"
+            elif xyz != self.EXTERIOR and xyz[1] != 70:
+                return "target is unreachable from the current loaded client position"
+            reached.append(xyz)
+            return None
+
+        probe = self._probe(player, walk)
+        original = probe.call.side_effect
+
+        def respond(method, args):
+            if method == "minecraft_scan_blocks" and args["min_z"] != self.EXTERIOR[2]:
+                # Only the lateral column has a dry landing. The other is open water.
+                wet = args["min_x"] == 115
+                return {"blocks": [{"y": y, "collision_empty": y > 69, "fluid": {"empty": not wet}}
+                                   for y in (69, 70, 71)]}
+            return original(method, args)
+
+        probe.call.side_effect = respond
+        with patch.object(qa, "capture_target", return_value={"retained_path": "house.png"}):
+            shot = qa.capture_house(probe, "artifact", "house", self.BED, self._blocks(), building=self.HOUSE)
+        self.assertFalse(shot["observer_teleported"])
+        self.assertEqual(reached[:3], [(123, 70, -256), self.DOOR_XYZ, self.EXTERIOR])
+        self.assertEqual(reached[-1], plaza)
+        self.assertEqual(reached[-2][1], 70)
+
+    def test_a_route_scan_transport_error_is_not_a_reason_to_teleport(self):
+        player = {"x": 131.81, "y": 76.9375, "z": -215.5}
+        probe = self._probe(player, lambda _: "target chunk is not client-loaded")
+        original = probe.call.side_effect
+
+        def respond(method, args):
+            if method == "minecraft_scan_blocks":
+                raise RuntimeError("MCP connection closed")
+            return original(method, args)
+
+        probe.call.side_effect = respond
+        teleport = Mock()
+        with self.assertRaisesRegex(RuntimeError, "MCP connection closed"):
+            qa.capture_house(probe, "artifact", "house", self.BED, self._blocks(),
+                             building=self.HOUSE, teleport=teleport)
+        teleport.assert_not_called()
+
+    def _cold_house_capture(self, *, restore_arrives):
+        initial = {"x": 132.2, "y": 77.0, "z": -215.5}
+        player = dict(initial)
         refusal = ('minecraft_navigate_to_block failed: {"code": "target is unreachable from '
                    'the current loaded client position", "retryable": false}')
 
         def walk(arguments):
+            xyz = (arguments["x"], arguments["y"], arguments["z"])
+            if xyz == self.EXTERIOR:
+                return None
             return ('minecraft_navigate_to_block failed: {"code": "target chunk is not '
-                    'client-loaded", "retryable": false}'
-                    if (arguments["x"], arguments["y"], arguments["z"]) == self.DOOR_XYZ else refusal)
+                    'client-loaded", "retryable": false}' if xyz == self.DOOR_XYZ else refusal)
         probe = self._probe(player, walk)
         order = []
         base_call = probe.call.side_effect
@@ -1752,18 +2064,37 @@ class RemoteHouseDoorTests(unittest.TestCase):
         def call(name, arguments):
             order.append((name, dict(arguments)))
             if name == "minecraft_wait_for_loaded_block" and \
-                    (arguments["x"], arguments["z"]) != (96, -297):
+                    (arguments["x"], arguments["z"]) != (96, -297) and not teleported:
                 raise RuntimeError("waypoint chunk is not client-loaded")
             return base_call(name, arguments)
 
+        teleported = []
+        def teleport_to(*args):
+            order.append(("teleport", args))
+            teleported.append(args)
+            if len(teleported) == 1 or restore_arrives:
+                player.update(zip(("x", "y", "z"), args))
+
+        def wait_for_arrival(predicate, label, **_):
+            state = probe.observe()
+            if not predicate(state):
+                raise TimeoutError(label)
+            return state
+
         probe.call.side_effect = call
-        teleport = Mock(side_effect=lambda *args: order.append(("teleport", args)))
+        probe.wait.side_effect = wait_for_arrival
+        return probe, Mock(side_effect=teleport_to), order
+
+    def test_a_door_no_hop_can_reach_is_observed_from_the_console_teleport(self):
+        probe, teleport, order = self._cold_house_capture(restore_arrives=True)
         with patch.object(qa, "DOOR_HOP_LIMIT", 2), \
                 patch.object(qa, "capture_target", return_value={"retained_path": "house.png"}):
-            shot = qa.capture_house(probe, "artifact", "house", (96.5, 64.5, -297.5),
-                                    self._blocks(), teleport=teleport)
+            shot = qa.capture_house(probe, "artifact", "house", self.BED, self._blocks(),
+                                    building=self.HOUSE, teleport=teleport)
         self.assertTrue(shot["observer_teleported"])
-        # door facing north: the player stands on its south side, one step out
+        self.assertLess(shot["observer_exterior"]["z"], self.HOUSE["min"][2])
+        # The pre-existing arrival fixture approaches the door's south face;
+        # the ordinary egress instead crosses the north boundary of the house.
         self.assertEqual(teleport.call_args_list[0].args, (96.5, 64.0, -295.0))
         self.assertEqual(teleport.call_args_list[-1].args, (132.2, 77.0, -215.5))
         teleported = next(index for index, event in enumerate(order) if event[0] == "teleport")
@@ -1774,6 +2105,15 @@ class RemoteHouseDoorTests(unittest.TestCase):
                                and teleported < index < read]
         self.assertTrue(post_teleport_loads,
                         f"the initial wait is not enough: teleport must precede a fresh door fence: {order}")
+        self.assertEqual(probe.observe()["player"], {"x": 132.2, "y": 77.0, "z": -215.5})
+
+    def test_a_teleport_restore_not_received_by_the_client_refuses_the_capture(self):
+        probe, teleport, _ = self._cold_house_capture(restore_arrives=False)
+        with patch.object(qa, "DOOR_HOP_LIMIT", 2), \
+                patch.object(qa, "capture_target", return_value={"retained_path": "house.png"}):
+            with self.assertRaisesRegex(TimeoutError, "house_capture_teleport_restored"):
+                qa.capture_house(probe, "artifact", "house", self.BED, self._blocks(),
+                                 building=self.HOUSE, teleport=teleport)
 
     def test_a_door_no_hop_can_reach_without_a_teleport_fails_with_a_named_error(self):
         player = {"x": 132.2, "y": 77.0, "z": -215.5}
@@ -1787,7 +2127,7 @@ class RemoteHouseDoorTests(unittest.TestCase):
         probe = self._probe(player, walk)
         with patch.object(qa, "DOOR_HOP_LIMIT", 2), patch.object(qa, "capture_target") as capture:
             with self.assertRaisesRegex(RuntimeError, "hop 1 was refused on every candidate"):
-                qa.capture_house(probe, "artifact", "house", (96.5, 64.5, -297.5), self._blocks())
+                qa.capture_house(probe, "artifact", "house", self.BED, self._blocks(), building=self.HOUSE)
         capture.assert_not_called()
 
 

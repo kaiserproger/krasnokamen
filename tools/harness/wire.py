@@ -311,11 +311,17 @@ def decode_section_blocks(body: bytes) -> dict[tuple[int, int, int], int]:
 
 
 def play_packet_id(packet_id: int, *, inbound: bool, protocol: int) -> int:
-    """Map decoder ids using local reports/packets.json for protocols 775/777."""
+    """Translate once between the 775 observer vocabulary and the peer's Play ids."""
     if protocol == 775:
         return packet_id
-    if protocol != 777:
+    if protocol not in (776, 777):
         raise UnsupportedObservation(f"unsupported wire protocol: {protocol}")
+    # 26.2 keeps every clientbound id and the serverbound ids, but replaced
+    # spectate_entity with a different body at the same id.
+    if not inbound and packet_id == 62:
+        raise UnsupportedObservation("spectator_action body unavailable")
+    if protocol == 776:
+        return packet_id
     if inbound:
         if packet_id in {37, 83, 123}:  # new packets, never feed old decoders
             return -1
@@ -324,8 +330,8 @@ def play_packet_id(packet_id: int, *, inbound: bool, protocol: int) -> int:
         return packet_id + 1
     if packet_id == 63:  # swing became punch
         return 46
-    if packet_id in {62, 64}:
-        raise UnsupportedObservation("26.3 spectator_action body unavailable")
+    if packet_id == 64:
+        raise UnsupportedObservation("26.3 teleport_to_entity body unavailable")
     return packet_id
 
 

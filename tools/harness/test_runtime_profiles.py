@@ -89,6 +89,7 @@ class AgentJarDiscoveryTests(unittest.TestCase):
 
 class ProfileTaskTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(runtime._client_authority(":99", bytes(16)))
         selectors = mock.patch.dict(os.environ)
         selectors.start()
         self.addCleanup(selectors.stop)

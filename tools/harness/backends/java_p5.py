@@ -29,7 +29,7 @@ REQUIRED_TOOLS = frozenset({
 
 
 def acquire_window(display: str, timeout: float) -> dict[str, Any]:
-    """Find this Java client's window on its private, harness-owned Xvfb."""
+    """Find this Java client's window on its private, harness-owned Weston."""
     x = c.CDLL(ctypes.util.find_library("X11"))
     pointer, window = c.c_void_p, c.c_ulong
     signatures = {
@@ -45,7 +45,7 @@ def acquire_window(display: str, timeout: float) -> dict[str, Any]:
         getattr(x, name).restype, getattr(x, name).argtypes = restype, argtypes
     connection = x.XOpenDisplay(display.encode())
     if not connection:
-        raise RuntimeError("cannot open this Java runner's Xvfb")
+        raise RuntimeError("cannot open this Java runner's Weston")
     try:
         atom = x.XInternAtom(connection, b"_NET_WM_PID", 0)
 
@@ -83,7 +83,7 @@ def acquire_window(display: str, timeout: float) -> dict[str, Any]:
     finally:
         x.XCloseDisplay(connection)
     if pid is None:
-        raise RuntimeError("connected Java client has no window on its private Xvfb")
+        raise RuntimeError("connected Java client has no window on its private Weston")
     return native_focus.acquire(display, pid, timeout)
 
 
@@ -114,11 +114,11 @@ def _pixel_click(steps: ProbeSteps, x_offset: int, y: int) -> None:
     xt.XTestFakeButtonEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
     display = x.XOpenDisplay(owned["display"].encode())
     if not display:
-        raise RuntimeError("cannot open the Java scenario's private Xvfb")
+        raise RuntimeError("cannot open the Java scenario's private Weston")
     try:
         x.XWarpPointer(display, 0, owned["window_id"], 0, 0, 0, 0, width // 2 + x_offset, y)
         if not xt.XTestFakeButtonEvent(display, 1, 1, 0) or not xt.XTestFakeButtonEvent(display, 1, 0, 0):
-            raise RuntimeError("owned Xvfb refused ordinary left click")
+            raise RuntimeError("owned Weston refused ordinary left click")
         x.XSync(display, 0)
     finally:
         x.XCloseDisplay(display)

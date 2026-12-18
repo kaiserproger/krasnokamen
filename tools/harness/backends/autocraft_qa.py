@@ -265,9 +265,9 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     evidence.update(server_address=address, server_binary_path=str(binary),
                     server_binary_sha256=server_hash, world_dir=str(artifact / "world"), seed=81)
     servers: list[Any] = []
-    client_process = xvfb = mcp = None
+    client_process = weston = mcp = None
     control_process = control_mcp = control_log = race = None
-    control_xvfb = xvfb_log = control_xvfb_log = None
+    control_weston = weston_log = control_weston_log = None
     server_log = None
     server_log_path = artifact / "server.log"
     try:
@@ -290,8 +290,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             evidence.update(validation_scope="controlled_autocraft_resident_race", proxy_address=race.address)
         display = None
         if ctx.windowed:
-            xvfb, display, xvfb_log = runtime.start_xvfb(artifact)
-            ctx.logs.append(str(artifact / "xvfb.log"))
+            weston, display, weston_log = runtime.start_weston(artifact)
+            ctx.logs.append(str(artifact / "weston.log"))
         client_process, _client_log, mcp = native_client.start(
             ctx, native_client.resolve_binary(ctx), race.address if race else address,
             USERNAME, timeout, display=display)
@@ -305,10 +305,10 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             }
             control_ctx = replace(ctx, artifact_dir=artifact / "control", client_evidence={})
             # Both native clients map a screen-sized window at (0, 0). On one
-            # Xvfb, raising the control window stops the experiment client's
+            # Weston, raising the control window stops the experiment client's
             # redraws and prevents it from presenting its spawn meshes.
-            control_xvfb, control_display, control_xvfb_log = runtime.start_xvfb(control_ctx.artifact_dir)
-            ctx.logs.append(str(control_ctx.artifact_dir / "xvfb.log"))
+            control_weston, control_display, control_weston_log = runtime.start_weston(control_ctx.artifact_dir)
+            ctx.logs.append(str(control_ctx.artifact_dir / "weston.log"))
             control_process, control_log, control_mcp = native_client.start(
                 control_ctx, native_client.resolve_binary(control_ctx), race.address,
                 autocraft_race.CONTROL_NAME, timeout, display=control_display)
@@ -356,7 +356,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             runtime.stop_process(client_process)
             for server in servers:
                 runtime.stop_process(server, interrupt=True)
-            for display_process, log in ((control_xvfb, control_xvfb_log), (xvfb, xvfb_log)):
+            for display_process, log in ((control_weston, control_weston_log), (weston, weston_log)):
                 runtime.stop_process(display_process)
                 if log is not None:
                     log.close()
@@ -366,8 +366,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
                     "server": [server.returncode for server in servers],
                     "native": client_process.returncode if client_process else None,
                     "control_native": control_process.returncode if control_process else None,
-                    "xvfb": xvfb.returncode if xvfb else None,
-                    "control_xvfb": control_xvfb.returncode if control_xvfb else None,
+                    "weston": weston.returncode if weston else None,
+                    "control_weston": control_weston.returncode if control_weston else None,
                     "wire_errors": race.proxy.errors,
                 }
             if server_log is not None:

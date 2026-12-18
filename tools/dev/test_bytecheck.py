@@ -18,7 +18,7 @@ from tools.dev import bytecheck, wtlib
 def frame(entries):
     payload = b''.join(json.dumps(entry, separators=(',', ':')).encode() + b'\n'
                        for entry in entries)
-    header = struct.pack('<II16s8s8sQQII', 0x534F4C4A, 3, bytes(range(16)),
+    header = struct.pack('<II16s8s8sQQII', 0x534F4C4A, 5, bytes(range(16)),
                          bytes(range(8)), bytes(range(8, 16)), 2, 2, len(payload),
                          zlib.crc32(payload))
     return header + payload
@@ -90,11 +90,11 @@ class WalClassificationTests(unittest.TestCase):
         raw = frame([{'Entity': {'id': 1}}])
         for length in range(64):
             with self.subTest(length=length):
-                with self.assertRaisesRegex(SystemExit, 'incomplete WAL v3'):
+                with self.assertRaisesRegex(SystemExit, 'incomplete WAL v5'):
                     bytecheck.wal_lines(artifact(raw[:length]))
 
-    def test_non_v3_versions_refuse(self):
-        for version in (0, 1, 2, 4):
+    def test_other_versions_refuse(self):
+        for version in (0, 1, 2, 3, 4, 6):
             with self.subTest(version=version):
                 raw = bytearray(frame([{'Entity': {'id': 1}}]))
                 struct.pack_into('<I', raw, 4, version)
@@ -111,13 +111,18 @@ class WalClassificationTests(unittest.TestCase):
         raw = frame([{'Entity': {'id': 1}}])
         for invalid in (raw[:-1], raw + b'\n'):
             with self.subTest(length=len(invalid)):
-                with self.assertRaisesRegex(SystemExit, 'WAL frame length mismatch'):
+                with self.assertRaisesRegex(SystemExit, 'WAL frame length or CRC mismatch'):
                     bytecheck.wal_lines(artifact(invalid))
 
-    def test_wrong_v3_length_refuses(self):
+    def test_intact_json_with_bad_crc_refuses(self):
+        raw = frame([{'Entity': {'id': 1}}])
+        with self.assertRaisesRegex(SystemExit, 'CRC mismatch'):
+            bytecheck.wal_lines(artifact(raw.replace(b'"id":1', b'"id":2')))
+
+    def test_wrong_payload_length_refuses(self):
         raw = bytearray(frame([{'Entity': {'id': 1}}]))
         struct.pack_into('<I', raw, 56, len(raw))
-        with self.assertRaisesRegex(SystemExit, 'WAL frame length mismatch'):
+        with self.assertRaisesRegex(SystemExit, 'WAL frame length or CRC mismatch'):
             bytecheck.wal_lines(artifact(raw))
 
 

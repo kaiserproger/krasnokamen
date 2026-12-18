@@ -24,7 +24,6 @@ from ..mcp import McpClient
 from ..profiles import ProfileContext
 from . import java_p5, native_client
 from .probe_steps import ProbeSteps
-from . import scene_shot as _qa
 
 
 # Both clients render the same fixed window; the vanilla client is only a
@@ -169,7 +168,7 @@ def java_options(render_distance: int, fov: int, *, gui_scale: int = NATIVE_GUI_
         'graphicsPreset:"custom"\n'
         f"overrideWidth:{screen_size[0]}\noverrideHeight:{screen_size[1]}\n"
         f"fov:{(fov - 70) / 40}\nguiScale:{gui_scale}\nlang:{language}\nrenderDistance:{render_distance}\n"
-        f"simulationDistance:{min(render_distance, 12)}\nmaxFps:60\nenableVsync:false\n"
+        f"simulationDistance:{max(5, min(render_distance, 12))}\nmaxFps:60\nenableVsync:false\n"
         f"chatVisibility:{2 if hide_chat else 0}\n"
         "pauseOnLostFocus:false\ntutorialStep:none\nsoundCategory_master:0.0\n"
     )
@@ -216,7 +215,7 @@ def check_java_language(log_path: Path, language: str) -> None:
 
 
 def find_java_window(display: str) -> int | None:
-    """The harness Xvfb hosts only this client: its largest top-level window is the game."""
+    """The harness Weston hosts only this client: its largest top-level window is the game."""
     tree = subprocess.run(["xwininfo", "-display", display, "-root", "-children"], check=True,
                           capture_output=True, text=True).stdout
     windows = [(int(w) * int(h), int(ident, 16))
@@ -225,7 +224,7 @@ def find_java_window(display: str) -> int | None:
 
 
 def resize_window(owned: dict[str, Any], size: tuple[int, int]) -> None:
-    """Resize only the window owned by this harness Xvfb."""
+    """Resize only the window owned by this harness Weston."""
     x = ctypes.CDLL(ctypes.util.find_library("X11"))
     x.XOpenDisplay.restype = ctypes.c_void_p
     x.XOpenDisplay.argtypes = [ctypes.c_char_p]
@@ -234,7 +233,7 @@ def resize_window(owned: dict[str, Any], size: tuple[int, int]) -> None:
     x.XCloseDisplay.argtypes = [ctypes.c_void_p]
     connection = x.XOpenDisplay(owned["display"].encode())
     if not connection:
-        raise RuntimeError("cannot open the scenario's private Xvfb")
+        raise RuntimeError("cannot open the scenario's private Weston")
     try:
         x.XResizeWindow(connection, owned["window_id"], *size)
         x.XSync(connection, 0)
@@ -265,10 +264,13 @@ def tool_wall_pixels(image: Path) -> tuple[int, int]:
 
 
 def capture_java(probe: ProbeSteps, artifact: Path, name: str) -> str:
+    from . import scene_shot as _qa
+
     path = java_p5.capture(probe, name)
     expected = getattr(probe.client, "scene_window_size", WINDOW)
-    if _qa.png_size(path) != expected:
-        raise RuntimeError(f"Java screenshot {path} is {_qa.png_size(path)}, expected {expected}")
+    actual = _qa.png_size(path)
+    if actual != expected:
+        raise RuntimeError(f"Java screenshot {path} is {actual}, expected {expected}")
     return path
 
 
@@ -336,7 +338,7 @@ def start_java(ctx: ProfileContext, artifact: Path, address: str | None, usernam
         mcp.initialize()
         wait_java_bootstrap(mcp, process, timeout)
         if "video driver: wayland" in log_path.read_text(errors="replace").lower():
-            raise RuntimeError("Java client opened its window on Wayland (the owner's desktop), not the harness Xvfb")
+            raise RuntimeError("Java client opened its window on Wayland (the owner's desktop), not the harness Weston")
         # The title screen means the startup resource reload ran, so the requested
         # language either loaded or logged its failure; a fallback client would
         # translate item names and vanilla tooltips into another language.

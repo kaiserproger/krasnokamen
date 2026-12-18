@@ -19,7 +19,7 @@ subjects:
   preconditions:
     setup_callable: computer.ADAPTERS['computer.desktop_capture_local'].setup
     fixture_calls:
-    - "p.fixture(ctx, 'synthetic_xvfb_window', pattern='matrix-26520', host_capture=False,\n                   \
+    - "p.fixture(ctx, 'synthetic_weston_window', pattern='matrix-26520', host_capture=False,\n                   \
       \      environment={'WAYLAND_DISPLAY': None, 'PIPEWIRE_NODE': 'agents-null'})"
     context: All matrix factors supplied by shared driver; actor mode/dimension/permission not overridden during
       setup.
@@ -50,7 +50,7 @@ subjects:
   preconditions:
     setup_callable: computer.ADAPTERS['computer.screen_share_audio'].setup
     fixture_calls:
-    - "p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_xvfb', host_capture=False,\n         \
+    - "p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_weston', host_capture=False,\n         \
       \               audio='synthetic_opus', sink='agents-null')"
     context: All matrix factors supplied by shared driver; actor mode/dimension/permission not overridden during
       setup.
@@ -98,7 +98,7 @@ subjects:
   preconditions:
     setup_callable: computer.ADAPTERS['computer.screen_share_non_native_clients'].setup
     fixture_calls:
-    - p.fixture(ctx, 'native_screen_owner', source='synthetic_xvfb', host_capture=False)
+    - p.fixture(ctx, 'native_screen_owner', source='synthetic_weston', host_capture=False)
     context: All matrix factors supplied by shared driver; actor mode/dimension/permission not overridden during
       setup.
   actions:
@@ -133,7 +133,7 @@ subjects:
   preconditions:
     setup_callable: computer.ADAPTERS['computer.screen_share_refusals'].setup
     fixture_calls:
-    - p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_xvfb', host_capture=False)
+    - p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_weston', host_capture=False)
     context: All matrix factors supplied by shared driver; actor mode/dimension/permission not overridden during
       setup.
   actions:
@@ -169,7 +169,7 @@ subjects:
   preconditions:
     setup_callable: computer.ADAPTERS['computer.screen_share_to_others'].setup
     fixture_calls:
-    - p.fixture(ctx, 'monitor_row', width=2, height=1, source='synthetic_xvfb', host_capture=False)
+    - p.fixture(ctx, 'monitor_row', width=2, height=1, source='synthetic_weston', host_capture=False)
     context: All matrix factors supplied by shared driver; actor mode/dimension/permission not overridden during
       setup.
   actions:

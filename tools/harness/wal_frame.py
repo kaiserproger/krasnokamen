@@ -1,11 +1,11 @@
 """The tick-WAL batch frame of crates/mc-core/src/journal.rs: the one reader and writer of harness tools.
 
-A published batch `journal/batch-<lo>-<hi>.bin` is format 3: `[magic u32][version u32][store 16]
+A published batch `journal/batch-<lo>-<hi>.bin` is format 5: `[magic u32][version u32][store 16]
 [branch 8][palette 8][tick_lo u64][tick_hi u64][length u32][crc32 u32]` (little endian, 64 bytes)
 and the payload, JSON lines of `JournalEntry`. The store id, the branch of that copy of the world
 and the block-palette digest bind the batch to the world that wrote it; the server refuses any
-other. Frames of format 1 (32-byte header) and 2 (no branch) are refused by name here too, never
-parsed with a stale layout.
+other. Formats 1 (32-byte header), 2 (no branch), 3 (no finite liquids) and 4 (whole scheduled
+fluid images) are refused here too.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MAGIC = 0x534F_4C4A
-VERSION = 3
+VERSION = 5
 HEADER = struct.Struct("<II16s8s8sQQII")
 HEADER_LEN = HEADER.size
 NAME = re.compile(r"batch-(\d+)-(\d+)\.bin\Z")
@@ -98,7 +98,7 @@ def read(path: Path) -> Frame:
 
 
 def encode(lo: int, hi: int, payload: bytes, identity: Identity) -> bytes:
-    """One complete format-3 frame bound to `identity`."""
+    """One complete format-5 frame bound to `identity`."""
     store, branch, palette = identity
     if len(store) != 16 or len(branch) != 8 or len(palette) != 8:
         raise ValueError("a WAL frame needs a 16-byte store id, an 8-byte branch and an 8-byte palette digest")
@@ -107,7 +107,7 @@ def encode(lo: int, hi: int, payload: bytes, identity: Identity) -> bytes:
 
 
 def header_identity(data: bytes) -> Identity | None:
-    """`(store, branch, palette)` of a format-3 frame header, None for anything else."""
+    """`(store, branch, palette)` of a format-5 frame header, None for anything else."""
     try:
         _check_header(data)
     except FrameError:
@@ -117,7 +117,7 @@ def header_identity(data: bytes) -> Identity | None:
 
 
 def capture_identity(world: Path) -> Identity | None:
-    """The identity this build writes for `world`: read from a format-3 batch the server left behind.
+    """The identity this build writes for `world`: read from a format-5 batch the server left behind.
 
     The palette digest is a property of the build (the embedded block report), so it is never
     derived from data files, and the branch belongs to this copy of the world; only a batch the

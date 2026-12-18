@@ -17,12 +17,16 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import select
 import selectors
 import shutil
 import signal
 import socket
+import struct
 import subprocess
+import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -275,7 +279,7 @@ def _resolve_profile_task(profile: str | None, platform: str | None) -> dict[str
 
 
 _CLIENT_READY_TIMEOUT_SECONDS = 180.0
-_XVFB_READY_TIMEOUT_SECONDS = 20.0
+_WESTON_READY_TIMEOUT_SECONDS = 20.0
 # Owner rule (real-client gates, isolation): agent clients never use :0 or :1.
 _OWNER_DISPLAYS = frozenset({0, 1})
 _LOG_TAIL_BYTES = 8192
@@ -671,7 +675,7 @@ def start_server(*args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
 SERVER_DRAIN_SECONDS = 10.0
 SERVER_CHECKPOINT_SECONDS = 50.0
 SERVER_STOP_TIMEOUT_SECONDS = SERVER_DRAIN_SECONDS + SERVER_CHECKPOINT_SECONDS
-# Everything else (Xvfb, clients, probes) keeps the short budget: a wedged one
+# Everything else (Weston, clients, probes) keeps the short budget: a wedged one
 # has no journal to flush.
 STOP_TIMEOUT_SECONDS = 8.0
 
@@ -689,9 +693,20 @@ def stop_process(
     interrupt: bool = False,
     timeout_seconds: float | None = None,
 ) -> None:
-    if process is None or process.poll() is not None:
+    if process is None:
         return
-    timeout_seconds = stop_budget(process) if timeout_seconds is None else timeout_seconds
+    resources = _WESTON_RESOURCES.pop(id(process), None)
+    if resources is None and process.poll() is not None:
+        return
+    try:
+        _stop_group(process, interrupt, stop_budget(process) if timeout_seconds is None else timeout_seconds)
+    finally:
+        if resources is not None:
+            resources.close()
+
+
+def _stop_group(process: subprocess.Popen[Any], interrupt: bool, timeout_seconds: float) -> None:
+    # Weston can exit before Xwayland. Terminate its group even in that case.
     try:
         os.killpg(process.pid, signal.SIGINT if interrupt else signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
@@ -717,11 +732,11 @@ def _wait_for_file(path: Path, timeout_seconds: float, process: subprocess.Popen
         while not path.exists():
             if process.poll() is not None:
                 raise RuntimeError(
-                    f"Xvfb exited with {process.returncode} before {path} appeared"
+                    f"Process exited with {process.returncode} before {path} appeared"
                 )
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise RuntimeError(f"Xvfb socket {path} did not appear in time")
+                raise RuntimeError(f"Expected socket {path} did not appear in time")
             for key, _ in selector.select(remaining):
                 _drain(key.fd)
     finally:
@@ -740,133 +755,179 @@ def validate_screen_size(size: tuple[int, int] | list[int]) -> tuple[int, int]:
     return size[0], size[1]
 
 
-def xvfb_gl_args(gl: bool) -> list[str]:
-    """The extension flags an Xvfb needs for a GL client.
+WESTON_TOOLS = ("weston", "Xwayland", "glxinfo")
+_X11_ABSTRACT_PREFIX = "\0/tmp/.X11-unix/X"
+_WESTON_DISPLAYS = range(10000, 11000)
+_WESTON_LOCK = threading.Lock()
+_WESTON_RESOURCES: dict[int, contextlib.ExitStack] = {}
+_DISPLAY_COOKIES: dict[str, bytes] = {}
 
-    A vanilla/Minecraft Java client and a NeoForge client fail at window creation
-    ("Couldn't find matching GLX visual") on a display without GLX; Xvfb exports it only with
-    `+extension GLX`. The native-client scenes render without it, so they keep the plain flags
-    (2026-11-26)."""
-    return ["+extension", "GLX"] if gl else []
+
+def _bind_xwayland(listener: socket.socket) -> str:
+    # Xwayland's own display search starts at :0 and may unlink a live
+    # filesystem socket when /tmp is shared across network namespaces.
+    # Claim only a Linux abstract address, atomically, before either exec.
+    for number in _WESTON_DISPLAYS:
+        try:
+            listener.bind(f"{_X11_ABSTRACT_PREFIX}{number}")
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                raise
+            continue
+        listener.listen()
+        return f":{number}"
+    raise RuntimeError("Weston: no free private abstract X11 display")
+
+
+def _cookie(display: str, secret: bytes) -> bytes:
+    # FamilyWild: the X11 host name may differ in a child namespace.
+    fields = (b"", display[1:].encode("ascii"), b"MIT-MAGIC-COOKIE-1", secret)
+    return b"\xff\xff" + b"".join(struct.pack(">H", len(field)) + field for field in fields)
+
+
+def _publish_cookies(path: Path) -> None:
+    pending = path.with_suffix(".new")
+    pending.write_bytes(b"".join(_DISPLAY_COOKIES.values()))
+    pending.replace(path)
+
+
+@contextlib.contextmanager
+def _client_authority(display: str, secret: bytes):
+    # Xlib observers open displays by name, not with an explicit environment.
+    # Keep the same authority path valid when peer displays close out of order.
+    global _authority_dir, _previous_authority
+    registered = False
+    try:
+        with _WESTON_LOCK:
+            if display in _DISPLAY_COOKIES:
+                raise RuntimeError(f"Xwayland display {display} already has an active lease")
+            if not _DISPLAY_COOKIES:
+                _authority_dir = tempfile.TemporaryDirectory(prefix="kk-xauth-", dir="/tmp")
+                _previous_authority = os.environ.get("XAUTHORITY")
+            path = Path(_authority_dir.name) / "clients"
+            _DISPLAY_COOKIES[display] = _cookie(display, secret)
+            registered = True
+            _publish_cookies(path)
+            os.environ["XAUTHORITY"] = str(path)
+        yield
+    finally:
+        if registered:
+            with _WESTON_LOCK:
+                del _DISPLAY_COOKIES[display]
+                if _DISPLAY_COOKIES:
+                    _publish_cookies(path)
+                else:
+                    if _previous_authority is None:
+                        os.environ.pop("XAUTHORITY", None)
+                    else:
+                        os.environ["XAUTHORITY"] = _previous_authority
+                    _authority_dir.cleanup()
+
+
+def use_weston(env: dict[str, str], display: str) -> None:
+    """Bind even environments prepared before display startup to private X11."""
+    with _WESTON_LOCK:
+        if display not in _DISPLAY_COOKIES:
+            raise ValueError(f"not an active private Weston display: {display!r}")
+        env["XAUTHORITY"] = str(Path(_authority_dir.name) / "clients")
+    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "LIBGL_ALWAYS_SOFTWARE",
+                "LIBGL_DRI3_DISABLE", "GALLIUM_DRIVER", "MESA_LOADER_DRIVER_OVERRIDE",
+                "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES", "WGPU_ADAPTER_NAME"):
+        env.pop(key, None)
+    env.update(DISPLAY=display, SDL_VIDEODRIVER="x11", SDL_VIDEO_DRIVER="x11", GDK_BACKEND="x11",
+               XDG_SESSION_TYPE="x11", VK_LOADER_DRIVERS_DISABLE="*lvp*,*lavapipe*,*swiftshader*")
+
+
+def _read_display(fd: int, log_path: Path) -> str:
+    # Closing the reader after the digits aborts Xwayland if it writes
+    # the terminating newline separately.
+    deadline = time.monotonic() + _WESTON_READY_TIMEOUT_SECONDS
+    line = bytearray()
+    while not line.endswith(b"\n"):
+        left = deadline - time.monotonic()
+        if left <= 0 or not select.select([fd], [], [], left)[0]:
+            raise TimeoutError(f"Weston: no Xwayland display announcement; see {log_path}")
+        chunk = os.read(fd, 32)
+        if not chunk or len(line) + len(chunk) > 32:
+            raise RuntimeError(f"Weston: incomplete Xwayland display announcement; see {log_path}")
+        line.extend(chunk)
+    number = line[:-1]
+    if not number.isdigit() or int(number) in _OWNER_DISPLAYS:
+        raise RuntimeError(f"Weston: invalid or reserved Xwayland display {number!r}; see {log_path}")
+    return ":" + number.decode("ascii")
+
+
+def _hardware_renderer(log_path: Path, source: str, prefix: str) -> str:
+    renderer = None
+    with log_path.open(errors="replace") as log:
+        for line in log:
+            _, marker, value = line.partition(prefix)
+            if not marker:
+                continue
+            renderer = value.strip()
+            if (re.search(r"llvmpipe|lavapipe|softpipe|swrast|swiftshader|software|basic render driver|"
+                          r"\b(cpu|lvp|warp|unknown|unavailable)\b", renderer, re.I)
+                    or not re.search(r"\b(AMD|Radeon|RADV|NVIDIA|GeForce|Nouveau|NVK|Intel|ANV|Apple|"
+                                     r"Adreno|Mali|PowerVR|V3D)\b", renderer, re.I)):
+                raise RuntimeError(f"expected a hardware {source} renderer in {log_path}, got {renderer!r}")
+    if renderer is None:
+        raise RuntimeError(f"missing {source} renderer in {log_path}")
+    return renderer
+
+
+def horizon_renderer(log_path: Path) -> str:
+    return _hardware_renderer(log_path, "Horizon", "Horizon renderer:")
 
 
 @in_phase("client_start")
-def start_xvfb(artifact_dir: Path, screen_size: tuple[int, int] = (1280, 720), *,
-               gl: bool = False) -> tuple[subprocess.Popen[Any], str, Any]:
-    """Start Xvfb and return (process, display, log_handle).
-
-    Readiness comes from Xvfb's -displayfd announcement (or the X socket
-    file event on fallback), never from assuming survival after a delay.
-    `gl=True` adds GLX for the Java/NeoForge clients; see xvfb_gl_args.
-    """
-    width, height = validate_screen_size(screen_size)
-    screen_spec = f"{width}x{height}x24"
-    gl_args = xvfb_gl_args(gl)
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-    log_handle = (artifact_dir / "xvfb.log").open("wb")
-    read_fd, write_fd = os.pipe()
-    try:
-        try:
-            process = subprocess.Popen(
-                [
-                    "Xvfb",
-                    "-displayfd",
-                    str(write_fd),
-                    "-screen",
-                    "0",
-                    screen_spec,
-                    "-nolisten",
-                    "tcp",
-                    *gl_args,
-                ],
-                cwd=REPO_ROOT,
-                stdout=log_handle,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                pass_fds=(write_fd,),
-            )
-        except (FileNotFoundError, OSError):
-            return _start_xvfb_scan(artifact_dir, log_handle, screen_spec, gl_args)
-        finally:
-            try:
-                os.close(write_fd)
-            except OSError:
-                pass
-        pid_fd = _pidfd_open(process.pid)
-        deadline = time.monotonic() + _XVFB_READY_TIMEOUT_SECONDS
-        display_number = b""
-        selector = selectors.DefaultSelector()
-        try:
-            selector.register(read_fd, selectors.EVENT_READ)
-            if pid_fd >= 0:
-                selector.register(pid_fd, selectors.EVENT_READ)
-            while True:
-                if process.poll() is not None:
-                    # -displayfd unsupported or Xvfb failed: fall back to scan.
-                    stop_process(process)
-                    return _start_xvfb_scan(artifact_dir, log_handle, screen_spec, gl_args)
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    stop_process(process)
-                    raise RuntimeError("Xvfb did not announce a display via -displayfd")
-                for key, _ in selector.select(remaining):
-                    if key.fd == read_fd:
-                        chunk = os.read(read_fd, 64)
-                        if not chunk:
-                            stop_process(process)
-                            return _start_xvfb_scan(artifact_dir, log_handle, screen_spec, gl_args)
-                        display_number += chunk
-                        if display_number.endswith(b"\n"):
-                            number = int(display_number.decode().strip())
-                            if number in _OWNER_DISPLAYS:
-                                stop_process(process)
-                                return _start_xvfb_scan(artifact_dir, log_handle, screen_spec, gl_args)
-                            return process, f":{number}", log_handle
-                    else:
-                        _drain(key.fd)
-        finally:
-            selector.close()
-            if pid_fd >= 0:
-                os.close(pid_fd)
-    except BaseException:
-        log_handle.close()
-        raise
-    finally:
-        os.close(read_fd)
-
-
-def _start_xvfb_scan(
-    artifact_dir: Path, log_handle: Any, screen_spec: str, gl_args: list[str]
+def start_weston(
+    artifact_dir: Path, screen_size: tuple[int, int] = (1280, 720),
 ) -> tuple[subprocess.Popen[Any], str, Any]:
-    for display_number in range(99, 200):
-        socket_path = Path(f"/tmp/.X11-unix/X{display_number}")
-        if socket_path.exists():
-            continue
-        process = subprocess.Popen(
-            ["Xvfb", f":{display_number}", "-screen", "0", screen_spec, "-nolisten", "tcp", *gl_args],
-            cwd=REPO_ROOT,
-            stdout=log_handle,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+    """Start a private hardware-accelerated Xwayland. Release with stop_process."""
+    width, height = validate_screen_size(screen_size)
+    with contextlib.ExitStack() as resources:
+        listener = resources.enter_context(socket.socket(socket.AF_UNIX))
+        display = _bind_xwayland(listener)
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        log_path = artifact_dir / "weston.log"
+        home = resources.enter_context(tempfile.TemporaryDirectory(prefix="kk-wl-", dir="/tmp"))
+        log = resources.enter_context(log_path.open("wb"))
+        auth = Path(home) / ".Xauthority"
+        secret = secrets.token_bytes(16)
+        auth.write_bytes(_cookie(display, secret))
+        # No inherited desktop, seat, audio or settings. Keep the real runner's
+        # XDG_RUNTIME_DIR (and systemd bus) outside this compositor process.
+        env = dict(PATH=os.environ["PATH"], HOME=home, XDG_RUNTIME_DIR=home, XAUTHORITY=str(auth),
+                   ALSOFT_DRIVERS="null", PULSE_SERVER="unix:/nonexistent", PIPEWIRE_REMOTE="/nonexistent")
+        # -listenfd disables Xwayland's own listeners and lock files. With
+        # an explicit display, -displayfd only signals readiness.
+        fd = listener.fileno()
+        command = ["weston", "--no-config", "--backend=headless", "--renderer=gl", "--shell=kiosk",
+                   "--socket=wayland-test", "--idle-time=0", f"--width={width}", f"--height={height}", "--",
+                   "Xwayland", display, "-listenfd", str(fd), "-geometry", f"{width}x{height}",
+                   "-noreset", "-nolisten", "tcp", "-auth", str(auth), "-displayfd", "1"]
+        process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=log, pass_fds=(fd,), start_new_session=True)
         try:
-            _wait_for_file(socket_path, _XVFB_READY_TIMEOUT_SECONDS, process)
-        except RuntimeError:
-            stop_process(process)
-            continue
-        if _x_lock_pid(display_number) != process.pid:
-            # A concurrent Xvfb won this number; its socket satisfied the wait.
-            stop_process(process)
-            continue
-        return process, f":{display_number}", log_handle
-    raise RuntimeError("could not start an isolated Xvfb display")
-
-
-def _x_lock_pid(display_number: int) -> int | None:
-    try:
-        return int(Path(f"/tmp/.X{display_number}-lock").read_text().strip())
-    except (OSError, ValueError):
-        return None
+            assert process.stdout is not None
+            with process.stdout as pipe:
+                announced = _read_display(pipe.fileno(), log_path)
+            if announced != display:
+                raise RuntimeError(f"Weston: Xwayland announced {announced}, expected {display}; see {log_path}")
+            _hardware_renderer(log_path, "Weston", "GL renderer:")
+            resources.enter_context(_client_authority(display, secret))
+            use_weston(env, display)
+            info = subprocess.run(["glxinfo", "-B"], env=env, stdout=subprocess.PIPE, stderr=log,
+                                  timeout=10, check=True)
+            log.write(info.stdout)
+            log.flush()
+            if not re.search(rb"^\s*Accelerated: yes\s*$", info.stdout, re.M):
+                raise RuntimeError(f"Weston: no accelerated GLX on {display}; see {log_path}")
+        except BaseException:
+            _stop_group(process, False, stop_budget(process))
+            raise
+        _WESTON_RESOURCES[id(process)] = resources.pop_all()
+        return process, display, log
 
 
 def current_client_state(client: Any, timeout_seconds: float) -> dict[str, Any]:
@@ -1086,20 +1147,14 @@ def start_client(
     env["JAVA_TOOL_OPTIONS"] = (
         f'{env.get("JAVA_TOOL_OPTIONS", "")} -Duser.home="{home}"'
     ).strip()
-    # Only the harness-owned Xvfb may reach this client; audio is the OpenAL
+    # Only the harness-owned Weston may reach this client; audio is the OpenAL
     # null backend with no audio server reachable (owner rule, never the
     # owner's speakers or microphone).
-    env.pop("WAYLAND_DISPLAY", None)
-    # Loom wraps Linux client runs in its own `xvfb-run --auto-servernum` whenever CI is set,
-    # which would put the game on an unowned display instead of `display`.
+    use_weston(env, display)
+    # CI makes Loom start a second display instead of using the harness display.
     env.pop("CI", None)
     env.update(
         {
-            "DISPLAY": display,
-            "SDL_VIDEODRIVER": "x11",
-            "SDL_VIDEO_DRIVER": "x11",
-            "GDK_BACKEND": "x11",
-            "XDG_SESSION_TYPE": "x11",
             "KRASNOKAMEN_CLIENT_MCP_TOKEN": token,
             "KRASNOKAMEN_CLIENT_MCP_PORT": str(mcp_port),
             "KRASNOKAMEN_CLIENT_MCP_GAME_DIR": str(game_dir),

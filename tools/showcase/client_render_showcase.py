@@ -2,15 +2,13 @@
 """Native-client renderer showcase: curated captures + per-preset benchmark.
 
 One krasnokamen release server (own world, far-terrain LOD on) and one native client per graphics preset, windowed,
-pinned to one GPU through VK_ICD_FILENAMES and presented into a headless sway compositor that renders on the
-same GPU (the laptop panel is wired to the NVIDIA dGPU, so the Radeon iGPU cannot present to :0).
+running on a private headless Weston with hardware GL and its own Xwayland.
 Everything is driven through the client's MCP (`client_capture`, `minecraft_*`); fixture commands
 (/tp, /time, /weather, /gamemode) only place the camera and are not gameplay.
 
-    tools/showcase/setup_headless_compositor.sh                       # once: sway into .analysis/cage-prefix
     python3 tools/showcase/client_render_showcase.py captures         # screenshots, 8 poses x low/medium/high
     python3 tools/showcase/client_render_showcase.py bench            # 60 s frame-time + GPU pass timings
-    python3 tools/showcase/client_render_showcase.py bench --gpu nvidia --render-node /dev/dri/renderD129
+    python3 tools/showcase/client_render_showcase.py bench --gpu nvidia
 
 Frame-time p50/p99 come from the client's own per-frame trace (KRASNOKAMEN_CLIENT_FRAME_TRACE, branch
 pauline/client-input); pass a client built with it via --client-bin. The client repo is only READ.
@@ -22,7 +20,7 @@ import json
 import math
 import os
 import platform
-import selectors
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -61,40 +59,6 @@ def _offline(name: str) -> str:
     return str(uuid.UUID(bytes=bytes(digest)))
 
 
-def start_sway(width: int, height: int, out: Path, prefix: Path, render_node: str):
-    """Headless wlroots compositor (sway) rendering on `render_node`; returns (proc, ':N' of its Xwayland).
-
-    The Radeon iGPU cannot present to this laptop's panel (wired to the NVIDIA dGPU; mutter picks the boot-VGA
-    NVIDIA as primary and RADV finds no usable surface format on it), so the client presents into a
-    headless sway that runs on the same Radeon through dmabuf: GPU-accelerated, no scanout.
-    """
-    out.mkdir(parents=True, exist_ok=True)
-    fifo = out / "display.fifo"
-    if fifo.exists():
-        fifo.unlink()
-    os.mkfifo(fifo)
-    (out / "sway.conf").write_text(
-        f"output HEADLESS-1 resolution {width}x{height} position 0 0\n"
-        "default_border none\nfocus_follows_mouse no\nxwayland force\n"
-        "for_window [all] fullscreen enable\n"
-        f"exec sh -c 'echo $DISPLAY > {fifo}'\n")
-    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")}
-    env.update(LD_LIBRARY_PATH=f"{prefix}/root/usr/lib/x86_64-linux-gnu", WLR_BACKENDS="headless",
-               WLR_RENDER_DRM_DEVICE=render_node, WLR_RENDERER="gles2",
-               SWAYSOCK=str(out / "sway.sock"), XDG_RUNTIME_DIR=f"/run/user/{os.getuid()}")
-    proc = subprocess.Popen([f"{prefix}/root/usr/bin/sway", "--unsupported-gpu", "-c", str(out / "sway.conf")],
-                            env=env, stdout=(out / "sway.log").open("wb"), stderr=subprocess.STDOUT,
-                            stdin=subprocess.DEVNULL, start_new_session=True)
-    with open(os.open(fifo, os.O_RDONLY | os.O_NONBLOCK), closefd=True) as r:
-        sel = selectors.DefaultSelector()
-        sel.register(r, selectors.EVENT_READ)
-        # Event wait (60 s deadline, not polling): sway's exec writes $DISPLAY once Xwayland is up.
-        display = r.readline().strip() if sel.select(60) else ""
-    if not display:
-        raise RuntimeError("sway did not publish an Xwayland DISPLAY; see sway.log")
-    return proc, display
-
-
 class Env:
     """Server + per-preset client lifecycle under one work directory."""
 
@@ -110,21 +74,7 @@ class Env:
         self.work.mkdir(parents=True, exist_ok=True)
         self.server = None
         self.port = None
-        # Xwayland grants input focus to a new window asynchronously through the compositor; the harness
-        # checks once, right after mapping. Retry the same check until the compositor has focused it.
-        from tools.harness.backends import native_focus
-        original = native_focus.acquire
-
-        def acquire(display, pid, timeout):
-            for _ in range(40):
-                try:
-                    return original(display, pid, timeout)
-                except RuntimeError as error:
-                    if "did not grant" not in str(error):
-                        raise
-                    time.sleep(0.25)
-            return original(display, pid, timeout)
-        native_focus.acquire = acquire
+        self.weston = None
 
     # ---- server -------------------------------------------------------
     def start_server(self):
@@ -176,10 +126,9 @@ share_terrain_keys = false
             self.server = None
 
     # ---- client -------------------------------------------------------
-    def client_env(self, settings_path: Path):
+    def client_env(self):
         a = self.args
         env = {
-            "KRASNOKAMEN_CLIENT_SETTINGS": str(settings_path),
             "KRASNOKAMEN_CLIENT_ROOT": str(self.work / "client-root"),
             "KRASNOKAMEN_CLIENT_DATA_DIR": str(VANILLA),
             "KRASNOKAMEN_CLIENT_RESOURCE_ROOT": str(CLIENT_REPO / ".analysis/resources"),
@@ -189,10 +138,6 @@ share_terrain_keys = false
             "KRASNOKAMEN_CLIENT_LOADER_PERMISSIONS": "present_views,send_view_actions,load_assets,"
             "register_items,send_world_selection,present_world_previews,play_sounds",
         }
-        if a.gpu != "default":
-            env["VK_ICD_FILENAMES"] = GPU_ICD[a.gpu]
-        else:
-            os.environ.pop("VK_ICD_FILENAMES", None)
         return env
 
     def launch_client(self, preset: str, out: Path, extra_settings: dict | None = None):
@@ -204,37 +149,37 @@ share_terrain_keys = false
             "render_distance": a.render_distance, "fov": 70., "vsync": False, "max_fps": a.max_fps,
             "fullscreen": False, "ui_scale": 0., "graphics_preset": preset, "far_terrain": a.far,
             **(extra_settings or {})}))
-        os.environ.update(self.client_env(settings))
+        os.environ.update(self.client_env())
         # `play` takes --width/--height; the harness argv has no hook, so wrap the binary.
         wrapper = out / "client-wrapper.sh"
-        wrapper.write_text(f'#!/bin/sh\nexec "{a.client_bin}" "$@" --width {a.width} --height {a.height}\n')
+        # Apply only the selected hardware ICD, never the host's driver overrides.
+        icd = "" if a.gpu == "default" else f"export VK_ICD_FILENAMES={GPU_ICD[a.gpu]}\n"
+        command = shlex.quote(str(a.client_bin.resolve()))
+        wrapper.write_text(f'#!/bin/sh\n{icd}exec {command} "$@" --width {a.width} --height {a.height}\n')
         wrapper.chmod(0o755)
         ctx = self.ProfileContext(artifact_dir=out, windowed=True, client="native")
-        display = a.display
-        self.sway = None
-        if display == "sway":
-            self.sway, display = start_sway(a.width, a.height, out, Path(a.compositor_prefix), a.render_node)
-        elif not os.environ.get("XAUTHORITY"):
-            auth = sorted(Path(f"/run/user/{os.getuid()}").glob(".mutter-Xwaylandauth.*"))
-            if auth:
-                os.environ["XAUTHORITY"] = str(auth[0])
-        client, _, mcp = self.native_client.start(ctx, wrapper, f"127.0.0.1:{self.port}", USER, 240,
-                                                   display=display)
+        self.weston, display, _ = self.runtime.start_weston(out, (a.width, a.height))
+        try:
+            client, self.client_log, mcp = self.native_client.start(
+                ctx, wrapper, f"127.0.0.1:{self.port}", USER, 240, display=display, settings=settings)
+        except BaseException:
+            self.runtime.stop_process(self.weston)
+            raise
         mcp.request_timeout_seconds = 240
         ctx.client_evidence["real_binary"] = str(a.client_bin)
         ctx.client_evidence["display"] = display
         return ctx, client, mcp
 
     def stop_client(self, ctx, client, mcp, out: Path):
-        (out / "client-evidence.json").write_text(json.dumps(ctx.client_evidence, indent=2, default=str))
         try:
-            if mcp is not None:
-                mcp.close()
+            mcp.close()
         finally:
-            self.runtime.stop_process(client)
-            if self.sway is not None:
-                self.runtime.stop_process(self.sway)
-                self.sway = None
+            try:
+                self.runtime.stop_process(client)
+            finally:
+                self.client_log.close()
+                self.runtime.stop_process(self.weston)
+        (out / "client-evidence.json").write_text(json.dumps(ctx.client_evidence, indent=2, default=str))
 
 
 class Session:
@@ -478,10 +423,9 @@ def host_info(env: Env) -> dict:
         "kernel": platform.release(),
         "cpu": sh("grep -m1 'model name' /proc/cpuinfo | cut -d: -f2"),
         "ram": sh("free -h | awk '/Mem:/{print $2}'"),
-        "vulkan": sh("vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|driverInfo|driverName'"),
         "client_sha256": sh(f"sha256sum {env.args.client_bin} | cut -d' ' -f1"),
         "server_sha256": sh(f"sha256sum {env.args.server_bin} | cut -d' ' -f1"),
-        "display": sh("xrandr 2>/dev/null | grep -E '\\*' | head -1"),
+        "display": "private Weston/Xwayland",
         "args": {k: str(v) for k, v in vars(env.args).items()},
     }
 
@@ -493,15 +437,8 @@ def main():
     ap.add_argument("--work", default=str(REPO / ".analysis/client-showcase"))
     ap.add_argument("--client-bin", type=Path, default=DEFAULT_CLIENT)
     ap.add_argument("--server-bin", type=Path, default=DEFAULT_SERVER)
-    ap.add_argument("--display", default="sway",
-                    help="'sway' = headless sway on the chosen GPU's render node (default; the Radeon iGPU cannot "
-                    "present to this laptop's panel, which is wired to the NVIDIA dGPU), or a real X display "
-                    "such as :0 (use with --gpu nvidia|default)")
-    ap.add_argument("--compositor-prefix", default=str(REPO / ".analysis/cage-prefix"),
-                    help="dir produced by tools/showcase/setup_headless_compositor.sh")
-    ap.add_argument("--render-node", default="/dev/dri/renderD128", help="DRM render node of the AMD iGPU")
     ap.add_argument("--gpu", choices=("radv", "nvidia", "default"), default="radv",
-                    help="radv = AMD iGPU through VK_ICD_FILENAMES (the weak-hardware target)")
+                    help="Select the hardware Vulkan driver for the client (radv = AMD)")
     ap.add_argument("--width", type=int, default=1920)
     ap.add_argument("--height", type=int, default=1080)
     ap.add_argument("--render-distance", type=int, default=12)

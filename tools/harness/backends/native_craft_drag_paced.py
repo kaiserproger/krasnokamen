@@ -77,7 +77,7 @@ def run(steps: ProbeSteps, artifact: Path, owned_window: dict[str, Any]) -> None
                           lambda name: native_client.capture(steps.client, artifact, name),
                           client="native")
         steps.report["craft_drag_scope"] = {
-            "input": "Xvfb down/move/up; ordered server probes, captured frames and client ticks between edges",
+            "input": "Weston down/move/up; ordered server probes, captured frames and client ticks between edges",
             "fixture": "operator-granted oak log", "visual_review_required": True,
         }
     finally:

@@ -113,7 +113,7 @@ def run(
     game_dir = artifact_dir / "game"
     game_dir.mkdir(parents=True, exist_ok=True)
     if platform in ("forge", "neoforge"):
-        # FML's early GL window can fail under Xvfb before Minecraft creates its own.
+        # FML's early GL window can fail under Weston before Minecraft creates its own.
         config_dir = game_dir / "config"
         config_dir.mkdir(exist_ok=True)
         (config_dir / "fml.toml").write_text("earlyWindowControl = false\n")
@@ -165,8 +165,8 @@ def run(
     expected_bundle_cache_files.sort()
     token = f"krasnokamen-loader-{platform}-{time.time_ns()}"
 
-    xvfb = server = client_process = None
-    xvfb_log = server_log_handle = client_log_handle = None
+    weston = server = client_process = None
+    weston_log = server_log_handle = client_log_handle = None
     mcp = None
     result: dict[str, Any] = {
         "platform": platform,
@@ -185,8 +185,7 @@ def run(
         "client_ready_timeout_seconds": client_ready_timeout_seconds,
     }
     try:
-        # The Loader/Java client needs GLX for its window (see runtime.xvfb_gl_args).
-        xvfb, display, xvfb_log = runtime.start_xvfb(artifact_dir, gl=True)
+        weston, display, weston_log = runtime.start_weston(artifact_dir)
         result["display"] = display
 
         server_log_path = artifact_dir / "server.log"
@@ -264,8 +263,8 @@ def run(
                 pass
         runtime.stop_process(client_process)
         runtime.stop_process(server, interrupt=True)
-        runtime.stop_process(xvfb)
-        for handle in (client_log_handle, server_log_handle, xvfb_log):
+        runtime.stop_process(weston)
+        for handle in (client_log_handle, server_log_handle, weston_log):
             if handle is not None:
                 handle.close()
         if not result.get("passed"):

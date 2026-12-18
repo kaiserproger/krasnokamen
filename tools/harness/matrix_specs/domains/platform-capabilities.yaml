@@ -42,19 +42,19 @@ requests:
       source: /run/media/kaiserroman/games/solaris-work/wt/dom-platform/tools/harness/matrix_domains/loader_content.py:66
   fixture:monitor_row:
     - subject: computer.screen_share_to_others
-      call: p.fixture(ctx, 'monitor_row', width=2, height=1, source='synthetic_xvfb', host_capture=False)
+      call: p.fixture(ctx, 'monitor_row', width=2, height=1, source='synthetic_weston', host_capture=False)
       source: /run/media/kaiserroman/games/solaris-work/wt/dom-platform/tools/harness/matrix_domains/computer.py:76
     - subject: computer.screen_share_refusals
-      call: p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_xvfb', host_capture=False)
+      call: p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_weston', host_capture=False)
       source: /run/media/kaiserroman/games/solaris-work/wt/dom-platform/tools/harness/matrix_domains/computer.py:93
     - subject: computer.screen_share_audio
       call:
-        "p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_xvfb', host_capture=False,\n     \
+        "p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_weston', host_capture=False,\n     \
         \                   audio='synthetic_opus', sink='agents-null')"
       source: /run/media/kaiserroman/games/solaris-work/wt/dom-platform/tools/harness/matrix_domains/computer.py:109
   fixture:native_screen_owner:
     - subject: computer.screen_share_non_native_clients
-      call: p.fixture(ctx, 'native_screen_owner', source='synthetic_xvfb', host_capture=False)
+      call: p.fixture(ctx, 'native_screen_owner', source='synthetic_weston', host_capture=False)
       source: /run/media/kaiserroman/games/solaris-work/wt/dom-platform/tools/harness/matrix_domains/computer.py:133
   fixture:native_voice:
     - subject: voice.native_proximity_voice
@@ -99,10 +99,10 @@ requests:
     - subject: voice.group_voice
       call: p.fixture(ctx,'svc_clients',server_bridge=True,audio='synthetic',sink='agents-null')
       source: /run/media/kaiserroman/games/solaris-work/wt/dom-platform/tools/harness/matrix_domains/voice.py:36
-  fixture:synthetic_xvfb_window:
+  fixture:synthetic_weston_window:
     - subject: computer.desktop_capture_local
       call:
-        "p.fixture(ctx, 'synthetic_xvfb_window', pattern='matrix-26520', host_capture=False,\n               \
+        "p.fixture(ctx, 'synthetic_weston_window', pattern='matrix-26520', host_capture=False,\n               \
         \          environment={'WAYLAND_DISPLAY': None, 'PIPEWIRE_NODE': 'agents-null'})"
       source: /run/media/kaiserroman/games/solaris-work/wt/dom-platform/tools/harness/matrix_domains/computer.py:63
   fixture:vanilla_raid:

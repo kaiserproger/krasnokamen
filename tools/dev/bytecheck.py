@@ -13,13 +13,14 @@ import json
 import os
 from pathlib import Path
 import shutil
-import struct
 import subprocess
+import sys
 
-if __package__:
-    from . import wtlib
-else:
-    import wtlib
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.dev import wtlib
+from tools.harness import wal_frame
 
 ARTIFACTS = ('A', 'B', 'C-live', 'C-offline', 'D-custody', 'D-crash', 'D-export')
 BINARIES = {}
@@ -198,19 +199,17 @@ def wal_lines(artifact):
             yield value
     for name, encoded in artifact.items():
         raw = base64.b64decode(encoded)
-        # Classification accepts only the current store/branch/palette-bound frame
-        # (format 3, 64-byte header). The verdict above still compares every
-        # header, CRC and payload byte.
-        if len(raw) < 64:
-            raise SystemExit(f'incomplete WAL v3 frame header: {name}')
-        magic, version = struct.unpack_from('<II', raw)
-        if magic != 0x534F4C4A or version != 3:
-            raise SystemExit(f'unsupported WAL frame header: {name}')
-        payload = raw[64:]
-        if len(payload) != struct.unpack_from('<I', raw, 56)[0]:
-            raise SystemExit(f'WAL frame length mismatch: {name}')
-        for line in payload.splitlines():
-            for image in images(json.loads(line)):
+        # The verdict still compares the complete bytes, including identity.
+        if len(raw) < wal_frame.HEADER_LEN:
+            raise SystemExit(f'incomplete WAL v{wal_frame.VERSION} frame header: {name}')
+        try:
+            frame = wal_frame.decode(raw, wal_frame.span(name))
+        except wal_frame.TornFrame as error:
+            raise SystemExit(f'WAL frame length or CRC mismatch: {name}: {error}') from error
+        except wal_frame.FrameError as error:
+            raise SystemExit(f'unsupported WAL frame: {name}: {error}') from error
+        for entry in frame.entries():
+            for image in images(entry):
                 variant = next(iter(image))
                 category = variant if variant in result else 'other'
                 # Dict insertion order preserves every nested field's order;

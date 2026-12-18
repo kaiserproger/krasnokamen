@@ -110,6 +110,40 @@ NAMED_FIXTURES = {
     "native-zombie-horse-inventory": "zombie_horse_saddle_scene.json",
     "native-skeleton-horse-tame-interaction": "zombie_horse_saddle_scene.json",
     "java-camel-mounted-inventory": "camel_mounted_inventory_scene.json",
+    "java-dripstone-ceiling": "java_dripstone_ceiling_scene.json",
+    "java-nether-bridge": "java_nether_bridge_scene.json",
+    "java-nether-lava-delay": "java_nether_lava_delay_scene.json",
+    "java-water-channel": "java_water_channel_scene.json",
+    "java-water-excavation": "java_water_excavation_scene.json",
+    "java-nether-ghast-range": "java_nether_ghast_range_scene.json",
+    "java-creeper-course": "java_creeper_course_scene.json",
+    "java-closed-doors-night": "java_closed_doors_night_scene.json",
+    "java-chest-lids": "java_chest_lids_scene.json",
+    "java-carriage-journey": "java_carriage_journey_scene.json",
+    "java-item-trip": "java_item_trip_scene.json",
+    "java-construction-status": "java_construction_scene.json",
+    "java-construction-tooltip-ru": "java_construction_scene.json",
+    "java-construction-tooltip-en": "java_construction_scene.json",
+    "java-construction-materials": "java_construction_scene.json",
+    "java-construction-slopes": "java_construction_scene.json",
+    "java-saddle-use-horse": "java_saddle_use_scene.json",
+    "java-saddle-use-pig": "java_saddle_use_scene.json",
+    "java-hidden-pursuit": "java_hidden_pursuit_scene.json",
+    "java-player-pair": "java_player_pair_scene.json",
+    "java-peer-actions": "java_peer_actions_scene.json",
+    "java-join-actions": "java_join_actions_scene.json",
+    "java-peer-chest": "java_peer_chest_scene.json",
+    "java-natural-regen": "java_natural_regen_scene.json",
+    "java-meal-finish": "java_meal_finish_scene.json",
+    "java-crossbow-hold": "java_crossbow_hold_scene.json",
+    "java-skeleton-drop": "java_skeleton_drop_scene.json",
+    "java-cow-shore": "java_cow_shore_scene.json",
+    "java-horse-look": "java_horse_look_scene.json",
+    "java-mob-audio": "java_mob_audio_scene.json",
+    "java-nether-boar-geometry": "java_nether_boar_geometry_scene.json",
+    "java-efficiency": "java_efficiency_scene.json",
+    "java-rain-roof": "java_rain_roof_scene.json",
+    "java-bee-bounds": "java_bee_bounds_scene.json",
     "native-pig-silhouette": "pig_silhouette_scene.json",
     "native-shulker-box-uv": "shulker_box_uv_scene.json",
     "native-double-chest-lid": "double_chest_lid_scene.json",
@@ -391,6 +425,102 @@ def run(
         from .skeleton_horse_tame_interaction import execute as script
     if ctx.scenario_id == "java-camel-mounted-inventory":
         from .camel_mounted_inventory import execute as script
+    if ctx.scenario_id == "java-dripstone-ceiling":
+        from .java_dripstone_ceiling import execute as script
+    if ctx.scenario_id == "java-bee-bounds":
+        from .java_bee_bounds import execute as script
+    if ctx.scenario_id == "java-player-pair":
+        from . import java_player_pair
+
+        return java_player_pair.run(ctx, scenario)
+    if ctx.scenario_id == "java-peer-actions":
+        from . import java_peer_actions
+
+        return java_peer_actions.run(ctx, scenario)
+    if ctx.scenario_id == "java-join-actions":
+        from . import java_join_actions
+
+        return java_join_actions.run(ctx, scenario)
+    if ctx.scenario_id == "java-peer-chest":
+        from . import java_peer_chest
+
+        return java_peer_chest.run(ctx, scenario)
+    if ctx.scenario_id == "java-natural-regen":
+        from . import java_natural_regen
+
+        return java_natural_regen.run(ctx, scenario)
+    if ctx.scenario_id == "java-meal-finish":
+        from . import java_meal_finish
+
+        return java_meal_finish.run(ctx, scenario)
+    if ctx.scenario_id == "java-crossbow-hold":
+        from . import java_crossbow_hold
+
+        return java_crossbow_hold.run(ctx, scenario)
+    if ctx.scenario_id == "java-skeleton-drop":
+        from . import java_skeleton_drop
+
+        return java_skeleton_drop.run(ctx, scenario)
+    if ctx.scenario_id == "java-cow-shore":
+        from . import java_cow_shore
+
+        return java_cow_shore.run(ctx, scenario)
+    if ctx.scenario_id == "java-horse-look":
+        from . import java_horse_look
+
+        return java_horse_look.run(ctx, scenario)
+    if ctx.scenario_id == "java-mob-audio":
+        from . import java_mob_audio
+
+        return java_mob_audio.run(ctx, scenario)
+    if ctx.scenario_id == "java-nether-boar-geometry":
+        from . import java_nether_boar_geometry
+
+        return java_nether_boar_geometry.run(ctx, scenario)
+    if ctx.scenario_id == "java-efficiency":
+        from . import java_efficiency
+
+        return java_efficiency.run(ctx, scenario)
+    if ctx.scenario_id == "java-nether-lava-delay":
+        from . import java_nether_lava_delay
+
+        return java_nether_lava_delay.run(ctx, scenario)
+    if ctx.scenario_id == "java-water-channel":
+        from . import java_water_channel
+
+        return java_water_channel.run(ctx, scenario)
+    if ctx.scenario_id == "java-water-excavation":
+        from . import java_water_excavation
+
+        return java_water_excavation.run(ctx, scenario)
+    if ctx.scenario_id == "java-nether-ghast-range":
+        from . import java_nether_ghast_range
+
+        return java_nether_ghast_range.run(ctx, scenario)
+    if ctx.scenario_id == "java-creeper-course":
+        from . import java_creeper_course
+
+        return java_creeper_course.run(ctx, scenario)
+    if ctx.scenario_id == "java-chest-lids":
+        from . import java_chest_lids
+
+        return java_chest_lids.run(ctx, scenario)
+    if ctx.scenario_id == "java-carriage-journey":
+        from . import java_carriage_journey
+
+        return java_carriage_journey.run(ctx, scenario)
+    if ctx.scenario_id == "java-item-trip":
+        from . import java_item_trip
+
+        return java_item_trip.run(ctx, scenario)
+    if NAMED_FIXTURES.get(ctx.scenario_id) == "java_construction_scene.json":
+        from . import java_construction
+
+        return java_construction.run(ctx, scenario)
+    if ctx.scenario_id in ("java-saddle-use-horse", "java-saddle-use-pig"):
+        from . import java_saddle_use
+
+        return java_saddle_use.run(ctx, scenario)
     if ctx.scenario_id in ("native-v2-dimension-switch-knockback",
                            "native-nether-return-survival-delay", "native-nether-return-creative-delay"):
         from . import dimension_switch_knockback
@@ -466,7 +596,7 @@ def run(
     if ctx.client == "java" and "graphics_preset" in settings:
         raise ValueError("graphics_preset is a native-client setting; the Java client keeps its default")
     settings_path.write_text(json.dumps(base, indent=2) + "\n")
-    server = client = xvfb = mcp = log = client_log = proxy = probe = None
+    server = client = weston = mcp = log = client_log = proxy = probe = None
     potion_events: list[dict] = []
     pack_server = pack_receipt = None
     server_index = len(ctx.commands)
@@ -555,6 +685,20 @@ def run(
             proxy = light_wire.LightWireProxy(port, artifact, pack_receipt.server_packet,
                                                pack_receipt.client_packet, decode_light=False)
             client_port = int(proxy.address.rsplit(":", 1)[1])
+        elif ctx.scenario_id in ("java-nether-bridge", "java-hidden-pursuit", "java-rain-roof",
+                                "java-closed-doors-night"):
+            if ctx.scenario_id == "java-nether-bridge":
+                from . import java_nether_bridge as scene
+            elif ctx.scenario_id == "java-hidden-pursuit":
+                from . import java_hidden_pursuit as scene
+            elif ctx.scenario_id == "java-closed-doors-night":
+                from . import java_closed_doors_night as scene
+            else:
+                from . import java_rain_roof as scene
+
+            proxy = scene.start_proxy(port, artifact)
+            client_port = int(proxy.address.rsplit(":", 1)[1])
+            script = scene.execute
         elif forwarder:
             from .velocity_forwarder import ForwardingProxy
 
@@ -568,8 +712,8 @@ def run(
         elif client_latency_ms or any(step.get("server_eof") is True for step in scenario["steps"]):
             proxy = LatencyProxy(port, client_latency_ms)
             client_port = proxy.start()
-        xvfb, display, _ = runtime.start_xvfb(artifact, tuple(settings.get("screen_size", WINDOW)))
-        ctx.logs.append(str(artifact / "xvfb.log"))
+        weston, display, _ = runtime.start_weston(artifact, tuple(settings.get("screen_size", WINDOW)))
+        ctx.logs.append(str(artifact / "weston.log"))
         old_xdg = os.environ.get("XDG_DATA_HOME")
         old_packs = os.environ.get("KRASNOKAMEN_CLIENT_RESOURCE_PACKS")
         old_language = os.environ.get("KRASNOKAMEN_CLIENT_LANGUAGE")
@@ -619,7 +763,7 @@ def run(
             if ctx.client == "java":
                 window_id = find_java_window(display)
                 if window_id is None:
-                    raise RuntimeError(f"Java client opened no window on the harness Xvfb {display}; refusing to run")
+                    raise RuntimeError(f"Java client opened no window on the harness Weston {display}; refusing to run")
                 ctx.client_evidence["window_focus"] = mcp.p4_window = {"display": display, "window_id": window_id}
                 _qa.resize_window(mcp.p4_window, mcp.scene_window_size)
                 probe.call("minecraft_wait_ticks", {"ticks": 10})
@@ -819,7 +963,7 @@ def run(
         if console_fd is not None:
             os.close(console_fd)
         (artifact / "teardown-progress.json").write_text(json.dumps({"component": "display", "timeout_seconds": 13, "started_unix": time.time()}) + "\n")
-        runtime.stop_process(xvfb)
+        runtime.stop_process(weston)
         if log is not None:
             log.close()
     if ctx.client == "java":

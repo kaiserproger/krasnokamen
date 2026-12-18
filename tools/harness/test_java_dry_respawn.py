@@ -1,10 +1,34 @@
-"""Reset-boundary regression for the graphical dry-respawn assertion."""
+"""Device evidence and reset boundaries for graphical dry respawn."""
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from tools.harness.backends import java_dry_respawn as scene
+from tools.harness.runtime import horizon_renderer
 from tools.harness.backends.probe_steps import ProbeSteps
+
+
+class HorizonRendererTests(unittest.TestCase):
+    def test_requires_the_client_device_not_compositor_or_other_log_lines(self):
+        with TemporaryDirectory() as directory:
+            log = Path(directory) / "client.log"
+            log.write_text("Accelerated: yes\nOpenGL renderer string: AMD Radeon\n")
+            with self.assertRaisesRegex(RuntimeError, "missing Horizon renderer"):
+                horizon_renderer(log)
+            device = "AMD Radeon RX 9060 XT (RADV GFX1200)"
+            log.write_text(f"[INFO] Horizon renderer: {device}\nloaded\n")
+            self.assertEqual(horizon_renderer(log), device)
+
+    def test_rejects_missing_device_and_software_even_after_gpu_selection(self):
+        with TemporaryDirectory() as directory:
+            log = Path(directory) / "client.log"
+            for device in ("", "unknown", "llvmpipe (LLVM 20)", "lavapipe", "softpipe",
+                           "Intel CPU", "SwiftShader Device", "NVIDIA software rasterizer"):
+                with self.subTest(device=device):
+                    log.write_text(f"Horizon renderer: NVIDIA GeForce RTX\nHorizon renderer: {device}\nloaded\n")
+                    with self.assertRaisesRegex(RuntimeError, "hardware Horizon renderer"):
+                        horizon_renderer(log)
 
 
 class DryRespawnEpochTests(unittest.TestCase):

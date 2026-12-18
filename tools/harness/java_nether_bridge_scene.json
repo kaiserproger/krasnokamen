@@ -1,0 +1,51 @@
+{
+  "seed": 100,
+  "username": "BridgeQA",
+  "java_plain": true,
+  "operator": false,
+  "server_console": true,
+  "steps": [
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:natural_health_regeneration false"
+    },
+    {
+      "cmd": "gamemode spectator @s"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run tp @s 18.5 96 6.5 90 31"
+    },
+    {
+      "wait_play": true
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 11 92 3 21 101 13 minecraft:basalt"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 12 94 4 20 100 12 minecraft:air"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 12 93 4 20 93 12 minecraft:lava[level=0]"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 18 95 5 20 95 11 minecraft:stone"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run fill 14 96 5 14 98 11 minecraft:stone"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run setblock 14 95 6 minecraft:netherrack"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run setblock 14 95 10 minecraft:netherrack"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run item replace entity @s hotbar.0 with minecraft:netherrack 8"
+    },
+    {
+      "cmd": "execute in minecraft:the_nether run gamemode survival @s"
+    }
+  ]
+}

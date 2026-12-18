@@ -8,7 +8,7 @@ is an actual-window GPU capture; the one-minute film is 60 such frames at 1 fps.
 
 Fast runs (owner, 2026-11-16): `--scratch /dev/shm` keeps the world and every
 output on tmpfs and copies the complete directory to `--out` at the end;
-`--server-cpus`/`--client-cpus` pin the server and the client with its Xvfb to
+`--server-cpus`/`--client-cpus` pin the server and the client with its Weston to
 disjoint CPUs; `--frames 12` captures fewer frames, while the census, supply,
 building orders and observer move still follow every one of the 60 sprints.
 Acceptance needs 60 frames.
@@ -320,7 +320,7 @@ def spawn_on(cpus: set[int] | None):
     """Processes started inside run on `cpus` from their first instruction.
 
     Children inherit the spawning thread's affinity at fork, so this pins the
-    Xvfb and client before they start; the driver thread gets its mask back.
+    Weston and client before they start; the driver thread gets its mask back.
     """
     if not cpus:
         yield
@@ -451,7 +451,7 @@ def main() -> None:
                         help='stop after this many sprints: a tick-matched diagnostic slice without the final checks')
     parser.add_argument('--scratch', type=Path, help='run on this (tmpfs) directory and copy the result to --out')
     parser.add_argument('--server-cpus', help='taskset CPU list for the server')
-    parser.add_argument('--client-cpus', help='taskset CPU list for the client and its Xvfb')
+    parser.add_argument('--client-cpus', help='taskset CPU list for the client and its Weston')
     parser.add_argument('--client-render-threads', type=int, help='LP_NUM_THREADS for the client renderer')
     parser.add_argument('--client-max-fps', type=int, help='isolated client settings with vsync off and this FPS cap')
     # Test-only native multipliers (owner 2026-11-16, OWNER-ACCEL-DECISION.md); acceptance runs keep 1.0.
@@ -511,7 +511,7 @@ def main() -> None:
            if run['accelerated'] else ''))
     (out / 'plugins').mkdir()
     ctx = ProfileContext(out, client='native', windowed=True, timeout_seconds=args.timeout)
-    server = client = xvfb = mcp = None
+    server = client = weston = mcp = None
     client_log = None
     log_path = out / 'server.log'
     log_handle = PhaseLog(log_path) if 'MC_CORE_PHASE_LOG' in os.environ else log_path.open('wb')
@@ -546,7 +546,7 @@ def main() -> None:
         else:
             settings_path = None
         with spawn_on(roles.get('client')):
-            xvfb, display, _ = runtime.start_xvfb(out)
+            weston, display, _ = runtime.start_weston(out)
             client, client_log, mcp = native_client.start(ctx, native_client.resolve_binary(ctx), f'127.0.0.1:{port}', USERNAME, 180, display=display, settings=settings_path)
         with ProbeSteps(mcp, out / 'probe', args.timeout, 'spain-trial') as probe:
             probe.call('minecraft_wait_for_play', {'timeout_seconds': 180})
@@ -671,14 +671,14 @@ def main() -> None:
         raise
     finally:
         try:
-            record_cpu_share(run, roles, cpu_start, {'server': [server], 'client': [client, xvfb]})
+            record_cpu_share(run, roles, cpu_start, {'server': [server], 'client': [client, weston]})
             if mcp is not None:
                 mcp.close()
             runtime.stop_process(client)
             if client_log is not None:
                 client_log.close()
             runtime.stop_process(server, interrupt=True, timeout_seconds=120)
-            runtime.stop_process(xvfb)
+            runtime.stop_process(weston)
             log_handle.close()
             run['elapsed_seconds'] = time.monotonic() - started
             run['test_acceleration']['effective'] = effective_acceleration(log_path.read_text(errors='replace'))

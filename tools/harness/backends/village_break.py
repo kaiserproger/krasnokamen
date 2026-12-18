@@ -54,7 +54,7 @@ class Session:
                  timeout: float) -> None:
         self.ctx, self.binary, self.config, self.port, self.timeout = ctx, binary, config, port, timeout
         self.address = f"127.0.0.1:{port}"
-        self.server = self.client_process = self.client_log = self.mcp = self.xvfb = None
+        self.server = self.client_process = self.client_log = self.mcp = self.weston = None
         self.display = None
         self.server_log = None
         self.restarts = 0
@@ -123,7 +123,7 @@ class Session:
                 pass
         runtime.stop_process(self.client_process)
         runtime.stop_process(self.server, interrupt=True)
-        runtime.stop_process(self.xvfb)
+        runtime.stop_process(self.weston)
         if self.server_log is not None:
             self.server_log.close()
 
@@ -159,8 +159,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     try:
         session.start_server("server.log")
         if ctx.windowed:
-            session.xvfb, session.display, _ = runtime.start_xvfb(artifact)
-            ctx.logs.append(str(artifact / "xvfb.log"))
+            session.weston, session.display, _ = runtime.start_weston(artifact)
+            ctx.logs.append(str(artifact / "weston.log"))
         session.start_client(ctx)
         with ProbeSteps(session.mcp, artifact / "village-break", timeout, f"village-break-{attack_set}") as probe:
             probe.call("minecraft_wait_for_play", {"timeout_seconds": probe.remaining()})

@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+from contextlib import ExitStack
 
 from tools.bench import common
 from .. import runtime
@@ -71,25 +72,31 @@ def run(ctx: ProfileContext) -> dict:
         (artifact / name).mkdir()
     env = {"KRASNOKAMEN_CLIENT_ROOT": str(root), "XDG_DATA_HOME": str(root.parent), "ALSOFT_DRIVERS": "null",
            "HOME": str(artifact / "home"), "XDG_CACHE_HOME": str(artifact / "cache"),
-           "XDG_CONFIG_HOME": str(artifact / "config"),
-           "LIBGL_ALWAYS_SOFTWARE": "1", "VK_DRIVER_FILES": "/usr/share/vulkan/icd.d/lvp_icd.json",
-           "VK_ICD_FILENAMES": "/usr/share/vulkan/icd.d/lvp_icd.json"}
+           "XDG_CONFIG_HOME": str(artifact / "config")}
     previous = {name: os.environ.get(name) for name in env}
     affinity = os.sched_getaffinity(0)
-    process = client = xvfb = mcp = None
+    process = probe = None
     report = {}
     try:
-        with (artifact / "server.log").open("wb") as log:
+        with (artifact / "server.log").open("wb") as log, ExitStack() as cleanup:
+            ctx.logs.append(str(artifact / "server.log"))
             started = time.monotonic()
             process = runtime.start_server(command, cwd=runtime.REPO_ROOT, stdout=log,
                                            stderr=subprocess.STDOUT, start_new_session=True)
+            cleanup.callback(runtime.stop_process, process, timeout_seconds=180)
             runtime.wait_port(port, timeout, process, log_path=artifact / "server.log")
             report["server_listening_seconds"] = time.monotonic() - started
             os.environ.update(env)
             os.sched_setaffinity(0, common.parse_cpu_list(args.client_cpus))
-            xvfb, display, _ = runtime.start_xvfb(artifact)
-            client, _, mcp = native_client.start(ctx, binary, f"127.0.0.1:{port}", "WeakView",
-                                                 timeout, display=display)
+            ctx.logs.append(str(artifact / "weston.log"))
+            weston, display, weston_log = runtime.start_weston(artifact)
+            cleanup.callback(weston_log.close)
+            cleanup.callback(runtime.stop_process, weston)
+            client, client_log, mcp = native_client.start(ctx, binary, f"127.0.0.1:{port}", "WeakView",
+                                                          timeout, display=display)
+            cleanup.callback(client_log.close)
+            cleanup.callback(runtime.stop_process, client)
+            cleanup.callback(mcp.close)
             os.sched_setaffinity(0, affinity)
             with _TitleProbeSteps(mcp, artifact / "first-view", timeout, "weak-first-view") as probe:
                 probe.call("minecraft_wait_for_play", {"timeout_seconds": probe.remaining()})
@@ -105,13 +112,12 @@ def run(ctx: ProfileContext) -> dict:
                 native_client.capture(mcp, artifact, "first-usable-view")
                 probe.call("minecraft_disconnect", {})
             report["scenario"] = probe.report
+    except BaseException:
+        if probe is not None:
+            ctx.failure_scenario = probe.report
+        raise
     finally:
         os.sched_setaffinity(0, affinity)
-        if mcp is not None:
-            mcp.close()
-        runtime.stop_process(client)
-        runtime.stop_process(process, timeout_seconds=180)
-        runtime.stop_process(xvfb)
         if process is not None:
             ctx.exits[server_index] = process.returncode
         if world.exists():

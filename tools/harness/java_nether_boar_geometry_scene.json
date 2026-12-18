@@ -1,0 +1,106 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "steps": [
+    {
+      "cmd": "difficulty normal"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:mob_drops false"
+    },
+    {
+      "cmd": "effect give JMatrix00 minecraft:resistance 1000000 4 true"
+    },
+    {
+      "cmd": "attribute JMatrix00 minecraft:knockback_resistance base set 1"
+    }
+  ],
+  "course": {
+    "x": [
+      160,
+      175
+    ],
+    "floor_y": 95,
+    "roof_y": 100,
+    "start_x": 162.5,
+    "goal_x": 174.5,
+    "exit_x": 169,
+    "light_x": [
+      161,
+      166,
+      171,
+      174
+    ],
+    "lanes": [
+      {
+        "id": "wide",
+        "z": 162,
+        "goal_rise": 0,
+        "volumes": []
+      },
+      {
+        "id": "narrow",
+        "z": 169,
+        "goal_rise": 0,
+        "volumes": [
+          [
+            167,
+            96,
+            168,
+            168,
+            99,
+            168,
+            "minecraft:nether_bricks"
+          ],
+          [
+            167,
+            96,
+            170,
+            168,
+            99,
+            170,
+            "minecraft:nether_bricks"
+          ]
+        ]
+      },
+      {
+        "id": "step",
+        "z": 178,
+        "goal_rise": 1,
+        "volumes": [
+          [
+            167,
+            96,
+            177,
+            174,
+            96,
+            179,
+            "minecraft:nether_bricks"
+          ]
+        ]
+      },
+      {
+        "id": "slab",
+        "z": 185,
+        "goal_rise": 0.5,
+        "volumes": [
+          [
+            167,
+            96,
+            184,
+            174,
+            96,
+            186,
+            "minecraft:nether_brick_slab[type=bottom,waterlogged=false]"
+          ]
+        ]
+      }
+    ]
+  }
+}

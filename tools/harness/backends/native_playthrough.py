@@ -46,7 +46,7 @@ def _button(probe: Any, label: str) -> None:
 
 
 def _physical_slot_click(owned: dict[str, Any], bounds: list[float]) -> None:
-    """XTest input is confined to this harness process's focused Xvfb window."""
+    """XTest input is confined to this harness process's focused Weston window."""
     import ctypes as c
     import ctypes.util
     x = c.CDLL(ctypes.util.find_library("X11"))
@@ -60,13 +60,13 @@ def _physical_slot_click(owned: dict[str, Any], bounds: list[float]) -> None:
     xt.XTestFakeButtonEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
     display = x.XOpenDisplay(owned["display"].encode())
     if not display:
-        raise RuntimeError("cannot open owned Xvfb display for inventory click")
+        raise RuntimeError("cannot open owned Weston display for inventory click")
     try:
         px, py, width, height = bounds
         x.XWarpPointer(display, 0, owned["window_id"], 0, 0, 0, 0,
                        round(px + width / 2), round(py + height / 2))
         if not xt.XTestFakeButtonEvent(display, 1, 1, 0) or not xt.XTestFakeButtonEvent(display, 1, 0, 0):
-            raise RuntimeError("owned Xvfb display refused inventory click")
+            raise RuntimeError("owned Weston display refused inventory click")
         x.XSync(display, 0)
     finally:
         x.XCloseDisplay(display)

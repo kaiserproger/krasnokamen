@@ -2,13 +2,12 @@
 import copy
 import json
 from pathlib import Path
-import struct
 import tempfile
 import unittest
 from unittest.mock import patch
-import zlib
 
 from tools.harness import gathering_audit as audit
+from tools.harness import wal_frame
 from tools.harness.growth_accounting import reconcile
 from tools.harness.retained_storehouse import construction_acceptance
 
@@ -37,8 +36,8 @@ def stack(item, count):
 
 def write_batch(root, tick, entries):
     payload = b''.join(json.dumps(row).encode() + b'\n' for row in entries)
-    frame = struct.pack('<IIQQII', 0x534F4C4A, 1, tick, tick, len(payload), zlib.crc32(payload))
-    (root / f'batch-{tick:020d}-{tick:020d}.bin').write_bytes(frame + payload)
+    frame = wal_frame.encode(tick, tick, payload, (bytes(16), bytes(8), bytes(8)))
+    (root / wal_frame.batch_name(tick, tick)).write_bytes(frame)
 
 
 class GatheringAuditTests(unittest.TestCase):
@@ -129,6 +128,17 @@ class GatheringAuditTests(unittest.TestCase):
         construction['before']['total']['minecraft:egg'] = 1
         self.assertEqual(audit.full_balance(construction, result)['unexplained_delta'], {'minecraft:egg': -1})
 
+    def test_another_branch_cannot_supply_a_missing_harvest_tick(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture(root)
+            path = root / wal_frame.batch_name(2, 2)
+            frame = wal_frame.read(path)
+            other = (frame.store, b'branch-2', frame.palette)
+            path.write_bytes(wal_frame.encode(2, 2, frame.payload, other))
+            with self.assertRaisesRegex(ValueError, 'WAL identity changed'):
+                list(audit.batches(root, 0, 2))
+
     def test_archive_gap_and_crc_failure_are_not_silently_skipped(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -136,7 +146,7 @@ class GatheringAuditTests(unittest.TestCase):
             file = next(root.glob('batch-*-00000000000000000001.bin'))
             original = file.read_bytes()
             file.write_bytes(original[:-1] + b'x')
-            with self.assertRaisesRegex(ValueError, 'invalid WAL'):
+            with self.assertRaisesRegex(wal_frame.TornFrame, 'CRC32'):
                 list(audit.batches(root, 0, 2))
             file.unlink()
             with self.assertRaisesRegex(ValueError, 'noncontiguous'):

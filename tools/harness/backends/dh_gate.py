@@ -110,10 +110,10 @@ def collect_prerequisites(platform: str) -> dict[str, Any]:
 
     server = _check_server_candidate()
     java = shutil.which("java")
-    xvfb = shutil.which("Xvfb")
+    missing_display_tools = [name for name in runtime.WESTON_TOOLS if not shutil.which(name)]
     env = {
         "java25": bool(java),
-        "xvfb": bool(xvfb),
+        "missing_display_tools": missing_display_tools,
         "client_token_set": bool(os.environ.get("KRASNOKAMEN_CLIENT_MCP_TOKEN")),
         "client_token_source": "fresh per-client token minted locally by the canonical driver",
     }
@@ -168,8 +168,8 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     env = prereqs["environment"]
     if not env["java25"]:
         missing.append("java not on PATH (need Java 25 for the real client)")
-    if not env["xvfb"]:
-        missing.append("Xvfb not on PATH (need Xvfb for the graphical gate)")
+    for name in env["missing_display_tools"]:
+        missing.append(f"{name} not on PATH (required for private Weston)")
     if not loader.get("minecraftVersion_26_1_2", True):
         missing.append("sibling loader gradle.properties does not pin minecraftVersion=26.1.2")
 

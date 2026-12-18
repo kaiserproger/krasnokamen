@@ -20,6 +20,27 @@ def setUpModule() -> None:
 
 
 class SingleplayerRegressionTests(unittest.TestCase):
+    def test_completed_capture_needs_a_named_hardware_adapter(self):
+        for device, name in (("DiscreteGpu", "AMD Radeon RX 9060 XT"), ("integrated_gpu", "Intel Iris Xe")):
+            with self.subTest(device=device):
+                image = {"previous_render_metrics": {"adapter": {"device_type": device, "name": name}}}
+                self.assertTrue(sp.native_client._gpu_renderer(image))
+        for metrics in (None, {}, {"adapter": None}, {"adapter": {"name": "AMD Radeon"}},
+                        {"adapter": {"device_type": "Other", "name": "AMD Radeon"}},
+                        {"adapter": {"device_type": "VirtualGpu", "name": "Virtual display"}},
+                        {"adapter": {"device_type": "DiscreteGpu", "name": "unknown"}}):
+            with self.subTest(metrics=metrics):
+                image = {"gpu_completion": True, "previous_render_metrics": metrics}
+                self.assertFalse(sp.native_client._gpu_renderer(image))
+
+    def test_software_identity_overrules_a_gpu_label(self):
+        for override in ({"device_type": "Cpu"}, {"name": "LLVMpipe (LLVM 21.1)"},
+                         {"driver": "lavapipe"}, {"driver_info": "SwiftShader"}):
+            with self.subTest(override=override):
+                adapter = {"device_type": "DiscreteGpu", "name": "AMD Radeon", **override}
+                image = {"previous_render_metrics": {"adapter": adapter}}
+                self.assertFalse(sp.native_client._gpu_renderer(image))
+
     def test_startup_quota_release_targets_only_the_owned_scope(self):
         with patch.object(sp.singleplayer_slow.subprocess, "run") as run:
             sp.singleplayer_slow.release_startup_quota("solaris-sp-slow-test")
@@ -59,12 +80,12 @@ class SingleplayerRegressionTests(unittest.TestCase):
             artifact.mkdir()
             ctx = SimpleNamespace(client="native", windowed=True, scenario_id=sp.FIRST,
                                   extra_args=[], platform=None, timeout_seconds=30,
-                                  artifact_dir=artifact, client_evidence={})
+                                  artifact_dir=artifact, client_evidence={}, logs=[])
             with (
                 patch.dict(sp.os.environ, {"KRASNOKAMEN_SERVER_BINARY": str(binary), "KRASNOKAMEN_CLIENT_ROOT": str(template)}),
                 patch.object(sp.runtime, "REPO_ROOT", root / "repo"),
                 patch.object(sp.native_client, "resolve_binary", return_value=binary),
-                patch.object(sp.runtime, "start_xvfb", side_effect=RuntimeError("fixture staged")),
+                patch.object(sp.runtime, "start_weston", side_effect=RuntimeError("fixture staged")),
             ):
                 with self.assertRaisesRegex(RuntimeError, "fixture staged"):
                     sp.run(ctx)

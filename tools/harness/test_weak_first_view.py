@@ -1,5 +1,6 @@
 """The first-view benchmark cannot silently escape its requested envelope."""
 import os
+from io import BytesIO
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +27,8 @@ class WeakFirstViewTests(unittest.TestCase):
             ctx = self.context(artifact_dir=artifact)
             args = SimpleNamespace(server_cpus="0", client_cpus="1-3", memory="2G")
             server = Mock(returncode=0)
+            weston = Mock()
+            display_log = BytesIO()
 
             def fail_client(context, *_args, **_kwargs):
                 root = artifact / "client-data" / "krasnokamen-client"
@@ -45,11 +48,14 @@ class WeakFirstViewTests(unittest.TestCase):
                     patch.object(weak_first_view.os, "sched_setaffinity"), \
                     patch.object(weak_first_view.runtime, "start_server", return_value=server), \
                     patch.object(weak_first_view.runtime, "wait_port"), \
-                    patch.object(weak_first_view.runtime, "start_xvfb", return_value=(None, ":99", None)), \
-                    patch.object(weak_first_view.runtime, "stop_process"):
+                    patch.object(weak_first_view.runtime, "start_weston", return_value=(weston, ":99", display_log)), \
+                    patch.object(weak_first_view.runtime, "stop_process") as stop:
                 with self.assertRaisesRegex(RuntimeError, "client startup failed"):
                     weak_first_view.run(ctx)
             self.assertEqual(ctx.exits, [0, 7])
+            self.assertTrue(display_log.closed)
+            stop.assert_any_call(weston)
+            stop.assert_any_call(server, timeout_seconds=180)
 
     def test_server_and_observer_sets_stay_inside_the_runner_affinity(self):
         with patch.object(weak_first_view.os, 'sched_getaffinity', return_value={0, 1, 2, 3}):

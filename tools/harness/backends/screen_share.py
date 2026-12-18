@@ -162,8 +162,8 @@ class Clients:
 
         sub = replace(self.ctx, artifact_dir=self.ctx.artifact_dir / name, client_evidence={})
         sub.artifact_dir.mkdir()
-        xvfb, display, _ = runtime.start_xvfb(sub.artifact_dir)
-        self.cleanup.append(lambda: runtime.stop_process(xvfb))
+        weston, display, _ = runtime.start_weston(sub.artifact_dir)
+        self.cleanup.append(lambda: runtime.stop_process(weston))
         settings_path = sub.artifact_dir / "xdg" / "krasnokamen-client" / "client-settings.json"
         settings_path.parent.mkdir(parents=True)
         template = client_template()

@@ -7,7 +7,9 @@ python3 -m unittest tools.harness.test_protocol_input_verbs
 """
 from __future__ import annotations
 
+import socket
 import struct
+import threading
 import unittest
 
 from . import protocol_input_verbs as verbs
@@ -53,9 +55,17 @@ class EncodingTests(unittest.TestCase):
     def test_select_hotbar_uses_263_set_carried_item_packet(self):
         from .protocol_matrix_client import ProtocolMatrixClient
         client = object.__new__(ProtocolMatrixClient)
-        client.observer = _Observer()
-        client.select_hotbar(3)
-        self.assertEqual(client.observer.sent, [(0x36, b'\x00\x03'), (0x0D, b'')])
+        observer = client.observer = object.__new__(wire.PlayObserver)
+        observer.write_lock = threading.Lock()
+        for protocol, carried in ((775, 0x35), (776, 0x35), (777, 0x36)):
+            writer, reader = socket.socketpair()
+            with self.subTest(protocol=protocol), writer, reader:
+                observer.sock = writer
+                observer.protocol = protocol
+                client.select_hotbar(3)
+                writer.shutdown(socket.SHUT_WR)
+                self.assertEqual(wire.read_compressed_frame(reader), (carried, b'\x00\x03'))
+                self.assertEqual(wire.read_compressed_frame(reader), (0x0D, b''))
 
     def test_break_block_sends_start_then_stop_with_sequence(self):
         observer = _Observer()

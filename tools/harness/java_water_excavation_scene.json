@@ -1,0 +1,84 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "steps": [
+    {
+      "cmd": "difficulty peaceful"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:fall_damage false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_time false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_weather false"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "cmd": "time set noon"
+    },
+    {
+      "cmd": "fill 165 145 164 191 208 180 minecraft:air"
+    },
+    {
+      "cmd": "fill 165 209 164 191 250 180 minecraft:air"
+    },
+    {
+      "cmd": "fill 165 139 164 191 144 180 minecraft:sandstone"
+    },
+    {
+      "cmd": "fill 167 143 167 172 143 171 minecraft:sand"
+    },
+    {
+      "cmd": "fill 167 144 167 172 144 171 minecraft:water[level=0]"
+    },
+    {
+      "cmd": "setblock 173 144 169 minecraft:sand"
+    },
+    {
+      "cmd": "fill 174 144 168 179 144 170 minecraft:air"
+    },
+    {
+      "cmd": "setblock 176 144 171 minecraft:air"
+    },
+    {
+      "cmd": "fill 176 142 172 176 144 175 minecraft:air"
+    },
+    {
+      "cmd": "fill 176 142 176 184 144 178 minecraft:air"
+    },
+    {
+      "cmd": "fill 185 140 177 188 144 177 minecraft:air"
+    },
+    {
+      "cmd": "setblock 181 144 170 minecraft:air"
+    },
+    {
+      "cmd": "fill 174 142 174 174 144 174 minecraft:air"
+    },
+    {
+      "cmd": "fill 180 142 174 180 144 174 minecraft:air"
+    },
+    {
+      "cmd": "fill 187 140 179 187 144 179 minecraft:air"
+    },
+    {
+      "cmd": "fill 177 145 165 177 159 165 minecraft:sandstone"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.1 with minecraft:diamond_shovel[minecraft:enchantments={\"minecraft:efficiency\":5}]"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.2 with minecraft:sandstone 2"
+    }
+  ]
+}

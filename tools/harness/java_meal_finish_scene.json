@@ -1,0 +1,14 @@
+{
+  "seed": 24,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "java_hide_chat": true,
+  "client_settings": {
+    "render_distance": 4,
+    "fov": 70,
+    "gui_scale": 2
+  },
+  "steps": []
+}

@@ -17,7 +17,7 @@ def _require_score(steps: ProbeSteps, holder: str, objective: str, expected: int
 
 def run(steps: ProbeSteps, _origin: tuple[int, int, int]) -> None:
     if not getattr(steps.client, "p4_window", None):
-        raise RuntimeError("command promotion requires the harness-owned windowed Xvfb client")
+        raise RuntimeError("command promotion requires the harness-owned windowed Weston client")
     steps.check("stone_initially_absent", item_count(steps.observe(), "minecraft:stone") == 0)
     before = steps.observe()["player"]["health"]
     steps.check("damage_fixture_healthy", before == 20)

@@ -205,8 +205,10 @@ def check(profile: str, ctx, spec: dict) -> frozenset[str]:
         loader = runtime.sibling_root('loader')
         if not (loader / 'gradlew').is_file() or not os.access(loader / 'gradlew', os.X_OK):
             raise ValueError(f"Loader checkout missing executable {loader / 'gradlew'}; set KRASNOKAMEN_LOADER_ROOT")
-    if 'xvfb' in needs and not shutil.which('Xvfb'):
-        raise ValueError('Xvfb is missing; install Xvfb for the isolated client')
+    if 'weston' in needs:
+        for tool in runtime.WESTON_TOOLS:
+            if not shutil.which(tool):
+                raise ValueError(f'{tool} is missing; private Weston requires weston, Xwayland and glxinfo')
     if 'plugins_root' in needs:
         root = runtime.sibling_root('plugins')
         if not (root / 'tools' / 'run_integration.py').is_file():

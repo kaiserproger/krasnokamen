@@ -44,7 +44,7 @@ def _input(steps: ProbeSteps, *, key: int | None = None, button: int | None = No
     pointer.xt.XTestFakeKeyEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
     def event(code: int, down: bool) -> None:
         if not code or not pointer.xt.XTestFakeKeyEvent(pointer.display, code, int(down), 0):
-            raise RuntimeError(f"owned Xvfb refused keycode {code}")
+            raise RuntimeError(f"owned Weston refused keycode {code}")
     controlcode = 0
     try:
         keycode = pointer.x.XKeysymToKeycode(pointer.display, key) if key is not None else None
@@ -62,7 +62,7 @@ def _input(steps: ProbeSteps, *, key: int | None = None, button: int | None = No
             # edge separately, stretching short clicks by an X-server round trip.
             for down in (True, False):
                 if not pointer.xt.XTestFakeButtonEvent(pointer.display, button, int(down), 0):
-                    raise RuntimeError("owned Xvfb refused mouse button")
+                    raise RuntimeError("owned Weston refused mouse button")
                 pointer.down = button if down else None
         elapsed = (time.monotonic_ns() - started) / 1_000_000
     finally:
@@ -84,7 +84,7 @@ def _hold_key(steps: ProbeSteps, key: int, ticks: int) -> None:
     code = pointer.x.XKeysymToKeycode(pointer.display, key)
     try:
         if not code or not pointer.xt.XTestFakeKeyEvent(pointer.display, code, 1, 0):
-            raise RuntimeError(f"owned Xvfb refused keycode {key}")
+            raise RuntimeError(f"owned Weston refused keycode {key}")
         pointer.x.XFlush(pointer.display)
         steps.call("minecraft_wait_ticks", {"ticks": ticks})
     finally:

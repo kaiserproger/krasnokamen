@@ -1,0 +1,39 @@
+{
+  "seed": 81,
+  "java_plain": true,
+  "operator": false,
+  "server_console": true,
+  "username": "JMatrix00",
+  "steps": [
+    {
+      "cmd": "difficulty peaceful"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "time set noon"
+    },
+    {
+      "cmd": "fill 0 143 0 15 143 15 minecraft:stone"
+    },
+    {
+      "cmd": "fill 0 144 0 15 150 15 minecraft:air"
+    },
+    {
+      "cmd": "gamemode survival JMatrix00"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.0 with minecraft:pointed_dripstone 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.1 with minecraft:dripstone_block 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.2 with minecraft:diamond 1"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.3 with minecraft:cobblestone 1"
+    }
+  ]
+}

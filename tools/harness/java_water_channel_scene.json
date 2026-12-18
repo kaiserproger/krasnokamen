@@ -1,0 +1,84 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "steps": [
+    {
+      "cmd": "difficulty peaceful"
+    },
+    {
+      "cmd": "gamerule minecraft:spawn_mobs false"
+    },
+    {
+      "cmd": "gamerule minecraft:fall_damage false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_time false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_weather false"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "cmd": "time set noon"
+    },
+    {
+      "cmd": "fill 165 144 164 197 239 173 minecraft:air"
+    },
+    {
+      "cmd": "fill 167 239 167 195 239 171 minecraft:glass"
+    },
+    {
+      "cmd": "fill 165 142 164 197 142 173 minecraft:stone"
+    },
+    {
+      "cmd": "fill 165 143 164 197 143 173 minecraft:sand"
+    },
+    {
+      "cmd": "fill 166 144 166 196 144 166 minecraft:sand"
+    },
+    {
+      "cmd": "fill 166 144 167 166 144 172 minecraft:sandstone"
+    },
+    {
+      "cmd": "fill 167 144 172 173 144 172 minecraft:sand"
+    },
+    {
+      "cmd": "fill 167 145 172 170 145 172 minecraft:sand"
+    },
+    {
+      "cmd": "fill 173 144 167 173 144 171 minecraft:sandstone"
+    },
+    {
+      "cmd": "fill 173 144 168 196 144 168 minecraft:sandstone"
+    },
+    {
+      "cmd": "fill 173 144 170 196 144 170 minecraft:sandstone"
+    },
+    {
+      "cmd": "setblock 196 144 169 minecraft:sandstone"
+    },
+    {
+      "cmd": "setblock 173 144 169 minecraft:sand"
+    },
+    {
+      "cmd": "fill 170 144 165 170 147 165 minecraft:sandstone"
+    },
+    {
+      "cmd": "fill 167 144 167 172 144 171 minecraft:water[level=0]"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.0 with minecraft:bucket"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.1 with minecraft:diamond_shovel[minecraft:enchantments={\"minecraft:efficiency\":5}]"
+    },
+    {
+      "cmd": "item replace entity JMatrix00 hotbar.2 with minecraft:sandstone 2"
+    }
+  ]
+}

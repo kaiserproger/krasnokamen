@@ -228,7 +228,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
     inputs = battle_recovery.resolve_inputs(ctx, scenario)
     report: dict[str, Any] = {"scenario": scenario, "assertions": {}}
     ctx.failure_scenario = report
-    display_process, display, display_log = runtime.start_xvfb(ctx.artifact_dir)
+    display_process, display, display_log = runtime.start_weston(ctx.artifact_dir)
     clients: list[battle_recovery.Horizon] = []
     runner = None
     runner_log = None

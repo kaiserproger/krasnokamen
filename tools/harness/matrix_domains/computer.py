@@ -1,6 +1,6 @@
 """Krasnokamen extensions, NOT vanilla features. Source: docs/decisions/0018-in-game-computer.md.
 The matrix's screen-share-is-forbidden oracle predates ADR lines 82 onward.
-Only isolated synthetic Xvfb content is authorized; never capture the host desktop.
+Only isolated synthetic Weston content is authorized; never capture the host desktop.
 """
 from tools.harness.matrix_api import Adapter
 from . import _platform as p
@@ -60,7 +60,7 @@ def terminal_disabled_vanilla_iron(ctx):
 
 
 def desktop_capture_local(ctx):
-    isolated = p.fixture(ctx, 'synthetic_xvfb_window', pattern='matrix-26520', host_capture=False,
+    isolated = p.fixture(ctx, 'synthetic_weston_window', pattern='matrix-26520', host_capture=False,
                          environment={'WAYLAND_DISPLAY': None, 'PIPEWIRE_NODE': 'agents-null'})
     p.rich_action(ctx, 'local_capture_consent', isolated['window_id'], allow=False)
     p.check(ctx, 'denial captures no frames', p.observe(ctx, 'capture.frame_count'), 0)
@@ -73,7 +73,7 @@ def desktop_capture_local(ctx):
 
 def screen_share_to_others(ctx):
     p.client(ctx, 1)
-    monitor = p.fixture(ctx, 'monitor_row', width=2, height=1, source='synthetic_xvfb', host_capture=False)
+    monitor = p.fixture(ctx, 'monitor_row', width=2, height=1, source='synthetic_weston', host_capture=False)
     p.rich_action(ctx, 'screen_share_open', monitor['id'])
     p.check(ctx, 'default viewers get no frames', p.observe(ctx, 'screen_share.frame_count', 1), 0)
     p.rich_action(ctx, 'screen_share_request', monitor['id'], index=1)
@@ -90,7 +90,7 @@ def screen_share_to_others(ctx):
 
 def screen_share_refusals(ctx):
     p.client(ctx, 1)
-    monitor = p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_xvfb', host_capture=False)
+    monitor = p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_weston', host_capture=False)
     for case, reason in [('non_monitor', 1), ('out_of_reach', 2), ('fifth_screen', 3),
                          ('taken_rectangle', 4), ('oversized_frame', 5), ('repeated_unsolicited', 7)]:
         # Packet construction belongs to the native channel driver; the expected
@@ -106,7 +106,7 @@ def screen_share_refusals(ctx):
 
 def screen_share_audio(ctx):
     p.client(ctx, 1)
-    monitor = p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_xvfb', host_capture=False,
+    monitor = p.fixture(ctx, 'monitor_row', width=1, height=1, source='synthetic_weston', host_capture=False,
                         audio='synthetic_opus', sink='agents-null')
     p.rich_action(ctx, 'screen_share_open', monitor['id'])
     p.rich_action(ctx, 'screen_share_request', monitor['id'], index=1)
@@ -130,7 +130,7 @@ def screen_share_audio(ctx):
 
 
 def screen_share_non_native_clients(ctx):
-    monitor = p.fixture(ctx, 'native_screen_owner', source='synthetic_xvfb', host_capture=False)
+    monitor = p.fixture(ctx, 'native_screen_owner', source='synthetic_weston', host_capture=False)
     p.client(ctx).teleport_to(*monitor['viewer_position'])
     p.client(ctx).look_at(*monitor['center'])
     p.ticks(ctx, 2)

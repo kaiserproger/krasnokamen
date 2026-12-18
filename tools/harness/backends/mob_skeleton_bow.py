@@ -334,16 +334,13 @@ def run(ctx: ProfileContext) -> dict:
                 proxies[role] = proxy
             java_root = root / "java"
             address = proxies["java"].address
-            with mixed._software_gl():
-                client, = stack.enter_context(client_group(java_root, 1, address,
-                    client_profile="vanilla", timeout_seconds=steps.remaining(limit=55)))
-            ctx.logs.extend((str(java_root / "client-00/client.log"), str(java_root / "xvfb.log")))
+            client, = stack.enter_context(client_group(java_root, 1, address,
+                client_profile="vanilla", timeout_seconds=steps.remaining(limit=55)))
+            ctx.logs.extend((str(java_root / "client-00/client.log"), str(java_root / "weston.log")))
             require_tools(client.list_tools(), {"minecraft_observe", "minecraft_list_entities",
                           "minecraft_wait_for_loaded_block", "minecraft_look"}, SCENARIO)
             java = JavaMatrixClient(JAVA, client, address, root, fixture_command=command)
-            horizon = mixed._start_horizon(ctx, stack, root / "horizon", inputs, steps)
-            horizon("connect", proxies["horizon"].address, HORIZON)
-            horizon("wait-for", "loaded", "--timeout", steps.remaining(limit=45))
+            horizon = mixed._start_horizon(ctx, stack, root / "horizon", inputs, steps, proxies["horizon"].address)
             _play(steps, server, command, java, horizon, wire, proxies)
     except Exception as error:
         ctx.failure_scenario = {"scenario": steps.report, "error": str(error)}

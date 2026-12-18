@@ -1,4 +1,4 @@
-"""The harness's one WAL frame reader and writer matches the server's format 3 and refuses older ones."""
+"""The harness's WAL reader and writer match the current frame and refuse older ones."""
 import struct
 import unittest
 import zlib
@@ -24,12 +24,18 @@ def format_2(lo: int, hi: int, payload: bytes) -> bytes:
                        zlib.crc32(payload)) + payload
 
 
+def format_4(tick: int) -> bytes:
+    data = bytearray(wal_frame.encode(tick, tick, b'{}\n', (bytes(16), BRANCH, PALETTE)))
+    struct.pack_into("<I", data, 4, 4)
+    return bytes(data)
+
+
 class WalFrameTests(unittest.TestCase):
     def test_the_layout_is_the_servers(self):
         # crates/mc-core/src/journal.rs: a 64-byte header, the branch at offset 24, the length at 56.
         data = wal_frame.encode(7, 9, b'{"Tick":{}}\n', IDENTITY)
         self.assertEqual(wal_frame.HEADER_LEN, 64)
-        self.assertEqual(struct.unpack_from("<II", data), (0x534F4C4A, 3))
+        self.assertEqual(struct.unpack_from("<II", data), (0x534F4C4A, wal_frame.VERSION))
         self.assertEqual((data[8:24], data[24:32], data[32:40]), IDENTITY)
         self.assertEqual(struct.unpack_from("<QQII", data, 40), (7, 9, 12, zlib.crc32(b'{"Tick":{}}\n')))
 
@@ -40,6 +46,8 @@ class WalFrameTests(unittest.TestCase):
 
     def test_older_formats_and_foreign_files_are_refused_by_name_not_as_torn(self):
         for data, reason in ((format_1(1, 1, b"{}\n"), "format 1"), (format_2(1, 1, b"{}\n"), "format 2"),
+                             (struct.pack("<II", wal_frame.MAGIC, 3) + bytes(56), "format 3"),
+                             (format_4(1), "format 4"),
                              (b"\0" * 64, "not a WAL batch")):
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(wal_frame.FrameError, reason) as caught:
@@ -77,7 +85,8 @@ class WalFrameTests(unittest.TestCase):
             journal = world / "journal"
             journal.mkdir()
             (journal / wal_frame.batch_name(1, 1)).write_bytes(wal_frame.encode(1, 1, b"", IDENTITY))
-            # Newer names first, but neither retired format may lend its fields.
+            # Retired formats cannot supply identity, even with the same header layout.
+            (journal / wal_frame.batch_name(4, 4)).write_bytes(format_4(4))
             (journal / wal_frame.batch_name(2, 2)).write_bytes(format_1(2, 2, b""))
             (journal / wal_frame.batch_name(3, 3)).write_bytes(format_2(3, 3, b""))
             self.assertEqual(wal_frame.capture_identity(world), IDENTITY)

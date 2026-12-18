@@ -85,7 +85,6 @@ def session(args, config, port, label, receipt):
         env[key] = str(home)
     env.update(HORIZON_NO_AUDIO="1", HORIZON_LAUNCHER_NO_SELF_UPDATE="1", ALSOFT_DRIVERS="null",
                SDL_VIDEODRIVER="x11", PULSE_SERVER="unix:/nonexistent", PIPEWIRE_REMOTE="/nonexistent")
-    env.pop("WAYLAND_DISPLAY", None)
     with ExitStack() as cleanup:
         socket = cleanup.enter_context(control_socket())
         server_log = cleanup.enter_context((directory / "server.log").open("wb"))
@@ -95,10 +94,10 @@ def session(args, config, port, label, receipt):
         cleanup.callback(runtime.stop_process, server, interrupt=True)
         receipt["commands"].append({"command": command, "log": str(directory / "server.log")})
         runtime.wait_port(port, args.timeout, server, log_path=directory / "server.log")
-        xvfb, display, display_log = runtime.start_xvfb(directory)
+        weston, display, display_log = runtime.start_weston(directory)
         cleanup.callback(display_log.close)
-        cleanup.callback(runtime.stop_process, xvfb)
-        env["DISPLAY"] = display
+        cleanup.callback(runtime.stop_process, weston)
+        runtime.use_weston(env, display)
         horizon = Horizon(args, directory, env, receipt, socket)
         command = [str(args.client), "--control-socket", str(horizon.socket), "--offscreen",
                    "--resources", str(args.resources), "--game-dir", str(directory), "--render-distance", "4"]
@@ -111,6 +110,7 @@ def session(args, config, port, label, receipt):
         horizon.call("hello")
         horizon.call("connect", f"127.0.0.1:{port}", USERNAME)
         horizon.call("wait-for", "loaded", "--timeout", args.timeout)
+        runtime.horizon_renderer(directory / "client.log")
         if horizon.call("state").get("gamemode") != "spectator":
             horizon.command("gamemode spectator @s", "game mode")
         yield horizon

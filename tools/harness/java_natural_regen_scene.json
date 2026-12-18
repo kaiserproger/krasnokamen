@@ -1,0 +1,10 @@
+{
+  "seed": 81,
+  "java_plain": true,
+  "steps": [],
+  "damage": [
+    1,
+    5
+  ],
+  "server_view_distance": 4
+}

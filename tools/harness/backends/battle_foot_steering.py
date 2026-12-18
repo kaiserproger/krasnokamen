@@ -166,7 +166,7 @@ def run(ctx: ProfileContext) -> dict:
     server_env = os.environ.copy()
     server_env['RUST_LOG'] = server_env.get('RUST_LOG', 'info') + ',mc_core::battle_foot_steering=trace'
     ctx.failure_scenario = report
-    display_process, display, display_log = runtime.start_xvfb(ctx.artifact_dir)
+    display_process, display, display_log = runtime.start_weston(ctx.artifact_dir)
     runner = None
     try:
         log = ctx.artifact_dir / 'battle-runner.log'

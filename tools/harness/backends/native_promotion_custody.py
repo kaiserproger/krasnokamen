@@ -274,7 +274,7 @@ def run(steps: ProbeSteps, origin: tuple[int, int, int], kind: str) -> None:
     if kind not in (MOUNT_SCENARIO, PACK_SCENARIO):
         raise ValueError(f"unknown custody promotion scenario: {kind}")
     if not getattr(steps.client, "p4_window", None):
-        raise RuntimeError("custody promotion requires the harness-owned windowed Xvfb client")
+        raise RuntimeError("custody promotion requires the harness-owned windowed Weston client")
     if kind == MOUNT_SCENARIO:
         _mount(steps, origin)
     else:

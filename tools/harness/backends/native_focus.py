@@ -70,8 +70,38 @@ def acquire(display: str, pid: int, timeout: float) -> dict:
         if errors:
             raise RuntimeError(f"X11 focus protocol error: {errors[0]}")
 
+    BAD_WINDOW = 3
+
+    def vanished(window_id):
+        """Consume BadWindow errors naming `window_id`.
+
+        A window listed by XQueryTree can be destroyed before the follow-up
+        property/attribute/subtree request reaches the server. That loss must
+        skip only the vanished child during discovery; every other error, and
+        any error on the root or on the selected window, stays queued for the
+        strict sync() checks (initial select, raise/focus) to report.
+        """
+        hit = False
+        kept = []
+        for error in errors:
+            if error[0] == BAD_WINDOW and error[2] == window_id:
+                hit = True
+            else:
+                kept.append(error)
+        errors[:] = kept
+        return hit
+
     try:
         root = x.XDefaultRootWindow(connection)
+
+        def discovery_sync(target):
+            x.XSync(connection, 0)
+            kept = [error for error in errors
+                    if not (error[0] == BAD_WINDOW and error[2] != root and error[2] != target)]
+            errors[:] = kept
+            if errors:
+                raise RuntimeError(f"X11 focus protocol error: {errors[0]}")
+
         atom = x.XInternAtom(connection, b"_NET_WM_PID", 0)
         # Subscribe before the initial tree scan; MapNotify wakes a missing window.
         x.XSelectInput(connection, root, 1 << 19)  # SubstructureNotifyMask
@@ -81,12 +111,18 @@ def acquire(display: str, pid: int, timeout: float) -> dict:
             root_return, parent_return, count = window(), window(), c.c_uint()
             children = c.POINTER(window)()
             if not x.XQueryTree(connection, parent, c.byref(root_return), c.byref(parent_return), c.byref(children), c.byref(count)):
+                if parent != root:
+                    vanished(parent)
                 return None
             try:
                 for index in range(count.value):
                     child = children[index]
                     actual, format_, items, remaining, data = window(), c.c_int(), window(), window(), pointer()
                     x.XGetWindowProperty(connection, child, atom, 0, 1, 0, 6, c.byref(actual), c.byref(format_), c.byref(items), c.byref(remaining), c.byref(data))  # XA_CARDINAL
+                    if vanished(child):
+                        if data:
+                            x.XFree(data)
+                        continue
                     matches = False
                     if data:
                         try:
@@ -94,8 +130,12 @@ def acquire(display: str, pid: int, timeout: float) -> dict:
                         finally:
                             x.XFree(data)
                     attributes = Attributes()
-                    if matches and x.XGetWindowAttributes(connection, child, c.byref(attributes)) and attributes.map_state == 2:
-                        return child
+                    if matches:
+                        verified = x.XGetWindowAttributes(connection, child, c.byref(attributes))
+                        if vanished(child):
+                            continue
+                        if verified and attributes.map_state == 2:
+                            return child
                     nested = find(child)
                     if nested:
                         return nested
@@ -109,7 +149,7 @@ def acquire(display: str, pid: int, timeout: float) -> dict:
             selector.register(x.XConnectionNumber(connection), selectors.EVENT_READ)
             while True:
                 target = find(root)
-                sync()
+                discovery_sync(target)
                 if target:
                     break
                 remaining = deadline - time.monotonic()

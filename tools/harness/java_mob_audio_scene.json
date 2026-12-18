@@ -1,0 +1,48 @@
+{
+  "seed": 81,
+  "server_view_distance": 4,
+  "server_console": true,
+  "operator": false,
+  "java_plain": true,
+  "java_hide_chat": false,
+  "client_settings": {
+    "fov": 70,
+    "gui_scale": 2,
+    "render_distance": 4
+  },
+  "steps": [
+    {
+      "cmd": "difficulty normal"
+    },
+    {
+      "cmd": "time set midnight"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_time false"
+    },
+    {
+      "cmd": "gamerule minecraft:advance_weather false"
+    },
+    {
+      "cmd": "weather clear"
+    },
+    {
+      "cmd": "fill 160 143 160 175 143 175 minecraft:stone"
+    },
+    {
+      "cmd": "fill 160 144 160 175 151 175 minecraft:air"
+    },
+    {
+      "cmd": "gamemode spectator @a"
+    },
+    {
+      "cmd": "teleport JMatrix01 172.5 148 162.5"
+    },
+    {
+      "cmd": "teleport JMatrix02 165.5 145.5 169.5 -70 7"
+    },
+    {
+      "cmd": "tick freeze"
+    }
+  ]
+}

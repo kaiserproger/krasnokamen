@@ -1,4 +1,4 @@
-"""CPU-throttled release-server and software-rendered singleplayer probe."""
+"""Release-server startup controls and resource measurements."""
 from __future__ import annotations
 
 import os
@@ -9,7 +9,6 @@ import subprocess
 import time
 
 from .. import runtime
-from . import native_client
 
 
 def stage_server(server: Path, stage: Path, artifact: Path, *, slow: bool = True) -> tuple[Path, str | None]:
@@ -86,14 +85,6 @@ def wait_server(pidfile: Path, log: Path, timeout: float, *, on_progress=None) -
     finally:
         os.close(notify)
         os.close(pidfd)
-
-
-def capture(probe, artifact: Path, name: str) -> dict:
-    image = native_client.capture(probe.client, artifact, name)
-    adapter = image.get("previous_render_metrics", {}).get("adapter", {})
-    identity = " ".join(str(adapter.get(key, "")) for key in ("device_type", "name", "driver")).lower()
-    probe.check("software_renderer", "cpu" in identity or "llvmpipe" in identity or "lavapipe" in identity)
-    return image
 
 
 def rss(client_pid: int, server_pid: int) -> dict:

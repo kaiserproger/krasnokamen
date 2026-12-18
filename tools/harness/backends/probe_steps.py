@@ -161,7 +161,7 @@ class ProbeSteps:
         def redact(value: Any) -> Any:
             if isinstance(value, dict):
                 return {key: redact(item) for key, item in value.items()
-                        if "token" not in key.lower() and "authorization" not in key.lower()}
+                        if not isinstance(key, str) or ("token" not in key.lower() and "authorization" not in key.lower())}
             if isinstance(value, list):
                 return [redact(item) for item in value]
             if isinstance(value, str) and token:

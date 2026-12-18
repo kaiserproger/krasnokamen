@@ -16,7 +16,6 @@ from ..java_clients import client_group
 from ..java_matrix_client import JavaMatrixClient
 from ..profiles import ProfileContext, _server_binary
 from .gameplay import require_tools
-from .java_sprint_swim import _software_gl
 from .light_wire import LightWireProxy, Reader
 from .probe_steps import ProbeSteps
 from .protocol_lifecycle import ProtocolServer, reserve_matrix_port
@@ -313,10 +312,9 @@ def run(ctx: ProfileContext) -> dict:
                                        wire.capture("serverbound", SERVERBOUND), decode_light=False)
                 stack.callback(proxy.close)
                 java_root = root / "java"
-                ctx.logs.extend((str(java_root / "client-00/client.log"), str(java_root / "xvfb.log")))
-                with _software_gl():
-                    client, = stack.enter_context(client_group(java_root, 1, proxy.address,
-                        client_profile="vanilla", timeout_seconds=steps.remaining(limit=65)))
+                ctx.logs.extend((str(java_root / "client-00/client.log"), str(java_root / "weston.log")))
+                client, = stack.enter_context(client_group(java_root, 1, proxy.address,
+                    client_profile="vanilla", timeout_seconds=steps.remaining(limit=65)))
                 steps.client = client
                 require_tools(client.list_tools(), REQUIRED_TOOLS, SCENARIO)
                 java = JavaMatrixClient(PLAYER, client, proxy.address, root)

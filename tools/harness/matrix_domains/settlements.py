@@ -82,10 +82,13 @@ def act(ctx):
         if ctx.factors['permission'] not in {'non_op_0','console'}:
             raise MissingCapability('nonop_observer_identity')
         denial='settlement remove MatrixTown' if subject=='create' else text
-        denial_action={'create':'removes','rename':'renames','remove':'removes',
-                       'bind':'binds','unbind':'unbinds'}[subject]
+        if subject in {'create','remove'}:
+            refusal='Only the owner or an operator removes a settlement'
+        else:
+            action={'rename':'rename a settlement','bind':'bind residents','unbind':'unbind residents'}[subject]
+            refusal='Only the owner, a manager or an operator can '+action
         before=query(ctx,'settlement info MatrixTown')
-        command(ctx,denial,'Only the owner or an operator '+denial_action,client=other)
+        command(ctx,denial,refusal,client=other)
         after=query(ctx,'settlement info MatrixTown')
         ctx.state['unauthorized_unchanged']=before==after
     ctx.state['action_reply']=command(ctx,text,feedback)
