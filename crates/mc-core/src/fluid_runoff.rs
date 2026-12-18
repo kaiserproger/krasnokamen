@@ -246,16 +246,22 @@ impl Runoff {
         let mut survey = due.len() * (2 * WINDOW) > visits;
         let mut remaining = due.into_iter();
         while let Some(tick) = remaining.next() {
-            let Some((pos, kind)) = scheduled(s, &tick) else {
-                if self.withdrawn(s, tick.pos) {
-                    s.fluid_ticks.defer(tick);
-                    stats.flow_deferred += 1;
-                }
-                continue;
-            };
+            // Gravity kept only admitted wet heads or withdrawn rows. Every
+            // intervening payment marks its endpoints before the next head,
+            // even for a change of stock invisible on the wire. Failures are
+            // sticky for this wave. Neither fact applies to an unread suffix.
+            let [x, y, z] = tick.pos;
+            let pos = BlockPos { x, y, z };
             if self.used.contains(&pos) {
                 continue;
             }
+            if s.world.write_refused(x, z) {
+                s.fluid_ticks.defer(tick);
+                stats.flow_deferred += 1;
+                continue;
+            }
+            let kind = tick.kind;
+            debug_assert_eq!(scheduled(s, &tick), Some((pos, kind)));
             let Some(source) = Cell::at(s, pos, kind) else {
                 continue;
             };

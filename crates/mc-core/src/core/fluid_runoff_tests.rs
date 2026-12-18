@@ -377,6 +377,41 @@ fn extra_searches_reach_the_pressurised_notch_before_the_cheap_pour() {
 }
 
 #[test]
+fn a_spent_head_beyond_the_cut_wets_the_next_bank_from_its_returned_row() {
+    let mut state = pressure_and_surface_scene();
+    let b = state.registry.states;
+    let source = at(5, 14);
+    let middle = at(6, 14);
+    let last = at(8, 14);
+    let reach = row(14, 5..=8);
+    roof(&mut state, reach.clone());
+    for (x, id) in [(5, b.water), (6, b.water_levels[2]), (7, b.air), (8, b.air)] {
+        state.world.set_block(x, Y, 14, id);
+    }
+    state.world.fold_overlay();
+    let total = mass(&state, reach.clone());
+    let full = mc_data::Identifier::parse("minecraft:water").unwrap();
+    let flow = mc_data::Identifier::parse("minecraft:flowing_water").unwrap();
+    assert!(state.fluid_ticks.schedule(source, &full, 0, -3));
+    assert!(state.fluid_ticks.schedule(middle, &flow, 0, 3));
+    let start = state.fluid_ticks.image();
+    let tail = start.due.last().unwrap();
+    assert_eq!(tail.pos, [middle.x, Y, middle.z]);
+    // The early pour reserves the middle. The pressure job then hits the
+    // visit limit before we can examine that middle cell's own row.
+    run(&mut state, 1);
+    settled(&state, row(14, 5..=7), total);
+    assert_eq!(water(&state, last), 0);
+    let waiting = state.fluid_ticks.image();
+    assert_eq!(state.world.hydro.stats.flow_deferred, 3);
+    assert_eq!(&waiting.due[..3], &start.due[start.due.len() - 3..]);
+    // No new edit. The wake-ups from the pour are still four ticks away.
+    run(&mut state, 1);
+    assert_eq!(water(&state, last), total / 4);
+    settled(&state, reach, total);
+}
+
+#[test]
 fn a_pressure_search_and_its_surface_fallback_keep_the_original_queue_suffix() {
     let mut state = pressure_and_surface_scene();
     let square = |left| (3..=10).flat_map(move |z| row(z, left..=left + 7));
