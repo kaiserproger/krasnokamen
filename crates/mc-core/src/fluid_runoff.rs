@@ -130,7 +130,7 @@ fn account(stats: &mut FlowStats, kind: Fluid, moved: u32) {
 
 impl Runoff {
     pub(super) fn admit(&mut self, pos: ChunkPos) {
-        self.admissions.request(pos);
+        self.admissions.request(pos, true);
     }
     pub(super) fn evict(&mut self, chunks: &[ChunkPos], inlets: &mut inlets::Inlets) {
         self.admissions.evict(chunks, inlets);

@@ -2,7 +2,8 @@
 //! Seed from actual stock, never from the fact that a saved tick once existed.
 use super::inlets::{Inlets, Seam};
 use super::{
-    BlockPos, ChunkPos, Fluid, SIDES, TickState, descent, fluid_at, hydro, offset, vessel_active,
+    BlockPos, ChunkPos, DOWN, Fluid, MAX_HEAD, SIDES, TickState, UP, WINDOW, descent, fluid_at,
+    hydro, offset, vessel_active,
 };
 use mc_world::SECTION_VOLUME;
 use rustc_hash::FxHashMap;
@@ -15,11 +16,13 @@ const WAKE_BUDGET: usize = 32;
 // Retain work, not chunks, across short visits. A cache miss simply scans
 // the whole column from its first section on the next admission.
 const EVICTED_CURSORS: usize = 2048;
+const DISCOVER_BUDGET: usize = 32;
 
 struct Budget {
     sections: usize,
     cells: usize,
     seeds: usize,
+    rediscover: usize,
 }
 
 impl Budget {
@@ -33,6 +36,7 @@ struct Cursor {
     turn: u64,
     next: usize,
     remaining: usize,
+    discover: bool,
 }
 
 impl Cursor {
@@ -70,7 +74,7 @@ pub(super) struct Admissions {
 }
 
 impl Admissions {
-    pub(super) fn request(&mut self, pos: ChunkPos) {
+    pub(super) fn request(&mut self, pos: ChunkPos, discover: bool) {
         let cursor = self.scans.entry(pos).or_insert_with(|| {
             self.turn += 1;
             Cursor {
@@ -81,6 +85,7 @@ impl Admissions {
         // Start a full lap at the next unvisited cell. Contents behind the
         // cursor may have changed, but cannot preempt the unvisited suffix.
         cursor.remaining = 0;
+        cursor.discover |= discover;
         self.evicted.remove(&cursor.turn);
         self.ready.insert(cursor.turn, pos);
     }
@@ -206,7 +211,7 @@ impl Admissions {
             entry.remove();
             let wait = self.waiting.remove(&pair).expect("indexed seam");
             if active && wait.scan {
-                self.request(owner);
+                self.request(owner, false);
             }
             if !active || pending {
                 self.sleep(pair, !active && wait.scan);
@@ -219,15 +224,30 @@ impl Admissions {
             sections: SECTION_BUDGET,
             cells: CELL_BUDGET,
             seeds: SEED_BUDGET,
+            rediscover: DISCOVER_BUDGET,
         };
         self.wake(state, &mut budget);
         if self.ready.is_empty() {
             return;
         }
         let now = crate::fluids::now(state);
-        while !budget.spent()
-            && let Some((_, pos)) = self.ready.pop_first()
-        {
+        while !budget.spent() {
+            // A just-loaded column re-examines its boundary before queued
+            // partial laps can spend the cell budget.
+            let Some(turn) = self
+                .ready
+                .iter()
+                .find_map(|(turn, pos)| {
+                    self.scans
+                        .get(pos)
+                        .is_some_and(|cursor| cursor.discover)
+                        .then_some(*turn)
+                })
+                .or_else(|| self.ready.keys().next().copied())
+            else {
+                break;
+            };
+            let pos = self.ready.remove(&turn).expect("queued scan");
             let mut cursor = self.scans.remove(&pos).expect("queued scan");
             self.scan_column(state, pos, &mut cursor, &mut budget, now);
             if cursor.remaining == 0 {
@@ -239,9 +259,119 @@ impl Admissions {
                 cursor.turn = self.turn;
                 self.ready.insert(cursor.turn, pos);
             } else {
+                cursor.discover = false;
                 self.wait(pos, pos);
             }
             self.scans.insert(pos, cursor);
+        }
+    }
+
+    // A dormant full pipe has no due row after a chunk is loaded or its seam
+    // returns. Walk its bounded full-water graph from the active boundary to
+    // a free donor and receiver. Schedule only the donor; normal pressure
+    // still decides whether any transfer occurs.
+    fn rediscover(state: &mut TickState, at: BlockPos, budget: &mut Budget, now: u64) {
+        if budget.rediscover == 0 || budget.seeds == 0 {
+            return;
+        }
+        let surface = |pos: BlockPos| {
+            hydro::free(state, offset(pos, UP), Fluid::Water).is_none_or(|q| q < hydro::LAYER)
+        };
+        if !surface(at) {
+            return;
+        }
+        let across = SIDES.into_iter().any(|step| {
+            let next = offset(at, step);
+            super::chunk(next) != super::chunk(at)
+                && state
+                    .world
+                    .is_block_active(next.x.div_euclid(16), next.z.div_euclid(16))
+                && vessel_active(state, next)
+                && hydro::free(state, next, Fluid::Water) == Some(hydro::BUCKET)
+        });
+        if !across {
+            return;
+        }
+        budget.rediscover -= 1;
+        let mut queue = [(at, 0u8, at.y); WINDOW];
+        let mut seen = [at; WINDOW];
+        let mut donors = [(at, 0u16, 0i32); WINDOW];
+        let mut receivers = [(at, 0u16, 0i32); WINDOW];
+        let (mut head, mut tail) = (0usize, 1usize);
+        let (mut seen_len, mut donor_len, mut receiver_len) = (1usize, 0usize, 0usize);
+        while head < tail {
+            let (pos, depth, peak) = queue[head];
+            head += 1;
+            let above = offset(pos, UP);
+            if let Some(q) = hydro::free(state, above, Fluid::Water)
+                && vessel_active(state, above)
+                && surface(above)
+            {
+                if q >= hydro::LAYER
+                    && peak < above.y
+                    && vessel_active(state, pos)
+                    && hydro::active_in_column(state, pos)
+                    && !state.fluid_ticks.queued_at(above)
+                {
+                    donors[donor_len] = (above, q, peak);
+                    donor_len += 1;
+                }
+                if q < hydro::BUCKET {
+                    receivers[receiver_len] = (above, q, peak);
+                    receiver_len += 1;
+                }
+            }
+            if depth + 1 >= MAX_HEAD as u8 {
+                continue;
+            }
+            for step in [DOWN, SIDES[0], SIDES[1], SIDES[2], SIDES[3], UP] {
+                if tail == WINDOW {
+                    break;
+                }
+                let next = offset(pos, step);
+                if seen[..seen_len].contains(&next)
+                    || !vessel_active(state, next)
+                    || hydro::free(state, next, Fluid::Water) != Some(hydro::BUCKET)
+                {
+                    continue;
+                }
+                seen[seen_len] = next;
+                seen_len += 1;
+                queue[tail] = (next, depth + 1, peak.max(next.y));
+                tail += 1;
+            }
+        }
+        let mut found = None;
+        'pairs: for &(donor, stock, _) in &donors[..donor_len] {
+            for &(receiver, target, peak) in &receivers[..receiver_len] {
+                if donor == receiver || receiver.y > donor.y || peak >= donor.y {
+                    continue;
+                }
+                let difference = i64::from(donor.y - receiver.y) * i64::from(hydro::BUCKET)
+                    + i64::from(stock)
+                    - i64::from(target);
+                if difference <= 0 {
+                    continue;
+                }
+                let q = (difference / 2).min(i64::from(hydro::LAYER)) as u16;
+                let q = q.min(hydro::BUCKET - target);
+                if q > 0 && target + q >= hydro::LAYER {
+                    found = Some((donor, stock));
+                    break 'pairs;
+                }
+            }
+        }
+        let Some((donor, stock)) = found else {
+            return;
+        };
+        let deadline = now + Fluid::Water.delay(state.dimension);
+        if state.fluid_ticks.schedule_resolved(
+            donor,
+            (Fluid::Water, stock != hydro::BUCKET),
+            deadline,
+            0,
+        ) {
+            budget.seeds -= 1;
         }
     }
 
@@ -262,6 +392,8 @@ impl Admissions {
         if cursor.remaining == 0 {
             cursor.remaining = volume;
         }
+        let mut pending = [BlockPos { x: 0, y: 0, z: 0 }; DISCOVER_BUDGET];
+        let mut pending_len = 0usize;
         let states = &state.registry.states;
         while cursor.remaining != 0 && !budget.spent() {
             budget.sections -= 1;
@@ -274,6 +406,7 @@ impl Admissions {
                 continue;
             }
             if !state.world.is_block_active(pos.x, pos.z) {
+                cursor.discover = false;
                 break;
             }
             let base_y = chunk.geometry().min_y() + layer as i32 * 16;
@@ -321,6 +454,16 @@ impl Admissions {
                         wake = true;
                     }
                 }
+                if !wake
+                    && cursor.discover
+                    && kind == Fluid::Water
+                    && level == 0
+                    && stock == hydro::BUCKET
+                    && pending_len < DISCOVER_BUDGET
+                {
+                    pending[pending_len] = at;
+                    pending_len += 1;
+                }
                 if wake {
                     budget.seeds -= 1;
                     state.fluid_ticks.schedule_resolved(
@@ -333,6 +476,9 @@ impl Admissions {
             }
             budget.cells -= index - start;
             cursor.advance(index - start, volume);
+        }
+        for &at in &pending[..pending_len] {
+            Self::rediscover(state, at, budget, now);
         }
     }
 }
