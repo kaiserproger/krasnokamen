@@ -73,10 +73,8 @@ pub(crate) fn drive(row: &ColdRow) -> Option<([f64; 3], f64)> {
     if !turtle.has_egg {
         return None;
     }
-    let target = turtle
-        .nest
-        .unwrap_or(turtle.home)
-        .map(|v| f64::from(v) + 0.5);
+    let [x, y, z] = turtle.nest.unwrap_or(turtle.home);
+    let target = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
     Some((
         target,
         if turtle.lay_ticks > 0 {

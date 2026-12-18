@@ -147,6 +147,13 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
         &mut slots,
     );
     for &slot in slots.iter().rev() {
+        let pos = state.entities.pos(slot);
+        if !state.world.is_active(
+            (pos[0].floor() as i32).div_euclid(16),
+            (pos[2].floor() as i32).div_euclid(16),
+        ) {
+            continue;
+        }
         let body = state.entities.body(slot);
         let row = state.entities.row(slot);
         let EntityKind::Mob { type_id } = body.kind else {
@@ -159,14 +166,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
         else {
             continue;
         };
-        let pos = state.entities.pos(slot);
-        if !body.alive
-            || row.controls.no_ai
-            || !state.world.is_active(
-                (pos[0].floor() as i32).div_euclid(16),
-                (pos[2].floor() as i32).div_euclid(16),
-            )
-        {
+        if !body.alive || row.controls.no_ai {
             continue;
         }
         let id = body.id;

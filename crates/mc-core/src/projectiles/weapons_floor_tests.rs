@@ -545,6 +545,100 @@ fn held_riptide_trident_keeps_source_and_native_spin_metadata_after_legal_wear()
 }
 
 #[test]
+fn riptide_release_keeps_prior_motion_once_and_accepts_vanilla_launch_step() {
+    use crate::boundary::PlayerInput;
+    use crate::tick::run_tick;
+
+    for airborne in [false, true] {
+        let (mut state, actor, pos) = super::super::flight_tests::setup();
+        let connection = state.players[&actor].connection;
+        if let Some(teleport_id) = state.players[&actor].awaiting_teleport {
+            run_tick(
+                &mut state,
+                &[PlayerInput::ConfirmTeleport {
+                    connection,
+                    teleport_id,
+                }],
+            );
+        }
+        let actor_slot = state.entities.slot_of(actor).unwrap();
+        state.weather = (crate::commands::Weather::Rain, 1000);
+        let old_velocity = [6.0, 9.0, 12.0];
+        let trident = stack(&state, "trident", 1)
+            .with_enchantment(mc_data::Identifier::parse("minecraft:riptide").unwrap(), 1);
+        state.players.get_mut(&actor).unwrap().inventory.slots[0] = trident;
+        draw(&mut state, actor, 10);
+        // Install the live prior motion immediately before release: the
+        // player-motion writeback intentionally clears server velocity on a
+        // normal completed tick, so a full tick cannot witness release state.
+        state.entities.set_vel(actor_slot, old_velocity);
+        state.entities.set_ground(actor_slot, !airborne);
+        state.entities.set_rot(actor_slot, 0.0, 0.0);
+        assert!(release(&mut state, actor), "Riptide release is admitted");
+        assert!(
+            state.projectiles.riptides.contains_key(&actor),
+            "Riptide release must start spin airborne={airborne}"
+        );
+        assert!(
+            !state.outbox[&connection].iter().any(
+                |change| matches!(change, PlayerChange::Motion { entity, .. } if *entity == actor)
+            ),
+            "Riptide release must not replace the releasing client's predicted motion"
+        );
+        // Java 26.3 TridentItem.releaseUsing normalizes the look vector, scales
+        // it by spin strength (Riptide I = 1.5) and pushes it once onto the
+        // existing motion. Yaw/pitch 0 is the +Z unit direction.
+        let expected = [
+            old_velocity[0],
+            old_velocity[1],
+            old_velocity[2] + 1.5 * 20.0,
+        ];
+        let stored = state.entities.vel(actor_slot);
+        assert_eq!(
+            stored, expected,
+            "release must keep prior motion once airborne={airborne}"
+        );
+        // First post-release Move: one tick of launch velocity, plus
+        // TridentItem.releaseUsing's grounded 1.1999999284744263-block lift.
+        let launch_step = [
+            pos[0] + expected[0] / 20.0,
+            pos[1]
+                + if airborne {
+                    expected[1] / 20.0
+                } else {
+                    1.199_999_928_474_426_3
+                },
+            pos[2] + expected[2] / 20.0,
+        ];
+        let (_, changes, _) = run_tick(
+            &mut state,
+            &[PlayerInput::Move {
+                connection,
+                position: launch_step,
+                yaw: 0.0,
+                pitch: 0.0,
+                on_ground: false,
+            }],
+        );
+        let accepted = state.entities.pos(actor_slot);
+        assert!(
+            accepted
+                .iter()
+                .zip(launch_step.iter())
+                .all(|(actual, expected)| (*actual - *expected).abs() < 1e-9),
+            "first post-release move must be accepted airborne={airborne}: {accepted:?} != {launch_step:?}"
+        );
+        assert!(
+            !changes
+                .iter()
+                .flat_map(|(_, changes)| changes)
+                .any(|change| matches!(change, PlayerChange::PositionCorrected { .. })),
+            "first post-release move must not be corrected airborne={airborne}"
+        );
+    }
+}
+
+#[test]
 fn mounted_riptide_release_preserves_trident_wear_until_dismount() {
     use crate::boundary::PlayerInput;
 

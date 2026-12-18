@@ -623,6 +623,39 @@ fn goat_ram_into_stone_drops_one_horn_with_instrument_and_updates_metadata() {
 }
 
 #[test]
+fn preparing_goat_keeps_level_pitch_toward_a_target_on_its_ground() {
+    let mut state = fixture("minecraft:plains");
+    let goat = spawn(&mut state, "minecraft:goat", [10.5, 80.0, 8.5]);
+    let target = spawn(&mut state, "minecraft:cow", [12.5, 80.0, 8.5]);
+    let target_slot = state.entities.slot_of(target).unwrap();
+    state.entities.row_mut(target_slot).controls.no_ai = true;
+    let target_uuid = state.entities.row(target_slot).uuid;
+    let slot = state.entities.slot_of(goat).unwrap();
+    state.entities.set_rot(slot, -90.0, 0.0);
+    let until = state.tick + 100;
+    state.entities.row_mut(slot).special_mob = Some(Box::new(crate::special_mobs::Retained::Goat(
+        crate::goat::Goat {
+            phase: crate::goat::Phase::Prepare {
+                target: target_uuid,
+                destination: [12, 80, 8],
+                until,
+            },
+            screaming: false,
+            left: true,
+            right: true,
+        },
+    )));
+    for tick in 0..8 {
+        run_tick(&mut state, &[]);
+        let [yaw, pitch, head] = state.entities.rot(slot);
+        assert!(
+            pitch.abs() < 0.01 && (yaw + 90.0).abs() < 0.01 && (head + 90.0).abs() < 0.01,
+            "preparing goat stays level on tick {tick}: yaw={yaw}, pitch={pitch}, head={head}"
+        );
+    }
+}
+
+#[test]
 fn llama_rechecks_an_attacker_when_spit_becomes_ready() {
     for locked in [true, false] {
         let mut state = fixture("minecraft:plains");

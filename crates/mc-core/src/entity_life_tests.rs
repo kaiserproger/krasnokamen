@@ -1612,6 +1612,72 @@ fn turtle_breeding_lays_egg_blocks_on_home_sand() {
 }
 
 #[test]
+fn turtle_at_home_keeps_level_pitch_while_laying() {
+    let (mut state, _, pos) = fixture();
+    let cell = [
+        pos[0].floor() as i32,
+        pos[1].floor() as i32 - 1,
+        pos[2].floor() as i32,
+    ];
+    let sand = state
+        .registry
+        .blocks
+        .block(&mc_data::Identifier::parse("minecraft:sand").unwrap())
+        .unwrap()
+        .default
+        .0;
+    state.world.set_block(cell[0], cell[1], cell[2], sand);
+    state.world.fold_overlay();
+    let a = spawn(&mut state, "turtle", pos);
+    let b = spawn(&mut state, "turtle", pos);
+    for id in [a, b] {
+        let slot = state.entities.slot_of(id).unwrap();
+        state.entities.row_mut(slot).love = 540;
+    }
+    let type_id = match body(&state, a).kind {
+        EntityKind::Mob { type_id } => type_id,
+        _ => unreachable!(),
+    };
+    entity_life::breed(&mut state, a, b, pos, type_id);
+    let slot = state.entities.slot_of(a).unwrap();
+    state.entities.set_rot(slot, 0.0, 0.0);
+    let mut laid = false;
+    for tick in 0..400 {
+        run_tick(&mut state, &[]);
+        let [yaw, pitch, head] = state.entities.rot(slot);
+        assert!(
+            pitch.abs() < 0.01,
+            "turtle at home keeps level pitch on tick {tick}: yaw={yaw}, pitch={pitch}, head={head}"
+        );
+        if state
+            .world
+            .block_at(cell[0], cell[1] + 1, cell[2])
+            .and_then(|id| state.registry.blocks.by_id(mc_world::BlockStateId(id)))
+            .is_some_and(|block| block.block.id.path() == "turtle_egg")
+        {
+            laid = true;
+            break;
+        }
+    }
+    assert!(laid, "turtle did not lay at home");
+    for tick in 0..5 {
+        run_tick(&mut state, &[]);
+        let [yaw, pitch, head] = state.entities.rot(slot);
+        assert!(
+            pitch.abs() < 0.01,
+            "turtle at rest keeps level pitch after laying on tick {tick}: yaw={yaw}, pitch={pitch}, head={head}"
+        );
+    }
+    let views = state.entities.views();
+    let view = views.get(a).expect("turtle remains in the published view");
+    assert!(
+        view.pitch.abs() < 0.01,
+        "published turtle pitch stays level after laying: {}",
+        view.pitch
+    );
+}
+
+#[test]
 fn frog_pair_breeds_then_lays_frogspawn_at_water() {
     let (mut state, _, pos) = fixture();
     let water_pos = [pos[0] as i32 + 2, pos[1] as i32 - 1, pos[2] as i32];
@@ -2160,4 +2226,261 @@ fn ordered_cat_sits_again_after_water_clears_without_losing_its_order() {
             "reconciling the pose does not move an entity during freeze"
         );
     }
+}
+
+/// Resident-inactive simulation columns must not pay cold-row admission work
+/// in the entity-life passes, while active controls keep their clocks and
+/// selection work.
+#[test]
+fn inactive_entity_life_admission_skips_cold_rows_for_resident_inactive_mobs() {
+    use crate::boundary::ChunkPos;
+
+    let (mut state, _actor, pos) = fixture();
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    state.config_view_distance = 3;
+    let chunk_at = |p: [f64; 3]| ChunkPos {
+        x: (p[0].floor() as i32).div_euclid(16),
+        z: (p[2].floor() as i32).div_euclid(16),
+    };
+    let player_chunk = chunk_at(pos);
+    let far_chunk = ChunkPos {
+        x: player_chunk.x + 4,
+        z: player_chunk.z,
+    };
+    let owner = crate::forceload::owner(far_chunk);
+    state.tickets.insert(owner.clone(), (far_chunk, 0));
+    state.world.ensure_blocking(&state.desired_chunks());
+    assert!(
+        state.world.has_chunk(far_chunk.x, far_chunk.z),
+        "ticket must make the far column resident before spawning"
+    );
+    let clocked_cow = |state: &mut TickState, at: [f64; 3]| -> EntityId {
+        let id = spawn(state, "cow", at);
+        let slot = state.entities.slot_of(id).unwrap();
+        state.entities.set_ground(slot, true);
+        let row = state.entities.row_mut(slot);
+        row.controls.no_ai = true;
+        row.love = 500;
+        row.breed_cooldown = 200;
+        id
+    };
+    let inert_zombie = |state: &mut TickState, at: [f64; 3]| -> EntityId {
+        let id = spawn(state, "zombie", at);
+        let slot = state.entities.slot_of(id).unwrap();
+        state.entities.set_ground(slot, true);
+        let row = state.entities.row_mut(slot);
+        row.controls.no_ai = true;
+        row.persistent = true;
+        id
+    };
+    let control = clocked_cow(&mut state, [pos[0] + 2.0, pos[1], pos[2] + 2.0]);
+    let control_zombie = inert_zombie(&mut state, [pos[0] - 2.0, pos[1], pos[2] - 2.0]);
+    let control_chunk = chunk_at(state.entities.pos(state.entities.slot_of(control).unwrap()));
+    let mut far = Vec::new();
+    for i in 0..64_u32 {
+        let x = f64::from(far_chunk.x) * 16.0 + 2.0 + f64::from(i % 8) * 1.5;
+        let z = f64::from(far_chunk.z) * 16.0 + 2.0 + f64::from(i / 8) * 1.5;
+        far.push(clocked_cow(&mut state, [x, pos[1], z]));
+    }
+    let mut far_zombies = Vec::new();
+    for i in 0..16_u32 {
+        let x = f64::from(far_chunk.x) * 16.0 + 2.0 + f64::from(i % 4) * 3.0;
+        let z = f64::from(far_chunk.z) * 16.0 + 2.0 + f64::from(i / 4) * 3.0;
+        far_zombies.push(inert_zombie(&mut state, [x, pos[1], z]));
+    }
+    let active_before = (
+        row(&state, control).love,
+        row(&state, control).breed_cooldown,
+    );
+    let far_before: Vec<_> = far
+        .iter()
+        .map(|&id| (row(&state, id).love, row(&state, id).breed_cooldown))
+        .collect();
+    run_tick(&mut state, &[]);
+    assert!(
+        state.world.is_active(far_chunk.x, far_chunk.z),
+        "ticketed far column must be active before the transition"
+    );
+    assert!(
+        state.world.has_chunk(far_chunk.x, far_chunk.z),
+        "ticketed far column stays resident"
+    );
+    assert_eq!(
+        (
+            row(&state, control).love,
+            row(&state, control).breed_cooldown
+        ),
+        (active_before.0 - 1, active_before.1 - 1),
+        "local active control must advance while the far cohort is active"
+    );
+    for (index, &id) in far.iter().enumerate() {
+        assert_eq!(
+            (row(&state, id).love, row(&state, id).breed_cooldown),
+            (far_before[index].0 - 1, far_before[index].1 - 1),
+            "far cohort {index} must advance while its chunk is ticketed active"
+        );
+    }
+    assert!(
+        state.entities.slot_of(control_zombie).is_some()
+            && far_zombies
+                .iter()
+                .all(|&id| state.entities.slot_of(id).is_some()),
+        "local and far zombies must remain after the active tick"
+    );
+    let far_active_state: Vec<_> = far
+        .iter()
+        .map(|&id| (row(&state, id).love, row(&state, id).breed_cooldown))
+        .collect();
+    let far_pos: Vec<_> = far
+        .iter()
+        .map(|&id| {
+            let slot = state
+                .entities
+                .slot_of(id)
+                .expect("far mob retains identity");
+            state.entities.pos(slot)
+        })
+        .collect();
+    let control_active_state = (
+        row(&state, control).love,
+        row(&state, control).breed_cooldown,
+    );
+    state.tickets.remove(&owner);
+    run_tick(&mut state, &[]);
+    assert!(
+        state.world.has_chunk(far_chunk.x, far_chunk.z),
+        "removing the ticket must leave the far column resident in view demand"
+    );
+    assert!(
+        !state.world.is_active(far_chunk.x, far_chunk.z),
+        "removing the ticket must move the resident far column out of simulation"
+    );
+    assert!(
+        state.world.is_active(control_chunk.x, control_chunk.z),
+        "local control stays in the active simulation radius"
+    );
+    assert!(
+        state.entities.slot_of(control_zombie).is_some()
+            && far_zombies
+                .iter()
+                .all(|&id| state.entities.slot_of(id).is_some()),
+        "local and far zombies must remain resident after the transition"
+    );
+    assert_eq!(
+        (
+            row(&state, control).love,
+            row(&state, control).breed_cooldown
+        ),
+        (control_active_state.0 - 1, control_active_state.1 - 1),
+        "local active control must keep advancing on the transition tick"
+    );
+    for (index, &id) in far.iter().enumerate() {
+        let slot = state
+            .entities
+            .slot_of(id)
+            .expect("far mob remains resident-inactive");
+        assert_eq!(
+            (row(&state, id).love, row(&state, id).breed_cooldown),
+            far_active_state[index],
+            "resident-inactive far mob {index} must freeze its clocks on transition"
+        );
+        assert_eq!(
+            state.entities.pos(slot),
+            far_pos[index],
+            "resident-inactive far mob {index} must freeze its position on transition"
+        );
+    }
+    let control_before_measure = (
+        row(&state, control).love,
+        row(&state, control).breed_cooldown,
+    );
+    // Pre-drain motion hints so the measured advance counts its admission loop only.
+    state.entities.prepare_motion_hints(&state.registry);
+    let _ = crate::entities::take_cold_row_reads();
+    entity_life::advance(&mut state);
+    let reads_with_far = crate::entities::take_cold_row_reads();
+    assert_eq!(
+        (
+            row(&state, control).love,
+            row(&state, control).breed_cooldown
+        ),
+        (control_before_measure.0 - 1, control_before_measure.1 - 1),
+        "local positive control must advance during the measured advance"
+    );
+    for (index, &id) in far.iter().enumerate() {
+        let slot = state
+            .entities
+            .slot_of(id)
+            .expect("far mob remains resident-inactive");
+        assert_eq!(
+            (row(&state, id).love, row(&state, id).breed_cooldown),
+            far_active_state[index],
+            "resident-inactive far mob {index} must keep frozen clocks"
+        );
+        assert_eq!(
+            state.entities.pos(slot),
+            far_pos[index],
+            "resident-inactive far mob {index} must keep its frozen position"
+        );
+    }
+    let _ = crate::entities::take_cold_row_reads();
+    crate::entity_life::drowning::tick(&mut state, &mut crate::boundary::ChangeSet::default());
+    let drowning_with_far = crate::entities::take_cold_row_reads();
+    assert!(
+        state.entities.slot_of(control_zombie).is_some()
+            && far_zombies
+                .iter()
+                .all(|&id| state.entities.slot_of(id).is_some()),
+        "drowning pass must retain local and resident-inactive zombies"
+    );
+    for &id in far.iter().chain(far_zombies.iter()) {
+        let slot = state.entities.slot_of(id).unwrap();
+        state.remove_entity(slot);
+    }
+    assert!(
+        far.iter()
+            .chain(far_zombies.iter())
+            .all(|&id| state.entities.slot_of(id).is_none()),
+        "far cohorts removed for the control-only work baseline"
+    );
+    let control_before_control_only = (
+        row(&state, control).love,
+        row(&state, control).breed_cooldown,
+    );
+    state.entities.prepare_motion_hints(&state.registry);
+    let _ = crate::entities::take_cold_row_reads();
+    entity_life::advance(&mut state);
+    let reads_control_only = crate::entities::take_cold_row_reads();
+    assert_eq!(
+        (
+            row(&state, control).love,
+            row(&state, control).breed_cooldown
+        ),
+        (
+            control_before_control_only.0 - 1,
+            control_before_control_only.1 - 1
+        ),
+        "local positive control must advance on the control-only baseline"
+    );
+    assert!(
+        reads_control_only > 0,
+        "local active control must produce observable cold-row admission work"
+    );
+    assert_eq!(
+        reads_with_far, reads_control_only,
+        "resident-inactive MOTION_LIFE rows must not add cold-row admission reads \
+         (with far: {reads_with_far}, control only: {reads_control_only})"
+    );
+    let _ = crate::entities::take_cold_row_reads();
+    crate::entity_life::drowning::tick(&mut state, &mut crate::boundary::ChangeSet::default());
+    let drowning_control_only = crate::entities::take_cold_row_reads();
+    assert!(
+        drowning_control_only > 0,
+        "local active zombie must produce observable cold-row drowning work"
+    );
+    assert_eq!(
+        drowning_with_far, drowning_control_only,
+        "resident-inactive zombie rows must not add cold-row drowning-admission reads \
+         (with far: {drowning_with_far}, control only: {drowning_control_only})"
+    );
 }

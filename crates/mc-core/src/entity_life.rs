@@ -986,19 +986,6 @@ pub fn advance(state: &mut TickState) {
     slots.extend(state.entities.motion_slots(crate::entities::MOTION_LIFE));
     let mut active_column = None;
     for &slot in &slots {
-        let body = state.entities.body(slot);
-        let row = state.entities.row(slot);
-        let living_mob = body.alive && matches!(body.kind, EntityKind::Mob { .. });
-        let life_clock = living_mob
-            && (row.breed_cooldown > 0
-                || row.love > 0
-                || (!row.entity_life.age_lock.locked
-                    && (row.entity_life.child_ticks > 0
-                        || matches!(body.kind, EntityKind::Mob { type_id }
-                            if Some(type_id) == tadpole))));
-        if !life_clock && row.appearance.arrow_count <= 0 && row.appearance.stinger_count <= 0 {
-            continue;
-        }
         let pos = state.entities.pos(slot);
         let column = (
             mc_physics::mth::floor_i32(pos[0]).div_euclid(16),
@@ -1013,6 +1000,19 @@ pub fn advance(state: &mut TickState) {
             }
         };
         if !active {
+            continue;
+        }
+        let body = state.entities.body(slot);
+        let row = state.entities.row(slot);
+        let living_mob = body.alive && matches!(body.kind, EntityKind::Mob { .. });
+        let life_clock = living_mob
+            && (row.breed_cooldown > 0
+                || row.love > 0
+                || (!row.entity_life.age_lock.locked
+                    && (row.entity_life.child_ticks > 0
+                        || matches!(body.kind, EntityKind::Mob { type_id }
+                            if Some(type_id) == tadpole))));
+        if !life_clock && row.appearance.arrow_count <= 0 && row.appearance.stinger_count <= 0 {
             continue;
         }
         // Deterministic lifecycle clocks are replay projections, not dirty

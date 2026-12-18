@@ -45,10 +45,14 @@ pub(super) fn collect(
             if !viewer.loaded_chunks.contains_key(&(x, z)) {
                 continue;
             }
+            #[cfg(test)]
+            entity_interest::walk_probes::collect_chunk();
             for entity in snapshot
                 .entities
                 .in_chunk(mc_core::boundary::ChunkPos { x, z })
             {
+                #[cfg(test)]
+                entity_interest::walk_probes::collect_row();
                 if let Some(range) =
                     entity_interest::tracking_range(entity.type_id, distance, viewer.recorder)
                 {

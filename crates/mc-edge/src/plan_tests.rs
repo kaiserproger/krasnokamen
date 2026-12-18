@@ -51,6 +51,9 @@ mod entity_type_flags_tests;
 #[path = "plan/entity_interest_tests.rs"]
 mod entity_interest_tests;
 
+#[path = "plan/observer_walk_tests.rs"]
+mod observer_walk_tests;
+
 #[path = "plan/pen_scenario_tests.rs"]
 mod pen_scenario_tests;
 

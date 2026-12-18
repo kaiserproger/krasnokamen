@@ -27,6 +27,7 @@ impl EntityGroup {
 #[cfg_attr(test, derive(Default))]
 pub(crate) struct TrackedEntity {
     pub(crate) type_id: u32,
+    pub(super) uuid: uuid::Uuid,
     pub(super) baseline: MoveBaseline,
     pub(super) head_yaw: u8,
     pub(super) appearance: Arc<EntityAppearance>,
@@ -44,6 +45,7 @@ impl TrackedEntity {
     pub(super) fn new(entity: &EntityView, seen: u64, round: u64) -> Self {
         Self {
             type_id: entity.type_id,
+            uuid: entity.uuid,
             baseline: (entity.position, entity.yaw, entity.pitch, entity.head_yaw),
             head_yaw: pack_degrees(entity.head_yaw),
             appearance: Arc::clone(&entity.appearance),
@@ -54,7 +56,8 @@ impl TrackedEntity {
     }
 
     pub(super) fn same_incarnation(&self, entity: &EntityView) -> bool {
-        self.type_id == entity.type_id
+        self.uuid == entity.uuid
+            && self.type_id == entity.type_id
             && self.appearance.respawn_count == entity.appearance.respawn_count
             && self.appearance.wagon == entity.appearance.wagon
     }
@@ -64,6 +67,7 @@ impl TrackedEntity {
     pub(super) fn undelivered() -> Self {
         Self {
             type_id: UNDELIVERED_TYPE,
+            uuid: uuid::Uuid::nil(),
             baseline: ([0.0; 3], 0.0, 0.0, 0.0),
             head_yaw: 0,
             appearance: Arc::default(),

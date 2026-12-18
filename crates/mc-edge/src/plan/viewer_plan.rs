@@ -285,6 +285,12 @@ fn plan_viewer_inner(
     chunk_stat!(stats.plans += 1);
     chunk_stat!(stats.delta_plans += u64::from(fast));
     chunk_stat!(stats.full_walks += u64::from(!fast));
+    // A center change or radius shrink must not evict columns that the client
+    // still sees under its acknowledged window, nor forget only a prefix of
+    // them when world credit runs out.
+    let changing = viewer
+        .center_sent
+        .is_some_and(|old| old != center || viewer.radius_sent.is_some_and(|sent| radius < sent));
     if !fast && !scratch.respawn {
         chunk_stat!(stats.visited += viewer.loaded_chunks.len());
         chunk_stat!(stats.probes += viewer.loaded_chunks.len());
@@ -296,27 +302,41 @@ fn plan_viewer_inner(
                 .filter(|(pos, _)| !viewer.window.want.contains(*pos))
                 .map(|(&pos, &rev)| (pos, rev)),
         );
-        for i in 0..scratch.forgets.len() {
-            let (gone, _) = scratch.forgets[i];
-            let forgotten = try_push(&mut out, &mut credit, |out| {
-                push_best_effort(
-                    out,
-                    conn,
-                    &ForgetLevelChunk {
-                        chunk_x: gone.0,
-                        chunk_z: gone.1,
-                    },
-                );
-            });
-            if forgotten {
-                viewer.loaded_chunks.remove(&gone);
-                viewer.chunk_repairs.remove(&gone);
-                viewer.block_entity_updates.remove(&gone);
-                viewer.light_baseline.forget(gone);
+        if changing && queued {
+            // The client has not received the new window yet; keep these
+            // columns held and forget them on a later full walk.
+            unload_debt = !scratch.forgets.is_empty();
+            scratch.forgets.clear();
+        } else if !scratch.forgets.is_empty() {
+            let before = credit;
+            let mut accepted = 0;
+            for &(gone, _) in &scratch.forgets {
+                if !try_push(&mut out, &mut credit, |out| {
+                    push_best_effort(
+                        out,
+                        conn,
+                        &ForgetLevelChunk {
+                            chunk_x: gone.0,
+                            chunk_z: gone.1,
+                        },
+                    );
+                }) {
+                    break;
+                }
+                accepted += 1;
+            }
+            if accepted == scratch.forgets.len() {
+                for &(gone, _) in &scratch.forgets {
+                    viewer.loaded_chunks.remove(&gone);
+                    viewer.chunk_repairs.remove(&gone);
+                    viewer.block_entity_updates.remove(&gone);
+                    viewer.light_baseline.forget(gone);
+                }
             } else {
-                scratch.forgets.truncate(i);
+                out.truncate(scratch.forget_start);
+                credit = before;
+                scratch.forgets.clear();
                 unload_debt = true;
-                break;
             }
         }
     }
@@ -325,9 +345,6 @@ fn plan_viewer_inner(
     // column which a quick return would otherwise count as still held.
     // Stop extending the old batch tail; do not wait for ACK, unrelated
     // world traffic, or a discarded generation after a level replacement.
-    let changing = viewer
-        .center_sent
-        .is_some_and(|old| old != center || viewer.radius_sent.is_some_and(|sent| radius < sent));
     let window_blocked = changing && (queued || unload_debt);
     if !window_blocked {
         if scratch.respawn || viewer.center_sent != Some(center) {

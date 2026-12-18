@@ -4,6 +4,69 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 
 type Order = (i32, i32, i32);
 
+#[cfg(test)]
+pub(crate) mod walk_probes {
+    use std::cell::Cell;
+
+    /// Per-thread count of repeated per-viewer lookups in the interest walk.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub(crate) struct Probes {
+        pub(crate) held_chunks: usize,
+        pub(crate) delta_chunks: usize,
+        pub(crate) seed_rows: usize,
+        pub(crate) collect_chunks: usize,
+        pub(crate) collect_rows: usize,
+    }
+
+    const ZERO: Probes = Probes {
+        held_chunks: 0,
+        delta_chunks: 0,
+        seed_rows: 0,
+        collect_chunks: 0,
+        collect_rows: 0,
+    };
+
+    thread_local! {
+        static PROBES: Cell<Probes> = const { Cell::new(ZERO) };
+    }
+
+    pub(crate) fn reset() {
+        PROBES.with(|probes| probes.set(ZERO));
+    }
+
+    pub(crate) fn take() -> Probes {
+        PROBES.with(|probes| probes.replace(ZERO))
+    }
+
+    fn bump(f: impl FnOnce(&mut Probes)) {
+        PROBES.with(|cell| {
+            let mut probes = cell.get();
+            f(&mut probes);
+            cell.set(probes);
+        });
+    }
+
+    pub(crate) fn held_chunk() {
+        bump(|probes| probes.held_chunks += 1);
+    }
+
+    pub(crate) fn delta_chunk() {
+        bump(|probes| probes.delta_chunks += 1);
+    }
+
+    pub(crate) fn seed_row() {
+        bump(|probes| probes.seed_rows += 1);
+    }
+
+    pub(crate) fn collect_chunk() {
+        bump(|probes| probes.collect_chunks += 1);
+    }
+
+    pub(crate) fn collect_row() {
+        bump(|probes| probes.collect_rows += 1);
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct EntityInterest {
     previous: Option<mc_core::boundary::EntityViews>,
@@ -81,10 +144,11 @@ impl EntityInterest {
             .as_ref()
             .is_none_or(|old| !Arc::ptr_eq(old, &snapshot.cameras));
         let held_same = self.held.len() == viewer.loaded_chunks.len()
-            && self
-                .held
-                .iter()
-                .all(|pos| viewer.loaded_chunks.contains_key(pos));
+            && self.held.iter().all(|pos| {
+                #[cfg(test)]
+                walk_probes::held_chunk();
+                viewer.loaded_chunks.contains_key(pos)
+            });
         let window_same = self.position.is_some_and(|(old, radius)| {
             radius == position.1
                 && entity_chunk([f64::from_bits(old[0]), 0.0, f64::from_bits(old[1])])
@@ -140,6 +204,8 @@ impl EntityInterest {
             if !self.seeded {
                 let previous = self.previous.as_ref().expect("interest baseline");
                 for &id in &self.seed {
+                    #[cfg(test)]
+                    walk_probes::seed_row();
                     let entity = previous.get(id).expect("retained visible entity");
                     self.visible.insert(id, order(entity));
                     if let Some(tracked) = viewer.tracked_entities.get(&id)

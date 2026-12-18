@@ -987,3 +987,425 @@ async fn producer_refusal_keeps_controls_pending_after_the_writer_frees_slots() 
         .unwrap();
     controls_after(&recovered, repair);
 }
+
+#[derive(Debug, Default)]
+struct ClientWindow {
+    center: Option<(i32, i32)>,
+    radius: Option<i32>,
+    visible_forgets: Vec<(i32, i32)>,
+    out_of_range_chunks: Vec<(i32, i32)>,
+}
+
+impl ClientWindow {
+    fn contains(&self, pos: (i32, i32)) -> bool {
+        match (self.center, self.radius) {
+            (Some((cx, cz)), Some(radius)) => (pos.0 - cx).abs().max((pos.1 - cz).abs()) <= radius,
+            _ => true,
+        }
+    }
+
+    fn apply(&mut self, frames: &[(i32, Bytes)]) {
+        use mc_protocol::packets::play::{SetCenterChunk, SetChunkCacheRadius};
+        for (id, body) in frames {
+            match *id {
+                SetCenterChunk::ID => {
+                    let packet = SetCenterChunk::decode(&mut &body[..]).unwrap();
+                    self.center = Some((packet.chunk_x, packet.chunk_z));
+                }
+                SetChunkCacheRadius::ID => {
+                    let packet = SetChunkCacheRadius::decode(&mut &body[..]).unwrap();
+                    self.radius = Some(packet.radius);
+                }
+                ForgetLevelChunk::ID => {
+                    let packet = ForgetLevelChunk::decode(&mut &body[..]).unwrap();
+                    let pos = (packet.chunk_x, packet.chunk_z);
+                    if self.contains(pos) {
+                        self.visible_forgets.push(pos);
+                    }
+                }
+                LevelChunkWithLight::ID => {
+                    let packet = LevelChunkWithLight::decode(&mut &body[..]).unwrap();
+                    let pos = (packet.chunk_x, packet.chunk_z);
+                    if !self.contains(pos) {
+                        self.out_of_range_chunks.push(pos);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn terrain_window_change_never_forgets_columns_visible_to_the_client() {
+    use mc_protocol::packets::play::SetChunkCacheRadius;
+
+    let mut pump = PumpFixture::new();
+    Arc::get_mut(&mut pump.server)
+        .unwrap()
+        .cfg
+        .server
+        .view_distance = 16;
+    let overworld = Dimension::Overworld;
+    let view = |pump: &PumpFixture, distance| {
+        pump.server
+            .connections
+            .inner
+            .lock()
+            .view_distances
+            .insert(OBSERVER, distance);
+    };
+    for (center_shift, radius) in [(0, 6), (10, 6)] {
+        let mut client = pump.client(OBSERVER, overworld);
+        let at = |x: i32| chunk(overworld, x, x as u64 + 1, false);
+        view(&pump, 16);
+        let scene = [at(0), at(2), at(8), at(15)];
+        pump.publish(&output(1, overworld, &[at(0), at(8), at(15)], vec![]))
+            .await;
+        let initial = client.drain();
+        let mut window = ClientWindow::default();
+        window.apply(&initial);
+        assert_eq!(window.center, Some((0, 0)));
+        assert_eq!(window.radius, Some(16));
+        assert!(window.visible_forgets.is_empty());
+        assert!(window.out_of_range_chunks.is_empty());
+        let mut initial_chunks = chunks_received(&initial);
+        initial_chunks.sort_unstable();
+        assert_eq!(initial_chunks, [0, 8, 15]);
+        pump.acknowledge_batch(OBSERVER);
+
+        // Hold a queued chunk group while the next view change is planned.
+        pump.publish(&output(2, overworld, &scene, vec![])).await;
+        assert!(pump.connections[&OBSERVER].world_tx.queued_bytes() > 0);
+        view(&pump, radius);
+        if center_shift != 0 {
+            pump.viewers.get_mut(&OBSERVER).unwrap().position[0] = f64::from(center_shift * 16 + 8);
+        }
+        pump.publish(&output(3, overworld, &scene, vec![])).await;
+        let queued = client.drain();
+        window.apply(&queued);
+        assert!(
+            window.visible_forgets.is_empty(),
+            "the client has not received the new window yet"
+        );
+        assert!(window.out_of_range_chunks.is_empty());
+        assert_eq!(chunks_received(&queued), [2]);
+        for x in [0, 2, 8, 15] {
+            assert!(
+                pump.viewers[&OBSERVER].loaded_chunks.contains_key(&(x, 0)),
+                "the queued column {x} must stay held until the client moves"
+            );
+        }
+
+        // Once the writer claims the queued group, the new window and its
+        // unloads travel in the order the client can apply them.
+        pump.publish(&output(4, overworld, &scene, vec![])).await;
+        let changed = client.drain();
+        window.apply(&changed);
+        assert!(window.visible_forgets.is_empty());
+        assert!(window.out_of_range_chunks.is_empty());
+        let radius_at = changed
+            .iter()
+            .position(|(id, _)| *id == SetChunkCacheRadius::ID)
+            .unwrap();
+        let forget_at = changed
+            .iter()
+            .position(|(id, _)| *id == ForgetLevelChunk::ID)
+            .unwrap();
+        assert!(radius_at < forget_at);
+        let mut forgotten: Vec<_> = changed
+            .iter()
+            .filter(|(id, _)| *id == ForgetLevelChunk::ID)
+            .map(|(_, body)| {
+                let packet = ForgetLevelChunk::decode(&mut &body[..]).unwrap();
+                (packet.chunk_x, packet.chunk_z)
+            })
+            .collect();
+        forgotten.sort_unstable();
+        let mut expected = if center_shift == 0 {
+            vec![(8, 0), (15, 0)]
+        } else {
+            vec![(0, 0), (2, 0)]
+        };
+        expected.sort_unstable();
+        assert_eq!(forgotten, expected);
+        assert_eq!(
+            window.center,
+            Some((center_shift, 0)),
+            "reliable center reaches the client before unloads"
+        );
+        assert_eq!(window.radius, Some(radius));
+
+        // Returning to the old window re-admits the forgotten columns once.
+        view(&pump, 16);
+        pump.viewers.get_mut(&OBSERVER).unwrap().position = FEET;
+        pump.publish(&output(5, overworld, &scene, vec![])).await;
+        let returned = client.drain();
+        window.apply(&returned);
+        assert!(window.visible_forgets.is_empty());
+        assert!(window.out_of_range_chunks.is_empty());
+        assert_eq!(window.center, Some((0, 0)));
+        assert_eq!(window.radius, Some(16));
+        let mut back = chunks_received(&returned);
+        back.sort_unstable();
+        let mut expected_back = if center_shift == 0 {
+            vec![8, 15]
+        } else {
+            vec![0, 2]
+        };
+        expected_back.sort_unstable();
+        assert_eq!(back, expected_back);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum MobEvent {
+    Add([f64; 3]),
+    Move([i16; 3]),
+    Sync([f64; 3]),
+}
+
+fn mob_events(frames: &[(i32, Bytes)]) -> Vec<MobEvent> {
+    use mc_protocol::packets::play::{
+        AddEntity, EntityPositionSync, MoveEntityPos, MoveEntityPosRot,
+    };
+    const MOB: i32 = 5;
+    let mut events = Vec::new();
+    for (id, body) in frames {
+        match *id {
+            AddEntity::ID => {
+                let packet = AddEntity::decode(&mut &body[..]).unwrap();
+                if packet.entity_id == MOB {
+                    events.push(MobEvent::Add([packet.x, packet.y, packet.z]));
+                }
+            }
+            MoveEntityPos::ID => {
+                let packet = MoveEntityPos::decode(&mut &body[..]).unwrap();
+                if packet.entity_id == MOB {
+                    events.push(MobEvent::Move([
+                        packet.delta_x,
+                        packet.delta_y,
+                        packet.delta_z,
+                    ]));
+                }
+            }
+            MoveEntityPosRot::ID => {
+                let packet = MoveEntityPosRot::decode(&mut &body[..]).unwrap();
+                if packet.entity_id == MOB {
+                    events.push(MobEvent::Move([
+                        packet.delta_x,
+                        packet.delta_y,
+                        packet.delta_z,
+                    ]));
+                }
+            }
+            EntityPositionSync::ID => {
+                let packet = EntityPositionSync::decode(&mut &body[..]).unwrap();
+                if packet.entity_id == MOB {
+                    events.push(MobEvent::Sync([
+                        packet.position.x,
+                        packet.position.y,
+                        packet.position.z,
+                    ]));
+                }
+            }
+            _ => {}
+        }
+    }
+    events
+}
+
+fn mob_position(events: &[MobEvent]) -> Option<[f64; 3]> {
+    let mut position = None;
+    for &event in events {
+        match event {
+            MobEvent::Add(p) | MobEvent::Sync(p) => position = Some(p),
+            MobEvent::Move(delta) => {
+                let mut p = position?;
+                for (axis, delta) in p.iter_mut().zip(delta) {
+                    *axis += f64::from(delta) / 4096.0;
+                }
+                position = Some(p);
+            }
+        }
+    }
+    position
+}
+
+fn cow(
+    id: i32,
+    x: f64,
+    appearance: &Arc<mc_core::boundary::EntityAppearance>,
+) -> mc_core::boundary::EntityView {
+    mc_core::boundary::EntityView {
+        id: EntityId(id),
+        uuid: uuid::Uuid::from_u128(id as u128),
+        type_id: mc_data::entity_types::entity_type_contract_26_1_2_by_name("minecraft:cow")
+            .expect("cow contract")
+            .protocol_id,
+        position: [x, 64.0, 8.5],
+        velocity: [0.0, 0.0, 0.0],
+        yaw: 0.0,
+        pitch: 0.0,
+        head_yaw: 0.0,
+        on_ground: true,
+        faction: 0,
+        appearance: Arc::clone(appearance),
+    }
+}
+
+fn entity_output(
+    tick: u64,
+    dimension: Dimension,
+    chunks: &[SnapshotChunk],
+    entities: Vec<mc_core::boundary::EntityView>,
+) -> TickOutput {
+    let mut out = output(tick, dimension, chunks, vec![]);
+    Arc::get_mut(&mut out.snapshot).unwrap().entities = entities.into();
+    out
+}
+
+#[tokio::test]
+async fn peer_mob_walk_and_reset_match_across_a_queued_terrain_batch() {
+    use mc_protocol::packets::play::{MoveEntityPos, MoveEntityPosRot};
+
+    let mut pump = PumpFixture::new();
+    Arc::get_mut(&mut pump.server)
+        .unwrap()
+        .cfg
+        .server
+        .view_distance = 16;
+    let overworld = Dimension::Overworld;
+    let actor = ConnectionId(1);
+    let peer = ConnectionId(2);
+    pump.server
+        .connections
+        .inner
+        .lock()
+        .view_distances
+        .insert(actor, 6);
+    pump.server
+        .connections
+        .inner
+        .lock()
+        .view_distances
+        .insert(peer, 16);
+    let mut actor_client = pump.client(actor, overworld);
+    let mut peer_client = pump.client(peer, overworld);
+    let period = u64::from(
+        mc_data::entity_types::entity_type_contract_26_1_2_by_name("minecraft:cow")
+            .unwrap()
+            .update_interval,
+    );
+    assert!(period > 0);
+    let phase = 5 % period;
+    let first_due = (1..=period)
+        .find(|tick| (tick % period + phase) % period == 0)
+        .expect("cow phase");
+    let at = |x: i32| chunk(overworld, x, x as u64 + 1, false);
+    let initial_scene = [at(0), at(1), at(15)];
+    let appearance = Arc::new(mc_core::boundary::EntityAppearance::default());
+    let mut mob = cow(5, 8.0, &appearance);
+    pump.publish(&entity_output(
+        first_due,
+        overworld,
+        &initial_scene,
+        vec![mob.clone()],
+    ))
+    .await;
+    let actor_initial = actor_client.drain();
+    let peer_initial = peer_client.drain();
+    let mut actor_trace = mob_events(&actor_initial);
+    let mut peer_trace = mob_events(&peer_initial);
+    assert_eq!(actor_trace, [MobEvent::Add([8.0, 64.0, 8.5])]);
+    assert_eq!(peer_trace, actor_trace);
+    let mut actor_chunks = chunks_received(&actor_initial);
+    actor_chunks.sort_unstable();
+    assert_eq!(actor_chunks, [0, 1]);
+    let mut peer_chunks = chunks_received(&peer_initial);
+    peer_chunks.sort_unstable();
+    assert_eq!(peer_chunks, [0, 1, 15]);
+    pump.acknowledge_batch(actor);
+    pump.acknowledge_batch(peer);
+
+    let scene = [at(0), at(1), at(15), at(16)];
+    // A new edge column is queued for the peer while both watch the mob walk.
+    mob.position[0] = 8.5;
+    pump.publish(&entity_output(
+        first_due + period,
+        overworld,
+        &scene,
+        vec![mob.clone()],
+    ))
+    .await;
+    assert!(pump.connections[&peer].world_tx.queued_bytes() > 0);
+    let actor_walk1 = actor_client.drain();
+    assert!(chunks_received(&actor_walk1).is_empty());
+    actor_trace.extend(mob_events(&actor_walk1));
+
+    mob.position[0] = 9.0;
+    pump.publish(&entity_output(
+        first_due + 2 * period,
+        overworld,
+        &scene,
+        vec![mob.clone()],
+    ))
+    .await;
+    let actor_walk2 = actor_client.drain();
+    assert!(chunks_received(&actor_walk2).is_empty());
+    actor_trace.extend(mob_events(&actor_walk2));
+
+    // A measured reset out of relative range while the peer still has terrain queued.
+    mob.position[0] = 20.5;
+    pump.publish(&entity_output(
+        first_due + 3 * period,
+        overworld,
+        &scene,
+        vec![mob.clone()],
+    ))
+    .await;
+    let actor_reset = actor_client.drain();
+    assert!(chunks_received(&actor_reset).is_empty());
+    actor_trace.extend(mob_events(&actor_reset));
+
+    let peer_delayed = peer_client.drain();
+    assert_eq!(chunks_received(&peer_delayed), [16]);
+    let first_chunk = peer_delayed
+        .iter()
+        .position(|(id, _)| *id == LevelChunkWithLight::ID)
+        .unwrap();
+    let first_move = peer_delayed
+        .iter()
+        .position(|(id, _)| matches!(*id, MoveEntityPos::ID | MoveEntityPosRot::ID))
+        .unwrap();
+    assert!(first_chunk < first_move);
+    peer_trace.extend(mob_events(&peer_delayed));
+    pump.acknowledge_batch(peer);
+
+    mob.position[0] = 21.0;
+    pump.publish(&entity_output(
+        first_due + 4 * period,
+        overworld,
+        &scene,
+        vec![mob.clone()],
+    ))
+    .await;
+    let actor_last = actor_client.drain();
+    let peer_last = peer_client.drain();
+    assert!(chunks_received(&actor_last).is_empty());
+    assert!(chunks_received(&peer_last).is_empty());
+    actor_trace.extend(mob_events(&actor_last));
+    peer_trace.extend(mob_events(&peer_last));
+
+    let expected = [
+        MobEvent::Add([8.0, 64.0, 8.5]),
+        MobEvent::Move([2048, 0, 0]),
+        MobEvent::Move([2048, 0, 0]),
+        MobEvent::Sync([20.5, 64.0, 8.5]),
+        MobEvent::Move([2048, 0, 0]),
+    ];
+    assert_eq!(actor_trace, expected);
+    assert_eq!(peer_trace, expected);
+    assert_eq!(mob_position(&actor_trace), Some([21.0, 64.0, 8.5]));
+    assert_eq!(mob_position(&peer_trace), Some([21.0, 64.0, 8.5]));
+}

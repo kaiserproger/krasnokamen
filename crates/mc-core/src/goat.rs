@@ -62,21 +62,21 @@ pub(crate) fn to_fields(goat: &Goat) -> Vec<(String, mc_nbt::Tag)> {
     ]
 }
 
+fn bottom_center([x, y, z]: [i32; 3]) -> [f64; 3] {
+    [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5]
+}
+
 pub(crate) fn drive(row: &ColdRow) -> Option<([f64; 3], f64)> {
     let Some(Retained::Goat(goat)) = row.special_mob.as_deref() else {
         return None;
     };
     match goat.phase {
         Phase::Idle(_) => None,
-        Phase::Align { start, .. } => Some((
-            start.map(|v| f64::from(v) + 0.5),
-            f64::from(row.speed) * 1.25,
-        )),
-        Phase::Prepare { destination, .. } => Some((destination.map(|v| f64::from(v) + 0.5), 0.0)),
-        Phase::Charge { destination, .. } => Some((
-            destination.map(|v| f64::from(v) + 0.5),
-            f64::from(row.speed) * 3.0,
-        )),
+        Phase::Align { start, .. } => Some((bottom_center(start), f64::from(row.speed) * 1.25)),
+        Phase::Prepare { destination, .. } => Some((bottom_center(destination), 0.0)),
+        Phase::Charge { destination, .. } => {
+            Some((bottom_center(destination), f64::from(row.speed) * 3.0))
+        }
     }
 }
 fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {

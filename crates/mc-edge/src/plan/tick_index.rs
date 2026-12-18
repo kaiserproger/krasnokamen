@@ -522,6 +522,8 @@ impl TickPlanIndex {
         mut changed: impl FnMut(EntityDelta),
     ) {
         for chunk in chunks.keys() {
+            #[cfg(test)]
+            super::entity_interest::walk_probes::delta_chunk();
             if let Some(deltas) = self.entity_chunks.get(chunk) {
                 for &delta in deltas {
                     // Cross-chunk rows occur in both buckets. Prefer their

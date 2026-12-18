@@ -59,14 +59,15 @@ pub(crate) fn geometry(
     geometry_for(state, actor, speed, false)
 }
 
-pub(crate) fn geometry_for(
+/// Projectile `shoot` rotation vector: normalized look direction scaled by
+/// `speed` (blocks/tick), without inherited shooter motion.
+fn shoot_velocity(
     state: &TickState,
     actor: EntityId,
     speed: f64,
-    potion: bool,
-) -> Option<([f64; 3], [f64; 3])> {
+    pitch_bias: f64,
+) -> Option<[f64; 3]> {
     let slot = state.entities.slot_of(actor)?;
-    let pos = state.entities.pos(slot);
     let rot = state.entities.rot(slot);
     // The mth tables map any angle (even infinity) to a finite value; refuse it here.
     if !rot[0].is_finite() || !rot[1].is_finite() {
@@ -76,7 +77,7 @@ pub(crate) fn geometry_for(
         f64::from(rot[0]).to_radians(),
         f64::from(rot[1]).to_radians(),
     );
-    let vertical_pitch = (f64::from(rot[1]) + if potion { -20.0 } else { 0.0 }).to_radians();
+    let vertical_pitch = (f64::from(rot[1]) + pitch_bias).to_radians();
     let direction = [
         -f64::from(mth::sin(yaw)) * f64::from(mth::cos(pitch)),
         -f64::from(mth::sin(vertical_pitch)),
@@ -88,10 +89,21 @@ pub(crate) fn geometry_for(
         .map(|value| value * value)
         .sum::<f64>()
         .sqrt();
+    Some(direction.map(|v| v * (speed / magnitude)))
+}
+
+pub(crate) fn geometry_for(
+    state: &TickState,
+    actor: EntityId,
+    speed: f64,
+    potion: bool,
+) -> Option<([f64; 3], [f64; 3])> {
+    let slot = state.entities.slot_of(actor)?;
+    let pos = state.entities.pos(slot);
     let eye =
         pos[1] + crate::tick::player_eye_height(state.entities.row(slot).appearance.pose) - 0.1;
     let origin = [pos[0], eye, pos[2]];
-    let mut velocity = direction.map(|v| v * (speed / magnitude));
+    let mut velocity = shoot_velocity(state, actor, speed, if potion { -20.0 } else { 0.0 })?;
     // Inherit shooter motion: full XZ drift while grounded, Y only airborne.
     let motion = state.entities.vel(slot).map(|v| v / 20.0);
     let airborne = !state.entities.ground(slot);
@@ -818,7 +830,8 @@ fn trident(state: &mut TickState, actor: EntityId, using: &WeaponUse) -> bool {
         if crate::mounts::vehicle(state, actor).is_some() || !wet(state, actor) {
             return true;
         }
-        let Some((_, velocity)) = geometry(state, actor, 3.0 * f64::from(1 + riptide) / 4.0) else {
+        let speed = 3.0 * f64::from(1 + riptide) / 4.0;
+        let Some(push) = shoot_velocity(state, actor, speed, 0.0) else {
             return true;
         };
         let wear = plan_wear(state, actor, using.slot, 1);
@@ -827,7 +840,9 @@ fn trident(state: &mut TickState, actor: EntityId, using: &WeaponUse) -> bool {
         }
         let slot = state.entities.slot_of(actor).unwrap();
         let old = state.entities.vel(slot);
-        let velocity = std::array::from_fn(|axis| old[axis] + velocity[axis] * 20.0);
+        // Vanilla TridentItem.releaseUsing adds the normalized look push to
+        // pre-existing motion once on every axis.
+        let velocity = std::array::from_fn(|axis| old[axis] + push[axis] * 20.0);
         state.entities.set_vel(slot, velocity);
         // The releasing client applies Riptide to its own velocity and handles
         // the grounded lift. Sending our velocity back would replace that push.
