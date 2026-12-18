@@ -898,6 +898,1296 @@ fn cold_nether_empty_barrel_after_quiet_wal() {
     }
 }
 
+fn cold_comparator_nbt(pos: BlockPos, output: u8) -> Vec<u8> {
+    let fields = vec![
+        (
+            "id".into(),
+            mc_nbt::Tag::String("minecraft:comparator".into()),
+        ),
+        ("x".into(), mc_nbt::Tag::Int(pos.x)),
+        ("y".into(), mc_nbt::Tag::Int(pos.y)),
+        ("z".into(), mc_nbt::Tag::Int(pos.z)),
+        ("OutputSignal".into(), mc_nbt::Tag::Int(i32::from(output))),
+    ];
+    let mut bytes = Vec::new();
+    mc_nbt::write_network(&mut bytes, &mc_nbt::Tag::Compound(fields)).unwrap();
+    bytes
+}
+
+fn cold_comparator_output(chunk: &mc_world::Chunk, pos: BlockPos) -> Option<u8> {
+    let mut bytes = chunk.block_entities.get(&pos)?.as_slice();
+    let Ok(mc_nbt::Tag::Compound(fields)) = mc_nbt::read_network(&mut bytes) else {
+        return None;
+    };
+    fields.iter().find_map(|(name, tag)| {
+        if name == "OutputSignal"
+            && let mc_nbt::Tag::Int(value) = tag
+        {
+            u8::try_from(*value).ok()
+        } else {
+            None
+        }
+    })
+}
+
+fn assert_cold_barrel_comparator(old_filled: bool, new_filled: bool, restart: bool) {
+    use mc_world::{BlockStateId, FurnaceSlot};
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    let registry = Arc::clone(&drill.state.registry);
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let mut base = cold_nether_chests(&drill, true);
+    if !old_filled {
+        for slot in &mut base.chests.get_mut(&COLD_TARGET).unwrap().slots {
+            *slot = FurnaceSlot::default();
+        }
+    }
+    let comparator = BlockPos {
+        x: COLD_TARGET.x - 1,
+        y: COLD_TARGET.y,
+        z: COLD_TARGET.z,
+    };
+    let old_power = if old_filled { "true" } else { "false" };
+    let comparator_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", old_power)],
+    );
+    base.set_block(5, 80, 8, BlockStateId(comparator_id));
+    base.block_entities.insert(
+        comparator,
+        cold_comparator_nbt(comparator, u8::from(old_filled)),
+    );
+    fixture_store(&config)
+        .unwrap()
+        .import_chunk(dim, &base, &registry.blocks, &registry.items)
+        .unwrap();
+    let barrel = crate::crafter::tests::block(&drill.state, "barrel", &[]);
+    let replacement =
+        new_filled.then(|| crate::crafter::tests::stack(&drill.state, "lapis_lazuli", 3));
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+    child.write_block(COLD_TARGET, barrel);
+    if let Some(stack) = replacement {
+        let mut slots = vec![mc_data::ItemStack::EMPTY; 27];
+        slots[7] = stack;
+        child.block_entities.insert(
+            (COLD_TARGET.x, COLD_TARGET.y, COLD_TARGET.z),
+            crate::tick::BlockEntityState {
+                slots,
+                furnace: None,
+            },
+        );
+        child.world.mark_block_entity_dirty(COLD_TARGET);
+    }
+    let batch = drill.capture_tick(&[]);
+    drill.append(&batch).unwrap();
+    if restart {
+        drop(drill);
+        drill = Drill::open(config.clone());
+    }
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    let expected_power = if new_filled { "true" } else { "false" };
+    let expected_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", expected_power)],
+    );
+    let context = format!("old_filled={old_filled}, new_filled={new_filled}, restart={restart}");
+    assert_eq!(
+        raw.get_block(5, 80, 8),
+        Some(BlockStateId(expected_id)),
+        "comparator block state stayed stale: {context}"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(u8::from(new_filled)),
+        "comparator OutputSignal stayed stale: {context}"
+    );
+    assert_eq!(
+        raw.chests[&COLD_CHEST].slots[26].count, 19,
+        "neighbouring chest lost its gold: {context}"
+    );
+}
+
+#[test]
+fn cold_nether_barrel_comparator_power_survives_checkpoint() {
+    for restart in [false, true] {
+        assert_cold_barrel_comparator(false, true, restart);
+        assert_cold_barrel_comparator(true, false, restart);
+    }
+}
+
+#[test]
+fn cold_comparator_side_input_change_settles_at_checkpoint() {
+    use mc_world::BlockStateId;
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    let registry = Arc::clone(&drill.state.registry);
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let mut base = cold_nether_chests(&drill, true);
+    let comparator = BlockPos {
+        x: COLD_TARGET.x - 1,
+        y: COLD_TARGET.y,
+        z: COLD_TARGET.z,
+    };
+    let side = BlockPos {
+        x: comparator.x,
+        y: comparator.y,
+        z: comparator.z + 1,
+    };
+    let redstone = crate::crafter::tests::block(&drill.state, "redstone_block", &[]);
+    let comparator_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[
+            ("facing", "east"),
+            ("mode", "subtract"),
+            ("powered", "false"),
+        ],
+    );
+    base.set_block(5, comparator.y, 8, BlockStateId(comparator_id));
+    base.set_block(5, side.y, 9, BlockStateId(redstone));
+    base.block_entities
+        .insert(comparator, cold_comparator_nbt(comparator, 0));
+    fixture_store(&config)
+        .unwrap()
+        .import_chunk(dim, &base, &registry.blocks, &registry.items)
+        .unwrap();
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+    child.write_block(side, registry.states.air);
+    let batch = drill.capture_tick(&[]);
+    drill.append(&batch).unwrap();
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    let expected_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[
+            ("facing", "east"),
+            ("mode", "subtract"),
+            ("powered", "true"),
+        ],
+    );
+    assert_eq!(
+        raw.get_block(5, comparator.y, 8),
+        Some(BlockStateId(expected_id)),
+        "side input removal left comparator powered stale"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(1),
+        "side input removal left comparator OutputSignal stale"
+    );
+}
+
+#[test]
+fn cold_comparator_across_nonresident_chunk_boundary_settles_at_checkpoint() {
+    use mc_world::{BlockStateId, ChunkPos, ChunkSection};
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    let registry = Arc::clone(&drill.state.registry);
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let base = cold_nether_chests(&drill, false);
+    let comparator = BlockPos {
+        x: CHUNK.x * 16 - 1,
+        y: 80,
+        z: CHUNK.z * 16 + 8,
+    };
+    let left_pos = ChunkPos {
+        x: CHUNK.x - 1,
+        z: CHUNK.z,
+    };
+    let air = BlockStateId(registry.states.air);
+    let rock = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "netherrack",
+        &[],
+    ));
+    let mut left = mc_world::Chunk::empty_with_geometry(
+        left_pos,
+        air,
+        mc_data::Identifier::parse("minecraft:nether_wastes").unwrap(),
+        dimension.geometry(),
+    );
+    left.sections.fill(ChunkSection::filled(rock, air));
+    let comparator_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "false")],
+    );
+    left.set_block(15, comparator.y, 8, BlockStateId(comparator_id));
+    left.block_entities
+        .insert(comparator, cold_comparator_nbt(comparator, 0));
+    left.set_baked_light(&mc_world::light::ChunkLight::filled_for_geometry(
+        0,
+        0,
+        dimension.geometry(),
+    ));
+    let store = fixture_store(&config).unwrap();
+    store
+        .import_chunk(dim, &base, &registry.blocks, &registry.items)
+        .unwrap();
+    store
+        .import_chunk(dim, &left, &registry.blocks, &registry.items)
+        .unwrap();
+    let target = BlockPos {
+        x: CHUNK.x * 16,
+        y: 80,
+        z: CHUNK.z * 16 + 8,
+    };
+    let barrel = crate::crafter::tests::block(&drill.state, "barrel", &[]);
+    let lapis = crate::crafter::tests::stack(&drill.state, "lapis_lazuli", 3);
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+    assert!(!child.world.has_chunk(left_pos.x, left_pos.z));
+    child.write_block(target, barrel);
+    let mut slots = vec![mc_data::ItemStack::EMPTY; 27];
+    slots[7] = lapis;
+    child.block_entities.insert(
+        (target.x, target.y, target.z),
+        crate::tick::BlockEntityState {
+            slots,
+            furnace: None,
+        },
+    );
+    child.world.mark_block_entity_dirty(target);
+    let batch = drill.capture_tick(&[]);
+    drill.append(&batch).unwrap();
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            left_pos,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    let expected_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "true")],
+    );
+    assert_eq!(
+        raw.get_block(15, comparator.y, 8),
+        Some(BlockStateId(expected_id)),
+        "cross-chunk comparator block state stayed stale"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(1),
+        "cross-chunk comparator OutputSignal stayed stale"
+    );
+}
+
+#[test]
+fn cold_comparator_double_chest_partner_through_conductor_settles_at_checkpoint() {
+    use mc_world::{BlockStateId, ChestBlockEntity, FurnaceSlot};
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    let registry = Arc::clone(&drill.state.registry);
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let mut base = cold_nether_chests(&drill, false);
+    base.chests.clear();
+    let air = BlockStateId(registry.states.air);
+    let rock = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "netherrack",
+        &[],
+    ));
+    let chest_left = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "chest",
+        &[("facing", "north"), ("type", "left")],
+    ));
+    let chest_right = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "chest",
+        &[("facing", "north"), ("type", "right")],
+    ));
+    let comparator_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "true")],
+    );
+    for x in 0..=6 {
+        base.set_block(x, 80, 8, air);
+    }
+    base.set_block(1, 80, 8, BlockStateId(comparator_id));
+    base.set_block(2, 80, 8, rock);
+    base.set_block(3, 80, 8, chest_left);
+    base.set_block(4, 80, 8, chest_right);
+    let base_x = CHUNK.x * 16;
+    let base_z = CHUNK.z * 16;
+    let comparator = BlockPos {
+        x: base_x + 1,
+        y: 80,
+        z: base_z + 8,
+    };
+    let chest_a = BlockPos {
+        x: base_x + 3,
+        y: 80,
+        z: base_z + 8,
+    };
+    let chest_b = BlockPos {
+        x: base_x + 4,
+        y: 80,
+        z: base_z + 8,
+    };
+    base.block_entities
+        .insert(comparator, cold_comparator_nbt(comparator, 1));
+    base.chests.insert(chest_a, ChestBlockEntity::default());
+    let mut filled = ChestBlockEntity::default();
+    filled.slots[0] = FurnaceSlot {
+        item_id: crate::crafter::tests::stack(&drill.state, "lapis_lazuli", 3).item_id,
+        count: 3,
+        ..FurnaceSlot::EMPTY
+    };
+    base.chests.insert(chest_b, filled);
+    fixture_store(&config)
+        .unwrap()
+        .import_chunk(dim, &base, &registry.blocks, &registry.items)
+        .unwrap();
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+    child.write_block(chest_b, air.0);
+    let batch = drill.capture_tick(&[]);
+    drill.append(&batch).unwrap();
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    let expected_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "false")],
+    );
+    assert_eq!(
+        raw.get_block(1, 80, 8),
+        Some(BlockStateId(expected_id)),
+        "partner removal through conductor left comparator powered stale"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(0),
+        "partner removal through conductor left OutputSignal stale"
+    );
+}
+
+#[test]
+fn cold_comparator_cascade_settles_downstream_comparator() {
+    use mc_world::{BlockStateId, ChestBlockEntity, FurnaceSlot};
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    let registry = Arc::clone(&drill.state.registry);
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let mut base = cold_nether_chests(&drill, false);
+    base.chests.clear();
+    let air = BlockStateId(registry.states.air);
+    let chest = BlockStateId(crate::crafter::tests::block(&drill.state, "chest", &[]));
+    let comparator_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "true")],
+    );
+    for x in 0..=6 {
+        base.set_block(x, 80, 8, air);
+    }
+    base.set_block(0, 80, 8, BlockStateId(comparator_id));
+    base.set_block(1, 80, 8, BlockStateId(comparator_id));
+    base.set_block(2, 80, 8, chest);
+    let base_x = CHUNK.x * 16;
+    let base_z = CHUNK.z * 16;
+    let upstream = BlockPos {
+        x: base_x + 1,
+        y: 80,
+        z: base_z + 8,
+    };
+    let downstream = BlockPos {
+        x: base_x,
+        y: 80,
+        z: base_z + 8,
+    };
+    let storage = BlockPos {
+        x: base_x + 2,
+        y: 80,
+        z: base_z + 8,
+    };
+    for cell in [upstream, downstream] {
+        base.block_entities
+            .insert(cell, cold_comparator_nbt(cell, 1));
+    }
+    let mut contents = ChestBlockEntity::default();
+    contents.slots[0] = FurnaceSlot {
+        item_id: crate::crafter::tests::stack(&drill.state, "lapis_lazuli", 3).item_id,
+        count: 3,
+        ..FurnaceSlot::EMPTY
+    };
+    base.chests.insert(storage, contents);
+    fixture_store(&config)
+        .unwrap()
+        .import_chunk(dim, &base, &registry.blocks, &registry.items)
+        .unwrap();
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+    child.write_block(storage, air.0);
+    let batch = drill.capture_tick(&[]);
+    drill.append(&batch).unwrap();
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    let expected_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "false")],
+    );
+    for (x, label) in [(0, "downstream"), (1, "upstream")] {
+        assert_eq!(
+            raw.get_block(x, 80, 8),
+            Some(BlockStateId(expected_id)),
+            "{label} comparator block state stayed stale"
+        );
+    }
+    assert_eq!(
+        cold_comparator_output(&raw, downstream),
+        Some(0),
+        "downstream comparator OutputSignal stayed stale"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, upstream),
+        Some(0),
+        "upstream comparator OutputSignal stayed stale"
+    );
+}
+
+#[test]
+fn cold_comparator_unrelated_to_removed_container_is_not_rewritten() {
+    use mc_world::{BlockStateId, ChestBlockEntity, FurnaceSlot};
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    let registry = Arc::clone(&drill.state.registry);
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let mut base = cold_nether_chests(&drill, false);
+    base.chests.clear();
+    let air = BlockStateId(registry.states.air);
+    let chest = BlockStateId(crate::crafter::tests::block(&drill.state, "chest", &[]));
+    let comparator_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "false")],
+    );
+    for x in 0..=6 {
+        base.set_block(x, 80, 8, air);
+    }
+    base.set_block(0, 80, 8, chest);
+    base.set_block(1, 80, 8, BlockStateId(comparator_id));
+    base.set_block(2, 80, 8, chest);
+    let base_x = CHUNK.x * 16;
+    let base_z = CHUNK.z * 16;
+    let removed = BlockPos {
+        x: base_x,
+        y: 80,
+        z: base_z + 8,
+    };
+    let comparator = BlockPos {
+        x: base_x + 1,
+        y: 80,
+        z: base_z + 8,
+    };
+    let unrelated_storage = BlockPos {
+        x: base_x + 2,
+        y: 80,
+        z: base_z + 8,
+    };
+    base.block_entities
+        .insert(comparator, cold_comparator_nbt(comparator, 0));
+    let mut filled = ChestBlockEntity::default();
+    filled.slots[0] = FurnaceSlot {
+        item_id: crate::crafter::tests::stack(&drill.state, "lapis_lazuli", 3).item_id,
+        count: 3,
+        ..FurnaceSlot::EMPTY
+    };
+    base.chests.insert(removed, ChestBlockEntity::default());
+    base.chests.insert(unrelated_storage, filled);
+    fixture_store(&config)
+        .unwrap()
+        .import_chunk(dim, &base, &registry.blocks, &registry.items)
+        .unwrap();
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+    child.write_block(removed, air.0);
+    let batch = drill.capture_tick(&[]);
+    drill.append(&batch).unwrap();
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    let expected_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "false")],
+    );
+    assert_eq!(
+        raw.get_block(1, 80, 8),
+        Some(BlockStateId(expected_id)),
+        "unrelated comparator was rewritten from a nearby cold source"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(0),
+        "unrelated comparator OutputSignal was rewritten"
+    );
+}
+
+#[test]
+fn cold_comparator_direct_wire_back_is_not_settled_from_stale_power() {
+    use mc_world::BlockStateId;
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    let registry = Arc::clone(&drill.state.registry);
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let mut base = cold_nether_chests(&drill, false);
+    base.chests.clear();
+    let air = BlockStateId(registry.states.air);
+    let rock = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "redstone_block",
+        &[],
+    ));
+    let wire = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "redstone_wire",
+        &[("power", "15")],
+    ));
+    let comparator_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "true")],
+    );
+    for x in 0..=7 {
+        base.set_block(x, 80, 8, air);
+    }
+    base.set_block(4, 80, 8, BlockStateId(comparator_id));
+    base.set_block(5, 80, 8, wire);
+    base.set_block(6, 80, 8, rock);
+    let base_x = CHUNK.x * 16;
+    let base_z = CHUNK.z * 16;
+    let comparator = BlockPos {
+        x: base_x + 4,
+        y: 80,
+        z: base_z + 8,
+    };
+    let source = BlockPos {
+        x: base_x + 6,
+        y: 80,
+        z: base_z + 8,
+    };
+    base.block_entities
+        .insert(comparator, cold_comparator_nbt(comparator, 1));
+    fixture_store(&config)
+        .unwrap()
+        .import_chunk(dim, &base, &registry.blocks, &registry.items)
+        .unwrap();
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+    child.write_block(source, air.0);
+    let batch = drill.capture_tick(&[]);
+    drill.append(&batch).unwrap();
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        raw.get_block(4, 80, 8),
+        Some(BlockStateId(comparator_id)),
+        "wire-back comparator was rewritten from stale dust power"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(1),
+        "wire-back comparator NBT was rewritten from stale dust power"
+    );
+}
+
+#[test]
+fn cold_comparator_multihop_dust_network_settles_through_scheduled_repair() {
+    use mc_world::BlockStateId;
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    let registry = Arc::clone(&drill.state.registry);
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let mut base = cold_nether_chests(&drill, false);
+    base.chests.clear();
+    let air = BlockStateId(registry.states.air);
+    let rock = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "redstone_block",
+        &[],
+    ));
+    let wire = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "redstone_wire",
+        &[("power", "15")],
+    ));
+    let comparator_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "true")],
+    );
+    for x in 0..=7 {
+        base.set_block(x, 80, 8, air);
+    }
+    base.set_block(4, 80, 8, BlockStateId(comparator_id));
+    base.set_block(5, 80, 8, wire);
+    base.set_block(6, 80, 8, wire);
+    base.set_block(7, 80, 8, rock);
+    let base_x = CHUNK.x * 16;
+    let base_z = CHUNK.z * 16;
+    let comparator = BlockPos {
+        x: base_x + 4,
+        y: 80,
+        z: base_z + 8,
+    };
+    let source = BlockPos {
+        x: base_x + 7,
+        y: 80,
+        z: base_z + 8,
+    };
+    base.block_entities
+        .insert(comparator, cold_comparator_nbt(comparator, 1));
+    fixture_store(&config)
+        .unwrap()
+        .import_chunk(dim, &base, &registry.blocks, &registry.items)
+        .unwrap();
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+    child.write_block(source, air.0);
+    let batch = drill.capture_tick(&[]);
+    drill.append(&batch).unwrap();
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        raw.get_block(4, 80, 8),
+        Some(BlockStateId(comparator_id)),
+        "multihop wire comparator was rewritten from a stale intermediate"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(1),
+        "multihop wire comparator NBT was rewritten from a stale intermediate"
+    );
+    let mut drill = drill.crash();
+    {
+        let identifiers = [
+            mc_data::Identifier::parse("minecraft:comparator").unwrap(),
+            mc_data::Identifier::parse("minecraft:redstone_wire").unwrap(),
+        ];
+        let network = BlockPos {
+            x: base_x + 6,
+            y: 80,
+            z: base_z + 8,
+        };
+        let child = drill.state.other_dimensions.get(&dimension).unwrap();
+        assert!(
+            child.block_ticks.contains(comparator, &identifiers[0], 0),
+            "selected multihop wire comparator tick was not persisted"
+        );
+        assert!(
+            child.block_ticks.contains(network, &identifiers[1], 0),
+            "source-adjacent wire wake tick was not persisted"
+        );
+    }
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    child.tickets.insert("comparator-repair".into(), (CHUNK, 0));
+    child.refresh_active_chunks(child.tick);
+    let wanted = [(CHUNK, 0)].into_iter().collect();
+    child.world.ensure_blocking(&wanted);
+    for _ in 0..6 {
+        drill.run(&[]).unwrap();
+    }
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    let expected_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "false")],
+    );
+    assert_eq!(
+        raw.get_block(4, 80, 8),
+        Some(BlockStateId(expected_id)),
+        "multihop wire comparator was not repaired by scheduled network ticks"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(0),
+        "multihop wire comparator NBT was not repaired"
+    );
+}
+
+fn admit_conductor_monitor(drill: &mut Drill) {
+    use mc_carrier_blocks::CarrierBlocks;
+    use mc_data::Identifier;
+    use mc_data::item_components::{CustomItemDefinition, ItemFacts};
+    use mc_loader::CarrierBlockDeclaration;
+    let id = |name: &str| Identifier::parse(name).unwrap();
+    let registry = Arc::make_mut(&mut drill.state.registry);
+    registry.item_facts = std::mem::take(&mut registry.item_facts)
+        .with_custom_items(
+            [CustomItemDefinition {
+                id: id("computer:monitor"),
+                carrier: id("minecraft:gray_glazed_terracotta"),
+                name: "Monitor".into(),
+                crafting_ingredient: None,
+                facts: ItemFacts {
+                    max_stack_size: Some(64),
+                    ..ItemFacts::default()
+                },
+            }],
+            &registry.items,
+        )
+        .unwrap();
+    registry.carrier_blocks = CarrierBlocks::admit(
+        &[CarrierBlockDeclaration {
+            id: "computer:monitor".into(),
+            name: "Monitor".into(),
+            model: "computer:block/monitor".into(),
+            carrier: "minecraft:gray_glazed_terracotta".into(),
+            drop_item: "computer:monitor".into(),
+            redstone_conductor: true,
+        }],
+        &registry.blocks,
+        &registry.item_facts,
+    )
+    .unwrap();
+    let registry = Arc::clone(&drill.state.registry);
+    for world in drill.state.other_dimensions.values_mut() {
+        world.registry = Arc::clone(&registry);
+    }
+}
+
+#[test]
+fn cold_comparator_multihop_carrier_network_settles_through_scheduled_repair() {
+    use mc_world::BlockStateId;
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    admit_conductor_monitor(&mut drill);
+    let registry = Arc::clone(&drill.state.registry);
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let mut base = cold_nether_chests(&drill, false);
+    base.chests.clear();
+    let air = BlockStateId(registry.states.air);
+    let rock = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "redstone_block",
+        &[],
+    ));
+    let carrier = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "gray_glazed_terracotta",
+        &[("facing", "north")],
+    ));
+    let comparator_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "true")],
+    );
+    for x in 0..=7 {
+        base.set_block(x, 80, 8, air);
+    }
+    base.set_block(4, 80, 8, BlockStateId(comparator_id));
+    base.set_block(5, 80, 8, carrier);
+    base.set_block(6, 80, 8, carrier);
+    base.set_block(7, 80, 8, rock);
+    let base_x = CHUNK.x * 16;
+    let base_z = CHUNK.z * 16;
+    let comparator = BlockPos {
+        x: base_x + 4,
+        y: 80,
+        z: base_z + 8,
+    };
+    let source = BlockPos {
+        x: base_x + 7,
+        y: 80,
+        z: base_z + 8,
+    };
+    base.block_entities
+        .insert(comparator, cold_comparator_nbt(comparator, 1));
+    fixture_store(&config)
+        .unwrap()
+        .import_chunk(dim, &base, &registry.blocks, &registry.items)
+        .unwrap();
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+    child.write_block(source, air.0);
+    let batch = drill.capture_tick(&[]);
+    drill.append(&batch).unwrap();
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        raw.get_block(4, 80, 8),
+        Some(BlockStateId(comparator_id)),
+        "multihop carrier comparator was rewritten from an empty derived cache"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(1),
+        "multihop carrier comparator NBT was rewritten from an empty derived cache"
+    );
+    let mut drill = drill.crash();
+    {
+        let identifiers = [
+            mc_data::Identifier::parse("minecraft:comparator").unwrap(),
+            mc_data::Identifier::parse("minecraft:gray_glazed_terracotta").unwrap(),
+        ];
+        let network = BlockPos {
+            x: base_x + 6,
+            y: 80,
+            z: base_z + 8,
+        };
+        let child = drill.state.other_dimensions.get(&dimension).unwrap();
+        assert!(
+            child.block_ticks.contains(comparator, &identifiers[0], 0),
+            "selected multihop carrier comparator tick was not persisted"
+        );
+        assert!(
+            child.block_ticks.contains(network, &identifiers[1], 0),
+            "source-adjacent carrier wake tick was not persisted"
+        );
+    }
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    child.tickets.insert("comparator-repair".into(), (CHUNK, 0));
+    child.refresh_active_chunks(child.tick);
+    let wanted = [(CHUNK, 0)].into_iter().collect();
+    child.world.ensure_blocking(&wanted);
+    for _ in 0..6 {
+        drill.run(&[]).unwrap();
+    }
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    let expected_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "false")],
+    );
+    assert_eq!(
+        raw.get_block(4, 80, 8),
+        Some(BlockStateId(expected_id)),
+        "multihop carrier comparator was not repaired by scheduled network ticks"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(0),
+        "multihop carrier comparator NBT was not repaired"
+    );
+}
+
+#[test]
+fn checkpoint_network_wake_repairs_comparator_outside_scan_box() {
+    use crate::farming_tests::{Y, setup};
+    let block_state = crate::crafter::tests::block;
+    let (mut state, _) = setup();
+    let y = Y + 1;
+    let source = BlockPos { x: 3, y, z: 2 };
+    let comparator = BlockPos { x: 9, y, z: 2 };
+    let air = state.registry.states.air;
+    let rock = block_state(&state, "redstone_block", &[]);
+    let wire = block_state(&state, "redstone_wire", &[("power", "15")]);
+    let powered = block_state(
+        &state,
+        "comparator",
+        &[("facing", "west"), ("powered", "true")],
+    );
+    for x in 4..=8 {
+        state.world.set_block(x, y, 2, wire);
+    }
+    state.world.set_block(source.x, source.y, source.z, rock);
+    state
+        .world
+        .set_block(comparator.x, comparator.y, comparator.z, powered);
+    state
+        .world
+        .set_opaque_block_entity(comparator, Some(cold_comparator_nbt(comparator, 1)));
+    state.world.fold_overlay();
+    // The chunk is already resident and redstone-hydrated; mutate the cold
+    // source without triggering hydrate's reactive scan.
+    state.world.set_block(source.x, source.y, source.z, air);
+    assert!(
+        crate::redstone::settle_checkpoint_comparators(&mut state, &[source]),
+        "network wake settlement failed"
+    );
+    assert_eq!(
+        state
+            .world
+            .block_at(comparator.x, comparator.y, comparator.z),
+        Some(powered),
+        "comparator outside the scan box was rewritten without a wire solve"
+    );
+    let wire_cell = BlockPos { x: 4, y, z: 2 };
+    assert!(
+        state.block_ticks.contains(
+            wire_cell,
+            &mc_data::Identifier::parse("minecraft:redstone_wire").unwrap(),
+            0,
+        ),
+        "source-adjacent network cell was not woken"
+    );
+    assert!(
+        !state.block_ticks.contains(
+            comparator,
+            &mc_data::Identifier::parse("minecraft:comparator").unwrap(),
+            0,
+        ),
+        "comparator outside the scan box was selected directly"
+    );
+    let chunk_pos = crate::boundary::ChunkPos { x: 0, z: 0 };
+    assert_eq!(
+        cold_comparator_output(state.world.chunk(chunk_pos).unwrap(), comparator),
+        Some(1)
+    );
+    for _ in 0..8 {
+        let _ = crate::tick::run_tick(&mut state, &[]);
+    }
+    let unpowered = block_state(
+        &state,
+        "comparator",
+        &[("facing", "west"), ("powered", "false")],
+    );
+    assert_eq!(
+        state
+            .world
+            .block_at(comparator.x, comparator.y, comparator.z),
+        Some(unpowered),
+        "source-adjacent wake tick did not propagate to comparator outside scan box"
+    );
+    assert_eq!(
+        cold_comparator_output(state.world.chunk(chunk_pos).unwrap(), comparator),
+        Some(0)
+    );
+}
+
+#[test]
+fn cold_comparator_trapped_chest_viewers_are_not_settled_as_zero() {
+    use mc_world::BlockStateId;
+    let directory = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(directory.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    let registry = Arc::clone(&drill.state.registry);
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let mut base = cold_nether_chests(&drill, false);
+    base.chests.clear();
+    let air = BlockStateId(registry.states.air);
+    let rock = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "netherrack",
+        &[],
+    ));
+    let trapped = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "trapped_chest",
+        &[],
+    ));
+    let side_redstone = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "redstone_block",
+        &[],
+    ));
+    let comparator_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "true")],
+    );
+    for x in 0..=7 {
+        base.set_block(x, 80, 8, air);
+        base.set_block(x, 81, 8, air);
+    }
+    base.set_block(4, 80, 8, BlockStateId(comparator_id));
+    base.set_block(5, 80, 8, rock);
+    base.set_block(5, 81, 8, trapped);
+    base.set_block(4, 80, 9, side_redstone);
+    let base_x = CHUNK.x * 16;
+    let base_z = CHUNK.z * 16;
+    let comparator = BlockPos {
+        x: base_x + 4,
+        y: 80,
+        z: base_z + 8,
+    };
+    let side = BlockPos {
+        x: base_x + 4,
+        y: 80,
+        z: base_z + 9,
+    };
+    base.block_entities
+        .insert(comparator, cold_comparator_nbt(comparator, 1));
+    fixture_store(&config)
+        .unwrap()
+        .import_chunk(dim, &base, &registry.blocks, &registry.items)
+        .unwrap();
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+    child.write_block(side, air.0);
+    let batch = drill.capture_tick(&[]);
+    drill.append(&batch).unwrap();
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        raw.get_block(4, 80, 8),
+        Some(BlockStateId(comparator_id)),
+        "trapped-chest viewer comparator was settled as zero viewers"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(1),
+        "trapped-chest viewer comparator NBT was settled as zero viewers"
+    );
+    let mut drill = drill.crash();
+    {
+        let ident = mc_data::Identifier::parse("minecraft:comparator").unwrap();
+        let child = drill.state.other_dimensions.get(&dimension).unwrap();
+        assert!(
+            child.block_ticks.contains(comparator, &ident, 0),
+            "scheduled comparator tick missing after checkpoint reopen"
+        );
+    }
+    let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+    child.tickets.insert("comparator-repair".into(), (CHUNK, 0));
+    child.refresh_active_chunks(child.tick);
+    let wanted = [(CHUNK, 0)].into_iter().collect();
+    child.world.ensure_blocking(&wanted);
+    for _ in 0..6 {
+        drill.run(&[]).unwrap();
+    }
+    drill.checkpoint();
+    let raw = fixture_store(&config)
+        .unwrap()
+        .read_chunk(
+            dim,
+            CHUNK,
+            &registry.blocks,
+            &registry.items,
+            &registry.chest_loot,
+        )
+        .unwrap()
+        .unwrap();
+    let expected_id = crate::crafter::tests::block(
+        &drill.state,
+        "comparator",
+        &[("facing", "east"), ("powered", "false")],
+    );
+    assert_eq!(
+        raw.get_block(4, 80, 8),
+        Some(BlockStateId(expected_id)),
+        "trapped-chest viewer comparator was not repaired by its scheduled tick"
+    );
+    assert_eq!(
+        cold_comparator_output(&raw, comparator),
+        Some(0),
+        "trapped-chest viewer comparator NBT was not repaired by its scheduled tick"
+    );
+}
+
+#[test]
+fn checkpoint_comparator_update_bound_rolls_back_partial_settlement() {
+    use crate::farming_tests::{Y, setup};
+    let (mut state, _) = setup();
+    let comparator = BlockPos {
+        x: 10,
+        y: Y + 1,
+        z: 2,
+    };
+    let source = BlockPos {
+        x: 11,
+        y: Y + 1,
+        z: 2,
+    };
+    let old_id = crate::crafter::tests::block(
+        &state,
+        "comparator",
+        &[("facing", "east"), ("powered", "false")],
+    );
+    let source_id = crate::crafter::tests::block(&state, "redstone_block", &[]);
+    state
+        .world
+        .set_block(comparator.x, comparator.y, comparator.z, old_id);
+    state
+        .world
+        .set_block(source.x, source.y, source.z, source_id);
+    let old_nbt = cold_comparator_nbt(comparator, 0);
+    state
+        .world
+        .set_opaque_block_entity(comparator, Some(old_nbt.clone()));
+    let before_opaque = state.opaque_changes.len();
+    assert!(
+        !crate::redstone::settle_checkpoint_comparators_with_limit(&mut state, &[source], 0),
+        "zero update bound must decline settlement"
+    );
+    assert_eq!(
+        state
+            .world
+            .block_at(comparator.x, comparator.y, comparator.z),
+        Some(old_id),
+        "failed bounded settlement retained comparator block state"
+    );
+    let chunk_pos = crate::boundary::ChunkPos {
+        x: comparator.x.div_euclid(16),
+        z: comparator.z.div_euclid(16),
+    };
+    let old_opaque = state
+        .world
+        .chunk(chunk_pos)
+        .and_then(|chunk| chunk.block_entities.get(&comparator).cloned());
+    assert_eq!(old_opaque, Some(old_nbt));
+    assert_eq!(
+        state.opaque_changes.len(),
+        before_opaque,
+        "failed bounded settlement leaked opaque_changes"
+    );
+    assert!(
+        crate::redstone::settle_checkpoint_comparators(&mut state, &[source]),
+        "unbounded settlement must succeed"
+    );
+    let new_id = crate::crafter::tests::block(
+        &state,
+        "comparator",
+        &[("facing", "east"), ("powered", "true")],
+    );
+    assert_eq!(
+        state
+            .world
+            .block_at(comparator.x, comparator.y, comparator.z),
+        Some(new_id)
+    );
+    let chunk = state.world.chunk(chunk_pos).unwrap();
+    assert_eq!(cold_comparator_output(chunk, comparator), Some(15));
+    assert_eq!(state.opaque_changes.len(), before_opaque + 1);
+}
+
 // The WAL cut precedes checkpoint admission. An old chest discovered during
 // capture must not erase the new barrel one journal batch later.
 fn fresh_barrel_tail(commit: bool, filled: bool) {

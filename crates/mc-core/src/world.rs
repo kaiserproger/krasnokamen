@@ -91,6 +91,9 @@ pub struct ChunkWorld {
     /// (debt, light, inhabited time), so a quarantined chunk can tell real
     /// unsaved container edits from bookkeeping.
     block_entity_dirty: HashSet<ChunkPos>,
+    /// Cold block/storage writes whose comparator neighbours must settle
+    /// before the next checkpoint freezes them.
+    checkpoint_comparator_sources: HashSet<mc_world::BlockPos>,
     /// 001 slice0 active-only catch-up debt authority (001-d/e): per-chunk
     /// `{ last_sim, remaining }`. `active` membership is parent-managed via
     /// [`Self::set_active_chunks`]; strict empty default (never implicit).
@@ -628,6 +631,7 @@ impl ChunkWorld {
             dirty_absent: HashMap::default(),
             cold_owners: HashMap::default(),
             block_entity_dirty: HashSet::default(),
+            checkpoint_comparator_sources: HashSet::default(),
             dirty_sections: HashMap::default(),
             inhabited_time: HashMap::default(),
             inhabited_tick: 0,
@@ -854,6 +858,7 @@ impl ChunkWorld {
             self.bump_storage_revision(chunk);
         } else {
             self.dirty_absent.entry(chunk).or_default();
+            self.checkpoint_comparator_sources.insert(pos);
         }
     }
 
@@ -1005,6 +1010,7 @@ impl ChunkWorld {
             .get_mut(&column)
             .ok_or_else(|| CoreError::Storage(self.failed[&column].to_string()))?;
         replay.apply_opaque_block_entity(Arc::make_mut(chunk), pos, bytes, registry)?;
+        self.checkpoint_comparator_sources.insert(pos);
         self.mark_block_entity_dirty(pos);
         Ok(())
     }
@@ -1417,6 +1423,7 @@ impl ChunkWorld {
         if self.failed.contains_key(&chunk) {
             return false;
         }
+        let cold = !self.chunks.contains_key(&chunk);
 
         let previous = previous.or_else(|| {
             self.cold_owners
@@ -1435,6 +1442,10 @@ impl ChunkWorld {
             self.set_fertilized(mc_world::BlockPos { x, y, z }, false);
         }
         let replaced = !same_family && previous.is_some();
+        if cold {
+            self.checkpoint_comparator_sources
+                .insert(mc_world::BlockPos { x, y, z });
+        }
         if replaced {
             let cell = mc_world::BlockPos { x, y, z };
             if let Some(resident) = self.chunks.get_mut(&chunk) {

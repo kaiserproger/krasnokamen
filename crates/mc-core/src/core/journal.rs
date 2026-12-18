@@ -151,6 +151,9 @@ pub(crate) fn prepare_container_checkpoint(state: &mut TickState) -> bool {
             state.block_entities.mark_chunk_dirty(chunk.pos);
         }
     }
+    if !state.world.materialize_checkpoint_comparator_chunks() {
+        return false;
+    }
     // Vacant-only hydration preserves newer WAL slots, including empty images.
     crate::tick::sync_chunk_block_entities(state);
     let mut refused = std::collections::BTreeMap::new();
@@ -174,6 +177,21 @@ pub(crate) fn prepare_container_checkpoint(state: &mut TickState) -> bool {
             container_records,
             "checkpoint declined: container chunk cannot be hydrated; the journal is retained"
         );
+    }
+    if !state.world.checkpoint_comparator_chunks_ready() {
+        return false;
+    }
+    if refused.is_empty() {
+        let sources = state.world.take_checkpoint_comparator_sources();
+        if !sources.is_empty() {
+            if !crate::redstone::settle_checkpoint_comparators(state, &sources) {
+                for cell in sources {
+                    state.world.mark_checkpoint_comparator_source(cell);
+                }
+                return false;
+            }
+            state.world.fold_overlay();
+        }
     }
     refused.is_empty()
 }

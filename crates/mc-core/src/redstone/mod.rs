@@ -30,7 +30,7 @@ use blocks::{NEIGHBOURS, facing_delta};
 use mc_domain::EntityId;
 use mc_world::{BlockPos, BlockRegistry, BlockState, BlockStateId, ScheduledBlockTick};
 use planning::BlockPlanningRead;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(Default)]
 pub(crate) struct RedstoneState {
@@ -1371,18 +1371,12 @@ fn comparator_output(state: &TickState, pos: BlockPos) -> u8 {
         })
         .unwrap_or(0)
 }
-fn comparator_tick(
-    state: &mut TickState,
-    writes: &mut Vec<(BlockPos, u32)>,
-    pos: BlockPos,
-    priority: i32,
-) {
-    let Some(block) = at(state, pos) else {
-        return;
-    };
-    let Some(d) = prop(block, "facing").and_then(facing_delta) else {
-        return;
-    };
+fn comparator_level(state: &TickState, pos: BlockPos) -> Option<(u8, bool)> {
+    let block = at(state, pos)?;
+    if block.block.id.path() != "comparator" {
+        return None;
+    }
+    let d = prop(block, "facing").and_then(facing_delta)?;
     let mode = prop(block, "mode") == Some("subtract");
     let main = signal::comparator_input(state, pos, d);
     let sides = if d.0 == 0 {
@@ -1403,15 +1397,11 @@ fn comparator_tick(
     } else {
         0
     };
-    if level == comparator_output(state, pos)
-        && (prop(block, "powered") == Some("true")) == (level > 0)
-    {
-        return;
-    }
-    if priority != 1 {
-        schedule_cell(state, pos, 2, 1);
-        return;
-    }
+    let changed = level != comparator_output(state, pos)
+        || (prop(block, "powered") == Some("true")) != (level > 0);
+    Some((level, changed))
+}
+fn comparator_nbt(pos: BlockPos, level: u8) -> Option<Vec<u8>> {
     let fields = vec![
         (
             "id".into(),
@@ -1422,6 +1412,26 @@ fn comparator_tick(
         ("z".into(), mc_nbt::Tag::Int(pos.z)),
         ("OutputSignal".into(), mc_nbt::Tag::Int(i32::from(level))),
     ];
+    let mut bytes = Vec::new();
+    mc_nbt::write_network(&mut bytes, &mc_nbt::Tag::Compound(fields)).ok()?;
+    Some(bytes)
+}
+fn comparator_tick(
+    state: &mut TickState,
+    writes: &mut Vec<(BlockPos, u32)>,
+    pos: BlockPos,
+    priority: i32,
+) {
+    let Some((level, changed)) = comparator_level(state, pos) else {
+        return;
+    };
+    if !changed {
+        return;
+    }
+    if priority != 1 {
+        schedule_cell(state, pos, 2, 1);
+        return;
+    }
     change(
         state,
         writes,
@@ -1429,8 +1439,7 @@ fn comparator_tick(
         "powered",
         if level > 0 { "true" } else { "false" },
     );
-    let mut bytes = Vec::new();
-    if mc_nbt::write_network(&mut bytes, &mc_nbt::Tag::Compound(fields)).is_ok() {
+    if let Some(bytes) = comparator_nbt(pos, level) {
         state
             .world
             .set_opaque_block_entity(pos, Some(bytes.clone()));
@@ -1440,4 +1449,360 @@ fn comparator_tick(
         state,
         &[(pos, state.world.block_at(pos.x, pos.y, pos.z).unwrap_or(0))],
     );
+}
+/// Settle only comparators causally reading a cell changed while its chunk
+/// was cold. The caller materialized the radius-three chunk neighbourhood and
+/// hydrated block entities. Derived caches that a cold materialized chunk
+/// cannot provide are never invented: such a comparator stays untouched and
+/// receives a normal scheduled tick instead.
+const CHECKPOINT_COMPARATOR_UPDATE_LIMIT: usize = 4096;
+
+pub(crate) fn settle_checkpoint_comparators(state: &mut TickState, sources: &[BlockPos]) -> bool {
+    settle_checkpoint_comparators_with_limit(state, sources, CHECKPOINT_COMPARATOR_UPDATE_LIMIT)
+}
+
+pub(crate) fn settle_checkpoint_comparators_with_limit(
+    state: &mut TickState,
+    sources: &[BlockPos],
+    update_limit: usize,
+) -> bool {
+    // A changed cold cell can feed a dust/carrier network whose comparator is
+    // outside the local scan box. Wake the adjacent network cells so the next
+    // normal tick propagates through the connected component.
+    for &source in sources {
+        if checkpoint_derived_network_cell(state, source) {
+            schedule_cell(state, source, 1, 0);
+        }
+        for delta in NEIGHBOURS {
+            let Some(cell) = offset(source, delta) else {
+                continue;
+            };
+            if checkpoint_derived_network_cell(state, cell) {
+                schedule_cell(state, cell, 1, 0);
+            }
+        }
+    }
+    let mut changed_cells: BTreeSet<(i32, i32, i32)> =
+        sources.iter().map(|pos| (pos.x, pos.y, pos.z)).collect();
+    let mut writes = Vec::new();
+    let mut opaque_writes: Vec<(BlockPos, Vec<u8>)> = Vec::new();
+    let mut applied: Vec<(BlockPos, u32, Option<Vec<u8>>, bool)> = Vec::new();
+    let mut updates = 0usize;
+    while let Some((cell_x, cell_y, cell_z)) = changed_cells.pop_first() {
+        let cell = BlockPos {
+            x: cell_x,
+            y: cell_y,
+            z: cell_z,
+        };
+        let mut dirty = BTreeSet::new();
+        for dy in -1..=1 {
+            for dx in -3..=3 {
+                for dz in -3..=3 {
+                    let (Some(x), Some(y), Some(z)) = (
+                        cell.x.checked_add(dx),
+                        cell.y.checked_add(dy),
+                        cell.z.checked_add(dz),
+                    ) else {
+                        continue;
+                    };
+                    let pos = BlockPos { x, y, z };
+                    if at(state, pos).is_some_and(|block| block.block.id.path() == "comparator")
+                        && comparator_reads_changed_cell(state, pos, cell)
+                    {
+                        dirty.insert((pos.x, pos.y, pos.z));
+                    }
+                }
+            }
+        }
+        for (pos_x, pos_y, pos_z) in dirty {
+            let pos = BlockPos {
+                x: pos_x,
+                y: pos_y,
+                z: pos_z,
+            };
+            // A cold write changed a cell this comparator reads. Schedule it
+            // like a normal neighbour update even when the checkpoint settles
+            // its immediate persisted value below.
+            schedule_cell(state, pos, 1, 0);
+            if !checkpoint_comparator_inputs_ready(state, pos) {
+                // The cold chunk lacks a derived cache (carrier cable power,
+                // active sculk entry, or a trapped-chest viewer count). Do not
+                // clear a persisted comparator from absent cache state.
+                continue;
+            }
+            let Some((level, changed)) = comparator_level(state, pos) else {
+                continue;
+            };
+            if !changed {
+                continue;
+            }
+            let powered = if level > 0 { "true" } else { "false" };
+            let updated = at(state, pos)
+                .and_then(|block| sibling(&state.registry.blocks, block, "powered", powered))
+                .map(|block| block.0);
+            let Some(updated) = updated else {
+                continue;
+            };
+            let old_block = state.world.block_at(pos.x, pos.y, pos.z).unwrap_or(0);
+            let old_opaque = state
+                .world
+                .chunk(ChunkPos {
+                    x: pos.x.div_euclid(16),
+                    z: pos.z.div_euclid(16),
+                })
+                .and_then(|chunk| chunk.block_entities.get(&pos).cloned());
+            state.world.set_block_catch_up(pos.x, pos.y, pos.z, updated);
+            let mut wrote_nbt = false;
+            if let Some(bytes) = comparator_nbt(pos, level) {
+                state
+                    .world
+                    .set_opaque_block_entity(pos, Some(bytes.clone()));
+                opaque_writes.push((pos, bytes));
+                wrote_nbt = true;
+            }
+            applied.push((pos, old_block, old_opaque, wrote_nbt));
+            writes.push((pos, updated));
+            changed_cells.insert((pos.x, pos.y, pos.z));
+            updates += 1;
+            if updates > update_limit {
+                for (cell, old_block, old_opaque, wrote_nbt) in applied.into_iter().rev() {
+                    state
+                        .world
+                        .set_block_catch_up(cell.x, cell.y, cell.z, old_block);
+                    if wrote_nbt {
+                        state.world.set_opaque_block_entity(cell, old_opaque);
+                    }
+                }
+                return false;
+            }
+        }
+    }
+    for (pos, bytes) in opaque_writes {
+        state.opaque_changes.push((pos, Some(bytes)));
+    }
+    if !writes.is_empty() {
+        neighbours(state, &writes);
+    }
+    true
+}
+
+fn checkpoint_is_analog_path(path: &str) -> bool {
+    matches!(
+        path,
+        "cauldron"
+            | "water_cauldron"
+            | "powder_snow_cauldron"
+            | "lava_cauldron"
+            | "composter"
+            | "cake"
+            | "beehive"
+            | "bee_nest"
+            | "sculk_sensor"
+            | "calibrated_sculk_sensor"
+            | "jukebox"
+            | "lectern"
+            | "chiseled_bookshelf"
+    ) || path.ends_with("copper_bulb")
+        || containers::has_analog_output(path)
+}
+
+fn checkpoint_analog_ready(state: &TickState, pos: BlockPos) -> bool {
+    let Some(block) = at(state, pos) else {
+        return true;
+    };
+    match block.block.id.path() {
+        "sculk_sensor" | "calibrated_sculk_sensor" => {
+            crate::sculk::checkpoint_comparator_ready(state, pos)
+        }
+        // Lectern and jukebox caches are decoded by
+        // sync_chunk_block_entities before settlement runs.
+        _ => true,
+    }
+}
+
+fn checkpoint_weak_source_ready(state: &TickState, pos: BlockPos) -> bool {
+    let Some(block) = at(state, pos) else {
+        return true;
+    };
+    let path = block.block.id.path();
+    if path == "trapped_chest" {
+        // Viewer counts live in state.open_containers and are not persisted
+        // with a cold chunk; menus may remain open across eviction.
+        return false;
+    }
+    if path == "redstone_wire" {
+        // Dust power is a propagated intermediate, not a cold-source value.
+        return false;
+    }
+    !state.registry.carrier_blocks.redstone_conductor(block.id.0)
+}
+
+fn checkpoint_side_ready(state: &TickState, pos: BlockPos) -> bool {
+    let Some(block) = at(state, pos) else {
+        return true;
+    };
+    let path = block.block.id.path();
+    if path == "redstone_wire" {
+        return false;
+    }
+    !state.registry.carrier_blocks.redstone_conductor(block.id.0)
+}
+
+fn checkpoint_conductor_far_ready(state: &TickState, back: BlockPos, d: (i32, i32, i32)) -> bool {
+    let Some(far) = offset(back, d) else {
+        return true;
+    };
+    let Some(block) = at(state, far) else {
+        return true;
+    };
+    let path = block.block.id.path();
+    if checkpoint_is_analog_path(path) {
+        return checkpoint_analog_ready(state, far);
+    }
+    // Otherwise comparator_input reads an item frame from state.entities, the
+    // recovery-restored entity population, never a chunk-local cache.
+    true
+}
+
+fn checkpoint_back_ready(state: &TickState, back: BlockPos, d: (i32, i32, i32)) -> bool {
+    let Some(block) = at(state, back) else {
+        return true;
+    };
+    let path = block.block.id.path();
+    if checkpoint_is_analog_path(path) {
+        return checkpoint_analog_ready(state, back);
+    }
+    if state.registry.carrier_blocks.redstone_conductor(block.id.0) {
+        return false;
+    }
+    if path == "redstone_wire" {
+        return false;
+    }
+    if !checkpoint_weak_source_ready(state, back) {
+        return false;
+    }
+    if !signal::conductor(block) {
+        return true;
+    }
+    for delta in NEIGHBOURS {
+        let Some(neighbor) = offset(back, delta) else {
+            continue;
+        };
+        let Some(nblock) = at(state, neighbor) else {
+            continue;
+        };
+        if !signal::strong_directed(nblock, neighbor, back, true) {
+            continue;
+        }
+        if !checkpoint_weak_source_ready(state, neighbor) {
+            return false;
+        }
+    }
+    checkpoint_conductor_far_ready(state, back, d)
+}
+
+fn checkpoint_comparator_inputs_ready(state: &TickState, pos: BlockPos) -> bool {
+    let Some(block) = at(state, pos) else {
+        return false;
+    };
+    if block.block.id.path() != "comparator" {
+        return false;
+    }
+    let Some(d) = prop(block, "facing").and_then(facing_delta) else {
+        return false;
+    };
+    let Some(back) = offset(pos, d) else {
+        return true;
+    };
+    let sides = if d.0 == 0 {
+        [(-1, 0, 0), (1, 0, 0)]
+    } else {
+        [(0, 0, -1), (0, 0, 1)]
+    };
+    for side in sides {
+        let Some(cell) = offset(pos, side) else {
+            continue;
+        };
+        if !checkpoint_side_ready(state, cell) {
+            return false;
+        }
+    }
+    checkpoint_back_ready(state, back, d)
+}
+
+fn adjacent_container_neighbor(state: &TickState, container: BlockPos, changed: BlockPos) -> bool {
+    if container.y != changed.y {
+        return false;
+    }
+    let dx = (container.x - changed.x).abs();
+    let dz = (container.z - changed.z).abs();
+    if dx + dz != 1 {
+        return false;
+    }
+    at(state, container).is_some_and(|block| containers::has_analog_output(block.block.id.path()))
+}
+
+fn checkpoint_derived_network_cell(state: &TickState, cell: BlockPos) -> bool {
+    let Some(block) = at(state, cell) else {
+        return false;
+    };
+    block.block.id.path() == "redstone_wire"
+        || state.registry.carrier_blocks.redstone_conductor(block.id.0)
+}
+
+fn comparator_reads_changed_cell(state: &TickState, pos: BlockPos, changed: BlockPos) -> bool {
+    let Some(block) = at(state, pos) else {
+        return false;
+    };
+    let Some(d) = prop(block, "facing").and_then(facing_delta) else {
+        return false;
+    };
+    let Some(back) = offset(pos, d) else {
+        return false;
+    };
+    if back == changed {
+        return true;
+    }
+    let sides = if d.0 == 0 {
+        [(-1, 0, 0), (1, 0, 0)]
+    } else {
+        [(0, 0, -1), (0, 0, 1)]
+    };
+    if sides
+        .into_iter()
+        .filter_map(|delta| offset(pos, delta))
+        .any(|cell| cell == changed || checkpoint_derived_network_cell(state, cell))
+    {
+        return true;
+    }
+    if adjacent_container_neighbor(state, back, changed) {
+        return true;
+    }
+    let Some(back_block) = at(state, back) else {
+        return false;
+    };
+    // A carrier/dust network can be arbitrarily multi-hop from the cold
+    // change. Within the local scan box every such comparator is selected
+    // conservatively; readiness below withholds its stale derived cache and
+    // the scheduled network tick repairs it.
+    if checkpoint_derived_network_cell(state, back) {
+        return true;
+    }
+    let Some(far) = offset(back, d) else {
+        return false;
+    };
+    if far == changed {
+        return true;
+    }
+    if !signal::conductor(back_block) {
+        return false;
+    }
+    if NEIGHBOURS
+        .into_iter()
+        .filter_map(|delta| offset(back, delta))
+        .any(|cell| cell == changed)
+    {
+        return true;
+    }
+    adjacent_container_neighbor(state, far, changed)
 }

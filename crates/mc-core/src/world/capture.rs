@@ -117,6 +117,9 @@ impl ChunkWorld {
             x: cell.x.div_euclid(16),
             z: cell.z.div_euclid(16),
         };
+        if !self.chunks.contains_key(&pos) {
+            self.checkpoint_comparator_sources.insert(cell);
+        }
         let opaque = if let Some(chunk) = self.chunks.get_mut(&pos) {
             let opaque = chunk.block_entities.contains_key(&cell);
             Self::discard_storage(chunk, cell);
@@ -127,6 +130,57 @@ impl ChunkWorld {
         };
         self.mark_block_entity_dirty(cell);
         opaque
+    }
+
+    pub(crate) fn mark_checkpoint_comparator_source(&mut self, cell: mc_world::BlockPos) {
+        self.checkpoint_comparator_sources.insert(cell);
+    }
+
+    /// Drain cells whose cold writes or storage changes can alter an adjacent
+    /// comparator, so checkpoint preparation can settle them before freezing.
+    pub(crate) fn take_checkpoint_comparator_sources(&mut self) -> Vec<mc_world::BlockPos> {
+        let mut cells: Vec<_> = self.checkpoint_comparator_sources.drain().collect();
+        cells.sort_unstable_by_key(|pos| (pos.x, pos.y, pos.z));
+        cells
+    }
+
+    fn checkpoint_comparator_chunks(&self) -> Vec<ChunkPos> {
+        let mut chunks = Vec::new();
+        for cell in &self.checkpoint_comparator_sources {
+            // A double-chest partner through a solid conductor puts the
+            // comparator up to three cells from the changed storage cell.
+            let min_x = cell.x.saturating_sub(3).div_euclid(16);
+            let max_x = cell.x.saturating_add(3).div_euclid(16);
+            let min_z = cell.z.saturating_sub(3).div_euclid(16);
+            let max_z = cell.z.saturating_add(3).div_euclid(16);
+            for x in min_x..=max_x {
+                for z in min_z..=max_z {
+                    chunks.push(ChunkPos { x, z });
+                }
+            }
+        }
+        chunks.sort_unstable_by_key(|pos| (pos.x, pos.z));
+        chunks.dedup();
+        chunks
+    }
+
+    /// Materialize every chunk that can hold a comparator affected by a cold
+    /// source before hydration and settlement read those cells.
+    pub(crate) fn materialize_checkpoint_comparator_chunks(&mut self) -> bool {
+        let chunks = self.checkpoint_comparator_chunks();
+        let mut ready = true;
+        for pos in chunks {
+            ready &= self.materialize(pos);
+        }
+        ready
+    }
+
+    /// Every comparator-relevant chunk must survive hydration before sources
+    /// may be drained and settled.
+    pub(crate) fn checkpoint_comparator_chunks_ready(&self) -> bool {
+        self.checkpoint_comparator_chunks()
+            .into_iter()
+            .all(|pos| self.chunks.contains_key(&pos) && !self.failed.contains_key(&pos))
     }
 
     /// A cold chunk loaded for a pending block write can have unrelated stored

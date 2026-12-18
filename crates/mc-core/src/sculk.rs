@@ -573,6 +573,21 @@ pub(crate) fn comparator(state: &TickState, pos: BlockPos) -> Option<u8> {
     Some(0)
 }
 
+/// A cold checkpoint can materialize a sensor chunk before vibration entries
+/// are hydrated. Never evaluate an active sensor as zero in that state.
+pub(crate) fn checkpoint_comparator_ready(state: &TickState, pos: BlockPos) -> bool {
+    let Some(b) = block(state, pos) else {
+        return true;
+    };
+    if !matches!(
+        b.block.id.path(),
+        "sculk_sensor" | "calibrated_sculk_sensor"
+    ) {
+        return true;
+    }
+    property(b, "sculk_sensor_phase") != Some("active") || state.sculk.entries.contains_key(&pos)
+}
+
 /// Signal of one explicit block state, so a write's pre-image can be evaluated
 /// after the world already moved to the post-write state.
 pub(crate) fn signal_of(b: &mc_world::BlockState, source: BlockPos, target: BlockPos) -> u8 {
