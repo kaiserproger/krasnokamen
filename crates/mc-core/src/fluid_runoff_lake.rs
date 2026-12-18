@@ -70,9 +70,11 @@ impl Lake {
                 continue;
             }
             let face = opening(s, p, to);
-            // A solid bed is allowed below the pipes, not immediately
-            // below a partial surface: the latter can reserve a thin pool.
-            let wall = dir[1] == 0 || (dir == DOWN && p.y < self.surface.pos.y);
+            // A solid bed is allowed below the pipes and below a full
+            // surface cell, not below a partial surface: the latter can
+            // reserve a thin pool.
+            let wall = dir[1] == 0
+                || (dir == DOWN && (p.y < self.surface.pos.y || self.surface.q == BUCKET));
             if wall && q.is_none() && face.open == 0 {
                 continue;
             }
