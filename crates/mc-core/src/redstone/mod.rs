@@ -31,6 +31,12 @@ use mc_domain::EntityId;
 use mc_world::{BlockPos, BlockRegistry, BlockState, BlockStateId, ScheduledBlockTick};
 use planning::BlockPlanningRead;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::LazyLock;
+
+static COMPARATOR_ID: LazyLock<mc_data::Identifier> =
+    LazyLock::new(|| mc_data::Identifier::parse("minecraft:comparator").unwrap());
+static REDSTONE_WIRE_ID: LazyLock<mc_data::Identifier> =
+    LazyLock::new(|| mc_data::Identifier::parse("minecraft:redstone_wire").unwrap());
 
 #[derive(Default)]
 pub(crate) struct RedstoneState {
@@ -1373,7 +1379,7 @@ fn comparator_output(state: &TickState, pos: BlockPos) -> u8 {
 }
 fn comparator_level(state: &TickState, pos: BlockPos) -> Option<(u8, bool)> {
     let block = at(state, pos)?;
-    if block.block.id.path() != "comparator" {
+    if block.block.id != *COMPARATOR_ID {
         return None;
     }
     let d = prop(block, "facing").and_then(facing_delta)?;
@@ -1506,7 +1512,7 @@ pub(crate) fn settle_checkpoint_comparators_with_limit(
                         continue;
                     };
                     let pos = BlockPos { x, y, z };
-                    if at(state, pos).is_some_and(|block| block.block.id.path() == "comparator")
+                    if at(state, pos).is_some_and(|block| block.block.id == *COMPARATOR_ID)
                         && comparator_reads_changed_cell(state, pos, cell)
                     {
                         dirty.insert((pos.x, pos.y, pos.z));
@@ -1705,7 +1711,7 @@ fn checkpoint_comparator_inputs_ready(state: &TickState, pos: BlockPos) -> bool 
     let Some(block) = at(state, pos) else {
         return false;
     };
-    if block.block.id.path() != "comparator" {
+    if block.block.id != *COMPARATOR_ID {
         return false;
     }
     let Some(d) = prop(block, "facing").and_then(facing_delta) else {
@@ -1746,7 +1752,7 @@ fn checkpoint_derived_network_cell(state: &TickState, cell: BlockPos) -> bool {
     let Some(block) = at(state, cell) else {
         return false;
     };
-    block.block.id.path() == "redstone_wire"
+    block.block.id == *REDSTONE_WIRE_ID
         || state.registry.carrier_blocks.redstone_conductor(block.id.0)
 }
 
