@@ -42,8 +42,8 @@
     },
     "harness:entities:native-v2-survival-path": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-survival-path --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootParser/.analysis/validation/20261208T154151-ledger-promote-rekjql4n/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootParser/.analysis/validation/20261208T154151-ledger-promote-rekjql4n/client-artifacts/20261208T154713-native-v2-survival-path-q8_ahx9_/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-survival-path --client native --windowed exited 1; see <work>/wt/D83SurvivalLootParser/.analysis/validation/20261208T154151-ledger-promote-rekjql4n/regressions-client-6.log",
+      "receipt": "<work>/wt/D83SurvivalLootParser/.analysis/validation/20261208T154151-ledger-promote-rekjql4n/client-artifacts/20261208T154713-native-v2-survival-path-q8_ahx9_/result.json",
       "assertion": {
         "name": "path_from_minecraft:grass_block"
       }
@@ -60,7 +60,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootParser/.analysis/validation/20261208T154116-native-v2-survival-path-atf74jij/result.json",
+    "path": "<work>/wt/D83SurvivalLootParser/.analysis/validation/20261208T154116-native-v2-survival-path-atf74jij/result.json",
     "tree_head": "44669c017ea9fd30769c67a791157a231b7a26dc",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -89,5 +89,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootParser/.analysis/validation/20261208T154151-ledger-promote-rekjql4n"
+  "artifact_dir": "<work>/wt/D83SurvivalLootParser/.analysis/validation/20261208T154151-ledger-promote-rekjql4n"
 }

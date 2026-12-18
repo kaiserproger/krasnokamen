@@ -1,0 +1,11 @@
+[[bug]]
+id = "SETTLEMENT-SHOP-BOXED-POST-AWAITING-INPUT-REACH"
+title = "A workshop order stalls before collecting its inputs when the owner occupies the west exit"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "2026-12-15, X16a, peer-settlements-1725982/base-navigation.log:46-47 and restore2.log. Worker at [5.10000002384,201,11.5], awaiting input reach; the owner stands at [4.5,201,11.5]. Distinguish body obstruction from navigation failure."
+regression = ["cargo:mc-core:settlements::ui::tests::shop_reach::boxed_in_post_is_refused_and_menu_selects_a_reachable_alternative"]
+repro_check = "Leave the north post boxed in, order through the menu, and observe the worker and funded chest. Check that the job waits while the only exit is occupied, resumes when the owner walks away and transfers materials within the original time bound."

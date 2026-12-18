@@ -1,0 +1,14 @@
+[[bug]]
+id = "SETTLEMENT-PAID-PERIMETER-OVERWRITES-LATER-FLOWER"
+title = "An approved wall or gate destroys a flower planted after the survey"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "<work>/receipts/PeerSlope1725982/logs/slope-before-1.log: the builder replaced a poppy at [13,203,-22], progress 3 to 4. Gate clearance removed one at [5,203,-22], progress 0 to 1."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:settlements::construction::fortification_tests::slopes::gate_clearance_does_not_uproot_a_later_flower",
+  "cargo:mc-core:settlements::construction::fortification_tests::slopes::a_paid_uphill_front_waits_for_a_foreign_block_then_repairs_its_footing_once",
+]
+failing_first = "reported"
+repro_check = "Pause an approved wall before its next stone or a gate before clearing grass. Plant a poppy at the same cell, require no changes to the flower or the work cursor, then clear it and continue once."

@@ -35,8 +35,8 @@
     },
     "harness:civilization-seed-qa:street_completion_releases_the_builder": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetWitness/.analysis/validation/20261208T162710-ledger-promote-cqs1hvs9/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetWitness/.analysis/validation/20261208T162710-ledger-promote-cqs1hvs9/client-artifacts/20261208T163209-civilization-seed-qa-gkr6ngt3/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 exited 1; see <work>/wt/D83StreetWitness/.analysis/validation/20261208T162710-ledger-promote-cqs1hvs9/regressions-client-6.log",
+      "receipt": "<work>/wt/D83StreetWitness/.analysis/validation/20261208T162710-ledger-promote-cqs1hvs9/client-artifacts/20261208T163209-civilization-seed-qa-gkr6ngt3/result.json"
     }
   },
   "restored": {
@@ -50,7 +50,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetWitness/.analysis/664-candidate.tvkLYY7y/20261208T155531-civilization-seed-qa-h9prkqlu/result.json",
+    "path": "<work>/wt/D83StreetWitness/.analysis/664-candidate.tvkLYY7y/20261208T155531-civilization-seed-qa-h9prkqlu/result.json",
     "tree_head": "664d147597b76e821921c921433a332dc03ee845",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -79,5 +79,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetWitness/.analysis/validation/20261208T162710-ledger-promote-cqs1hvs9"
+  "artifact_dir": "<work>/wt/D83StreetWitness/.analysis/validation/20261208T162710-ledger-promote-cqs1hvs9"
 }

@@ -1,0 +1,11 @@
+[[bug]]
+id = "CROSSBOW-HELD-USE-CLEARS-ON-LOAD"
+title = "Loading clears the active hand before the player releases use"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D5Use/inverse-isolated.log: the active-use marker disappeared at load time. OperatorRecoveredArchive20261217/pictured-debug-parts-deletions.tsv:318 records removal of the deps directory for D5Use/inverse-isolated.log:1,4 (mc_core-306ecaf061088a14). The log remains, not the historical test binary or its exact digest. New MainGoods110/result.json at tree 60789850: all eleven original Rust test names passed, retained test binary SHA-256 fa8d478efac6a907fd296fdbe20791ff95881baffa764f5bde760f0d23947f13. Not a replacement inverse or a graphical test."
+regression = ["cargo:mc-core:projectiles::weapons::charge_tests::crossbow_hold_load_release_reclick_and_slot_change","harness:scene-shot:java-crossbow-hold"]
+failing_first = "reported"
+repro_check = "Hold use past completion, release, then press again. Observe active hand flags, charged state and ammo. Repeat with Quick Charge and cancel by switching slot."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-HELD-CONTACT-CORRECTION-LOOP"
+title = "Holding forward against another player or a cow repeatedly resets the local player's position"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Local D8a Java 26.3 pair: .analysis/codex-logs/urgent-dec13/d6-lanes/D8Pair/d8a-contact-01/summary.json and network.jsonl. Head-on: 18 corrections per player. A wall pin sent 14, a stationary adult cow 16. Neither client crossed the other on the server."
+failing_first = "reported"
+repro = "cargo"
+regression = ["cargo:mc-core:tick_tests::solid_contact_tests::held_contact_limits_prediction_then_syncs_once_on_release", "cargo:mc-core:tick_tests::solid_contact_tests::converging_players_fence_old_packets_then_release_on_current_input"]
+repro_check = "Use two Java clients. Hold forward against a stationary player, head on, with one blocked by a wall, with 35 ms latency and against an adult cow. Verify no sustained correction stream, no crossing, convergence on release and resumption after separation. Spectators and mounted players must not create phantom obstacles."

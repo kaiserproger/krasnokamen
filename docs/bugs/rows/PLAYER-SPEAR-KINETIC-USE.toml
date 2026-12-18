@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-SPEAR-KINETIC-USE"
+title = "Holding Use with a diamond or iron spear has no server-side effect"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends owner, Java 26.3, T5a a31fdb6197c8. X24Java/t5a-1/java-spear-hold/scenario.json: 16 of 74 comparisons failed. Both clients sent UseItem and ReleaseUseItem. Only stock published the active hand and reduced the moving trial's target from 10 HP to 4 HP; at rest both targets stayed at 10 HP. PLAYER-SPEAR-JAB-DROPPED-AT-DECODE covers a separate STAB action."
+regression = []
+repro_check = "Compare a single hold and release for each item against Java 26.3, standing and sprinting. Observe server hand flags, accepted movement, target health, item count and durability. A local pose is not proof. Cover delay, repeat contacts, swap, release and protected or obstructed targets; keep the discrete jab separate."

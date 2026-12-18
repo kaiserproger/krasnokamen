@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-FRIENDS-BROKEN-BLOCKS-REAPPEAR"
+title = "A torch and lapis ore remain visible after the player has mined them"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends E13e player report after a gap in world updates. The report does not establish whether the server restored the blocks or only the client rendered them again."
+regression = []
+failing_first = "reported"
+repro_check = "Mine both in Java Survival while receiving chunks. Compare both clients with authoritative blocks, drops and inventory, release the input and return to the area. Build and mine again in the same cells."

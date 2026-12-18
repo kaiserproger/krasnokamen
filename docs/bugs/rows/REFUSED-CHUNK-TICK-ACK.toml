@@ -1,0 +1,11 @@
+[[bug]]
+id = "REFUSED-CHUNK-TICK-ACK"
+title = "Consumed scheduled ticks can fire again after a refused chunk is repaired"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "Checkpoint custody regression; .analysis/codex-logs/urgent-dec13/d7a/focus1.log."
+regression = ["cargo:mc-core:core::checkpoint_custody_tests::consumed_ticks_of_a_refused_chunk_do_not_fire_after_repair"]
+failing_first = "not recorded"
+repro_check = "Consume scheduled ticks, checkpoint with the column refused, repair the column and check that already consumed work does not run again."

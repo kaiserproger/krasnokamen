@@ -1,0 +1,16 @@
+[[bug]]
+id = "BLOCK-POINTED-DRIPSTONE-CEILING-SHAPE"
+title = "A single pointed dripstone placed under a ceiling looks like a thick base"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends player report via RC4, 2026-12-13. A freshly placed ceiling tip shows the wrong shape. The state of existing naturally generated formations was not established."
+regression = [
+    "harness:scene-shot:java-dripstone-ceiling",
+    "cargo:mc-placement:tests::dripstone::ceiling_above_cauldron_places_one_dry_down_tip",
+    "cargo:mc-placement:tests::dripstone::extending_and_breaking_moves_the_frustum_in_both_directions",
+    "cargo:mc-placement:tests::dripstone::opposing_tips_merge_unless_sneaking_and_split_on_break",
+]
+failing_first = "reported"
+repro_check = "Use a plain Java 26.3 survival client to place pointed dripstone under a solid ceiling and compare direction and thickness with stock. Extend it, remove the tip, try opposing tips with and without sneaking and verify waterlogging. Check block states on the server and on the client."

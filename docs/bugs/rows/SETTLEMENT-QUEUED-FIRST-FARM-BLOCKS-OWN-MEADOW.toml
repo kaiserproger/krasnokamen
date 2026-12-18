@@ -1,0 +1,14 @@
+[[bug]]
+id = "SETTLEMENT-QUEUED-FIRST-FARM-BLOCKS-OWN-MEADOW"
+title = "An owner order for the first Farm blocks collection of its own wheat seeds"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerHouseSeeds red-1: Farm order 2 stayed pending with 12 seeds missing and no project although meadow clearing could supply them. The ordinary route stored 31 seeds, paid 12 and left 19."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:settlements::construction::site_tests::queued_first_farm_gathers_its_own_seeds_without_losing_its_order",
+  "cargo:mc-core:settlements::construction::site_tests::the_first_farm_order_lifts_from_real_meadow_deliveries_through_ticks",
+]
+failing_first = "reported"
+repro_check = "Queue the first Farm at zero seed stock with a reachable meadow. Keep the same order and watch real clearing, delivery and the one bill debit. Check that an unrelated missing material cannot be paid by harvesting grass."

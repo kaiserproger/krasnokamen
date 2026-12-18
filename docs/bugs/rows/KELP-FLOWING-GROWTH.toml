@@ -4,7 +4,17 @@ title = "Kelp cannot grow into downward-flowing water: extension requires water 
 area = "gameplay"
 repro = "source"
 severity = "major"
-status = "fixed"
+status = "open"
 source = "/run/media/kaiserroman/games/solaris-work/BUGS.md#KELP-FLOWING-GROWTH"
-regression = ["cargo:mc-core:farming_tests::kelp_bonemeal_grows_into_flowing_and_falling_water_under_air", "cargo:mc-core:farming_tests::kelp_random_ticks_grow_into_flowing_and_falling_water_under_air"]
+regression = [
+  "cargo:mc-core:farming_tests::kelp_bonemeal_extends_into_one_water_cell_and_releases_exact_stock",
+  "cargo:mc-core:farming_tests::kelp_random_ticks_extend_into_one_water_cell_and_release_exact_stock",
+  "cargo:mc-core:farming_tests::carrier_tests::kelp_placement_requires_full_water_and_support_pop_releases_each_segment",
+  "cargo:mc-core:farming_tests::carrier_tests::kelp_short_stock_is_closed_to_pools_buckets_contact_and_irrigation",
+  "cargo:mc-core:journal::hydro::tests::kelp_layers_need_a_matching_dimension_and_final_block_without_relaxing_bounds",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::hydro_tests::kelp_native_wal_checkpoint_and_support_loss_preserve_exact_water_and_meal_debit",
+  "cargo:mc-core:plugin_structures::tests::server_owned_build_releases_only_the_kelp_stock_once",
+  "cargo:mc-core:settlements::construction::founding::tests::ledger::rederive::a_paid_placement_releases_exact_kelp_stock_and_credits_only_one_drop",
+]
+repro_check = "Compare natural growth and bone meal with air above a single water cell at levels 0, 1 and 8. With a full-bucket-only rule, both growth cases fail on a non-source. Check the exact retained stock on the resulting segment, removal, support loss, WAL recovery and checkpoint reopen. The plant cannot supply another transfer and manual placement still needs a full cell."
 failing_first = "reported"

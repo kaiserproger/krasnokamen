@@ -1,0 +1,13 @@
+[[bug]]
+id = "NETHER-ENDERMAN-TELEPORTS-INTO-LAVA"
+title = "Endermen appear to teleport into Nether lava"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends, 2026-12-13. The player saw endermen arrive in lava in the Nether; the destination tick and subsequent motion are not yet separated. PeerEnderman118 stock1/facts.jsonl:184-248 and rust2/run.log:339-358 distinguish dry transfer from a later fall after support removal. No direct landing in lava reproduced in these games. Both took damage in the fall; stock escaped on this seed while core remained in the column through fall step eight. Different seeds do not establish probabilities. Separately track ENDERMAN-TELEPORT-ACCEPTS-UNSAFE-SUPPORT."
+regression = [
+  "cargo:mc-core:tick_tests::enderman_tests::enderman_nether_teleport_landing_rejects_liquid_and_missing_support",
+]
+failing_first = "reported"
+repro_check = "Track an enderman through teleport attempts near a lava lake in a loaded Nether area. Check supporting block, feet and entire destination body for liquid at the instant of transfer. Compare dry and submerged destinations with Java 26.3 and follow subsequent movement separately."

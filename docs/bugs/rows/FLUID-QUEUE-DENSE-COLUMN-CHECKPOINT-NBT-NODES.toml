@@ -1,0 +1,14 @@
+[[bug]]
+id = "FLUID-QUEUE-DENSE-COLUMN-CHECKPOINT-NBT-NODES"
+title = "A dense column of scheduled fluids prevents the world checkpoint from committing"
+area = "gameplay"
+severity = "blocker"
+status = "open"
+source = "Fresh local development candidate 8bb61ef335ff, not Friends. MainWAL5Pin63/manual-1/server/server.log:19,34,57 skipped t1200, 2009 and 2011 on the 1048576 NBT node limit. X63Witness/real/snapshots.jsonl: 177870 deadlines in [3,-9] at 1200. MainDense64/red1.log:285-289 reproduces at 131097. The independent permanent case failed in X65Dense/red.log. MainCutDrill160/result.json 90bba16de6de750dd08985b802f7bc7db1e3dfce180bc2a5fa1ff3c95e6807f4: recovered all 177870 deadlines in [3,-9] within the complete T1200 fluid image. This was a new native store from scheduler-only WAL, not the requested full manual run."
+repro = "manual"
+regression = ["cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::fluid_clock_tests::dense_native_save_reopens_131097"]
+failing_first = "reported"
+repro_check = [
+  "Schedule 131097 distinct deadlines across a single column. Require the real native transaction, checkpoint ACK, exact frozen deadlines and a later WAL-only addition after restart.",
+  "Repeat the original manual run through tick 1200; require commit, pruning and another checkpoint after restart. A successful profiler report alone is insufficient.",
+]

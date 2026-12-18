@@ -1,0 +1,19 @@
+[[bug]]
+id = "MAP-FRAME-MARKER-SURVIVES-EJECTION"
+title = "Taking a map out of an item frame leaves its pointer on the map"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "D83ResetReview22, item_frame.rs drop_display and maps/runtime.rs. Removing a displayed map does not break its frame, so the old break-only cleanup misses the cached marker. See receipts/D83MapFrame23/summary.md."
+regression = [
+  "cargo:mc-core:item_frame::tests::sibling_display_same_projection_preserves_marker_until_last_leaves",
+  "cargo:mc-core:item_frame::tests::framed_map_marker_evicts_on_eject_projectile_death_creative_and_remove",
+  "cargo:mc-core:item_frame::tests::held_copy_updates_after_last_frame_ejected_and_checkpoint_rejoin",
+  "cargo:mc-core:item_frame::tests::changing_framed_map_replaces_marker_cleanly_between_maps",
+  "cargo:mc-core:tick_tests::maps_tests::teleporting_frame_evicts_old_marker_and_cross_dimension_frames_stay_isolated",
+  "cargo:mc-core:tick_tests::maps_tests::map_tick_prunes_stale_loaded_frame_markers_and_keeps_live_and_unloaded",
+  "cargo:mc-core:item_frame::tests::last_frame_removal_updates_held_map_across_wal_and_native_checkpoint_rejoin",
+]
+repro_check = "Show a filled map in a frame and view a copy. Punch the displayed item out without breaking the frame and check the marker after save and rejoin. Repeat with a projectile and with another frame showing the same map at the same projection. Keep that pointer until the last matching display disappears."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "HOPPER-SLEEP-MISSES-SEAM-DROP"
+title = "A sleeping hopper misses the first falling item across a chunk boundary"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/HopperEdges/baseline-natural.log"
+regression = ["cargo:mc-core:redstone::containers::hopper_radius_tests::sleeping_hopper_collects_first_item_across_negative_chunk_edge"]
+repro_check = "Let the hopper sleep, drop one item across the negative chunk edge and follow its natural motion. Verify collection without a second stimulus."

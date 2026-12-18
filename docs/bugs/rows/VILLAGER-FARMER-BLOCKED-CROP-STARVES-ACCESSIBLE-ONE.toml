@@ -1,0 +1,17 @@
+[[bug]]
+id = "VILLAGER-FARMER-BLOCKED-CROP-STARVES-ACCESSIBLE-ONE"
+title = "A closer blocked crop prevents harvesting a reachable carrot"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "VillageAnarcho standalone-observations: a worker replanted at tick 286 without a blocked decoy but not after 720 work ticks with it. X38Harvest arrival-red also reproduced a stationary worker for 400 ticks with no navigation failure and another ripe carrot 1.416 blocks away."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:villager::harvest_tests::certified_farmer_keeps_the_crop_across_path_budget_prefixes_and_a_long_detour",
+  "cargo:mc-core:villager::harvest_tests::certified_farmer_moves_on_when_navigation_arrives_outside_harvest_reach",
+  "cargo:mc-core:villager::harvest_tests::certified_farmer_rechecks_stance_and_ray_at_the_harvest_deadline",
+  "cargo:mc-core:villager::harvest_tests::certified_farmer_skips_multiple_walled_crops_then_returns_when_open",
+  "cargo:mc-core:villager::harvest_tests::synthetic_resident_farmer_replants_accessible_crop_despite_a_closer_blocked_one",
+]
+failing_first = "reported"
+repro_check = "Leave the nearest carrot behind an obstruction and another reachable, also test an apparently successful route ending beyond reach. Require the reachable harvest, seed and item accounting, no harvesting through a wall and a later return after opening it. Compare a progressing detour under limited path budget."

@@ -33,8 +33,8 @@
     },
     "harness:java-matrix:bl:block_place.torch_variants/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run java-matrix --client java --timeout-seconds 90 --id bl:block_place.torch_variants/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0 --server-bin /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/pins/16de61265481-88ad0e8f-server-x86_64-unknown-linux-gnu-incr/krasnokamen --plugins-dir /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83JavaAgentDiscovery/auth-pack --clients 1 --matrix /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/matrix_specs/matrix.yaml --ledger /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83TorchMatrixProof/.analysis/validation/20261206T113650-ledger-promote-6o6eppp5/regressions-client-6-matrix.jsonl --data-dir /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83TorchMatrixProof/data/vanilla exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83TorchMatrixProof/.analysis/validation/20261206T113650-ledger-promote-6o6eppp5/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83TorchMatrixProof/.analysis/validation/20261206T113650-ledger-promote-6o6eppp5/client-artifacts/20261206T113707-java-matrix-izevyq5s/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run java-matrix --client java --timeout-seconds 90 --id bl:block_place.torch_variants/vanilla_java_26_1_2/survival/overworld/normal/1/normal/steady/non_op_0 --server-bin <work>/pins/16de61265481-88ad0e8f-server-x86_64-unknown-linux-gnu-incr/krasnokamen --plugins-dir <work>/receipts/D83JavaAgentDiscovery/auth-pack --clients 1 --matrix <work>/wt/ledger-control-p1-candidate/tools/harness/matrix_specs/matrix.yaml --ledger <work>/wt/D83TorchMatrixProof/.analysis/validation/20261206T113650-ledger-promote-6o6eppp5/regressions-client-6-matrix.jsonl --data-dir <work>/wt/D83TorchMatrixProof/data/vanilla exited 1; see <work>/wt/D83TorchMatrixProof/.analysis/validation/20261206T113650-ledger-promote-6o6eppp5/regressions-client-6.log",
+      "receipt": "<work>/wt/D83TorchMatrixProof/.analysis/validation/20261206T113650-ledger-promote-6o6eppp5/client-artifacts/20261206T113707-java-matrix-izevyq5s/result.json"
     }
   },
   "restored": {
@@ -44,7 +44,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83TorchMatrixProof/frozen-proof.T3mWMX8K/promotion-validation/20261206T113058-java-matrix-hnponr0q/result.json",
+    "path": "<work>/receipts/D83TorchMatrixProof/frozen-proof.T3mWMX8K/promotion-validation/20261206T113058-java-matrix-hnponr0q/result.json",
     "tree_head": "16de6126548137d16ca3c9750213434ffecd9807",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -76,5 +76,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83TorchMatrixProof/.analysis/validation/20261206T113650-ledger-promote-6o6eppp5"
+  "artifact_dir": "<work>/wt/D83TorchMatrixProof/.analysis/validation/20261206T113650-ledger-promote-6o6eppp5"
 }

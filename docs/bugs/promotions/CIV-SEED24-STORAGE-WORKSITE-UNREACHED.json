@@ -95,8 +95,8 @@
     },
     "harness:civilization-seed-qa:storage_worksite_replay": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario storage_worksite_replay exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td/client-artifacts/20261201T235809-civilization-seed-qa-8z_2gm45/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario storage_worksite_replay exited 1; see <work>/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td/regressions-client-6.log",
+      "receipt": "<work>/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td/client-artifacts/20261201T235809-civilization-seed-qa-8z_2gm45/result.json"
     }
   },
   "restored": {
@@ -135,11 +135,11 @@
     "harness:civilization-seed-qa:storage_worksite_replay": {
       "state": "green",
       "detail": "",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td/client-artifacts/20261202T000423-civilization-seed-qa-v9326k0h/result.json"
+      "receipt": "<work>/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td/client-artifacts/20261202T000423-civilization-seed-qa-v9326k0h/result.json"
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StorageWorksiteAccept/.analysis/validation/20261201T234230-civilization-seed-qa-u0gllhvs/result.json",
+    "path": "<work>/wt/StorageWorksiteAccept/.analysis/validation/20261201T234230-civilization-seed-qa-u0gllhvs/result.json",
     "tree_head": "5cb3ae81cfb1932ce31c2243c8cc843ee13f35bb",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -168,5 +168,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td"
+  "artifact_dir": "<work>/wt/StorageWorksiteAccept/.analysis/validation/20261201T234435-ledger-promote-c64c84td"
 }

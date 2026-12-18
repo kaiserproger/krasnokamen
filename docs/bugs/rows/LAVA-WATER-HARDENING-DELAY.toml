@@ -1,0 +1,16 @@
+[[bug]]
+id = "LAVA-WATER-HARDENING-DELAY"
+title = "Lava touching water stays liquid until its scheduled fluid tick"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Seed 101, Overworld, E13a: receipts/D83GameplayProps19/findings/finding-03-lava-water-hardening-30t.json. Adjacent water at x=32 left source lava at x=31 intact for the first 20 ticks, unlike Java 26.3 LiquidBlock.onPlace and neighborChanged."
+regression = [
+  "cargo:mc-core:fluids_tests::downward_lava_contact_makes_stone_only_when_lava_spreads",
+  "cargo:mc-core:fluids_tests::lava_contact_settles_in_the_write_tick_across_a_chunk_edge",
+  "cargo:mc-core:fluids_tests::lava_contact_reaches_both_tick_receivers_and_the_saved_chunks",
+  "cargo:mc-core:fluids_tests::lava_contact_uses_the_last_write_not_intermediate_liquids",
+]
+repro_check = ["Place lava then water and water then lava across a chunk boundary. Check in the write tick, before the first scheduled flow, that lateral contact gives obsidian for a source and cobblestone for flowing lava. Check downward flow into water separately. Compare both observers and save-all.","Original protocol check still absent: harness:protocol-matrix:protocol-lava-water-101."]

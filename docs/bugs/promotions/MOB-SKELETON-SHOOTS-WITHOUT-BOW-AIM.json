@@ -39,8 +39,8 @@
     },
     "harness:entities:mob-skeleton-bow": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario mob-skeleton-bow --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeSkeletonGate/.analysis/validation/20261208T171659-ledger-promote-faco_4tv/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeSkeletonGate/.analysis/validation/20261208T171659-ledger-promote-faco_4tv/client-artifacts/20261208T172057-mob-skeleton-bow-png7on6k/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario mob-skeleton-bow --client java exited 1; see <work>/wt/D83NativeSkeletonGate/.analysis/validation/20261208T171659-ledger-promote-faco_4tv/regressions-client-6.log",
+      "receipt": "<work>/wt/D83NativeSkeletonGate/.analysis/validation/20261208T171659-ledger-promote-faco_4tv/client-artifacts/20261208T172057-mob-skeleton-bow-png7on6k/result.json",
       "assertion": {
         "name": "armed_skeleton_aims_before_its_arrow"
       }
@@ -61,7 +61,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeSkeletonGate/.analysis/validation/20261208T170218-mob-skeleton-bow-4tx6qm9a/result.json",
+    "path": "<work>/wt/D83NativeSkeletonGate/.analysis/validation/20261208T170218-mob-skeleton-bow-4tx6qm9a/result.json",
     "tree_head": "e9ed57c7479c400861e3246ef62d6e6b1668c96a",
     "tree_dirty": true,
     "tree_sha256": "0264b382fc16113036c47df4630e07a39f19ef289d1f8e74944252b862920450",
@@ -90,5 +90,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeSkeletonGate/.analysis/validation/20261208T171659-ledger-promote-faco_4tv"
+  "artifact_dir": "<work>/wt/D83NativeSkeletonGate/.analysis/validation/20261208T171659-ledger-promote-faco_4tv"
 }

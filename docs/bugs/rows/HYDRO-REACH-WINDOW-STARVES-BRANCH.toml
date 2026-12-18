@@ -1,0 +1,13 @@
+[[bug]]
+id = "HYDRO-REACH-WINDOW-STARVES-BRANCH"
+title = "A running spillway leaves the side branch dry across a wet search boundary"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "<work>/receipts/MainHydroR4/check3/test.log and mechanism3b/test.log: the side probe had 0 q at tick 355 despite an open paid supply; a 16-cell reach kept exactly 97,059 q while the neighbouring surface rose."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:core::fluid_runoff_tests::flowing_front_turns_branches_drops_and_drains_after_cutting_the_feed",
+]
+failing_first = "reported"
+repro_check = "Observe the publication across x=16, turn, bend and lower channel in the five-wide roofed trench. Check the two volumes independently after closing the gate."

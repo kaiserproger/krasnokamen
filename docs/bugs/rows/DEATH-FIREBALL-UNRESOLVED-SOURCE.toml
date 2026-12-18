@@ -1,0 +1,19 @@
+[[bug]]
+id = "DEATH-FIREBALL-UNRESOLVED-SOURCE"
+title = "A fireball death names the untranslated entity.minecraft.generic key"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends T5a Java 26.3, owner screenshot 1f42c9c9: the displayed message ends in was fireballed by entity.minecraft.generic. Neither the specific attacker nor its lifecycle is known."
+regression = [
+  "cargo:mc-core:tick_tests::damage_scoreboard_tests::fireball_death_after_owner_removal_does_not_credit_the_former_shooter",
+  "cargo:mc-core:tick_tests::damage_scoreboard_tests::fireball_death_keeps_named_direct_only_when_unattributed",
+  "cargo:mc-core:tick_tests::damage_scoreboard_tests::fireball_death_keeps_the_shooter_who_disappears_after_impact",
+  "cargo:mc-core:tick_tests::damage_scoreboard_tests::fireball_death_names_living_shooters_selected_item_as_a_chat_component",
+  "cargo:mc-core:tick_tests::damage_scoreboard_tests::fireball_death_names_shooter_but_not_offhand_or_nonliving_equipment",
+  "cargo:mc-core:tick_tests::damage_scoreboard_tests::fireball_death_without_owner_keeps_removed_small_fireball_as_direct_argument",
+  "cargo:mc-core:tick_tests::damage_scoreboard_tests::ordinary_burn_death_has_no_projectile_argument",
+]
+repro_check = "Compare stock 26.3 death components for both projectile sizes, a live named source, an owner removed before impact and no owner. Exercise direct removal before damage publication and compare victim and observer messages. Preserve attribution, named items and team visibility."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-DRAGON-LOSES-MOMENTUM-BETWEEN-TICKS"
+title = "The End dragon loses speed between ticks and fails to approach players"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerDeathLaunch114/outcome.json and MainJoin179/result.json: both Java 26.3 players lost sight of the living dragon at X separation 48.00765; it remained in Circling at 1 HP through tick 1642. No lethal shot or beam result. MainDragonRed180/red1/game.stage.log:289-290,309,328 (02fae9979856c42a1cf4d611e5236f831e69225524bd4d198dab0c3302d181ed) on test-only tree 237db0da6ac0d57ed757a29ae05294ac5e24ee43: generic motion zeroed all three components. First and twentieth subsequent positions exactly matched live ticks 284 and 304. PeerDragonMotion115/stock.json records the 26.3 air movement order."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Join a fresh seed 42 End, leave the phase untouched and run 20 full ticks (end_fight::tests::an_orbit_gains_speed_across_full_ticks). Horizontal displacement was 0.821 blocks and descent 0.097; require acceleration and arrival at the first waypoint. In end_fight::tests::descending_flight_moves_before_drag_and_carries_the_previous_impulse, descend from rest with a steep nonvertical target. Require successive unobstructed vertical steps of about -0.006, -0.01146 and -0.01643 blocks, not -0.00546 three times. Check freeze, resume, a second dragon and checkpoint recovery separately."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "JOURNAL-OVERLIMIT-PUBLICATION-DEADLINE"
+title = "An over-limit journal drain exceeded the publication deadline during integrated correctness"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "D83LedgerIntegration, 20261212T204204-correctness-wq59gul3/test.log:1813, core_journal_backpressure_tests.rs:902. After release the journal did not join in 30 s. No missing batch, storage fault or deadlock has been established."
+regression = ["cargo:mc-core:core::journal_backpressure_tests::more_than_the_hold_limit_publishes_every_batch_in_order"]
+repro_check = "Run the original queue-plus-hold case, including its full-queue assertion and 30-second join deadline, both alone and during integrated correctness. Compare actual publication and storage timing before attributing the timeout. Preserve the once-only, in-order assertion on all 1152 dependent batches."

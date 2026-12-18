@@ -65,5 +65,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FarmlandSourceControl/.analysis/validation/20261210T204920-ledger-promote-ie3jw167"
+  "artifact_dir": "<work>/wt/D83FarmlandSourceControl/.analysis/validation/20261210T204920-ledger-promote-ie3jw167"
 }

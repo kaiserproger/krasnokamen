@@ -1,0 +1,16 @@
+[[bug]]
+id = "SETTLEMENT-FARM-POST-RETILLS-COVERED-SOIL"
+title = "A Farm fence post on inherited farmland reopens paid work when the soil turns to dirt"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Farm II [5,0,7]. <work>/receipts/VillageKolya/farm-fixture.log and PeerFarmFloorControl1725982/logs/floor-control-3.log; per-cause observations in PeerFarmFloor1725982/delivery/receipts.json."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:settlements::construction::floor_tests::a_farm_post_keeps_its_paid_support_across_a_grass_update",
+  "cargo:mc-core:settlements::construction::floor_tests::an_old_farm_post_stays_on_dirt_through_the_next_upgrade_and_a_foreign_bed_replacement",
+  "cargo:mc-core:settlements::construction::founding::tests::ledger::a_saved_old_farm_retires_the_post_repair_but_still_tills_a_real_bed",
+  "cargo:mc-core:settlements::construction::founding::tests::ledger::a_paid_old_planting_with_a_real_bed_in_the_path_survives_reopen_and_repair",
+]
+failing_first = "reported"
+repro_check = "Update grass near the post in new and saved plans. Reopen the old 95/96 repair, require no second debit or write at the post, preserve foreign support and still repair an actual damaged crop bed."

@@ -1,0 +1,14 @@
+[[bug]]
+id = "SAME-TICK-EXPLOSION-BREACH"
+title = "A second explosion still loses energy on a wall already destroyed in the same tick"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "C1 game-c/BlastBlocks/native-red.log and Java 26.3 two-wall comparison. This was too little destruction, not evidence of excess blast radius."
+regression = [
+    "cargo:mc-core:explosion::block_tests::same_tick_creeper_blasts_can_breach_successive_walls",
+    "cargo:mc-core:explosion::block_tests::only_the_later_blast_reaches_through_the_breach",
+]
+repro_check = "Use one and two simultaneous creeper explosions at the first wall. Check surviving inner planks after one, removed after two."

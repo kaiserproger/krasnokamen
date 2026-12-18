@@ -1,0 +1,11 @@
+[[bug]]
+id = "FURNACE-SECOND-EMPTY-BUCKET"
+title = "A side hopper stacks a second empty bucket in the furnace fuel slot"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D4Container/target/stock263/worldrun/console.log F2: Java 26.3 retained one in the furnace and two in the hopper. Core accepted a second."
+regression = ["cargo:mc-core:redstone::containers::tests::hopper_furnace_side_bucket_refused_when_fuel_slot_already_bucket"]
+failing_first = "reported"
+repro_check = "Feed two buckets from the side with one already in the fuel slot. Compare the empty slot and top input cases."

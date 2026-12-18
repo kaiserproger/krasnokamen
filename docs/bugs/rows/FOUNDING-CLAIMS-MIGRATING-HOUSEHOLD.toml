@@ -1,0 +1,11 @@
+[[bug]]
+id = "FOUNDING-CLAIMS-MIGRATING-HOUSEHOLD"
+title = "A founding expedition can take a household already walking to another village"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/FoundingPair/walking-red.log"
+regression = ["cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_refuses_a_whole_family_already_walking_to_migrate","cargo:mc-core:settlements::construction::founding::tests::split_tests::founding_plan_cancels_rather_than_hands_over_a_walking_household"]
+repro_check = "Start family migration, then admit or resume a whole-family founding plan. Check that the expedition cannot transfer the migrating residents."

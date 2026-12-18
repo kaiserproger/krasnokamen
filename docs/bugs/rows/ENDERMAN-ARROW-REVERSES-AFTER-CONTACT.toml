@@ -1,0 +1,11 @@
+[[bug]]
+id = "ENDERMAN-ARROW-REVERSES-AFTER-CONTACT"
+title = "Arrows bounce back after an enderman evades or refuses a hit"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerEnderman118, Java 26.3 and core tree 2dbd9ea31572f9f67587952fdebcceab86aa6beb, test-only rust2/probe.patch 89ad6a5b19f92207d95ece55bec01732c7be65930d3a593b9e8d6e4524948ab8. stock1/facts.jsonl:31-46,414-487; rust2/run.log:329-334,360-383. Stock continues forward after contact (Z 8.20 to 12.16, +3.96 blocks/tick); core reverses (Z 7.90 to 7.50, -0.40 blocks/tick). Both retain 40 HP. The isolated core games pass on their own; the paired comparison is red. Server observations only; not a client run."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Fire an ordinary arrow along +Z at four blocks per tick. Track the same arrow through impact and the following movement step on dry ground, with no available escape and against a moving enderman. Require forward continuation and no damage to the target. Compare the contact point and velocity in blocks per tick, and retain a clean miss as a negative control."

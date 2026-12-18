@@ -1,0 +1,11 @@
+[[bug]]
+id = "SETTLEMENT-SEED100-WEST-FUNDED-STORAGE"
+title = "A western resident is not assigned to funded Storage L1 on seed 100"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "receipts/MainChestBase72/seed100/test.log:289-290 and MainChest73/p3/autonomy.log:301-302. Both unmodified TPS1 b0a021b3 and the D8 native3 candidate have a mason project at [123,69,-6] instead. The route check passed; no root cause assigned."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Use the local vanilla cache and run the ignored villager::building_autonomy_tests::seed_100_west_unemployed_resident_is_assigned_to_funded_storage together with seed_100_west_residents_can_route_to_founding_storage. Require assignment, not only a route."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-FIRE-ACTIVE-REFRESH"
+title = "Re-entering open fire while burning can shorten the timer"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Java 26.3 PeerFireContact88/stock.json (361edd31c9a757e18959c31752cd1e331ed4245f016c5786319d045f0e8e7d46), stationary player in two controlled cells. Timings use the server observation boundary. Stock Fire 298 at T356 reaches 299, 300, 301, 301 over T357-360 in open fire. The original ignite only takes the maximum with 160 before decrement. PeerHeatPortal90/result.json (1c5874c3bef1c84530e97e1a72f5e1b376ed4cf5e56793e9b6982a449c47d67b), detached candidate 79375e5f: Game tests cover 1, 159, 160, 298 and u32::MAX, one update for two simultaneous cells, both renewal amounts and extinguishing in water. No claim of identical random draws or of a long exposure during Java W10."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "On a player already burning for more than eight seconds, compare repeat contact and the first clear tick. Preserve immediate extinguishing in water and distinguish a renewed timer from additional hits."

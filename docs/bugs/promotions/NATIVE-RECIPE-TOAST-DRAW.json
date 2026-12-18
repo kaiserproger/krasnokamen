@@ -11,7 +11,7 @@
   "control_tree": "client",
   "control": "client_receipt_pair",
   "negative_control": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastDraw/.analysis/validation/20261204T223544-native-gameplay-toasts-_jwo5i3t/result.json",
+    "path": "<work>/wt/D83ToastDraw/.analysis/validation/20261204T223544-native-gameplay-toasts-_jwo5i3t/result.json",
     "client_head": "6da8e563eb5864bbed7f2a0a3a0d5674e0c449dd",
     "server_binary_sha256": "5fb155d818bbd601f25617d764be8189412db0d1f49a0ac3ed5df7481e5bc9c5",
     "red": [
@@ -24,7 +24,7 @@
   "restored": {
     "receipts": [
       {
-        "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastDraw/.analysis/validation/20261204T223617-native-gameplay-toasts-k4ewbz3z/result.json",
+        "path": "<work>/wt/D83ToastDraw/.analysis/validation/20261204T223617-native-gameplay-toasts-k4ewbz3z/result.json",
         "client_head": "2bdab1ec5c780c1de4d3c52604ae34b1eb008872",
         "server_binary_sha256": "5fb155d818bbd601f25617d764be8189412db0d1f49a0ac3ed5df7481e5bc9c5",
         "green": [
@@ -38,7 +38,7 @@
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
       {
-        "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastDraw/.analysis/validation/20261204T223654-native-gameplay-toasts-vkwhrl_q/result.json",
+        "path": "<work>/wt/D83ToastDraw/.analysis/validation/20261204T223654-native-gameplay-toasts-vkwhrl_q/result.json",
         "client_head": "2bdab1ec5c780c1de4d3c52604ae34b1eb008872",
         "server_binary_sha256": "5fb155d818bbd601f25617d764be8189412db0d1f49a0ac3ed5df7481e5bc9c5",
         "green": [
@@ -52,7 +52,7 @@
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
       {
-        "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastDraw/.analysis/validation/20261204T223726-native-gameplay-toasts-hhnras0t/result.json",
+        "path": "<work>/wt/D83ToastDraw/.analysis/validation/20261204T223726-native-gameplay-toasts-hhnras0t/result.json",
         "client_head": "2bdab1ec5c780c1de4d3c52604ae34b1eb008872",
         "server_binary_sha256": "5fb155d818bbd601f25617d764be8189412db0d1f49a0ac3ed5df7481e5bc9c5",
         "green": [
@@ -77,7 +77,7 @@
   "client_receipt": {
     "receipts": [
       {
-        "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastDraw/.analysis/validation/20261204T223617-native-gameplay-toasts-k4ewbz3z/result.json",
+        "path": "<work>/wt/D83ToastDraw/.analysis/validation/20261204T223617-native-gameplay-toasts-k4ewbz3z/result.json",
         "client_head": "2bdab1ec5c780c1de4d3c52604ae34b1eb008872",
         "server_binary_sha256": "5fb155d818bbd601f25617d764be8189412db0d1f49a0ac3ed5df7481e5bc9c5",
         "green": [
@@ -91,7 +91,7 @@
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
       {
-        "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastDraw/.analysis/validation/20261204T223654-native-gameplay-toasts-vkwhrl_q/result.json",
+        "path": "<work>/wt/D83ToastDraw/.analysis/validation/20261204T223654-native-gameplay-toasts-vkwhrl_q/result.json",
         "client_head": "2bdab1ec5c780c1de4d3c52604ae34b1eb008872",
         "server_binary_sha256": "5fb155d818bbd601f25617d764be8189412db0d1f49a0ac3ed5df7481e5bc9c5",
         "green": [
@@ -105,7 +105,7 @@
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
       {
-        "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastDraw/.analysis/validation/20261204T223726-native-gameplay-toasts-hhnras0t/result.json",
+        "path": "<work>/wt/D83ToastDraw/.analysis/validation/20261204T223726-native-gameplay-toasts-hhnras0t/result.json",
         "client_head": "2bdab1ec5c780c1de4d3c52604ae34b1eb008872",
         "server_binary_sha256": "5fb155d818bbd601f25617d764be8189412db0d1f49a0ac3ed5df7481e5bc9c5",
         "green": [
@@ -134,5 +134,5 @@
     ]
   },
   "candidate_refs": {},
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RecipeToastPromote/.analysis/validation/20261204T224014-ledger-promote-_kmk6e9a"
+  "artifact_dir": "<work>/wt/D83RecipeToastPromote/.analysis/validation/20261204T224014-ledger-promote-_kmk6e9a"
 }

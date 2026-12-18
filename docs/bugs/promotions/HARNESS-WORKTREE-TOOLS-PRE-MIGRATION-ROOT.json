@@ -24,7 +24,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_wtlib.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/dev/test_wtlib.py",
         "line": 42,
         "error": "AssertionError"
       }
@@ -54,5 +54,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainWtlibPromote/.analysis/validation/20261202T160449-ledger-promote-e4mfto_e"
+  "artifact_dir": "<work>/wt/MainWtlibPromote/.analysis/validation/20261202T160449-ledger-promote-e4mfto_e"
 }

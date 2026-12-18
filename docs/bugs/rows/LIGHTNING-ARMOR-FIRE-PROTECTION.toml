@@ -1,0 +1,11 @@
+[[bug]]
+id = "LIGHTNING-ARMOR-FIRE-PROTECTION"
+title = "Fire Protection reduces direct lightning damage in addition to ordinary armor"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D5Lightning/armor-red.log and vanilla-armor.log: in Java 26.3 the enchantment did not change direct damage against the same armor."
+regression = ["cargo:mc-core:projectiles::payloads::tests::lightning_damage_respects_armor_but_not_fire_protection_for_players_and_mobs", "cargo:mc-survival:tests::fire_protection_does_not_reduce_lightning_but_armor_and_fire_protection_still_work"]
+failing_first = "reported"
+repro_check = "Compare an unarmored player and mob, plain armor and enchanted armor. Keep subsequent burning separate from the direct lightning strike."

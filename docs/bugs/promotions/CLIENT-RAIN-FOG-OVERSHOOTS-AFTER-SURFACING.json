@@ -11,7 +11,7 @@
   "control_tree": "client",
   "control": "client_receipt_pair",
   "negative_control": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83HighRainFog/inverse/20261208T121431-scene-shot-o3lb5mna/result.json",
+    "path": "<work>/receipts/D83HighRainFog/inverse/20261208T121431-scene-shot-o3lb5mna/result.json",
     "client_head": "53d9a8dd6152c312f356e5c1a9b883255fccf735",
     "server_binary_sha256": "2f8d41f91853c6fc53f0b6a5611d3c95a671942228cc2d416adb8bfec557d7e8",
     "red": [
@@ -22,7 +22,7 @@
     }
   },
   "restored": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83HighRainFog/restore/20261208T121506-scene-shot-kddq2r69/result.json",
+    "path": "<work>/receipts/D83HighRainFog/restore/20261208T121506-scene-shot-kddq2r69/result.json",
     "client_head": "17c570547fe45ce3e5dccb562038ca317a0358df",
     "server_binary_sha256": "2f8d41f91853c6fc53f0b6a5611d3c95a671942228cc2d416adb8bfec557d7e8",
     "green": [
@@ -36,7 +36,7 @@
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83HighRainFog/restore/20261208T121506-scene-shot-kddq2r69/result.json",
+    "path": "<work>/receipts/D83HighRainFog/restore/20261208T121506-scene-shot-kddq2r69/result.json",
     "client_head": "17c570547fe45ce3e5dccb562038ca317a0358df",
     "server_binary_sha256": "2f8d41f91853c6fc53f0b6a5611d3c95a671942228cc2d416adb8bfec557d7e8",
     "green": [
@@ -61,5 +61,5 @@
       "detail": ""
     }
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HighRainPromotion/.analysis/validation/20261208T121600-ledger-promote-_7lss_zw"
+  "artifact_dir": "<work>/wt/D83HighRainPromotion/.analysis/validation/20261208T121600-ledger-promote-_7lss_zw"
 }

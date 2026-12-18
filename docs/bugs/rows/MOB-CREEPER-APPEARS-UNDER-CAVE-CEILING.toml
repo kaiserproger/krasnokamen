@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-CREEPER-APPEARS-UNDER-CAVE-CEILING"
+title = "A creeper appears below a cave ceiling and falls"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends, 2026-12-13. The player saw a creeper appear in midair and fall. The report does not distinguish creation from delayed visibility or subsequent movement."
+regression = []
+failing_first = "reported"
+repro_check = "In a dark cave with an overhang, a ledge and a chunk boundary, capture the initial spawn position, support, body clearance, next movement and first client position of the same mob. Distinguish natural spawning from a spawner and compare each affected class to Java 26.3."

@@ -1,0 +1,15 @@
+[[bug]]
+id = "HORSE-REPEATED-AIRBORNE-POSE"
+title = "Repeating an unsupported riding height can suppress horse gravity"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, LandArch493: a repeated move-vehicle report consumed the native motion step without support."
+failing_first = "not recorded"
+regression = [
+  "cargo:mc-core:mounts::tests::repeated_unsupported_horse_pose_resumes_gravity",
+  "cargo:mc-core:mounts::tests::accepted_horse_landing_keeps_ground_on_supported_floor",
+  "cargo:mc-core:core::mounts_persistence_tests::horse_ride_tests::natural_horses_accept_individual_java_runs_and_jumps_across_restart",
+]
+repro_check = "Repeat an unsupported height with each ground bit. Require continued descent, and check a supported landing and ordinary horse jumps."

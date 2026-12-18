@@ -27,7 +27,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_bytecheck.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/dev/test_bytecheck.py",
         "line": 202,
         "error": "AssertionError"
       }
@@ -36,7 +36,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_bytecheck.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/dev/test_bytecheck.py",
         "line": 209,
         "error": "AssertionError"
       }
@@ -45,7 +45,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_bytecheck.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/dev/test_bytecheck.py",
         "line": 233,
         "error": "AssertionError"
       }
@@ -54,7 +54,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_preflight.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_preflight.py",
         "line": 80,
         "error": "AssertionError"
       }
@@ -63,7 +63,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_preflight.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_preflight.py",
         "line": 59,
         "error": "AssertionError"
       }
@@ -109,5 +109,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PoolGuardFixPromote/.analysis/validation/20261202T195457-ledger-promote-47s7hxcs"
+  "artifact_dir": "<work>/wt/PoolGuardFixPromote/.analysis/validation/20261202T195457-ledger-promote-47s7hxcs"
 }

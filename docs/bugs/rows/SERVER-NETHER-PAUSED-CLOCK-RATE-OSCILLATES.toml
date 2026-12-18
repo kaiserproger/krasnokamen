@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-NETHER-PAUSED-CLOCK-RATE-OSCILLATES"
+title = "Giving and clearing a player effect briefly restarts the client clock in a paused Nether world"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Java 26.3 seed 42, server efe37f584cf99ea7e7126f7329258de07d18a5e0511ce0022ffc346d3f1cc1a3. receipts/PeerJoin41/same1/restored/stream.json SHA-256 95ea1b680ed466f31eca2302598b755db4eea6b48a31b425dffd119ad75b3b51, receipts/PeerClock42/first-trace.json SHA-256 d92bb4771ab6d05c4ab24b3dfe41719c20991740b395551eef2a7764606fa07e. After advance_time false, day stayed at 732. SetTime #1698, #1719, #1738, #1881 and #1902 advertised rates 0, 1, 0, 1, 0 at ages 733, 734, 735, 742 and 743. The two incorrect rates immediately followed applying and removing Hunger. This is a wire issue, not evidence that persisted time advanced."
+regression = ["cargo:mc-core:dimensions::tests::paused_daylight_survives_nether_effect_and_block_refreshes", "cargo:mc-core:dimensions::tests::daylight_changes_from_the_nether_reach_every_view_in_the_same_tick"]
+failing_first = "reported"
+repro_check = "While a player is in the Nether pause daylight, then give and clear Hunger in separate commands. Observe every time update, not just the next heartbeat. Require rate 0 and constant day until daylight resumes; game age must continue advancing. Compare command-time snapshots with the active world rule, including when resuming. Paired Java 26.3: receipts/PeerClock42/paired.json (83cb9274a8009cb61eb896e78fbcb5343fb76c40295cd5e6f3c9d3e01ad72caa). On the old server the advertised rate was wrong at 723, 725, 733, with no immediate resume at 759. On 98f2ecf2d31c9c8bccdb83449657c926f3a3ae62880d0605af1e7e477759a19e the pause and resume appeared at 746 and 782; both effects applied during the 36 paused ticks without a false restart. These are independent command schedules, not a same-tick replay."

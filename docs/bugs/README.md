@@ -1,12 +1,11 @@
 # Bug regression ledger
 
-The ledger is one file per row: `docs/bugs/rows/<ID>.toml`, one `[[bug]]` table
-whose file name is its `id`; the fields are listed under
-[filing a bug](#filing-a-bug). `status` becomes `fixed` only through
-[`ledger promote`](#the-fixed-rule-single-home). Historical reports are not
-proof of the current candidate.
+One symptom, one `[[bug]]` table in `docs/bugs/rows/<ID>.toml`. The filename
+must match `id`. [File](#filing-a-bug), [probe](#probing-rows-before-assignment),
+then [promote](#the-fixed-rule-single-home). Only promotion sets `fixed`;
+history is not current-candidate proof.
 
-Read and edit a row with the tool, never by reassembling the whole ledger:
+Use the tool or edit one row, never reassemble the ledger:
 
 ```sh
 python3 -m tools.harness ledger show <ID>               # the row file
@@ -15,10 +14,8 @@ python3 -m tools.harness ledger list [--area gameplay] [--status open]
 python3 -m tools.harness ledger edit <ID> --set 'title = "..."' [--set ...]
 ```
 
-`ledger edit` refuses `id`, `status` and `promotion` (the file name and the
-promotion tooling own them), refuses unknown fields, and re-parses the row
-before writing, so a typo cannot corrupt the gate. A plain editor on the one
-row file is equally fine: the file holds one row and nothing else.
+`ledger edit` rejects unknown fields, `id`, `status` and `promotion`, and
+reparses the row before writing.
 
 ## Filing a bug
 
@@ -44,174 +41,113 @@ failing_first = "not recorded"
 - `source`: repo-relative location or plain description, not an owner-local path.
 - `repro`: `manual`, `client`, `command`, `script`, `cargo`, or `source`, according to the original report
   (`command`: an offline product CLI; `script`: a repository tooling command with no client-visible symptom).
-- `regression`: a list of green `cargo:<crate>:<exact test path>`,
-  `harness:<profile>:<scenario>`, or `harness:<profile>:<verdict>` checks;
-  initially it may be empty. Profile verdicts run the windowed native client,
-  except `settlement-map-qa:localized_text`, which needs the Russian locale and
-  runs vanilla Java with `--language ru_ru`, and `settlement-map-qa:starter_chest_race`,
-  which runs vanilla Java with `--scenario quickwins-c1-race`.
-  A profile may publish boolean `details.verdicts` keyed by behaviour; the
-  referenced key must be exactly `true`. The `all` key denotes the whole
-  profile; when no boolean verdict map exists, `all` requires a passing
-  profile receipt. Legacy profiles expose their existing `PASS` behaviour
-  maps: `village-qa` has `door_walk`, `sleep_return`, `night_door`,
-  `farmer_harvest`, `miner_deposit`, and `lumberjack`; autonomy, claim and
-  army expose their named behaviours. `buildings-qa` uses `<blueprint>.<behaviour>`, for
-  example `wall.L1_built`; `perimeter.<behaviour>` (`well_built`, `gates_built`, `wall_built`,
-  `enclosed`, ...) selects the settlement's own wall, gates and well, not a blueprint
-  (`BUILDINGS_QA_SELECT=perimeter`). Partial or resumed profile overrides are rejected.
-  A passing profile is evidence only for symptoms its assertions actually cover.
-- `repro_check` is optional: a nonempty string or list of nonempty strings for
-  known-red reproducers, kept out of the green regression gate.
-- `ingress_proof` is optional: a nonempty string or list of strings (`file:line` write paths with what each
-  validates). See the unreachable-state rule below.
-- `failing_first` is optional and, when present, is `reported` or `not recorded`;
-  report the actual pre-fix evidence, never infer it from a passing test.
+- `regression`: required list of green checks (initially `[]`). Add a check
+  for each fix. Never weaken or delete checks to pass.
+- `repro_check` (optional): nonempty string or list of nonempty strings for
+  known-red reproducers outside the green gate.
+- `ingress_proof` (optional): nonempty string or list of strings naming
+  `file:line` and validation at each write path.
+- `failing_first` (optional): `reported` or `not recorded`. Record observed
+  pre-fix evidence when available; never infer it from green.
+- `fix_commit`: optional until [promotion](#the-fixed-rule-single-home).
+  Only `ledger promote` writes `promotion`.
 
-A ref is `cargo:<crate>:<test>` and `harness:<profile>:<scenario|verdict>` for this repository,
-`python:<dotted module>:<TestClass.test_method>` for a fix in the harness/tooling code itself
-(`ledger promote` runs it with `unittest` in the candidate tree), and
-`loader:python:<dir>:<module>.<TestClass.test_method>` (a Loader python test, run with `unittest` from
-`<loader>/<dir>` so the module imports its siblings) or `loader:gradle:<module>:<Java test class>`
-(one Gradle `:module:test --tests` selector, judged from its JUnit report) for a test in the Loader
-repository; see [loader fixes](#loader-fixes-loadersha). And
-`client:<crate>:<test>` for a fix in the client repository (`ledger promote` uses
-`cargo metadata --no-deps --format-version 1` in `KRASNOKAMEN_CLIENT_ROOT` or the sibling
-`solaris-client` checkout, then runs `cargo test -p <crate> --lib -- <test>` for a
-library or `--bin <name>` for a bin-only package with one testable binary; unknown or
-ambiguous targets fail closed naming the package). A `cargo:` registration names
-the full exact, non-ignored test function: [`regressions.py`](../../tools/harness/regressions.py)
-uses `test(=name)`, so a module literal is not a wildcard. Client selectors use
-the client runner's filter and must execute at least one test with none failed.
-Unknown or ignored tests are unrunnable, never green. A successful discovery/list
-only proves the selector exists, not that its test executed or passed.
+### Registering checks
 
-For `ledger probe` and `ledger promote`, a `cargo:` ref is unrunnable when its
-package and exact test path match more than one runnable nextest target; ignored
-targets do not count.
+| Ref | Selector and evidence |
+|---|---|
+| `cargo:<crate>:<test>` | Exact non-ignored function. [`regressions.py`](../../tools/harness/regressions.py) uses `test(=name)`, not a module wildcard. More than one runnable nextest target matching package and path makes `probe`/`promote` unrunnable; ignored targets do not count. |
+| `harness:<profile>:<scenario>` | Existing runnable scenario; require the assertion matching the symptom. |
+| `harness:<profile>:<verdict>` | One profile run across all citing rows. Require passing child receipt and named behaviour (below). |
+| `python:<dotted module>:<TestClass.test_method>` | Harness/tooling itself; `promote` uses `unittest` in the candidate. |
+| `loader:python:<dir>:<module>.<TestClass.test_method>` | `unittest` from `<loader>/<dir>` for sibling imports. See [Loader fixes](#loader-fixes-loadersha). |
+| `loader:gradle:<module>:<Java test class>` | One Gradle `:module:test --tests` selector judged by JUnit. |
+| `client:<crate>:<test>` | In `KRASNOKAMEN_CLIENT_ROOT` or sibling `solaris-client`, use `cargo metadata --no-deps --format-version 1`, then `cargo test -p <crate> --lib -- <test>` or `--bin <name>` for a bin-only package with one testable binary. Unknown/ambiguous targets fail naming the package. The filter must execute ≥1 test with none failed. |
 
-Cargo proof ownership accepts same-line `#[cfg(test)] mod name;` declarations.
-A `cfg_attr` that can change the module path, or multiple external declarations
-of the same module, has no established source ownership: it refuses instead of
-crediting a default or inactive file. Executing a Cargo selector does not
-establish which source file the compiler selected.
+Discovery never proves execution. Unknown or ignored tests are unrunnable.
+Cargo source ownership accepts same-line `#[cfg(test)] mod name;`, but refuses
+path-changing `cfg_attr` and multiple external declarations of one module.
+Execution alone cannot identify the compiled file.
 
-`fix_commit` (optional until promotion) is the lowercase hex id of the commit
-that fixes the row; `promotion` is set only by `ledger promote`, see
-[the `fixed` rule](#the-fixed-rule-single-home).
+**Profile verdicts.** Use windowed native except `settlement-map-qa:localized_text`
+(vanilla Java, Russian locale, `--language ru_ru`) and
+`settlement-map-qa:starter_chest_race` (vanilla Java, `--scenario quickwins-c1-race`).
+Unknown profiles/verdicts fail. Require `details.verdicts[key]` exactly `true`,
+or `PASS` in legacy behaviour maps. `all` means the whole profile; without a
+boolean map require a passing profile receipt. No partial/resumed overrides.
 
-Add a regression check for a fix; `ledger promote` runs the negative control.
-A `harness:<profile>:<scenario>` ref names an existing runnable scenario. A
-profile verdict runs that profile once for all rows citing it:
-the child receipt must pass and the named behaviour must be true in its
-boolean verdict map, or `PASS` in its legacy behaviour map. Unknown profiles
-and verdicts fail validation. `harness:loader-live:<scenario>` is valid for
-graphical `loader-live` scenarios: the runner executes them exactly as the
-loader-live gate does (Fabric platform, the tree's own `pin-release` server
-via `--server-bin`, an empty `--plugins-dir`, the private audio wrapper, and
-the Loader checkout/Gradle home/client jar from `KRASNOKAMEN_LOADER_ROOT`,
-`GRADLE_USER_HOME` and `KRASNOKAMEN_CLIENT_JAR`), records the harness Xvfb
-display in the receipt, and fails closed (unrunnable, never green) when any
-of those are missing or the scenario is not a registered loader-live entry.
-The runner uses `data/vanilla` when its version matches Loader's Minecraft
-version; older releases use their versioned translation caches. A
-`loader-fabric-mixed-version-build` control counts as red at
-`first_classes_preserved` only when the receipt reports the overlap failure
-and its `mixed-version.json` records that assertion as false.
-`regressions-client` never builds a release server. Run
-`<work>/solaris/tools/dev/pin-release <tree>` first: the gate discovers a
-server manifest in `<work>/pins/`, or uses `KRASNOKAMEN_SERVER_BINARY` when
-explicitly supplied. It matches the manifest's HEAD and `diff_sha256` to the
-tested working tree, checks the executable's SHA-256, and independently checks
-its `.analysis/ledger-builds/<sha256>-<head>-<diff>.json` registration against
-the tested tree's ledger `tree_fingerprint`. Byte-identical control and restore
-binaries still need separate manifests for their respective trees.
-`KRASNOKAMEN_LEDGER_ROOT` selects the registry root when a
-control pin was registered there. A missing, unregistered or mismatched pin
-fails closed and names the exact `pin-release` command. A negative control
-needs its own reverted-tree pin, never the candidate's. The receipt retains
-the manifest path, binary path, SHA-256 and tested tree. Pin any supplied client
-binary separately.
-Every green Cargo check in `regression`, even for an open row, runs on every
-integration; client checks run in the client tier. Keep a known-red reproducer
-in `repro_check` instead; it is not a gate. Never weaken or delete checks to
-make a run green.
+- `village-qa`: `door_walk`, `sleep_return`, `night_door`, `farmer_harvest`,
+  `miner_deposit`, `lumberjack`; autonomy, claim and army expose named behaviours.
+- `buildings-qa`: `<blueprint>.<behaviour>` (e.g. `wall.L1_built`).
+  `perimeter.<behaviour>` (`well_built`, `gates_built`, `wall_built`,
+  `enclosed`, …) selects the settlement wall, gates and well, not a blueprint
+  (`BUILDINGS_QA_SELECT=perimeter`).
 
-A manual/source row whose state no ingress can produce (importer, commands, WAL replay, plugins,
-structure placement all validate) is closed by a Cargo check through the real tick path plus a
-recorded ingress proof (refs to each validating write path).
+**Graphical Loader.** `harness:loader-live:<scenario>` needs a registered
+`loader-live` entry, Fabric, the tree's `pin-release` server via `--server-bin`,
+empty `--plugins-dir`, private audio wrapper, `KRASNOKAMEN_LOADER_ROOT`,
+`GRADLE_USER_HOME` and `KRASNOKAMEN_CLIENT_JAR`. Missing inputs are unrunnable.
+Record the harness Xvfb display. Use `data/vanilla` for matching Loader Minecraft
+version, versioned translation caches for older releases.
+`loader-fabric-mixed-version-build` counts red at `first_classes_preserved` only
+with a reported overlap failure and that assertion false in `mixed-version.json`.
 
-A row is fixed only when its check passes and is the same or stricter than the
-original repro. Owner/manual and real-client repros, and all client-surface
-bugs, require a real-client check; source/test findings may use a Cargo test
-through the same real tick/gameplay path or a TCP/native scenario. A `command`
-repro (an offline operator command such as `world prune` or `world census`,
-with no client surface) needs a Cargo test that drives the same command path on
-an equivalent input (validation refuses a `fixed` command row without a `cargo:`
-ref), and the original command rerun on the fixed build with its receipt named
-in `source`; the reviewer checks that receipt. Tests must
-assert vanilla or owner-accepted behavior, not merely the current output.
-One row describes one symptom: split covered behavior from remaining gaps.
-The phase reviewer confirms each promotion batch matches the symptom and has
-the required failing negative control; seeing the original failure before
-editing is recorded when available, not required. A unit test cannot close a
-known client failure.
+**Server pins.** `regressions-client` never builds. Run
+`<work>/solaris/tools/dev/pin-release <tree>` first. The gate searches
+`<work>/pins/` or uses explicit `KRASNOKAMEN_SERVER_BINARY`. Match manifest
+HEAD and `diff_sha256`, executable SHA-256 and, independently, ledger
+`tree_fingerprint` in `.analysis/ledger-builds/<sha256>-<head>-<diff>.json`.
+`KRASNOKAMEN_LEDGER_ROOT` selects the registry root for a control registered
+there. Missing, unregistered or mismatched pins fail with the exact pin command.
+Control and restore need separate manifests for their own trees even with
+identical binaries. Retain manifest path, binary path, SHA-256 and tested tree.
+Pin any supplied client separately.
 
-For a harness-internal finding with no client-observable symptom, `repro = "source"`
-and Python refs can prove the script's behavior through the usual production-hunk
-reversal and green restore. Record in `source` the original observation, why no
-client can observe that particular behavior, and the rationale for any
-reclassification. Do not reclassify a real-client or manual symptom merely
-because its script has unit tests; split independently observable symptoms into
-separate rows, preserving their original evidence requirements.
+### Matching the repro
 
-Use `repro = "script"` for a reported failure of a repository shell or Python
-command itself (for example, scene-slot admission or an offline ledger
-promotion refusal). Only `area = "harness"` can use this repro. Register exact
-`python:` refs that drive the same tooling path and assert its observable
-result; `ledger promote` still needs a production-hunk reversal and green
-restore. An actual client symptom still requires graphical evidence, even
-if a repository script launched the client. The Cargo requirement for
-offline product commands is unchanged.
+Require the same or stricter repro and assert vanilla or owner-accepted behaviour,
+not current output. Split distinct symptoms and gaps without weakening proof.
+The phase reviewer checks symptom match and the required failing control per
+promotion batch; seeing the failure before editing is optional.
 
-Client promotion requires an assertion matching the repro; visual-review
-scenarios require recorded review.
+| Original symptom | Required evidence |
+|---|---|
+| Owner/manual, real-client or any client surface | Real-client check at the affected assertion, recorded review for visual scenarios. No unit-test substitute, even for a script-launched client. |
+| Source/test | Cargo through the same real tick/gameplay path or TCP/native scenario. |
+| Unreachable state in a manual/source row | Real tick-path Cargo check plus `ingress_proof` covering every validating write path (importer, commands, WAL replay, plugins, structure placement). |
+| Offline product `command` (`world prune`, `world census`, …), no client surface | `cargo:` ref driving the same command path on equivalent input (required for `fixed`); rerun original command on fixed build, cite receipt in `source` for review. |
+| Internal harness `source`, no client symptom | Python refs, production-hunk reversal and green restore. Record original observation, why invisible to clients and any reclassification rationale in `source`. Never reclassify manual/client bugs just because the script has tests. |
+| Repository `script` failure (shell/Python command, e.g. scene-slot admission or offline promotion refusal) | `area = "harness"` only. Exact `python:` refs exercising that path and observable result, production-hunk reversal and green restore. No waiver for product commands or graphical symptoms. |
 
-`python3 -m tools.harness run regressions` is part of L2 (`correctness`); run it
-alone only after an integration that skips L2. Run
-`python3 -m tools.harness run regressions-client` when a client-surface fix
-is promoted and before release. The independent breaker of the
-[QA protocol](../QA_AGENT_PROTOCOL.md) remains a release requirement.
+Every integration runs green Cargo refs, even for open rows.
+`python3 -m tools.harness run regressions` is part of L2 (`correctness`);
+run separately only after integration without L2. Client checks run in the
+client tier: use `python3 -m tools.harness run regressions-client` at client
+promotion and before release. Require the independent
+[breaker](../QA_AGENT_PROTOCOL.md) before player-visible acceptance and release.
 
 ## Write-ups for blockers, data loss, dupes and agent incidents
 
-For a `blocker` row, a data-loss or dupe bug, or an incident an agent caused,
-the write-up lists the contributing factors and which defense layers (tests,
-gates, reviews, guards) held or failed, not a single root cause: each fault was
-necessary and only together they were sufficient
-([Cook](https://how.complexsystems.fail/), points 3 and 7). Write what was
-known when each action was taken, without "should have" (point 8). Judge a
-fix by whether it removes a factor or adds a defense layer, not by who erred.
+For `blocker`, data loss, duplication or agent-caused incidents, list contributing
+factors and which defenses (tests, gates, reviews, guards) held or failed.
+Explain how causes combined and what was known at each action, not who
+"should have" acted differently. Judge fixes by factors removed or defenses
+added ([Cook](https://how.complexsystems.fail/), points 3, 7, 8).
 
 ## The `fixed` rule (single home)
 
-A row becomes `fixed` only through `python3 -m tools.harness ledger promote
-<ID>`. Nobody sets `status = "fixed"` or `promotion` by hand: `run regressions`
-fails a `fixed` row without a `promotion` receipt, and a receipt that does not
-match the row's `id` and `fix_commit`. The only rows exempt are those already
-`fixed` at base `ffd52010` (frozen list `tools/harness/ledger_base_fixed.py`; a
-reopened row leaves the list in the same edit).
+Only `python3 -m tools.harness ledger promote <ID>` sets `status = "fixed"`
+and `promotion`. `run regressions` requires a receipt matching `id` and
+`fix_commit`, except rows already fixed at `ffd52010` in
+`tools/harness/ledger_base_fixed.py`. Remove reopened rows from that frozen
+list in the same edit.
 
-**What workers do:** add `regression` refs (and `repro_check`, `failing_first`
-evidence) and record `fix_commit`: the one commit with the fix (the test may
-be in it or earlier, never only in later commits), or the `patch:<sha256>` of
-step 1 for a forward-ported fix, a fix in several commits or a guard older
-than the finding - and keep that patch committed at
-`docs/bugs/fix-patches/<ID>.patch`, so the promote that later runs needs no
-receipt outside the tree. They do not edit `status` or
-`promotion`, and they do not decide that a row is fixed: a green test that also
-passes without the fix proves nothing, which is why the script, not the
-worker, runs the negative control.
+**Workers** record refs, `repro_check`, `failing_first` evidence and
+`fix_commit`, never the verdict. Use the fixing commit's lowercase hex ID
+(test in that commit or earlier, never only later). For a forward port, several
+commits or an older guard, use `patch:<sha256>` (step 1) and commit
+`docs/bugs/fix-patches/<ID>.patch` so promotion needs no external patch.
+The tool runs the negative control: passing without the fix proves nothing.
 
 For a plugin-repository manifest-only fix, set `fix_repo = "plugins"` and
 `fix_commit` to its Git commit. The selected plugins checkout is
@@ -224,65 +160,48 @@ must use the same pinned server and client and the candidate core tree.
 
 **What `ledger promote` checks**, all of which must hold:
 
-1. `fix_commit` is recorded and is contained in the current tree, or, for a fix
-   not yet committed, is `patch:<sha256>` of the non-test hunks of the git diff
-   passed as `--fix-patch` (a mismatch prints the value to record; the patch
-   must still apply in reverse on the candidate, so a later edit or re-break of
-   it refuses). A **client** fix is `client:<sha>` instead: the commit of the
-   client repository (`KRASNOKAMEN_CLIENT_ROOT`, else `solaris-client` beside
-   the core checkout), resolved there and refused when unknown. A fix whose only
-   observable is a client unit test — no scene assertion can flip on it — is
-   `client-test:<sha>` instead, proved by reversing the fix's own production
-   hunks (see [client fixes proved by a unit-test
-   reversal](#client-fixes-proved-by-a-unit-test-reversal-client-testsha)). A
-   `client:<sha>` fix is a client
-   behaviour change, so it is proved by receipts, not by reversing server
-   hunks: `--client-control-receipt` is a real-client `result.json` of the
-   candidate client with only the fix's non-test hunks reversed, whose client ref
-   is **red**; `--client-receipt` is a `passed` one of the client that contains
-   `<sha>` with the same ref **green**. Repeat both options for separate
-   profiles: all control receipts must name one clean pre-fix client head, all
-   restores one clean fixed client head, and every proving real-client ref must
-   have both its red and its green observation. A passed pre-fix receipt without
-   a red is allowed only as a supplemental element of the repeated control set,
-   proving a non-proving ref stayed green; it never replaces a proving ref's
-   red. Their pinned clean commits must differ by exactly the fix's non-test
-   patch (verbatim patch ID), checked once between those common heads; an
-   unrelated change, even on the same path, refuses. Both kinds of receipt ran
-   on the tree being promoted (the same
-   `tree` identity and server-binary registry checks as rule 3). The client is
-   bound to its source through the pin-release manifest, not the checkout beside
-   it: each receipt records `client_binary` at run start
-   (the binary's sha256, hashed then, its `manifest.json`, and the manifest's
-   `head`/`dirty`), and promotion refuses a receipt without it, a manifest that
-   pins another binary than the one that ran, a `dirty` pin, or a pin without a
-   head. The restore's pinned head must contain `<sha>`; the control may be a
-   descendant with a committed reversal. **Red is an observed assertion failure**:
-   the control receipt has to be `status = "failed"` with the registered proving
-   assertion recorded false. For a named scenario, record it on the row as an
-   inline map, for example `proving_assertions = { "harness:entities:native-v2-craft-drag" = "initial_drag_keeps_server_cursor" }`.
-   Choose the assertion that proves this row's symptom, not a setup assertion.
-   A missing mapping, timeout, launch error or crash cannot carry the control.
-   Every proving ref must be green in the supplied restore receipts; each
-   remaining non-proving registered ref must run green on the candidate. A row
-   whose only refs are unit tests cannot use this form. The candidate is the
-   exact tree: `HEAD` plus its uncommitted diff and untracked files
-   (`docs/bugs/` aside), identified by a fingerprint. No commit is needed for
-   the production patch. Test files, inline and conditionally compiled Rust
-   tests, and Cargo/build/toolchain/nextest inputs must be clean in both the
-   index and working tree; `promote` names any it refuses. The control and
-   restore worktrees reproduce the candidate, verified by that fingerprint.
+1. **Bind the fix to the candidate.** Require `fix_commit` in the current tree.
+   For uncommitted production changes use `patch:<sha256>` of non-test git diff
+   hunks via `--fix-patch`. Mismatch prints the required digest. Hunks must
+   still reverse on the candidate; later edits or regressions can invalidate them.
 
-   Patch mode is also the only route for a committed fix whose hunks no longer
-   reverse-apply on the candidate: such a commit is refused ("fix no longer
-   reverses on the candidate; use patch: mode"), never controlled at its own
-   historical tree (D131). The patch
-   is then the fix's non-test hunks forward-ported to the candidate: the HEAD
-   equivalent of each original hunk, nothing else. It is committed beside the
-   promotion receipt as `promotions/<ID>.patch` (a re-audit passes it as
-   `--fix-patch`), and `promotions/<ID>.hunks.md` maps it: the original
-   commit(s), each original hunk and its HEAD equivalent, and every original
-   hunk left out with one of these reasons:
+   The candidate fingerprint covers HEAD, uncommitted diff and untracked files
+   except `docs/bugs/`. Require clean index and working tree for test files,
+   inline and conditional Rust tests and Cargo/build/toolchain/nextest inputs.
+   `promote` names refusals. Verify control and restore reproduce the candidate
+   by fingerprint before applying the control.
+
+   **Client fixes:** resolve `client:<sha>` in `KRASNOKAMEN_CLIENT_ROOT`
+   (default sibling `solaris-client`); unknown commits refuse. If only a unit
+   test can observe the change, use
+   [`client-test:<sha>`](#client-fixes-proved-by-a-unit-test-reversal-client-testsha).
+   For client behaviour use real-client `result.json` pairs, not server reversal:
+
+   - `--client-control-receipt`: candidate client with only the fix's non-test
+     hunks reversed. `--client-receipt`: `passed` restore containing `<sha>`.
+     Repeat options for separate profiles. Each proving graphical ref needs
+     its own red and green observations. A passing control can only supplement
+     the set for a non-proving ref that stayed green. Run all non-proving
+     registered refs green on the candidate. Unit-only rows cannot use this form.
+   - Require one clean control head and one clean restore head across receipts.
+     Compare these heads once: the exact non-test patch (verbatim patch ID)
+     only, no unrelated change even on the same path. Control may be a descendant
+     with a committed reversal. Both sides require the promoted core tree and
+     server registration of rule 3.
+   - Bind the running client, not a nearby checkout. Each receipt must record
+     `client_binary` at launch: executable SHA-256 hashed then, `manifest.json`,
+     `head` and `dirty`. Reject absent records, mismatched binaries, dirty pins
+     and missing heads.
+   - Red means `status = "failed"` and the registered symptom assertion false.
+     Map named scenarios inline, e.g.
+     `proving_assertions = { "harness:entities:native-v2-craft-drag" = "initial_drag_keeps_server_cursor" }`.
+     Missing mappings, setup failures, timeouts, launch errors and crashes do not count.
+
+   **Patch mode (D131)** is mandatory when a commit no longer reverses on
+   the candidate. Never control it at its historical tree. Forward-port only
+   the original production hunks to HEAD. Commit `promotions/<ID>.patch` beside
+   the receipt (re-audit with `--fix-patch`). In `promotions/<ID>.hunks.md`
+   map every original commit and hunk to its HEAD equivalent or one omission:
 
    - (a) it is another row's or owner's behaviour (its reversal would turn
      the control red on someone else's assertion);
@@ -344,23 +263,16 @@ must use the same pinned server and client and the candidate core tree.
      keeps the interface, restores the historical carry read and bank routing,
      and leaves all callers and fixtures unchanged.
 2. The row has at least one registered check.
-3. For `area = "client"` or `repro` in `manual`/`client`: a graphical harness
-   ref, and `--client-receipt <result.json>` of a real-client run whose status
-   is `passed`, which covers one of the row's real-client refs (a scenario ref
-   by `named_scenario.id`; a profile ref by profile plus the named verdict).
-   Repeat `--client-receipt` to combine refs proved by separate runs; every
-   receipt is validated independently and must cover at least one requested
-   ref. A named-scenario run never proves a profile's `:all` ref. The receipt's
-   `tree` field, written by the harness at run start, must be the
-   candidate's fingerprint (HEAD and the hash of the uncommitted state). A
-   receipt without that field, from another revision or with other
-   uncommitted changes is refused: rerun the gate on the candidate, and after
-   any later edit. The receipt must also name a release server binary that
-   `pin-release` registered for exactly that candidate in
-   `.analysis/ledger-builds/<sha256>-<tree sha256>.json` (a legacy
-   `<sha256>.json` is still read). An unregistered or foreign
-   `KRASNOKAMEN_SERVER_BINARY`, or a binary pinned from an older source, proves
-   nothing about this source and is refused.
+3. **Graphical evidence:** `area = "client"` or `repro` in `manual`/`client`
+   needs a graphical harness ref and `--client-receipt <result.json>`.
+   Repeat for separate runs. Each receipt must independently pass and cover
+   at least one requested ref: `named_scenario.id` for scenarios, profile plus
+   verdict for profile refs. A named scenario never proves profile `:all`.
+   Require the run-start `tree` fingerprint (HEAD and uncommitted state)
+   and the release server registered for that same candidate under
+   `.analysis/ledger-builds/` (legacy `<sha256>.json` still readable).
+   Reject absent, stale or foreign identities; rerun on the candidate after
+   any later edit.
 
    **Client rows whose real fix predates the client rename** (`f0a6abf6`,
    2026-11-12) have no buildable pre-fix client, because `pin-release --client`
@@ -387,79 +299,55 @@ must use the same pinned server and client and the candidate core tree.
    its production lines, the map names the real commit and every omitted test
    hunk, and the pair's diff must equal those production lines verbatim
    (decided by Main under D123, owner may veto).
-4. Automatic negative control: the fix commit's non-test hunks (test files,
-   `docs/` and Rust hunks inside inline `#[cfg(test)]` modules stay) are
-   reverse-applied onto the candidate in a temporary worktree
-   (`control_tree: head` in `promote.json`); a fix whose hunks no longer apply
-   there is refused and re-recorded as a `patch:` (above). Every proving ref
-   must go **red** at its own assertion. All registered refs are proving unless
-   the row records `proving_refs`; a ref excluded there must stay green on the
-   reversed tree. A ref that cannot build or run is `unrunnable`, not red.
-   Keep the API the regression needs to run when reversing the behavior.
-   A hunk straddling the test-module boundary is refused. Graphical refs run
-   in the control on the real client.
-   A deletion at an inline module boundary is ambiguous and is refused.
-5. The restore, always on a worktree of the exact candidate (never at
-   `fix_commit`): every ref is **green**, so a regression after the fix
-   refuses promotion. The promoted tree must still be that candidate when the
-   receipt is written: `promote` re-reads its fingerprint and refuses when HEAD
-   or the uncommitted state moved during the run, so a commit landing in the
-   checkout is never stamped by a receipt that describes the tree before it
-   (rerun on the settled tree,
-   LEDGER-PROMOTE-STAMPS-A-ROW-WHILE-MAIN-MOVES). A ref already passed by a
-   supplied client receipt for this exact candidate fingerprint and registered
-   candidate server is not rerun, including when it carried the red control:
-   the reversed control and the candidate receipt are the red/green pair. A
-   client ref is red only when the failed receipt carries an explicitly failing
-   profile check (a failed run's `details.scenario` is read from the probe's own
-   `<artifact>/<probe>/scenario.json`, so a verdict recorded before the aggregate
-   assertion failed counts, e.g. village-qa `miner_deposit` before
-   `all_behaviours_pass`); a timeout, a client that never reached play (`in_play`), a
-   missing prerequisite or any failure without a negative verdict is
-   unrunnable and cannot be a control. A scenario ref has no verdict map; it is
-   red only when the failed receipt's `details.named_scenario.id` is the ref and
-   its own `error` reads `<id> assertion failed: <name>` (never the argv of the
-   child), with `<name>` not a connection check (`in_play`, `*_entered_play`,
-   join) and the failure not tagged before the scenario body (`join`, start-up
-   phases). Any other failure, a timeout or a join flake never counts. A profile
-   ref whose run cannot name a failing verdict follows the same assertion rule:
-   `all` of a profile without a verdict map (`autocraft-qa`,
-   `village-autonomy-qa`) is red when the failed receipt's `error` reads
-   `<id> assertion failed: <name>`, and a `buildings-qa` `<blueprint>.L<n>_<behaviour>`
-   that was never recorded is red only for a same-blueprint, same-level
-   server/client-observed product outcome in `NEGATIVE_CONTROL_STEPS`
-   (`order_available`, `upgrade_available`, `project`, `built`, `blocks`).
-   Stocking, planner fencing, observation races, unknown steps and failures at
-   another level remain unrunnable.
-   `buildings-qa:perimeter.project_named` records red only if the Construction
-   status page actually displayed `Unknown blueprint`; observing no layout
-   project fails the gate but is not a negative control.
-   A buildings-qa `<blueprint>.<behaviour>` ref runs that one blueprint
-   (`BUILDINGS_QA_SELECT=<blueprint>` in the command's argv, 1800 s deadline): the
-   20-blueprint default run has one 600 s deadline and cannot pass.
-   Control worktrees
-   are temporary `git worktree`s beside the other worktrees (`<work>/wt/`), in
-   one of three independent promotion sets (`ledger-control-pool-<k>.lock`,
-   k = 1..3). A promote takes the first free set and, when all three are held,
-   blocks on every set at once and takes whichever frees first, so three
-   promotions run concurrently instead of queueing on one host-wide lock. Each
-   set has its own fixed paths (`ledger-control-p<k>-candidate`,
-   `ledger-control-p<k>-fix`). Every cargo build or test for such a tree runs
-   through `mem-run.sh` with `cwd=<tree>` and without the caller's
-   `CARGO_TARGET_DIR`, so the runner gives the tree its own slot (marks it,
-   touches on a switch) and the fixed path reuses it instead of growing the
-   target dir; the release server build checks the slot marker against the tree
-   actually built. No incremental cache.
-   Each has its own copy of `data/vanilla` (never links into the source tree)
-   and is removed afterwards. Old-version leftovers from before the pool
-   (`wt/ledger-control.lock` and the `ledger-control-{candidate,fix}`,
-   `ledger-client-control`, `ledger-loader-control` trees) and a set 2/3 tree
-   left by a killed promotion are not removed by the pool (a lone promote
-   always takes set 1): delete them by hand once no old-version lane runs.
-   A real-client run in such a tree first copies its
-   evidence (reports, logs, `result.json`, screenshots; no worlds or binaries)
-   to `client-artifacts/<run>/` in the promote artifact dir, and the per-ref
-   `receipt` in `promote.json` points there, for red and unrunnable runs too.
+4. **Automatic control:** reverse only production hunks in a temporary
+   candidate worktree (`control_tree: head` in `promote.json`). Keep tests,
+   `docs/`, inline `#[cfg(test)]` modules and the API regressions need.
+   Refuse straddling hunks or ambiguous deletions at inline module boundaries.
+   Use `patch:` if hunks no longer apply. Run graphical refs on real clients.
+   Every proving ref (all by default, else `proving_refs`) must fail at its
+   own assertion; excluded refs must stay green. Failure to build or run is
+   `unrunnable`, not red.
+5. **Restore:** require every ref green on the exact candidate, never at
+   `fix_commit`. Reuse a supplied client pass for that fingerprint and
+   registered server, including as the green half of a control pair. Recheck
+   HEAD and working state before writing; movement refuses promotion. Rerun on
+   the settled tree (`LEDGER-PROMOTE-STAMPS-A-ROW-WHILE-MAIN-MOVES`).
+
+**Graphical reds.** Require a failed receipt and an explicit negative outcome.
+Timeout, absent prerequisites, failure to reach Play or another setup failure
+is unrunnable.
+
+- **Profile:** read `details.scenario` from `<artifact>/<probe>/scenario.json`.
+  A failing verdict before aggregate failure counts (e.g. `village-qa`
+  `miner_deposit` before `all_behaviours_pass`).
+- **Scenario:** match `details.named_scenario.id` and the receipt's own
+  `error` (`<id> assertion failed: <name>`, not child argv). Exclude connection
+  checks (`in_play`, `*_entered_play`, join) and startup/join phases. Apply
+  the same assertion rule to `all` without a verdict map (`autocraft-qa`,
+  `village-autonomy-qa`).
+- **`buildings-qa`:** run one blueprint with `BUILDINGS_QA_SELECT=<blueprint>`
+  in argv, deadline 1800 s (the 20-blueprint default shares 600 s and cannot
+  pass). An unrecorded `<blueprint>.L<n>_<behaviour>` counts red only for an
+  observed server/client outcome at the same blueprint and level in
+  `NEGATIVE_CONTROL_STEPS` (`order_available`, `upgrade_available`, `project`,
+  `built`, `blocks`). Stocking, planner fences, races, unknown steps and other
+  levels are unrunnable. `perimeter.project_named` needs `Unknown blueprint`
+  displayed on Construction status. No layout project fails but is not red.
+
+**Control worktrees.** Under `<work>/wt/`, take the first free of three
+`ledger-control-pool-<k>.lock` sets (k=1..3), waiting on all if busy. Each
+owns `ledger-control-p<k>-candidate` and `ledger-control-p<k>-fix`. Fixed
+paths reuse slots. Build/test via `mem-run.sh` with `cwd=<tree>`, no inherited
+`CARGO_TARGET_DIR` or incremental cache. Runner marks slots and touches on
+tree switch; release builds check the marker. Copy `data/vanilla`, never link
+to the source.
+
+Before removing temporary trees, copy real-client reports, logs, `result.json`
+and screenshots (not worlds or binaries) to `client-artifacts/<run>/` in the
+promotion directory. Each `promote.json` ref's `receipt` points there even
+for red or unrunnable results. The pool does not remove pre-pool leftovers or
+killed set 2/3 trees when a lone promotion uses set 1. Manual cleanup requires
+no old lane running and normal evidence/ownership safeguards.
 
 On success it writes `docs/bugs/promotions/<ID>.json` (commit, files reversed,
 per-ref control and restore results, client receipt) and sets
@@ -474,12 +362,10 @@ python3 -m tools.harness ledger promote ID [--client-receipt PATH] [--fix-patch 
 python3 -m tools.harness ledger graphical-control ID (--receipt PATH | --control-tree DIR) [--dry-run]
 ```
 
-Heavy: on the owner host run it under `mem-run.sh` (`mem-run.sh -m 12G python3
--m tools.harness ledger promote ...`), which caps its memory; each build stage
-runs `mem-run.sh` again and reuses the promote's scope. In a worktree under
-`<work>/wt/` the tool refuses to start outside `mem-run.sh`
-(`KRASNOKAMEN_HARNESS_CPU_SCOPE` unset) and takes `wt/ledger-control.lock`, so
-promotions sharing the fixed control trees run one at a time.
+Owner host: use Main's absolute `mem-run.sh -m 12G python3 -m tools.harness
+ledger promote ...`. Nested build stages reuse its scope. Under `<work>/wt/`
+the tool refuses without `KRASNOKAMEN_HARNESS_CPU_SCOPE` and holds one
+[control pool set](../../tools/harness/ledger.py) throughout.
 
 ### Test-only fixes (`test_only_fix`)
 
@@ -660,35 +546,27 @@ refuses. The promotion records the covered refs and their passing assertion name
 
 ### Recording a graphical control later (backfill)
 
-A client-visible row whose promotion recorded its graphical refs `unrunnable` in
-`promotions/<ID>.json` (no reverted-tree pin was available for the control run; see rule 3) can
-have the control recorded afterwards without promoting anything:
+Backfill only missing or `unrunnable` graphical controls for one already `fixed`
+client-visible row. This does not promote:
 
 ```
 python3 -m tools.harness ledger graphical-control <ID> --receipt <result.json> [--dry-run]
 python3 -m tools.harness ledger graphical-control <ID> --control-tree <worktree> [--dry-run]
 ```
 
-Only an already `fixed` row qualifies, and only its graphical refs still recorded `unrunnable` (or
-missing) are touched. `--control-tree` is a worktree at the row's promotion `tree_head` with the fix
-hunks reversed: the tool checks that reversal by applying the row's patch **forward** to it (a tree
-the fix does not apply to is not the control), refuses a tree whose fingerprint is still the
-candidate's, then runs only those refs there and needs the same reverted-tree `pin-release` as a
-promotion (the error names the `pin-release` command). `--receipt` records a failed `result.json` of
-such a run instead. Either way the tree must be exactly the one the promotion recorded:
-`promote` writes `control_tree_sha256`, the fingerprint of the candidate worktree after `apply -R`
-(read before control B resets it), and a receipt whose `tree.sha256` or a `--control-tree` whose
-`tree_fingerprint` differs refuses — a tree that merely looks reversed, or a run on any other dirty
-tree, is not that control. A receipt must also name a server binary the tooling built from that
-reversed tree (`.analysis/ledger-builds/<sha256>-<tree sha256>.json`), carry a clean client pin, and
-be red at the row's proving assertion (a scenario needs `proving_assertions`; a profile needs its
-verdict). A promotion that predates `control_tree_sha256` cannot be backfilled: re-promote the row
-from a candidate whose promotion records it.
-
-On success it replaces the `unrunnable` record with the red one (receipt path, assertion) and appends
-a `graphical_control_backfill` entry to the promotion receipt; the row's status and `promotion` field
-are untouched. It never accepts green, timeout, launch-error or unrelated-assertion evidence, and it
-never mass-runs: one row per invocation.
+- `--control-tree`: use promotion `tree_head` with the fix reversed. The patch
+  must apply **forward** and the fingerprint must differ from the candidate's.
+  Run only qualifying refs with their own reversed-tree `pin-release` server.
+- `--receipt`: supply the failed `result.json` instead. Require a clean client
+  pin and the reversed tree's registered release server (`.analysis/ledger-builds/`).
+- In both cases match `tree_fingerprint` or receipt `tree.sha256` exactly to
+  `control_tree_sha256` (recorded after `apply -R`, before control B resets).
+  Without that field re-promote. Require red at the row's `proving_assertions`
+  for scenarios or named profile verdict. Never accept green, timeout, launch
+  error or unrelated failure.
+- Success records red (receipt path and assertion) and appends
+  `graphical_control_backfill` in `promotions/<ID>.json`. Leave row status
+  and `promotion` unchanged.
 
 ### How a red is classified (control A and B, every row)
 
@@ -749,29 +627,18 @@ distinct ref, and prints one line per row:
 - `unrunnable(reason)`: no registered check, unknown or ignored test, build error,
   or a ref that cannot run.
 
-Cargo discovery and execution select only the packages named by the requested
-refs (`-p <crate>`), not the whole workspace. Exact-name matching and refusal
-of missing or ignored tests still apply.
-For Cargo refs, only a nextest `FAIL` result is red; `TIMEOUT`, `ABORT`,
-`TMPASS` and other non-pass statuses are unrunnable, not negative controls.
-`FAIL` alone does not prove the original symptom: review its failure and
-assertion against the repro.
-
-`--out` writes the full per-ref result as JSON (also valid YAML). The receipt
-records the server candidate fingerprint before and after the probe. If they
-differ, `tree_stable` is false, every row is `unrunnable` and the command exits
-2: per-ref observations remain in the receipt but cannot be attributed to one
-server tree. The fingerprint excludes `docs/bugs` and ignored files, and
-matching endpoints do not rule out a transient edit during the run.
-`client:<crate>:<test>` refs run in the selected client checkout even without
-`--client`; the server fingerprint does not identify that checkout or detect
-changes to it. Record and verify the client tree separately when attributing
-those results. `client_run` records the `--client` option, not proof that a
-graphical client ran.
-Probe exits 0 after classification even when a row is red or unrunnable: inspect
-each row and its refs. A green check alone does not close a row; compare it with
-the original symptom and required client evidence. Probe never changes the
-ledger and is not promotion.
+- Cargo selects only requested packages (`-p <crate>`) and exact non-ignored
+  tests. Only nextest `FAIL` is red, never `TIMEOUT`, `ABORT`, `TMPASS` or other
+  non-pass statuses. Compare the actual assertion with the symptom.
+- `--out` writes per-ref JSON (valid YAML), including server fingerprints
+  before/after. A mismatch means `tree_stable: false`, every row `unrunnable`,
+  exit 2. Keep observations but do not attribute them to one tree. Fingerprints
+  exclude `docs/bugs` and ignored files and cannot rule out transient edits.
+- `client:<crate>:<test>` runs in the selected checkout even without `--client`.
+  Record and verify client identity separately. `client_run` records the option,
+  not proof of graphical execution.
+- Classification exits 0 even for red or unrunnable rows. Inspect every ref and
+  required client evidence. Probe never edits the ledger or closes rows.
 
 `--client` (and `promote` of a client row) needs the real-client environment of
 [real-client gates](../development/real-client-gates.md#3-environment-block):

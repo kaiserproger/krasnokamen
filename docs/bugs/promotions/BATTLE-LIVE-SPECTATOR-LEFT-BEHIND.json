@@ -39,8 +39,8 @@
     },
     "harness:battle-live:battle-live-spectator-follows-respawn": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario battle-live-spectator-follows-respawn --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainSpectatorD54Promote/.analysis/validation/20261204T132440-ledger-promote-mf3qkbky/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainSpectatorD54Promote/.analysis/validation/20261204T132440-ledger-promote-mf3qkbky/client-artifacts/20261204T140228-battle-live-spectator-follows-respawn-7_ah2lhq/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario battle-live-spectator-follows-respawn --client native --windowed exited 1; see <work>/wt/MainSpectatorD54Promote/.analysis/validation/20261204T132440-ledger-promote-mf3qkbky/regressions-client-6.log",
+      "receipt": "<work>/wt/MainSpectatorD54Promote/.analysis/validation/20261204T132440-ledger-promote-mf3qkbky/client-artifacts/20261204T140228-battle-live-spectator-follows-respawn-7_ah2lhq/result.json",
       "assertion": {
         "name": "spectator_camera_followed_the_respawn"
       }
@@ -61,7 +61,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/MainOwnerBattleIntegration/spectator-d54/results/20261204T125300-battle-live-spectator-follows-respawn-hu2zh5pk/result.json",
+    "path": "<work>/receipts/MainOwnerBattleIntegration/spectator-d54/results/20261204T125300-battle-live-spectator-follows-respawn-hu2zh5pk/result.json",
     "tree_head": "d54bf8bb1af5cf90c570dc59a8d82b850c65750d",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -90,5 +90,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainSpectatorD54Promote/.analysis/validation/20261204T132440-ledger-promote-mf3qkbky"
+  "artifact_dir": "<work>/wt/MainSpectatorD54Promote/.analysis/validation/20261204T132440-ledger-promote-mf3qkbky"
 }

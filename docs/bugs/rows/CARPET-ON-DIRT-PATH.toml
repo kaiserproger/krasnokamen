@@ -1,0 +1,11 @@
+[[bug]]
+id = "CARPET-ON-DIRT-PATH"
+title = "Carpet cannot be placed on a dirt path"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "C1 game-c/PathSoil/carpet-before.log: missing block after placement. Java 26.3 supports carpet on a non-air path."
+regression = ["cargo:mc-core:farming_tests::soil_cover::carpet_stays_on_path_until_the_path_is_broken"]
+repro_check = "Place a white carpet on a dirt path, keep both blocks intact through a scheduled tick, then break the support and verify the drop."

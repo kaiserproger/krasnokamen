@@ -1,0 +1,11 @@
+[[bug]]
+id = "RANGED-MOBS-FIRE-BEFORE-FACING"
+title = "Skeleton and ghast launches do not match their visible facing"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner report, 2026-12-16. NETHER-GHAST-GROUNDED-AND-FACING covers ghast flight separately."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Observe ordinary encounters on Java from both player and observer perspectives. Compare turns and the first visible launch direction against the server and stock for each species, including moving targets and loss of sight."

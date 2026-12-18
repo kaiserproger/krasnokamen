@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-JOIN-DEFAULT-VITALS"
+title = "The first health packet after rejoining reports full health and default saturation"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "PeerNether41/live1 on g32 af677e17a80a1319110aacbe5427d297fad61a33, server b0fc0d69326ff9da28f1653a690c0d45d02e30d5755d5f2705beb58c52c932aa, Java 26.3 Survival, seed 42, after continuous Nether travel and restart. receipts/PeerNether41/classification.json SHA-256 fff1bc5adcb4766bdb386119a32e6cebe8ada9d65b8bcf3975cb8377a99877f1; live1/opening.json SHA-256 806152c1b1cbf92edce3f8de3dbd67df56316f8c9d6b138561f4f22700141116. Play Login is packet #1. SetHealth #19 carried 20 HP, 20 food and 5 saturation. Packet #31 carried the restored 7.500001 HP (f32 40f00002), 20 food and 0 saturation 63.53 ms later. Saved HP agrees with Leave and Join, not the first packet. No persistent loss or visible HUD flash established."
+regression = ["cargo:mc-edge:play::tests::join_burst_syncs_the_restored_player_rotation", "cargo:mc-edge:plan::plan_tests::pre_join_burst_tail_maps_to_reliable"]
+failing_first = "reported"
+repro_check = "Save a living Survival player with non-default health, food and saturation, disconnect and rejoin after restart. Compare the first SetHealth after Login to authoritative restored values at wire precision. Check a fresh player as well. A later correction or first post-login UI sample cannot clear an incorrect first packet. Candidate: receipts/PeerJoin41/{fresh1/result.json,same1/transitions.json}, Java 26.3 on efe37f584cf99ea7e7126f7329258de07d18a5e0511ce0022ffc346d3f1cc1a3. After restart of the same T522 save, #25 first sent 7.500001/20/0 (f32 40f00002). A separately prepared hungry player first received 8.500001/17/0 at #25, then 16 food at #28 after exhaustion fell from 5.355 to 1.355. same1/check.py:61 originally conflated those boundaries and remains red. Fresh return: 18.5/20/1."

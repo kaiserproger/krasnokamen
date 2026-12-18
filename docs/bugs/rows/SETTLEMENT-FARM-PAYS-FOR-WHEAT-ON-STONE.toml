@@ -1,0 +1,13 @@
+[[bug]]
+id = "SETTLEMENT-FARM-PAYS-FOR-WHEAT-ON-STONE"
+title = "Farm upgrades spend seed on a wheat plant over the stone path"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Farm II [3,1,6]. <work>/receipts/VillageKolya/farm-fixture.log and PeerFarmFloorControl1725982/logs/floor-control-3.log; per-cause observations in PeerFarmFloor1725982/delivery/receipts.json."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:settlements::construction::floor_tests::upgraded_farms_spend_seeds_only_on_real_crop_beds",
+]
+failing_first = "reported"
+repro_check = "Raise a paid Farm from I through III. Compare the withdrawn seed bill with new crops on farmland after neighbour changes; no wheat or seed debit on the path."

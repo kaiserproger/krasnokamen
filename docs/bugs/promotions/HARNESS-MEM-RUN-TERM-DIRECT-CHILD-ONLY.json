@@ -22,7 +22,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_mem_run_term.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/dev/test_mem_run_term.py",
         "line": 220,
         "error": "AssertionError"
       }
@@ -31,7 +31,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_mem_run_term.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/dev/test_mem_run_term.py",
         "line": 202,
         "error": "AssertionError"
       }
@@ -44,7 +44,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_mem_run_term.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/dev/test_mem_run_term.py",
         "line": 162,
         "error": "AssertionError"
       }
@@ -53,7 +53,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/dev/test_reserve_cpus.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/dev/test_reserve_cpus.py",
         "line": 252,
         "error": "AssertionError"
       }
@@ -99,5 +99,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainMemRunRefPromote/.analysis/validation/20261203T081110-ledger-promote-vm12s2mo"
+  "artifact_dir": "<work>/wt/MainMemRunRefPromote/.analysis/validation/20261203T081110-ledger-promote-vm12s2mo"
 }

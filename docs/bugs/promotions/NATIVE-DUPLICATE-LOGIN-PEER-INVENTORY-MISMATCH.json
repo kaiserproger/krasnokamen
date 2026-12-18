@@ -32,8 +32,8 @@
     },
     "harness:entities:native-v2-duplicate-login": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-duplicate-login --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeBoundaryCore/.analysis/validation/20261208T074449-ledger-promote-e7tblb32/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeBoundaryCore/.analysis/validation/20261208T074449-ledger-promote-e7tblb32/client-artifacts/20261208T075016-native-v2-duplicate-login-equzkuhs/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-duplicate-login --client native --windowed exited 1; see <work>/wt/D83NativeBoundaryCore/.analysis/validation/20261208T074449-ledger-promote-e7tblb32/regressions-client-6.log",
+      "receipt": "<work>/wt/D83NativeBoundaryCore/.analysis/validation/20261208T074449-ledger-promote-e7tblb32/client-artifacts/20261208T075016-native-v2-duplicate-login-equzkuhs/result.json",
       "assertion": {
         "name": "second_login_inventory_moved_not_copied"
       }
@@ -46,7 +46,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeBoundaryCore/.analysis/validation/20261208T054810-native-v2-duplicate-login-_wnirayr/result.json",
+    "path": "<work>/wt/D83NativeBoundaryCore/.analysis/validation/20261208T054810-native-v2-duplicate-login-_wnirayr/result.json",
     "tree_head": "66e713990de4eca9493744ff27f225f682c241ad",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -75,5 +75,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83NativeBoundaryCore/.analysis/validation/20261208T074449-ledger-promote-e7tblb32"
+  "artifact_dir": "<work>/wt/D83NativeBoundaryCore/.analysis/validation/20261208T074449-ledger-promote-e7tblb32"
 }

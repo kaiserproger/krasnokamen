@@ -1,0 +1,11 @@
+[[bug]]
+id = "ITEM-RESTING-DEBT-REPLAY"
+title = "A stationary drop loses its catch-up age and regains pickup delay on WAL recovery"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D5Debt/debt-before.log: the same item after reopening tick 206 had Age 33 and PickupDelay 213, not the live 233 and 13. Separate from the one-tick fresh-drop issue."
+regression = ["cargo:mc-core:core::checkpoint_custody_tests::item_debt::resting_item_spends_chunk_debt_once_across_checkpoint_and_wal"]
+failing_first = "reported"
+repro_check = "Checkpoint a resting drop with a finite pickup delay, deactivate its chunk for 203 ticks and spend 200. Crash before the next checkpoint. Recover both clocks and three remaining ticks of debt, then collect the item exactly once."

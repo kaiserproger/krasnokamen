@@ -44,8 +44,8 @@
     },
     "harness:scene-shot:owner-battle-cavalry": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario owner-battle-cavalry --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleCavalryPromote/.analysis/validation/20261204T061838-ledger-promote-8fp6ks3k/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleCavalryPromote/.analysis/validation/20261204T061838-ledger-promote-8fp6ks3k/client-artifacts/20261204T064007-owner-battle-cavalry-kplsdzi3/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario owner-battle-cavalry --client native --windowed exited 1; see <work>/wt/MainBattleCavalryPromote/.analysis/validation/20261204T061838-ledger-promote-8fp6ks3k/regressions-client-6.log",
+      "receipt": "<work>/wt/MainBattleCavalryPromote/.analysis/validation/20261204T061838-ledger-promote-8fp6ks3k/client-artifacts/20261204T064007-owner-battle-cavalry-kplsdzi3/result.json",
       "assertion": {
         "name": "rallied_cavalry_advances"
       }
@@ -70,7 +70,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/BattleOwnerAcceptanceLive/final-registered/20261204T012302-owner-battle-cavalry-y3wy7ozn/result.json",
+    "path": "<work>/receipts/BattleOwnerAcceptanceLive/final-registered/20261204T012302-owner-battle-cavalry-y3wy7ozn/result.json",
     "tree_head": "8d7ddee9825c3e4cd0c9f261ea7c310736e6b9db",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -102,5 +102,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleCavalryPromote/.analysis/validation/20261204T061838-ledger-promote-8fp6ks3k"
+  "artifact_dir": "<work>/wt/MainBattleCavalryPromote/.analysis/validation/20261204T061838-ledger-promote-8fp6ks3k"
 }

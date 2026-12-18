@@ -9,6 +9,15 @@ source = "Seed-24 civilization-seed-qa 20261124T195404-civilization-seed-qa-j465
 failing_first = "reported"
 regression = [
   "cargo:mc-core:settlements::construction::fencing_tests::a_harvested_farm_crop_does_not_reopen_a_repair_stage",
+  "cargo:mc-core:settlements::construction::fencing_tests::a_survival_wheat_harvest_leaves_the_builder_free_for_a_house",
+  "cargo:mc-core:settlements::construction::fencing_tests::a_certified_farmers_harvest_keeps_the_crop_and_the_completed_farm",
+  "harness:civilization-seed-qa:new_house",
+]
+# Atomic Farmer replant keeps the same crop identity on both arms; only the
+# player harvest and the original air fixture leave an empty authored cell.
+proving_refs = [
+  "cargo:mc-core:settlements::construction::fencing_tests::a_harvested_farm_crop_does_not_reopen_a_repair_stage",
+  "cargo:mc-core:settlements::construction::fencing_tests::a_survival_wheat_harvest_leaves_the_builder_free_for_a_house",
   "harness:civilization-seed-qa:new_house",
 ]
 fix_commit = "patch:f0db3e3b2c2cf65a8499ec65842dc9a9b3a9e6057ec2c11f35c00a42b80b87cf"

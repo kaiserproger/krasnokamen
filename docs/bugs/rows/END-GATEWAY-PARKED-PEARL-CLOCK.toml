@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-GATEWAY-PARKED-PEARL-CLOCK"
+title = "An offline pearl spends portal protection while its flight is paused"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Test-only tree 4b9cbda15a3b47cd7162bf692fb23927dd156409 on MainPearl88. MainChain88/red1/direct.stage.log (b2c7d1a656dd2e9404fdcb0bf95808c4812224ea167a2ff4b6cda3ecbf22e007). During a three-tick owner absence, position Y65.9702999997 and projectile age 4 stayed fixed but remaining cooldown fell from one to zero."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Disconnect after exact gateway transfer with the target column resident. Check position, projectile age and portal timer before and after the offline interval, then require both motion and timer progression on rejoin."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-FOOD-USE-EXCESSIVE-DURATION"
+title = "Some players report unusually long eating animations"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends field report via RC4, 2026-12-13. Affected players report it with any food in the main right hand. TPS appeared normal to the reporter. Actual time to debit and relation to PLAYER-FOOD-COMPLETION-EVENT-MISSING are unknown."
+regression = ["harness:scene-shot:java-meal-finish"]
+failing_first = "reported"
+repro_check = "Measure vanilla Java 26.3 short and normal food durations in the main right hand. On the same client and server versions separate use start, authoritative debit, hunger change, client hand release and repeat animation. Exercise two uses and early release at normal TPS."

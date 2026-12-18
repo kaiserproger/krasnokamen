@@ -1,0 +1,18 @@
+[[bug]]
+id = "SETTLEMENT-CONSTRUCTION-STATUS-DISCONNECT"
+title = "Viewing current construction can disconnect Java in the show_dialog decoder"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends Java 26.3: clicking Construction status disconnects the client. The attached report says List must have contents. A funded queued order with no missing materials can produce an empty component list."
+regression = [
+  "cargo:mc-core:settlements::ui::tests::pending_funded_order_shows_localized_waiting_for_site",
+  "cargo:mc-core:settlements::ui::tests::pending_order_has_exact_native_material_icons_and_owner_only_cancel_review",
+  "harness:scene-shot:java-construction-status",
+]
+proving_refs = [
+  "cargo:mc-core:settlements::ui::tests::pending_funded_order_shows_localized_waiting_for_site",
+]
+failing_first = "reported"
+repro_check = "In a village with a fully supplied queued order waiting for space, click the clock in Construction status and open the cancellation review. Inspect the Russian details, return with Back and verify Play and the unchanged order. Repeat with a shortage."

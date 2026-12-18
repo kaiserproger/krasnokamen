@@ -1,0 +1,33 @@
+[[bug]]
+id = "WORLDGEN-NETHER-TERRAIN-AND-CONTENT"
+title = "Nether terrain and feature distribution diverge from vanilla on newly generated chunks"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends feedback on caves, terrain and resources. Independent seed 81: across the same 316 full Nether chunks the E9b export contained 716 ancient debris blocks with 89 empty chunks; vanilla 26.3 contained 530 with 56 empty chunks. This sample does not establish the distribution on old terrain. A separate 2026-12-15 photo near a portal does not identify the supporting block. X24Roots/overlap-search.log: on seed 1234 a neighboring cap replaced nylium under warped roots at (-350,57,496) and (-349,57,496). Java 26.3 rejected this support. NETHER-PLANT-SUPPORT-AND-PORTAL tracks planting and portal updates separately. MainR39G77/joint/nether.stage.log (97cd1ecfe9d619cd269e0162a227117155affac909bd63b8448b37113ec4af64): on fresh revision 39, 32 of 32 grid entries and 15 of 16 off-grid entries had a wide dry apron, at least 24 blocks of reach and exposed ore. This is generated geometry, not a playthrough or a vanilla comparison. Java 26.3 on fresh revision 39, g25 server ee4799a85656c6d4d525b91d585eca7fecff9a9c826739cc7c64c21e5d1217f7: MainR39G77/java-field.json (92a1e65919a83a69c5f6164f54c4221d87a245a9890d86ef84a6795884e61064). Survival through an Overworld test entrance: nether1234b reached 19.2 blocks and returned on warped nylium; nether42cut1 reached 26.75 before a freeze at the save and rejoin boundary, then resumed on crimson nylium. Earlier 42 attempts missed the movement or support check in hostile terrain and are retained. Separate positioned inspections on 81 and 1234 showed both glowstone forms, fortress and bastion; both generated fortress menus opened in Survival with loot. Not a vanilla differential."
+regression = [
+  "cargo:mc-worldgen:nether::content_tests::all_biome_landscapes_have_their_resources",
+  "cargo:mc-worldgen:nether::content_tests::ore_tests::debris_rejects_air_and_lava_on_each_face",
+  "cargo:mc-worldgen:nether::content_tests::ore_tests::deposits_cross_negative_chunk_seams_in_either_order",
+  "cargo:mc-worldgen:nether::content_tests::ore_tests::rock_surface_yields_richer_deltas_and_separate_low_and_high_debris",
+  "cargo:mc-worldgen:nether::landscape::canopy::tests::branches_remain_connected_to_natural_support_in_both_generation_orders",
+  "cargo:mc-worldgen:nether::landscape::canopy::tests::halo::a_reserved_tip_eight_blocks_away_cancels_the_opposite_edge",
+  "cargo:mc-worldgen:nether::landscape::canopy::tests::survey::canopy_field_survey",
+  "cargo:mc-worldgen:nether::landscape_tests::mixed_negative_chunk_keeps_quart_center_biomes_at_every_height",
+  "cargo:mc-worldgen:nether::landscape_tests::routes::separate_lava_bowls_and_continuous_dry_routes_survive_decoration",
+  "cargo:mc-worldgen:nether::landscape_tests::warped_fungus_cap_does_not_replace_a_ledge_under_roots",
+  "cargo:mc-worldgen:nether::tests::floor_and_ceiling_cap_every_column",
+  "cargo:mc-worldgen:nether::content_tests::all_four_bastion_types_expand_and_emit_inhabitants",
+  "cargo:mc-worldgen:nether::content_tests::fortress_starts_place_blaze_spawners_wart_and_loot_across_chunks",
+  "cargo:mc-worldgen:nether::content_tests::fortress_tests::fortress_decks_survive_neighbouring_structure_stamps",
+  "cargo:mc-worldgen:nether::moog_jigsaw::placement_tests::conflicts::citadel_rejects_remote_moog_air_contact_without_orphan_cargo_or_locate",
+  "cargo:mc-worldgen:nether::structures::bastion::tests::bastion_routes_cross_real_chunk_edges_and_reach_authored_loot",
+  "cargo:mc-worldgen:nether::structures::fortress::piece_tests::fortress_spawn_volumes_follow_masonry_but_not_piers_or_voids",
+  "cargo:mc-worldgen:nether::structures::fortress::piece_tests::legacy_cross_and_citadel_have_distinct_start_and_link_authority",
+  "cargo:mc-worldgen:nether::structures::plan::tests::fossil_loses_its_whole_stamp_to_the_citadel_including_locate_and_reservations",
+  "cargo:mc-worldgen:nether::structures::plan::tests::reservations_match_saved_bounds_and_include_only_the_eight_block_halo",
+  "cargo:mc-worldgen:nether::structures::plan::tests::a_generated_citadel_keeps_its_open_columns_clear_of_natural_decoration",
+]
+failing_first = "reported"
+repro_check = "Compare fresh worlds across multiple seeds and regions for terrain and lava profiles, biome transitions, surface cover, ores by altitude, vegetation, structures and loot. Verify deterministic generation across seams, version handling, performance, a real Java visit and preservation of existing worlds."

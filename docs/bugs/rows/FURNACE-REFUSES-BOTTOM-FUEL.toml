@@ -1,0 +1,11 @@
+[[bug]]
+id = "FURNACE-REFUSES-BOTTOM-FUEL"
+title = "An upward dropper fails to deliver coal into a furnace"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D4Container/target/stock263/worldrun/console.log F5: stock 26.3 placed one coal in slot 1 and left one in the dropper. Core placed none."
+regression = ["cargo:mc-core:redstone::containers::tests::dropper_below_furnace_inserts_fuel_through_bottom_face_only"]
+failing_first = "reported"
+repro_check = "Pulse an upward dropper below a furnace. Check fuel, non-fuel and a duplicate bucket against an occupied fuel slot."

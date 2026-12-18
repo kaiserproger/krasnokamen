@@ -1,0 +1,13 @@
+[[bug]]
+id = "SETTLEMENT-GATE-APPROACHES-DARK-WITHOUT-HOUSES"
+title = "Paved approaches to gates stay dark until houses appear"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerSlope1725982 slope-before-3: 364 dark samples on the four paved approaches without houses. This concerns the paths, not the crossing lamp count."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:settlements::construction::fortification_tests::slopes::paid_lamps_light_the_paved_gate_routes_without_a_house",
+]
+failing_first = "reported"
+repro_check = "Build without houses, pay for the posts and torches and check light over the whole route to every gate on both slopes."

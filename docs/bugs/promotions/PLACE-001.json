@@ -31,8 +31,8 @@
     },
     "harness:entities:native-v2-ledger-spawn-protection": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-ledger-spawn-protection --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1/client-artifacts/20261203T031836-native-v2-ledger-spawn-protection-whv68_a_/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-ledger-spawn-protection --client native --windowed exited 1; see <work>/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1/regressions-client-6.log",
+      "receipt": "<work>/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1/client-artifacts/20261203T031836-native-v2-ledger-spawn-protection-whv68_a_/result.json",
       "assertion": {
         "name": "nonop_break_refused_inside_spawn_radius"
       }
@@ -46,11 +46,11 @@
     "harness:entities:native-v2-ledger-spawn-protection": {
       "state": "green",
       "detail": "",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1/client-artifacts/20261203T033806-native-v2-ledger-spawn-protection-vg36inss/result.json"
+      "receipt": "<work>/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1/client-artifacts/20261203T033806-native-v2-ledger-spawn-protection-vg36inss/result.json"
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityBatch/.analysis/validation/20261202T221224-native-v2-ledger-spawn-protection-irivjsup/result.json",
+    "path": "<work>/wt/InteractionParityBatch/.analysis/validation/20261202T221224-native-v2-ledger-spawn-protection-irivjsup/result.json",
     "tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -79,5 +79,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1"
+  "artifact_dir": "<work>/wt/InteractionParityPromote/.analysis/validation/20261203T024823-ledger-promote-olk_j8k1"
 }

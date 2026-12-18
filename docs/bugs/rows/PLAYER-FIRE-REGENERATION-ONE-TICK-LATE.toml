@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-FIRE-REGENERATION-ONE-TICK-LATE"
+title = "Natural healing after open fire and the following saturation debit arrive one tick late"
+area = "gameplay"
+severity = "minor"
+status = "open"
+source = "PeerFirePhase94/result.json (c256bb40223a21c8472864934f2a720be273164195fbbb2c5bf187e25c3d5929), MainCivic39/r39g49/fire-clocks.json (5a319130c2a6367c5a97c099d76ea5d8a862c170e555b600d8d680942e1e1fee). Isolated 5b0f5c60 at both recorded move partitions. At the tenth contact vanilla Java 26.3 has 19.833334 HP, the project 19, saturation 5 on both. Next tick HP matches but vanilla saturation is 4 and the project still has 5. Frame labels 293/294 and 285/286 refer to the local source recordings. Not evidence that the Friends field report of no healing has the same cause. PeerFoodPhase95/result.json (5a8d66b698595710a240149969896a870b7d0f317fd5e65d399af53875cb2ac9): initial HP/food/saturation/exhaustion/timer 20/20/5/0/0 on both. Immediately after the first late fire hit 19/20/5/0.1 on both but timer stock 1 versus core 0. Dry generic command committed early matches all five fields in all 23 frames. Do not globally shift regeneration. MainDamage99/result.json (f7e8c60692a0c59d78f13bf002b439989701362b65264585c16f26a98f199717), Java 26.3 PeerDamageOrder96 on isolated 7529df53 / af77561a: fire first hit T269, first regeneration #8104 T279 immediately before the second hit. The one-tick delay persists. MainMotionCombo112/result.json (2e1df63f8307a12b4a6935f2eee6f1ca1a10b22099e80cc8b7e3b2efca8b9f24), isolated 5bce0b6c, Java 26.3 local server comparison: timer 1 on the first fire tick, recovery +9 and expense +10. Both fire movement cuts plus the dry generic control match all 62 states."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "Use Survival with natural healing enabled, 20 health, food 20 and saturation 5. Match the live food timer, exhaustion and hit phase first. Replay the grouped and split fire exits against 26.3. Check HP, saturation, exhaustion and the recovery counter on each server tick, with an ordinary damage control away from fire. Keep both first-hit phases and one versus two fresh hits distinct."

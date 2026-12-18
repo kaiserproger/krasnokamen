@@ -1,0 +1,13 @@
+[[bug]]
+id = "SERVER-STARTING-LOGIN-GENERIC-DISCONNECT"
+title = "Joining during startup gives a generic Disconnected screen instead of an explicit startup reason"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Owner via Friends, 2026-12-14. The report does not establish whether a listener had already bound."
+regression = [
+  "cargo:mc-edge:server::serve_guard_tests::bound_listener_refuses_login_until_first_tick_and_during_stop",
+]
+repro_check = "Trace the login across a local restart on Java 26.3. Distinguish refusal before bind from connections actually accepted in Login, Configuration or Play. Verify the displayed reason and successful join once ready."

@@ -27,8 +27,8 @@
   "negative_control": {
     "harness:mob-footsteps:creeper-footsteps": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/screen_audio_graph.sh /usr/bin/python3 -m tools.harness run scenario creeper-footsteps --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AudioPromote/.analysis/validation/20261208T151336-ledger-promote-vpkygpcv/regressions-client-4.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AudioPromote/.analysis/validation/20261208T151336-ledger-promote-vpkygpcv/client-artifacts/20261208T152006-creeper-footsteps-mmstfk2p/result.json",
+      "detail": "client receipt is 'failed', not passed; <work>/wt/ledger-control-p1-candidate/tools/harness/screen_audio_graph.sh /usr/bin/python3 -m tools.harness run scenario creeper-footsteps --client java exited 1; see <work>/wt/D83AudioPromote/.analysis/validation/20261208T151336-ledger-promote-vpkygpcv/regressions-client-4.log",
+      "receipt": "<work>/wt/D83AudioPromote/.analysis/validation/20261208T151336-ledger-promote-vpkygpcv/client-artifacts/20261208T152006-creeper-footsteps-mmstfk2p/result.json",
       "assertion": {
         "name": "moving_mob_sends_audible_inherited_step"
       }
@@ -36,7 +36,7 @@
   },
   "restored": {},
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AudioLanding/.analysis/validation/20261208T150405-creeper-footsteps-pe6bcd2c/result.json",
+    "path": "<work>/wt/D83AudioLanding/.analysis/validation/20261208T150405-creeper-footsteps-pe6bcd2c/result.json",
     "tree_head": "e6d22fb49f3858cd0135406a758c4b40741d01ea",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -63,5 +63,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AudioPromote/.analysis/validation/20261208T151336-ledger-promote-vpkygpcv"
+  "artifact_dir": "<work>/wt/D83AudioPromote/.analysis/validation/20261208T151336-ledger-promote-vpkygpcv"
 }

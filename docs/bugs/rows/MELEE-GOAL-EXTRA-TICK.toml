@@ -1,0 +1,13 @@
+[[bug]]
+id = "MELEE-GOAL-EXTRA-TICK"
+title = "An unarmed skeleton and a spider wait one extra tick between melee hits"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "C1 game-c/ZombieContact/red-contact.log:8–9 and other-melee-goals.log. Both hit on ticks 1 and 22 at sustained contact."
+regression = [
+    "cargo:mc-core:hostile_tests::zombie_contact::continuous_contact_repeats_on_tick_twenty_after_the_first_hit",
+]
+repro_check = "Check the Java 26.3 goal countdown and the actual second hit on tick 21, not an attack animation or a subsequent reacquisition."

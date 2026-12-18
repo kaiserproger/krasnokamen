@@ -45,12 +45,12 @@
     "harness:scene-shot:owner-battle-pack-timeout": {
       "state": "green",
       "detail": "",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainShutdownFence/.analysis/validation/20261204T161222-ledger-promote-zt0k9iyt/client-artifacts/20261204T162500-owner-battle-pack-timeout-kmmgx_w9/result.json"
+      "receipt": "<work>/wt/MainShutdownFence/.analysis/validation/20261204T161222-ledger-promote-zt0k9iyt/client-artifacts/20261204T162500-owner-battle-pack-timeout-kmmgx_w9/result.json"
     },
     "harness:scene-shot:owner-battle-shutdown-order": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario owner-battle-shutdown-order --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainShutdownFence/.analysis/validation/20261204T161222-ledger-promote-zt0k9iyt/regressions-client-7.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainShutdownFence/.analysis/validation/20261204T161222-ledger-promote-zt0k9iyt/client-artifacts/20261204T162526-owner-battle-shutdown-order-w9wm0uyz/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario owner-battle-shutdown-order --client native --windowed exited 1; see <work>/wt/MainShutdownFence/.analysis/validation/20261204T161222-ledger-promote-zt0k9iyt/regressions-client-7.log",
+      "receipt": "<work>/wt/MainShutdownFence/.analysis/validation/20261204T161222-ledger-promote-zt0k9iyt/client-artifacts/20261204T162526-owner-battle-shutdown-order-w9wm0uyz/result.json",
       "assertion": {
         "name": "shutdown_groups_queued_idle_wal"
       }
@@ -73,7 +73,7 @@
   "client_receipt": {
     "receipts": [
       {
-        "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/MainShutdownFence/registered-scenes/20261204T160841-owner-battle-shutdown-order-yyljqo0g/result.json",
+        "path": "<work>/receipts/MainShutdownFence/registered-scenes/20261204T160841-owner-battle-shutdown-order-yyljqo0g/result.json",
         "tree_head": "0eb49c1732d99b53c90ebd3382ed514d582c3692",
         "tree_dirty": false,
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -84,7 +84,7 @@
         "profile": "scene-shot"
       },
       {
-        "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/MainShutdownFence/registered-scenes/20261204T160856-owner-battle-pack-timeout-c9u_fc4_/result.json",
+        "path": "<work>/receipts/MainShutdownFence/registered-scenes/20261204T160856-owner-battle-pack-timeout-c9u_fc4_/result.json",
         "tree_head": "0eb49c1732d99b53c90ebd3382ed514d582c3692",
         "tree_dirty": false,
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -119,5 +119,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainShutdownFence/.analysis/validation/20261204T161222-ledger-promote-zt0k9iyt"
+  "artifact_dir": "<work>/wt/MainShutdownFence/.analysis/validation/20261204T161222-ledger-promote-zt0k9iyt"
 }

@@ -1,0 +1,14 @@
+[[bug]]
+id = "EXPLOSION-DAMAGE-SCALES-PETS"
+title = "Explosion damage rounds down and scales non-player victims with difficulty"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "C1 game-c/MobProduct/probes.log: at 2.5 blocks a dog lost 11, 20 or 30 HP on Easy, Normal or Hard. Java 26.3 ExplosionDamageCalculator returns fractional damage and Player applies difficulty scaling."
+regression = [
+    "cargo:mc-core:explosion::tests::explosion_creeper_original_tamed_wolf_scenario",
+    "cargo:mc-core:explosion::tests::explosion_health_matches_vanilla_for_wolf_and_player_by_difficulty",
+]
+repro_check = "Compare damage at a fixed exposure to a pet and a player across difficulty settings, including non-integer damage."

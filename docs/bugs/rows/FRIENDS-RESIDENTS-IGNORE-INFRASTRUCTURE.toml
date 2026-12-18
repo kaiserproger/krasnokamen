@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-RESIDENTS-IGNORE-INFRASTRUCTURE"
+title = "Residents do not use the built settlement infrastructure"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Friends owner, 2026-12-16. Separate from lighting and construction."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Compare residents’ actual routes to reachable houses, workplaces and shared destinations with the available streets, entrances and work sites on the existing settlement. Record blocked paths separately from legal but unused ones."

@@ -1,0 +1,15 @@
+[[bug]]
+id = "ENTITY-STATIONARY-SUPPORT-COUNTS-SUB-EPSILON-RIM"
+title = "A stationary mob stays in the air after losing all but a sliver of support"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "DERFoot123/red2/validation/20261217T191329-test-ebq1wdt9/test.log 47867e5715afaad42539b53f63dfa57eeda7f94d7625a08c5b8a54526a48d472, 0/2. Once the supporting block disappears, the cow remains at Y101 with zero velocity and ground=true. For X=1.2999999500000001 and half width 0.3 the stationary path returns Y201 on ground; the full resolver reaches Y200.92, airborne. This is a horizontal overlap discrepancy, not sub-epsilon downward motion. DERFoot123/result.json 070a20ad7ab945664c42ab3dc524f2986d04dc1ba413b942bafa7ae8886ff02e: the ordinary and accelerated paths match on both axes and signs, with a separate real cow losing its support. No field or villager-movement claim."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:tick::collision_sampler_tests::a_pending_support_edit_leaves_only_an_unusable_rim",
+  "cargo:mc-physics:tests::a_stationary_body_needs_the_same_edge_contact_as_a_falling_body",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::resting_cow_falls_when_only_a_sub_epsilon_rim_remains",
+]
+failing_first = "reported"
+repro_check = "Remove the block supporting a stationary cow so that a neighbouring block overlaps its edge by only 0.00000005. Check next-tick height, velocity and ground against ordinary downward clipping on X and Z, both signs and either side of the tolerance. Keep full contact and normal support working."

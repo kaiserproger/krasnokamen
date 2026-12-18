@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-ARROW-HORIZONTAL-LOW-TPS"
+title = "An arrow sometimes leaves horizontally instead of following the player's view"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends owner, T5a, Java 26.3. The owner clarified that the direction is already wrong at launch. The observed correlation with low TPS is not a demonstrated cause. The item was not specified. CROSSBOW-HELD-USE-CLEARS-ON-LOAD tracks a separate premature action."
+regression = []
+repro_check = "Compare real Java bow and crossbow input with stock at normal and measured low tick rates in private worlds. Record look changes, charge, correction and acknowledgement, release or second press, initial server and client directions and subsequent motion. Separate packet ordering and interpolation from gravity, and controlled tick rate from uneven server stalls."

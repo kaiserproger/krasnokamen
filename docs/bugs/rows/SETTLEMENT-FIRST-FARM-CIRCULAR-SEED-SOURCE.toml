@@ -1,0 +1,15 @@
+[[bug]]
+id = "SETTLEMENT-FIRST-FARM-CIRCULAR-SEED-SOURCE"
+title = "The first Farm tells its founder that wheat seeds require an existing farm"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerHouseSeeds native-card-2, seed 101: the Wheat Seeds ×12 shortage at slot 27 said needs a farm. Meadow clearing can deliver those seeds before a farm exists. This is the material card, not the separate canonical seed-24 observer."
+repro = "client"
+regression = [
+  "cargo:mc-core:settlements::construction::availability::tests::certified_farm_still_needs_a_farmer_not_another_meadow",
+  "cargo:mc-core:settlements::construction_crafting::tests::stock_gaps_share_both_chests_without_spending_or_truncating_counts",
+  "cargo:mc-core:settlements::ui::tests::first_farm_card_follows_the_actual_meadow_pass_in_both_locales",
+]
+failing_first = "reported"
+repro_check = "Inspect the actual material card in Russian and English with a first Farm queued and no seed stock. Compare reachable meadow clearing against unavailable workers, blocked sites and no meadow. Reopen after a delivery and check the updated shortage and real source."

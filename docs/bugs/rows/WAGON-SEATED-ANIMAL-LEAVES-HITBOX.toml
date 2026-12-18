@@ -1,0 +1,13 @@
+[[bug]]
+id = "WAGON-SEATED-ANIMAL-LEAVES-HITBOX"
+title = "A seated animal can move away from the seat during projectile collision"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, LandArch493: ordinary movement was admitted before the seat resynchronised."
+failing_first = "not recorded"
+regression = [
+  "cargo:mc-core:vehicles::tests::carriage::claims::a_seated_animal_keeps_its_live_clock_but_not_an_independent_hitbox",
+]
+repro_check = "Seat a cow with AI, lure it with wheat and graze its seated hitbox with an arrow. Check hit, clock advance, recovered seat and independent movement after unloading."

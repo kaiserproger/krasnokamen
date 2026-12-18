@@ -1,0 +1,11 @@
+[[bug]]
+id = "ENDERMAN-TELEPORT-ACCEPTS-UNSAFE-SUPPORT"
+title = "Endermen can teleport onto magma blocks and bedrock"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerEnderman118, Java 26.3 and core tree 2dbd9ea31572f9f67587952fdebcceab86aa6beb, test-only rust2/probe.patch 89ad6a5b19f92207d95ece55bec01732c7be65930d3a593b9e8d6e4524948ab8. stock1/facts.jsonl:388-403,414-482; rust2/run.log:339-349,372-377. With dry space above each block the Java destination checks reject both; core accepts both. An ordinary arrow also triggers a landing on the bedrock plane in core; Java refuses all 64 attempts. This is not a direct landing in lava. Server observations only; not a client run."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "In the Nether keep the destination and body clearance fixed while varying the support between stone, magma and bedrock. Require a dry stone control to succeed. Observe both chosen-candidate results and a real arrow encounter over a continuous bedrock plane. Check position at transfer before later movement and do not confuse a different valid destination with acceptance of the rejected one."

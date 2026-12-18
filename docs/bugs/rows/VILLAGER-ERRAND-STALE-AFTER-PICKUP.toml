@@ -1,0 +1,13 @@
+[[bug]]
+id = "VILLAGER-ERRAND-STALE-AFTER-PICKUP"
+title = "The next villager can miss a stocked chest after the first worker takes a tool"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, LandArch493: completed approaches stayed reserved until the next roster rebuild."
+failing_first = "not recorded"
+regression = [
+  "cargo:mc-core:villager::brain::tests::crowd_tests::one_chest_with_two_shears_serves_two_sequential_workers_without_backoff",
+]
+repro_check = "Bring two residents to one chest containing two separate shears. Require each to take exactly one in the same work tick."

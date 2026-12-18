@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-FRIENDS-FURNACE-INTERACTION-STALL"
+title = "A smelting furnace stops opening before the player disconnects"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends, E13e: a player smelting four raw gold reported being unable to reopen the furnace. RC4 observed route-changes-reliable-full at 07:05:11 UTC and two subsequent gaps in updates. A separate five-second pump test reproduces a reliable overflow at step 85; a single Java smelt on the same version did not."
+regression = []
+failing_first = "reported"
+repro_check = "Place a furnace at a chunk edge in Survival at 16/16. Load four raw gold and coal, build beside it, reopen while lit, leave and return, and take the first ingot. Check menu latency and item conservation. Under competing chunk traffic, require both acknowledgements and menu changes to progress without replaying all held columns or closing the connection."

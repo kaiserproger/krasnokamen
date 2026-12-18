@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-VILLAGER-REPEATED-THREE-TICK-STOPS"
+title = "Villagers repeatedly stop for about three ticks between short walks"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Friends owner, 2026-12-16. A slow tick and the nominal entity update interval do not establish the cause. MainStride140/one/analysis.json c1b9ca49e89bb0fec59cfabfb59e6bd68be68c17e8bc739aec7ed7fdc2d7e102 and PeerWalkScene107/joined.json fcb602ab6cc138ece7e09c234b5be0eace1cb071cd21f9b47ed6beefba1d183d: first ordinary approach on a local seed-42 platform, 106/106 moving server steps and 106/106 Java 26.3 client steps, 320/320 moving transitions between 321 renderer submissions. Three ticks between position packets did not by itself cause a stall. VILLAGER-WORK-STROLL-REVERSES-AT-JOB-REACH is a distinct post-hire reversal. Low-rate field symptom and stock comparison remain open."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Track the same moving resident over repeated stop and start cycles. Align simulation positions, packet deltas, client interpolation and elapsed time. Compare ordinary walking on Java with real vanilla; exclude path endpoints and intentional pauses."

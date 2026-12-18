@@ -1,0 +1,11 @@
+[[bug]]
+id = "R4-FLOWING-LAVA-CHANNEL-LEVEL"
+title = "A flowing lava channel reaches level 4 instead of the expected level 2 with random ticks disabled"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Baseline native4 c79e03d39c7524b4eca73c8d09cbd493db9720db, MainColdR4Base76/lava/test.log:290-299 (4054c6017ac9cccb13942806c55eda568fdddbbed6393eff52f29b7ae94c11d4) and MainColdR476/after1/test.log:349-353: 109 instead of 107 at fire_tests.rs:677 before random ticks are enabled. The assertion concerns the fluid level, not the later ignition outcome. No vanilla differential or claim of cause. PeerLava77/first/test.log:338-346: 48000 q redistributed to two supported cells, 24000 q each, both level 4, no remaining work at +60, no fire through +90, target ignited after enabling random ticks at +93. DECISIONS R4 and fluids_tests.rs:233-241,283-290 use a finite bucket; the old level 2 assumed an unpaid source. No demonstrated loss or new Java result. MainColdR476/after2/test.log:382 and MainR39G77/full1/direct.stage.log:410: the same scenario now checks actual finite stock and both published partial lava cells on the first transfer at +30, no ignition during the full first 90 steps, then a published age-zero fire within the original 24-step window. No change to the physics or activation rate."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run mc-core fire::tests::java_fire_flowing_lava_only_ignites_during_random_ticks. Compare the channel and donor quantities at tick 90 and the later ignition with the intended finite-fluid rule and Java; do not reinterpret the level assertion as a fire failure."

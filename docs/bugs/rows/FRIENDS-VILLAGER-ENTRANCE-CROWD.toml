@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-VILLAGER-ENTRANCE-CROWD"
+title = "Unemployed and employed villagers crowd one building and fail to pass"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends owner, 2026-12-13. Screenshot shows a cluster at a birch building, including unemployed residents; their current goals and the location of the entry are not known."
+regression = []
+failing_first = "reported"
+repro_check = "Record each villager’s actual goal, profession, claim, target, route, side of approach, movement and completion at shared and unclaimed sites. Compare a single open doorway, a closed door and a solid wall. Check both directions without removing collisions."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "MINING-FATIGUE-HIGH-AMPLIFIER"
+title = "Mining Fatigue III slows digging ten times more than Java 26.3"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D5Mining/probe-red.log: amplifier 2 gave 0.0027 rather than 0.027."
+regression = ["cargo:mc-core:effects::tests::haste_fatigue_melee_and_safe_fall_modifiers"]
+failing_first = "reported"
+repro_check = "Compare the mining multiplier at amplifiers 1 through 4 against 26.3 Player.getDestroySpeed."

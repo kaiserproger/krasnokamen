@@ -1,0 +1,14 @@
+[[bug]]
+id = "COMMAND-PARTICLE-FORCE-AND-VIEWER-RADIUS"
+title = "Particle range uses player feet and includes the boundary; force also sets the always-show flag"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "not recorded"
+source = "X16a command_particle.rs and ClientboundCommandParticle::encode, compared with Java 26.3 ServerLevel.sendParticles and ParticleCommand."
+regression = [
+  "cargo:mc-core:command_particle::tests::particle_delivery_counts_only_viewers_inside_the_block_centre_radius",
+  "cargo:mc-edge:translation::tests::particle_command_reaches_only_the_in_range_viewer_on_native_and_legacy_wire",
+]
+repro_check = "Use two viewers on opposite sides of the 32- and 512-block thresholds. Check exact boundaries, block-centre distances, integer position centring, delivery count and both flags on protocols 777, 776 and 775."

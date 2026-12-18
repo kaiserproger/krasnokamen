@@ -27,7 +27,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civ_row_signals.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_civ_row_signals.py",
         "line": 186,
         "error": "AssertionError"
       }
@@ -57,5 +57,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorwayL2Repair/.analysis/validation/20261209T110433-ledger-promote-fttsz0pr"
+  "artifact_dir": "<work>/wt/D83DoorwayL2Repair/.analysis/validation/20261209T110433-ledger-promote-fttsz0pr"
 }

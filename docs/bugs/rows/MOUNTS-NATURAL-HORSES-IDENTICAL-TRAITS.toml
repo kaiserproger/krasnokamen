@@ -1,0 +1,13 @@
+[[bug]]
+id = "MOUNTS-NATURAL-HORSES-IDENTICAL-TRAITS"
+title = "Naturally spawned horses appear to have identical traits"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends player report via RC4, 2026-12-13. No per-horse attributes or spawn origins recorded."
+regression = [
+  "cargo:mc-core:core::mounts_persistence_tests::horse_ride_tests::natural_horses_accept_individual_java_runs_and_jumps_across_restart",
+]
+failing_first = "reported"
+repro_check = "Measure several unmodified natural horses for max health, running speed and jump against Java 26.3; check riding behavior and preservation after restart."

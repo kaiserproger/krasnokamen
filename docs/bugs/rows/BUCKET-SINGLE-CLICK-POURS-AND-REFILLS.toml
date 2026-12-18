@@ -1,0 +1,20 @@
+[[bug]]
+id = "BUCKET-SINGLE-CLICK-POURS-AND-REFILLS"
+title = "One Java bucket click can pour water and immediately scoop it up again"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Java 26.3, server 0da907c43e7e, receipts/D83FriendsE11/waterjava35a/20261213T021747-scene-shot-tz42fmfn. In the still-water control the second and third pours left full buckets and no sources. Recorded block changes at (16,150,23) on ticks 710/711 and (15,150,22) on 720/721 show placement followed by removal. UseItemOn and UseItem can arrive on opposite sides of a tick boundary. X35WaterJava paired02 on TPS1 r34 also saw one vertical click send sequences 3 and 4: source after ACK 3, air and a full bucket after ACK 4. This is a separate outcome from an empty bucket beside an unfilled channel."
+failing_first = "reported"
+regression = [
+  "cargo:mc-core:build_precommit::tests::bucket_cauldron_consumes_only_the_offhand_block_packet_in_build_precommit",
+  "cargo:mc-core:build_precommit::tests::placement_then_bucket_waterlogs_or_repairs_reserved_exchange_before_ack",
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_pair_pours_and_scoops_once_across_tick_boundaries_in_either_hand",
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_pov_owns_the_face_and_a_second_click_can_scoop_in_the_same_batch",
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_protected_ray_repairs_inventory_and_world_then_accepts_next_click",
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_sneak_pours_above_the_slab_without_waterlogging_it",
+  "cargo:mc-core:fluids_tests::bucket_click::integrated_three_diagonal_pours_ten_ticks_apart_leave_three_buckets_in_the_basin",
+  "cargo:mc-core:fluids_tests::full_bucket_uses_torch_hit_face_and_washes_it_via_support",
+]
+repro_check = "Use a real Java Survival client to pour three water buckets diagonally into a 3x3 basin at ten-tick intervals. Observe the selected hand after each click. Measure all nine cells and account for exactly three buckets including any measured loss to vapour. Compare the nine full stock sources separately; they are not the finite-water expectation. Separately deliver the two vanilla packets in one tick and one or three ticks apart: ordinary pouring and pickup must each change the world and the selected hand just once. Check main hand, offhand, waterlogged blocks, refusal resync and the cauldron's single UseItemOn path. Compare the targeted face against stock Java 26.3."

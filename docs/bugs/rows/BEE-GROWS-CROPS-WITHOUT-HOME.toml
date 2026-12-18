@@ -1,0 +1,11 @@
+[[bug]]
+id = "BEE-GROWS-CROPS-WITHOUT-HOME"
+title = "A bee without a valid home makes wheat grow"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/BeeCrop/baseline.log"
+regression = ["cargo:mc-core:bees::tests::bee_crop_growth_requires_nectar_valid_home_and_remaining_budget"]
+repro_check = "Compare wheat age below a nectar-bearing bee with a valid home, no home, a removed home and after exhausting its allowance."

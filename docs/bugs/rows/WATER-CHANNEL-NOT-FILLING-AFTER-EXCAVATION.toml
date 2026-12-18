@@ -1,0 +1,11 @@
+[[bug]]
+id = "WATER-CHANNEL-NOT-FILLING-AFTER-EXCAVATION"
+title = "An excavated channel by an open body of water does not fill without repeatedly carrying buckets"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner report, 2026-12-15, TPS1 r34. The bucket emptied. The channel itself failed to fill as expected. The two views show a stepped cut and a target labelled Water, not the authoritative floor, water levels or supply. This is distinct from a single click accidentally refilling the bucket."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Use a real Java 26.3 Survival client. Open a stepped channel to a measured higher body of water across a chunk boundary. Follow the inlet, floor, surface and connected reservoir until equilibrium, then close the intake and rejoin. Separately pour a single bucket into a dry isolated course. Compare client, server and transferred volume: no manual replenishment to compensate for missing flow, no unbounded source. A shallow wet trail is not a filled channel. See the finite-water decision R4."

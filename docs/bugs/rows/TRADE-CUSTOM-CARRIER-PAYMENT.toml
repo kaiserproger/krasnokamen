@@ -1,0 +1,11 @@
+[[bug]]
+id = "TRADE-CUSTOM-CARRIER-PAYMENT"
+title = "Trading can consume a registered custom item as its vanilla carrier"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/ItemIdentity/red2.log OperatorRecoveredArchive20261217/pictured-debug-parts-deletions.tsv:253 records removal of the deps directory for ItemIdentity/red2.log:1,9 (mc_core-abfd5288ac8c78e8). The log remains, not the historical test binary or its exact digest. New MainGoods110/result.json at tree 60789850: all eleven original Rust test names passed, retained test binary SHA-256 fa8d478efac6a907fd296fdbe20791ff95881baffa764f5bde760f0d23947f13. Not a replacement inverse."
+regression = ["cargo:mc-core:tick::merchant::tests::item_identity_autofill_skips_custom_costs_and_spends_decorated_vanilla","cargo:mc-core:tick::merchant::tests::item_identity_result_click_rechecks_both_swapped_costs_atomically"]
+repro_check = "Offer a custom carrier and a decorated ordinary item. Exercise autofill and change either cost before taking the result. Check identity and atomic payment."

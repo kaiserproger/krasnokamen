@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-RAIN-THROUGH-GLASS"
+title = "Rain particles enter the room under a glass roof"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Owner via Friends coordinator, 2026-12-13. Glass reported; other materials unconfirmed."
+regression = []
+failing_first = "reported"
+repro_check = "Compare the same rain on Java under glass, a solid roof and open sky before and after changing the roof and rejoining. Capture client-visible particles and compare the block state and motion-blocking heightmap at the same columns."

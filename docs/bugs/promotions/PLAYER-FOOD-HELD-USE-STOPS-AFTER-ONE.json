@@ -20,8 +20,8 @@
   "negative_control": {
     "harness:entities:java-food-held-use": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-food-held-use --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T235436-ledger-promote-2ypj58a1/regressions-client-4.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T235436-ledger-promote-2ypj58a1/client-artifacts/20261207T235641-java-food-held-use-qfo8u9le/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-food-held-use --client java exited 1; see <work>/wt/D83GameplayFoodFixture/.analysis/validation/20261207T235436-ledger-promote-2ypj58a1/regressions-client-4.log",
+      "receipt": "<work>/wt/D83GameplayFoodFixture/.analysis/validation/20261207T235436-ledger-promote-2ypj58a1/client-artifacts/20261207T235641-java-food-held-use-qfo8u9le/result.json",
       "assertion": {
         "name": "apple-hold_server_consumed"
       }
@@ -31,7 +31,7 @@
   "client_receipt": {
     "receipts": [
       {
-        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83ExactKeyTicks/canonical-food.MaJTBHq4/attempt-1/validation/20261207T231550-java-food-held-use-imiw7xse/result.json",
+        "path": "<work>/receipts/D83ExactKeyTicks/canonical-food.MaJTBHq4/attempt-1/validation/20261207T231550-java-food-held-use-imiw7xse/result.json",
         "tree_head": "a5e68d3f47c337d7691970298846634702425244",
         "tree_dirty": false,
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -42,7 +42,7 @@
         "profile": "entities"
       },
       {
-        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83ExactKeyTicks/canonical-food.MaJTBHq4/attempt-2/validation/20261207T231652-java-food-held-use-dj4xxhjh/result.json",
+        "path": "<work>/receipts/D83ExactKeyTicks/canonical-food.MaJTBHq4/attempt-2/validation/20261207T231652-java-food-held-use-dj4xxhjh/result.json",
         "tree_head": "a5e68d3f47c337d7691970298846634702425244",
         "tree_dirty": false,
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -53,7 +53,7 @@
         "profile": "entities"
       },
       {
-        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83ExactKeyTicks/canonical-food.MaJTBHq4/attempt-3/validation/20261207T231755-java-food-held-use-k50t_xhv/result.json",
+        "path": "<work>/receipts/D83ExactKeyTicks/canonical-food.MaJTBHq4/attempt-3/validation/20261207T231755-java-food-held-use-k50t_xhv/result.json",
         "tree_head": "a5e68d3f47c337d7691970298846634702425244",
         "tree_dirty": false,
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -87,5 +87,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T235436-ledger-promote-2ypj58a1"
+  "artifact_dir": "<work>/wt/D83GameplayFoodFixture/.analysis/validation/20261207T235436-ledger-promote-2ypj58a1"
 }

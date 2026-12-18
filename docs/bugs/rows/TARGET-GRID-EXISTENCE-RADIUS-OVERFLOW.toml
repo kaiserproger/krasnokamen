@@ -1,0 +1,13 @@
+[[bug]]
+id = "TARGET-GRID-EXISTENCE-RADIUS-OVERFLOW"
+title = "An indexed target search overflows when its covered area exceeds i64"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "<work>/receipts/MainGridControl43/before.log, old mc-target-grid/src/lib.rs:281 under the consumer-only patch control. The multiplication is in TargetGrid::any, not nearest or batch."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:target_grid_tests::indexed_existence_handles_unbounded_reach_without_losing_the_last_target",
+]
+failing_first = "reported"
+repro_check = "Query 100 indexed targets at a radius of 32 billion and at infinity. Accept only the last target, then require no match for a missing target."

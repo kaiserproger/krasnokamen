@@ -1,0 +1,11 @@
+[[bug]]
+id = "LIGHT-STALE-AFTER-WALL-CONTINUATION"
+title = "Light remains around the end of a wall after the adjoining wall chunk loads"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "2026-12-14, local Core + decoded edge packets. .analysis/validation/20261214T123621-test-s1pd1q7z/test.log: after streaming the north continuation, east block light at z=0,8,15 remained 3,0,4 instead of 0,0,4. Distinct from the Friends door report: no door in this scene."
+regression = ["cargo:mc-edge:light::light_tests::continuing_wall_clears_the_temporary_light_around_both_missing_ends"]
+repro_check = "Place a sea lantern at (14,64,8) beside a solid vertical wall at x=15. Initially admit only the lamp and east chunks. Stream the missing north and south wall sections one by one while the east chunk stays visible. Check the direct path stays dark, each blocked indirect path clears on that admission and the observer receives the corrected arrays."

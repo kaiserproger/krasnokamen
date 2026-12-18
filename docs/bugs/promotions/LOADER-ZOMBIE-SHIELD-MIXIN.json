@@ -18,7 +18,7 @@
     "loader-fabric/src/test/java/dev/krasnokamen/loader/fabric/MixinTargetTest.java"
   ],
   "loader_checkout": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderZombieShieldCandidate",
+    "path": "<work>/wt/LoaderZombieShieldCandidate",
     "head": "36c8d22d7b99fec39129e0efaf4e8beff9bf0ef0",
     "untracked": []
   },
@@ -27,7 +27,7 @@
       "state": "red",
       "detail": "everyShippedMixinSelectorExistsInTheGameJar() AssertionError",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-loader-control-p1/loader-fabric/src/test/java/dev/krasnokamen/loader/fabric/MixinTargetTest.java",
+        "file": "<work>/wt/ledger-loader-control-p1/loader-fabric/src/test/java/dev/krasnokamen/loader/fabric/MixinTargetTest.java",
         "line": 111,
         "error": "AssertionError"
       }
@@ -41,7 +41,7 @@
     "harness:loader-live:loader-fabric-screen-admission": {
       "state": "green",
       "detail": "passed real-client receipt",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderZombieShieldCore/.analysis/LoaderZombieShieldGate/20261202T010630-loader-fabric-screen-admission-7i16avwa/result.json",
+      "receipt": "<work>/wt/LoaderZombieShieldCore/.analysis/LoaderZombieShieldGate/20261202T010630-loader-fabric-screen-admission-7i16avwa/result.json",
       "assertion": [
         "fabric_screen_service_admitted",
         "grounded",
@@ -50,7 +50,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderZombieShieldCore/.analysis/LoaderZombieShieldGate/20261202T010630-loader-fabric-screen-admission-7i16avwa/result.json",
+    "path": "<work>/wt/LoaderZombieShieldCore/.analysis/LoaderZombieShieldGate/20261202T010630-loader-fabric-screen-admission-7i16avwa/result.json",
     "tree_head": "2feed3a3172750eb4a14de387bbc254d5d36a8c3",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -75,5 +75,5 @@
       "in_play"
     ]
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderZombieShieldCore/.analysis/validation/20261202T010753-ledger-promote-x4x4v_8j"
+  "artifact_dir": "<work>/wt/LoaderZombieShieldCore/.analysis/validation/20261202T010753-ledger-promote-x4x4v_8j"
 }

@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-CREEPER-PURSUIT-PACE"
+title = "Creepers move excessively fast on land and across water"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends owner, 2026-12-13."
+regression = []
+failing_first = "reported"
+repro_check = "Compare travel over equal ticks against vanilla in a dry lane and a water crossing. Check pursuit, stopping, idle travel, and the speed of other mobs."

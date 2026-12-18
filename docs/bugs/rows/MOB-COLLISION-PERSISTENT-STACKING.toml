@@ -7,5 +7,12 @@ status = "open"
 repro = "client"
 failing_first = "reported"
 source = "Friends player report, 2026-12-12, item 9. This concerns contact between mobs, not the previously fixed penetration into stone walls in ENTITY-CROWD-PUSH-INTO-WALL."
-regression = []
+regression = [
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::livestock_tests::mob_push_tests::distant_active_herd_has_local_work_and_does_not_wake_an_inactive_neighbour",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::livestock_tests::mob_push_tests::cows_follow_wheat_then_disperse_on_open_ground",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::livestock_tests::mob_push_tests::narrow_queue_spreads_but_lateral_pressure_does_not_choose_a_new_axis",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::livestock_tests::mob_push_tests::occupied_mount_holds_its_passenger_and_pushes_an_unrelated_cow",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::livestock_tests::mob_push_tests::team_rule_release_allows_a_pig_and_cow_to_separate_across_a_chunk_edge",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::livestock_tests::mob_push_tests::open_contact_pushes_gradually_but_has_no_axis_at_coincidence",
+]
 repro_check = "On flat ground with room to separate, bring several ordinary pushable mobs to one point and remove the attractor. Track the same entities, their bounding boxes and velocities over measured ticks on Core and stock Java 26.3. Compare with a queue in a narrow passage. Distinguish normal momentary overlap, riders and crowding from persistent stacking despite free space."

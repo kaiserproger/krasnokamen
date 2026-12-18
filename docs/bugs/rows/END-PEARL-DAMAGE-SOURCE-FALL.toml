@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-PEARL-DAMAGE-SOURCE-FALL"
+title = "Landing an ender pearl reports ordinary fall damage"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Java 26.3, fresh local seed 42, MainPearl88 tree 38471e22c29a1b4507bc02a89b1dc16ac68f11a4, PeerPearl88/result.json and MainPearl88/peer-java-crosscheck.json. DamageEvent #2433 and #2709 after a direct or low throw carried 010a000000. Stock Java 26.3 PeerPearl43/first/{cold,warm}/wire.jsonl #473 and #488 carried 0108000000. The sorted 51-entry 26.3 sidecar maps 8 to ender_pearl and 10 to fall; no stock Configuration capture. The player lost 5 HP as expected. PeerPearlDamage88/pre.log:289-293, independent game action published 10 instead of 8 while ordinary falling was 10. On isolated tree 42ff3f4544d368641e8cc76c0b5b23dda9c5334f the real throw published 8 with no projectile attribution, 15 HP or 17.4 HP with Feather Falling IV. PeerHeatPortal90/result.json (1c5874c3bef1c84530e97e1a72f5e1b376ed4cf5e56793e9b6982a449c47d67b), detached candidate 79375e5f: Java 26.3 direct gateway, one pearl spent (16 to 15), projectile at rest T371 and owner HP 15 at T372. Own event #2397 carried type 8 (0108000000), between #2091 sync and #2401 ACK."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Throw a real pearl and compare the damage type published for its owner against the stock event. Verify a separate ordinary fall, armor and fall-specific protections. Do not infer a difference in damage amount or death text from the ID alone."

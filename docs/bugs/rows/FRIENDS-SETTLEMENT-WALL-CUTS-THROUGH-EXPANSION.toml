@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-SETTLEMENT-WALL-CUTS-THROUGH-EXPANSION"
+title = "The perimeter ends beside an occupied glass building instead of routing around it"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner, Friends, 2026-12-16, village_00000003. Java screenshots listed in receipts/DERVillage16/shots.sha256: 18.06.02, 18.06.24 and 18.06.27. Related to FRIENDS-SETTLEMENT-SLOPE-GAPS but a continuous base alone cannot enclose the expansion."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Check the existing hillside perimeter. Expand outward around the occupied building, preserve player blocks and the route to the gate, verify the actual closed boundary and visible progress or obstruction status through rejoin."

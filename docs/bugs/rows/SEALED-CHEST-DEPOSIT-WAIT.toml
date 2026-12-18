@@ -1,0 +1,17 @@
+[[bug]]
+id = "SEALED-CHEST-DEPOSIT-WAIT"
+title = "An automated deposit can lose its pulse, eject output or open loot for a reserved item while a map is pending"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "Local T4r only. .analysis/codex-logs/urgent-dec13/d6-lanes/S8Pulse/t4r-src.LE5JRDym/nextest.log: four planks ejected and no stone delivered. S8Limits/run-20261215T035918Z-fcpS92/nextest.log: the third hopper slept after both slots freed and a fully reserved input generated a map."
+failing_first = "reported"
+regression = [
+  "cargo:mc-core:tick_tests::maps_tests::deposit_tests::one_pulse_delivers_after_explorer_lookup_without_early_debit_or_ejection",
+  "cargo:mc-core:tick_tests::maps_tests::deposit_tests::hopper_waits_for_locate_capacity_then_wakes_without_inventory_edits",
+  "cargo:mc-core:tick_tests::maps_tests::deposit_tests::reservation_before_or_during_lookup_keeps_unopened_chest_sealed",
+  "cargo:mc-core:tick_tests::maps_tests::deposit_tests::a_failed_lookup_keeps_the_hopper_payment_until_a_new_capacity_signal",
+  "cargo:mc-core:tick_tests::maps_tests::deposit_tests::a_lost_worker_hands_the_unpaid_hopper_intent_to_its_replacement",
+]
+repro_check = "Gate the exploration-map worker. Give a crafter or dropper a single pulse, then turn power off. Before completion no inputs may move and no loose items may appear. After completion expect a single delivery and one saved map. Run three independent deposits with two slots, change the destination column during a search, and reserve the only input before and during a search."

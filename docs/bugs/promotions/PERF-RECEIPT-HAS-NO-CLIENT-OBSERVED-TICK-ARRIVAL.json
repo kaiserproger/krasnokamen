@@ -22,7 +22,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/coreperf/test_profiles.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/coreperf/test_profiles.py",
         "line": 1477,
         "error": "AssertionError"
       }
@@ -52,5 +52,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ReceiptIntegrate/.analysis/validation/20261204T200843-ledger-promote-_yaa3abz"
+  "artifact_dir": "<work>/wt/D83ReceiptIntegrate/.analysis/validation/20261204T200843-ledger-promote-_yaa3abz"
 }

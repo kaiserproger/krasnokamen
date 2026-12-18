@@ -17,7 +17,7 @@
   ],
   "kept_test_files": [],
   "loader_checkout": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83KeyClockPromote",
+    "path": "<work>/wt/D83KeyClockPromote",
     "head": "675e4fbd0305b47b071c1acc3f7d2983901a7080",
     "untracked": []
   },
@@ -26,7 +26,7 @@
       "state": "red",
       "detail": "nativeKeyHoldEndsAtTheRequestedCompletedTickDespiteMcpBacklog() AssertionError",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-loader-control-p1/java-agent/src/test/java/dev/krasnokamen/agent/javaagent/MinecraftTimedInputTest.java",
+        "file": "<work>/wt/ledger-loader-control-p1/java-agent/src/test/java/dev/krasnokamen/agent/javaagent/MinecraftTimedInputTest.java",
         "line": 108,
         "error": "AssertionError"
       }
@@ -40,5 +40,5 @@
   },
   "client_receipt": null,
   "graphical_assertions": null,
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83KeyClockPromoteCore/.analysis/validation/20261208T012244-ledger-promote-i7i5o3dl"
+  "artifact_dir": "<work>/wt/D83KeyClockPromoteCore/.analysis/validation/20261208T012244-ledger-promote-i7i5o3dl"
 }

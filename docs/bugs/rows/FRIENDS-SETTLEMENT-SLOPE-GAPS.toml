@@ -1,0 +1,19 @@
+[[bug]]
+id = "FRIENDS-SETTLEMENT-SLOPE-GAPS"
+title = "Slopes leave openings under settlement walls and buildings"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends owner, 2026-12-13 and 2026-12-16. Existing village_00000003: the house wall and corner log overhang open air (18.04.30 and 18.06.17 in receipts/DERVillage16/shots.sha256). Check support under the existing house, not just new construction. Related terrain and access requirements: <work>/receipts/LivingSettlements/PLAN.md (Living settlements, items 65–79)."
+regression = [
+  "cargo:mc-core:settlements::construction::fortification_tests::slopes::the_wall_keeps_the_occupied_hillside_house_and_its_walk_to_the_gate",
+  "cargo:mc-core:settlements::construction::fortification_tests::slopes::route::freight_from_low_house_to_high_bank_and_back",
+  "cargo:mc-core:settlements::construction::fortification_tests::slopes::route::freight_from_high_house_to_low_bank_and_back",
+  "cargo:mc-core:settlements::construction::fortification_tests::slopes::builder::builder_hauls_downhill_resumes_the_gate_and_returns_for_the_joined_wall",
+  "cargo:mc-core:settlements::construction::fortification_tests::slopes::builder::builder_hauls_uphill_resumes_the_gate_and_returns_for_the_joined_wall",
+  "cargo:mc-core:settlements::construction::fortification_tests::slopes::route::ford_requires_feet_inside_visible_water_not_a_film_or_a_nearby_stream",
+  "cargo:mc-core:settlements::construction::fortification_tests::slopes::route::resume::finished_cargo_resumes_from_a_cold_ford_through_the_gate_and_ships_once",
+]
+failing_first = "reported"
+repro_check = "Inspect completed uphill and downhill segments on Java, their bases, intersections with roads and buildings, site access and charged materials."

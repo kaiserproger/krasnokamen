@@ -1,0 +1,11 @@
+[[bug]]
+id = "CHUNK-READY-HEAD-STARVED-AFTER-PRIORITY-CHANGE"
+title = "Blocking admission can panic when a newly wanted head precedes a full ready queue"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainPearl88/pre1/gate.stage.log (ec7953c0263a6bc7895ac409b386e2d73571bb093e74638ffb12822a7e06eaaa), test-only tree 461297d1f4b31c9689275137b216c9aa0ab00a36. A fresh gateway demand during ordinary asynchronous loading followed by a blocking test admission hit world/residency.rs:365, wanted chunks neither loading nor resident. Not evidence of a live nonblocking tick panic."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "On the blocking caller add a higher-priority column to all 32 still-wanted ready tickets. Require sorted admission including the new head with all earlier results retained and no pending worker or ticket. MainPearl88/pre2/gate.stage.log and c1/joint.stage.log cover this and the original gateway case. Nonblocking admission keeps its ordinary per-tick budget."

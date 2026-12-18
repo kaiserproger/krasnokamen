@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLUGIN-BROADCAST-FANOUT-HALTS-WORLD"
+title = "An admitted wave of plugin chat broadcasts can stop the world and disconnect all players"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "X47Fanout edge-2.log, SDK 0.9.0. Eight real timer guests broadcast eight messages each. Fifteen TCP players received all 960 messages. With sixteen players the combined player changes and traces exceeded the 1024-entry seal: zero new messages, 16 disconnects and a halted core. Distinct from PLUGIN-EVENT-BACKLOG-HALTS-WORLD, which covers inbound command admission. One timer also reproduced this with no prior debt: 32 broadcasts to 31 players fit; 32 to 32 halt. Adding a storage CAS to 31 broadcasts at 32 players changed the in-memory value but stopped before the tick reached the WAL (X50Shadow core-2.log:806–907). X52K3 core-1.log:329-369: with 31 players on both sides of host submission, a join before the next pump instead of after it changed 1024 records into 1056 and stopped the world before journal append. X54Outcome core-1.log:318-358: a second guest call can cancel the timer and change a synchronous hook decision before the first possible pump; waiting for a later decision would also hold the neighboring command. Not an observed incident on the standard pack."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "Repeat plugin_wire_tests::broadcast_fanout_reaches_every_tcp_viewer_at_the_core_boundary and the core fanout cases. After a contract decision require continued world and independent plugin progress, bounded retained work, explicit outcomes before commitment, no partial exposure, duplicate delivery or lost accepted effect across delayed acknowledgement and restart. The current tests characterize the stop; they do not certify its removal."

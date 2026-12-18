@@ -43,8 +43,8 @@
     },
     "harness:entities:java-dry-respawn-sprint": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-dry-respawn-sprint --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044600-ledger-promote-syci5qt6/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044600-ledger-promote-syci5qt6/client-artifacts/20261208T045410-java-dry-respawn-sprint-wj2zaiyu/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-dry-respawn-sprint --client java exited 1; see <work>/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044600-ledger-promote-syci5qt6/regressions-client-6.log",
+      "receipt": "<work>/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044600-ledger-promote-syci5qt6/client-artifacts/20261208T045410-java-dry-respawn-sprint-wj2zaiyu/result.json",
       "assertion": {
         "name": "respawn_never_publishes_sprint_to_either_viewer"
       }
@@ -61,7 +61,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044019-java-dry-respawn-sprint-0f2qvx5e/result.json",
+    "path": "<work>/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044019-java-dry-respawn-sprint-0f2qvx5e/result.json",
     "tree_head": "53a33c9e10c6c0d0d9ad726339fbeb3074dba570",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -90,5 +90,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044600-ledger-promote-syci5qt6"
+  "artifact_dir": "<work>/wt/D83RespawnSpainIntegration/.analysis/validation/20261208T044600-ledger-promote-syci5qt6"
 }

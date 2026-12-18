@@ -1,0 +1,11 @@
+[[bug]]
+id = "FLUID-QUARANTINE-STALE-PRESSURE"
+title = "Pressure moves water through a column quarantined earlier in the same wave"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "DERWash90/red2/validation/20261217T073428-test-i2lg8ju9/test.log:262-265 (afae8ed11faa05c1b30b79c232dd56d32a9ba44ebc14fe716a5053ac241668d7), test-only tree e60f0b22a1ec73cbcc68389425409fb62eee8718 on Bank88 5cb6ecfc483e14e6a60e9b5ffa526d7842b210fe. After a head wash rejects the eastern column the west inlet still receives 6000q through the unavailable U-bend (18000q instead of 12000q). Also reproduced without Bank88 on Main 1eab135ebe556836b6f2d05674034a80d3df2d05 plus tests, DERWash90/redmain12/validation/20261217T074238-test-6mzm3ih3/test.log:262-265 (2ae1cf5d27f9590a06ba5e6721b9d12ca15fcef23c83a491d801071a8f875469)."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run core::fluid_runoff_tests::lake::a_rejected_wash_breaks_an_already_walked_pressure_pipe from DERWash90/test2/change.patch. Probe a full U across x=15/16 from the weak end, wash a player head with invalid components in the east, then run the stronger end in the same tick. The error must remain visible. Expect west 12000q and 48000q, rejected wash source 48000q, versus 18000q and 42000q with a valid head."

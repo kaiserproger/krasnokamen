@@ -12,4 +12,7 @@ repro_check = [
   "One later split-identity pair (2718aaacc6 harness, d54bf8bb1af5 feature-enabled server variant) reached the named assertion: old selection Busy/RED, protected cartographer missing 24 leather/GREEN, zero jobs throughout and one identical builder binding after resume. See receipts/MainAutocraftOrdinary0eb/controlled-d3HZGy/{reversal,candidate}. This is not an exact-tree ledger control.",
   "The single feature-off run on clean 0eb49c1732 passed the protected saddle refusal, bread planning and restart, eight crafting receipts, delivery and carry checks. It failed at storage_holds_exact_output because the driver read only the certified input chest; see HARNESS-AUTOCRAFT-OMITS-BOOTSTRAP-STORAGE. Its later cancellation checks did not run. The ordinary profile did not pass.",
 ]
-regression = ["harness:autocraft-qa:all"]
+regression = [
+  "harness:autocraft-qa:all",
+  "cargo:mc-core:settlements::ui::tests::autocraft_order::cartographer_order_survives_builder_recruitment_reopen_and_finished_step_cancel",
+]

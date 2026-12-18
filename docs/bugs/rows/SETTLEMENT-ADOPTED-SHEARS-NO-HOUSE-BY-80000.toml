@@ -1,0 +1,13 @@
+[[bug]]
+id = "SETTLEMENT-ADOPTED-SHEARS-NO-HOUSE-BY-80000"
+title = "An adopted village gathers from all four sources but does not build the expected house by tick 80000"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "receipts/DERFunding16/local-control.json. The same failure with identical stock, projects, miners and roles was observed on TPS1 b0a021b3 and in the FundingMemo experiment, not a measured regression from that experiment. No cause assigned."
+repro = "source"
+regression = [
+  "cargo:mc-core:villager::building_autonomy_tests::adopted_village_with_resident_shears_produces_stock_and_builds",
+]
+failing_first = "reported"
+repro_check = "Use villager::building_autonomy_tests::adopted_village_with_resident_shears_produces_stock_and_builds on seed 42 with the original nine active chunks. Require the original construction outcome by tick 80000. Gathering alone is not a pass."

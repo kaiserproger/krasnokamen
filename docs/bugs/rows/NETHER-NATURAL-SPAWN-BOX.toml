@@ -1,0 +1,17 @@
+[[bug]]
+id = "NETHER-NATURAL-SPAWN-BOX"
+title = "Natural spawning can admit a magma cube beneath a two-block ceiling"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "Java 26.3 seed 26031215, X26FortressJava/fixture03-reload.log:151,161: the type tests a 2.08 by 2.08 spawn box and rejects the two-block room. Natural admission uses the normal 0.52 body. This is independent of fortress selection."
+regression = [
+  "cargo:mc-core:natural_spawn::parity_tests::spawn_box_magma_distinguishes_hard_collision_from_body_overlap",
+  "cargo:mc-core:natural_spawn::parity_tests::spawn_box_magma_intersects_shapes_not_materials_at_negative_edges",
+  "cargo:mc-core:natural_spawn::parity_tests::spawn_box_magma_pack_needs_three_blocks_but_birth_uses_the_rolled_size",
+  "cargo:mc-core:natural_spawn::parity_tests::spawn_box_slime_checks_the_flank_after_the_underground_draw",
+  "cargo:mc-core:natural_spawn::parity_tests::spawn_box_sulfur_uses_its_own_scale_and_hard_entity_margin",
+]
+repro_check = "Check actual spawns in two- and three-block rooms, side shapes, other bodies and negative coordinates. Preserve the real dimensions of an admitted mob and normal species."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-FRIENDS-CHUNKS-NOT-LOADING"
+title = "Joining players see empty terrain at view edges for five to ten seconds"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends, 2026-12-12: the owner reported five to ten seconds of empty edges immediately after login. One player in the Overworld and one in the Nether. At 18:59 UTC the server counted 1225 loaded chunks with no skipped pump ticks or input/reliable drops; this does not establish what either client received."
+regression = []
+failing_first = "reported"
+repro_check = "After a stopped-world restart, join with one player in each dimension on the Friends settings. Time from Play and the first rendered center terrain to the first and last visible edge chunks on ordinary Java. Match server demand, admission and batch delivery to client receipt and actual rendering. Compare cold and warm joins without shrinking the view or reducing simulation. Separately change Java render distance 8 to 16 to 6 during streaming, shift the center by ten chunks and return. Check visible edge columns and reject ignored out-of-range chunk packets."

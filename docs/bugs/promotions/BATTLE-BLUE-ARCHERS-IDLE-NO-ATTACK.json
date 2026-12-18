@@ -35,8 +35,8 @@
     },
     "harness:scene-shot:owner-battle-archer": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario owner-battle-archer --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleArcherPromote/.analysis/validation/20261204T080030-ledger-promote-le2jj2cz/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleArcherPromote/.analysis/validation/20261204T080030-ledger-promote-le2jj2cz/client-artifacts/20261204T083607-owner-battle-archer-sbx4awt_/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario owner-battle-archer --client native --windowed exited 1; see <work>/wt/MainBattleArcherPromote/.analysis/validation/20261204T080030-ledger-promote-le2jj2cz/regressions-client-6.log",
+      "receipt": "<work>/wt/MainBattleArcherPromote/.analysis/validation/20261204T080030-ledger-promote-le2jj2cz/client-artifacts/20261204T083607-owner-battle-archer-sbx4awt_/result.json",
       "assertion": {
         "name": "spent_archers_advance"
       }
@@ -53,7 +53,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/BattleOwnerAcceptanceLive/final-registered/20261204T012326-owner-battle-archer-7kvv9nf7/result.json",
+    "path": "<work>/receipts/BattleOwnerAcceptanceLive/final-registered/20261204T012326-owner-battle-archer-7kvv9nf7/result.json",
     "tree_head": "8d7ddee9825c3e4cd0c9f261ea7c310736e6b9db",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -82,5 +82,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleArcherPromote/.analysis/validation/20261204T080030-ledger-promote-le2jj2cz"
+  "artifact_dir": "<work>/wt/MainBattleArcherPromote/.analysis/validation/20261204T080030-ledger-promote-le2jj2cz"
 }

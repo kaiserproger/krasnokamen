@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-LIGHTNING-FIRE-RESISTANCE"
+title = "Fire Resistance cancels direct lightning damage to a player"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D5Lightning/lightning-red.log: unowned bolt, resistant player remained at 20 HP instead of 15. The stock 26.3 cow probe is a separate non-player control."
+regression = ["cargo:mc-core:projectiles::payloads::tests::lightning_direct_hit_damages_players_and_mobs_through_fire_resistance"]
+failing_first = "reported"
+repro_check = "Compare the direct hit separately from subsequent burning in Java 26.3, with and without Fire Resistance, for a player and a mob, with natural and Channeling lightning."

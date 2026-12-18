@@ -1,0 +1,11 @@
+[[bug]]
+id = "HOPPER-SUCTION-LOWER-CORNER"
+title = "An item overlapping the lower intake corner wakes the hopper but is not collected"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/HopperEdges/lower-baseline.log"
+regression = ["cargo:mc-core:redstone::containers::hopper_radius_tests::sleeping_hopper_collects_first_item_overlapping_lower_suction_corner"]
+repro_check = "Let one item intersect the lower corner of the suction volume. Distinguish exact tangency from overlap and check inventory transfer."

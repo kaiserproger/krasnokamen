@@ -1,0 +1,13 @@
+[[bug]]
+id = "MAP-BANNER-COMPONENT-NAME"
+title = "A banner named on an anvil loses its label when marked on a map"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "block_entity_defaults_tests.rs:389 stores CustomName as a text compound. maps/banner.rs:68 reads only a string, maps/runtime.rs:85 publishes the missing label. Design context: <work>/receipts/GameplayVision/PLAN.md; <work>/receipts/AgeOfExploration/PLAN.md §4"
+regression = [
+    "cargo:mc-core:tick_tests::maps_tests::named_banner_marker_reaches_friend_copy_after_checkpoint",
+]
+repro_check = "Rename a banner on an anvil, place it and mark it with a map. Check the visible name on the original and a friend’s copy after reconnecting."

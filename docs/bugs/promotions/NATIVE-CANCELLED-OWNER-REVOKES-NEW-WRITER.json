@@ -11,7 +11,7 @@
   "control_tree": "client",
   "control": "client_receipt_pair",
   "negative_control": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/NativeLeaseInterleavingCore/canonical/live/writer/20261203T094609-native-v2-lease-navigation-1ai9ajo5/result.json",
+    "path": "<work>/receipts/NativeLeaseInterleavingCore/canonical/live/writer/20261203T094609-native-v2-lease-navigation-1ai9ajo5/result.json",
     "client_head": "01178f11ebf01edcb16a503fd6e3eea24d33ed77",
     "server_binary_sha256": "75e311d9af41bb55a917caf9dffa2030761c9598e73f752869991e58cc574ddd",
     "red": [
@@ -22,7 +22,7 @@
     }
   },
   "restored": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/NativeLeaseInterleavingCore/canonical/live/candidate/20261203T092052-native-v2-lease-navigation-t_k3x482/result.json",
+    "path": "<work>/receipts/NativeLeaseInterleavingCore/canonical/live/candidate/20261203T092052-native-v2-lease-navigation-t_k3x482/result.json",
     "client_head": "1b4b0fdf91f940bb990545abffec6713f4315eb9",
     "server_binary_sha256": "75e311d9af41bb55a917caf9dffa2030761c9598e73f752869991e58cc574ddd",
     "green": [
@@ -36,7 +36,7 @@
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/NativeLeaseInterleavingCore/canonical/live/candidate/20261203T092052-native-v2-lease-navigation-t_k3x482/result.json",
+    "path": "<work>/receipts/NativeLeaseInterleavingCore/canonical/live/candidate/20261203T092052-native-v2-lease-navigation-t_k3x482/result.json",
     "client_head": "1b4b0fdf91f940bb990545abffec6713f4315eb9",
     "server_binary_sha256": "75e311d9af41bb55a917caf9dffa2030761c9598e73f752869991e58cc574ddd",
     "green": [
@@ -61,5 +61,5 @@
       "detail": ""
     }
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/NativeLeaseInterleavingCore/.analysis/validation/20261203T102228-ledger-promote-89kydkza"
+  "artifact_dir": "<work>/wt/NativeLeaseInterleavingCore/.analysis/validation/20261203T102228-ledger-promote-89kydkza"
 }

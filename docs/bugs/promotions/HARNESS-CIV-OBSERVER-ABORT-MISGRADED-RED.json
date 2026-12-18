@@ -23,7 +23,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
         "line": 805,
         "error": "AssertionError"
       }
@@ -32,7 +32,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
         "line": 780,
         "error": "AssertionError"
       }
@@ -41,7 +41,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_village_autonomy_qa.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_village_autonomy_qa.py",
         "line": 58,
         "error": "AssertionError"
       }
@@ -79,5 +79,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ReadyProofIntegration/.analysis/validation/20261206T193355-ledger-promote-bgchrtjl"
+  "artifact_dir": "<work>/wt/D83ReadyProofIntegration/.analysis/validation/20261206T193355-ledger-promote-bgchrtjl"
 }

@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-HIDDEN-PLAYER-PURSUIT"
+title = "Mobs follow the movements of a player hidden by a solid floor or wall"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends E13e, confirmed with a fresh creeper and zombie in Java 26.3. Each followed three player reversals five blocks below a solid floor. Stock 26.3 did not. This is distinct from a previously seen target or retaliation."
+regression = ["harness:scene-shot:java-hidden-pursuit"]
+failing_first = "reported"
+repro_check = "Use new mobs for the player-below and player-above cases. Also walk behind a wall, open a sight line for a positive control, close it and wait past the species memory. Compare position and head rotation with Java 26.3; retain provocation, pose, range and species-specific sense controls."

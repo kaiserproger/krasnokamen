@@ -1,0 +1,13 @@
+[[bug]]
+id = "WAGON-UNTAME-WHILE-HITCHED"
+title = "Editing Tame can leave a saved wagon attached to an ineligible draft animal"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, LandDurable493: an accepted entity data edit can invalidate a hitch which recovery validates as tame."
+failing_first = "not recorded"
+regression = [
+  "cargo:mc-core:vehicles::tests::carriage::claims::a_hitched_animal_cannot_be_untamed_by_a_data_edit",
+]
+repro_check = "Try clearing Tame on the hitched donkey. Require refusal, then reopen with the same hitch. Unhitch and repeat the edit; it must now succeed."

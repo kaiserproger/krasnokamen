@@ -36,8 +36,8 @@
     },
     "harness:scene-shot:java-stair-descent": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-stair-descent --client java --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DescentLedger/.analysis/validation/20261207T075257-ledger-promote-ket1u5eu/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DescentLedger/.analysis/validation/20261207T075257-ledger-promote-ket1u5eu/client-artifacts/20261207T075709-java-stair-descent-3t6alnm5/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-stair-descent --client java --windowed exited 1; see <work>/wt/D83DescentLedger/.analysis/validation/20261207T075257-ledger-promote-ket1u5eu/regressions-client-6.log",
+      "receipt": "<work>/wt/D83DescentLedger/.analysis/validation/20261207T075257-ledger-promote-ket1u5eu/client-artifacts/20261207T075709-java-stair-descent-3t6alnm5/result.json",
       "assertion": {
         "name": "stairs_preserved_health"
       }
@@ -54,7 +54,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83DescentLedger/restore.IrkPoBSw/validation/20261207T073654-java-stair-descent-fl6ogkgi/result.json",
+    "path": "<work>/receipts/D83DescentLedger/restore.IrkPoBSw/validation/20261207T073654-java-stair-descent-fl6ogkgi/result.json",
     "tree_head": "dc2737b015122d11cf2bec3598df0e3bce5d1cb5",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -86,5 +86,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DescentLedger/.analysis/validation/20261207T075257-ledger-promote-ket1u5eu"
+  "artifact_dir": "<work>/wt/D83DescentLedger/.analysis/validation/20261207T075257-ledger-promote-ket1u5eu"
 }

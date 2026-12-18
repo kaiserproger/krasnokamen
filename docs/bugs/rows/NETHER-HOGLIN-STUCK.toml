@@ -1,0 +1,18 @@
+[[bug]]
+id = "NETHER-HOGLIN-STUCK"
+title = "Boar-like mobs remain stuck in the Nether"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends field report; species and obstruction need verification, not assumed."
+regression = [
+  "harness:scene-shot:java-nether-boar-geometry",
+  "cargo:mc-core:piglin::tests::hoglin_contact::wide",
+  "cargo:mc-core:piglin::tests::hoglin_contact::step",
+  "cargo:mc-core:piglin::tests::hoglin_contact::slab",
+  "cargo:mc-core:piglin::tests::hoglin_contact::narrow",
+  "cargo:mc-core:piglin::tests::hoglin_contact::low_ceiling",
+]
+failing_first = "reported"
+repro_check = "Observe species and position on an unobstructed chase in the Nether. Repeat at one-block steps, slabs, low ceilings and narrow passages. Compare stock Java geometry and motion and do not count an impossible opening as a legal route."

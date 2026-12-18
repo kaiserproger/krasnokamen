@@ -60,8 +60,8 @@
     },
     "harness:spider-contact-qa:all": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run spider-contact-qa --client java --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpiderRangeOracle/.analysis/validation/20261208T142452-ledger-promote-snoql0w7/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpiderRangeOracle/.analysis/validation/20261208T142452-ledger-promote-snoql0w7/client-artifacts/20261208T142904-spider-contact-qa-g86_hthj/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run spider-contact-qa --client java --windowed exited 1; see <work>/wt/D83SpiderRangeOracle/.analysis/validation/20261208T142452-ledger-promote-snoql0w7/regressions-client-6.log",
+      "receipt": "<work>/wt/D83SpiderRangeOracle/.analysis/validation/20261208T142452-ledger-promote-snoql0w7/client-artifacts/20261208T142904-spider-contact-qa-g86_hthj/result.json"
     }
   },
   "restored": {
@@ -79,7 +79,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83SpiderRangeOracle/core-sealed/20261208T134949-spider-contact-qa-iumar42m/result.json",
+    "path": "<work>/receipts/D83SpiderRangeOracle/core-sealed/20261208T134949-spider-contact-qa-iumar42m/result.json",
     "tree_head": "8f842624182825def42098ceb864ee9689354b91",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -110,5 +110,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpiderRangeOracle/.analysis/validation/20261208T142452-ledger-promote-snoql0w7"
+  "artifact_dir": "<work>/wt/D83SpiderRangeOracle/.analysis/validation/20261208T142452-ledger-promote-snoql0w7"
 }

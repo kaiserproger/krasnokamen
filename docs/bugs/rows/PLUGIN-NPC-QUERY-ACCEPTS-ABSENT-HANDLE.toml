@@ -1,0 +1,18 @@
+[[bug]]
+id = "PLUGIN-NPC-QUERY-ACCEPTS-ABSENT-HANDLE"
+title = "An explicit NPC query silently omits a missing handle instead of refusing the request"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "DER16H7 game-2.log:305-306: the SDK 0.9.0 query for an uncreated handle returned Committed revision 134 with an empty page, no cursor and no failure. The WIT npc-query and SDK query_npcs contracts require explicit handles to exist and belong to the plugin. This observation concerns absence, not disclosure."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:plugin_npcs::tests::query_tests::absent_explicit_handle_is_refused",
+  "cargo:mc-core:plugin_npcs::tests::query_tests::mixed_handles_do_not_return_a_partial_page",
+  "cargo:mc-core:plugin_npcs::tests::query_tests::cursor_cannot_hide_an_absent_handle",
+  "cargo:mc-core:plugin_npcs::tests::query_tests::another_owners_handle_is_indistinguishable_from_an_absent_one",
+  "cargo:mc-core:plugin_npcs::tests::query_tests::empty_selection_pages_only_this_owners_records_in_handle_order",
+  "cargo:mc-core:plugin_npcs::tests::query_tests::explicit_query_retains_current_lifecycle_and_excludes_the_cursor",
+]
+failing_first = "reported"
+repro_check = "Submit an explicit missing handle, on its own and alongside owned handles. Require a refusal before filtering by cursor, without a partial page. Check the same owner-scoped refusal for a handle outside the plugin, ordinary empty-list pagination, and owned lifecycle snapshots. DER16H7Query red.log:289-355 returned two empty and two partial pages; green.log:276-293 checks the same requests and the positive controls through the host boundary."

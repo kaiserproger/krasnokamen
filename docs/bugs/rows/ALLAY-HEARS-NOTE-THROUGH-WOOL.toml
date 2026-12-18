@@ -1,0 +1,11 @@
+[[bug]]
+id = "ALLAY-HEARS-NOTE-THROUGH-WOOL"
+title = "Allays deliver through a wool vibration barrier"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/NoteGame/note-core-playback-only.log"
+regression = ["cargo:mc-core:allay::tests::tuned_note_routes_two_allays_cargo_through_stone_but_not_wool"]
+repro_check = "Compare equal stone and wool barriers between a note block and one of two allays. Track both original stacks through final delivery."

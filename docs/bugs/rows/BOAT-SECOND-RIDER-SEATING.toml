@@ -1,0 +1,17 @@
+[[bug]]
+id = "BOAT-SECOND-RIDER-SEATING"
+title = "An ordinary boat cannot seat a second player"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "not recorded"
+source = "X12c source review, 2026-12-15. mounts.rs limits all boats to one rider and has only one attachment position. Owner: X15Riders."
+regression = [
+  "cargo:mc-core:vehicles::tests::boat_seating::moving_raft_keeps_momentum_and_driver_when_rear_boards_and_leaves",
+  "cargo:mc-core:vehicles::tests::boat_seating::boat_recovery_restores_passengers_in_boarding_not_login_order",
+  "cargo:mc-core:vehicles::tests::boat_seating::occupied_chest_boat_and_chest_raft_open_cargo_instead_of_a_second_seat",
+  "cargo:mc-core:vehicles::tests::boat_seating::two_boat_seats_stay_still_turn_together_and_transfer_control",
+  "cargo:mc-edge:decode::decode_item_use_tests::mount_saddle_tests::both_boat_riders_receive_ordered_passenger_updates",
+]
+repro_check = "Mount two different players on an ordinary boat and a bamboo raft. Check separate rider positions, passenger list and driver before and after a turn and either passenger dismounting. Refuse a third rider and a second chest-boat rider."

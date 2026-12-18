@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-FINITE-CANAL-REFILLED-POND-AND-PREWET-FRONT"
+title = "Finite canal observation rejects an offhand prediction before a successful refill and requires a dry front already wet from pours"
+area = "harness"
+severity = "major"
+status = "open"
+source = "MainCanal79/driver/fresh1 on g29 b702483b13e437970388625c9ea5f3253396dc42, original solaris_physical and strict.json RED. 03-pond at clock 499: level 1, main use pair 81/82, same hit empty-hand 83 in client tick 1765 before any ACK or slot change, one bucket filled. Adjacent pond observations lost exactly 48000 q in total. All six low interior cells were already wet at closed clock 788 before gate opening. Independent quantities in MainCanal79/downstream1.json do not turn the original gate green."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Preserve the original dry 03 branch, one physical click, sequence, ACK, empty offhand, inventory, water volumes and Java publications. For an already wet intake require its increase, initially dry recipients elsewhere and net gain across the entire gate plus channel before any further pour. Retain negative controls for a delayed or extra use, wrong hand, unpaid transfer, missed live update and a dry or unmeasured intake."

@@ -48,8 +48,8 @@
     },
     "harness:scene-shot:native-allay-sample-pickup": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-allay-sample-pickup --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AllayCanonicalPrep/.analysis/validation/20261207T085654-ledger-promote-gcu79ag7/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AllayCanonicalPrep/.analysis/validation/20261207T085654-ledger-promote-gcu79ag7/client-artifacts/20261207T090120-native-allay-sample-pickup-crgp7iu1/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-allay-sample-pickup --client native --windowed exited 1; see <work>/wt/D83AllayCanonicalPrep/.analysis/validation/20261207T085654-ledger-promote-gcu79ag7/regressions-client-6.log",
+      "receipt": "<work>/wt/D83AllayCanonicalPrep/.analysis/validation/20261207T085654-ledger-promote-gcu79ag7/client-artifacts/20261207T090120-native-allay-sample-pickup-crgp7iu1/result.json",
       "assertion": {
         "name": "matching_original_item_entered_allay"
       }
@@ -70,7 +70,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83AllayCanonicalPrep/exact-pair.MZltij0s/repeat-3/validation/20261207T085313-native-allay-sample-pickup-70tcczkg/result.json",
+    "path": "<work>/receipts/D83AllayCanonicalPrep/exact-pair.MZltij0s/repeat-3/validation/20261207T085313-native-allay-sample-pickup-70tcczkg/result.json",
     "tree_head": "2410323e0faba12df5e3cbe3d106cd6776670b7c",
     "tree_dirty": true,
     "tree_sha256": "23b9e671d6cb3547372b669f837bda7d0d972caae5cc5739b8b096100f988165",
@@ -99,5 +99,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AllayCanonicalPrep/.analysis/validation/20261207T085654-ledger-promote-gcu79ag7"
+  "artifact_dir": "<work>/wt/D83AllayCanonicalPrep/.analysis/validation/20261207T085654-ledger-promote-gcu79ag7"
 }

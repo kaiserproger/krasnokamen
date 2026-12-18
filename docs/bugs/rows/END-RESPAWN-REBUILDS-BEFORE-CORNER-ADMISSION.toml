@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-RESPAWN-REBUILDS-BEFORE-CORNER-ADMISSION"
+title = "A dragon respawn can rebuild a pillar and advance the ritual before every affected chunk is loaded"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "DEREndN4/validation/20261216T154557-test-y4o6dspa/test.log:262-265 (6db11053b0452e644ad00f322867506f36e797b03c9da26d34ec480b18fd8624). Draft worldgen cfa95e7b1260890eaaa56f307ccdefbccd4404d3 before fight changes: missing chunk (3,-1), 5271 block events, one removal and one spawn, phase advanced from 39 to 40. Not evidence from the deployed world. The targeted corner check passed in DEREndN4/validation/20261216T155736-test-hls9l3gv/test.log:269 (3efa63298df87bcd405409b652a8b6dd5ea43158b6fd2252a14d296cb14995ea), a game-level phase check, not player or deployment acceptance."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run end_fight::tests::respawn_waits_for_missing_corner_then_rebuilds_once on seed 42. Flush and evict the missing corner of the east spike footprint, then observe stage 2 at time 39. Require unchanged time, no removals, spawns or block edits until admission, then exactly one rebuild."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-CONTACT-EXHAUSTION-SPENT-LATE"
+title = "Contact exhaustion above four is charged one tick late"
+area = "gameplay"
+severity = "minor"
+status = "open"
+source = "PeerFoodFire96, Java 26.3 GameTestServer vs isolated core 7529df53 before an ordering change. stock2/tick.log:2065-2072 vs core1/replay.log:415-422. Starting at exactly 4.0 exhaustion, cactus takes HP to 19 on both. Stock debits saturation to 4 and leaves 0.099999905 exhaustion immediately. Core still has saturation 5 and 4.1 exhaustion; not until the next tick does it match the debit. Not the issue of spending exactly four without contact. MainMotionCombo112/result.json (2e1df63f8307a12b4a6935f2eee6f1ca1a10b22099e80cc8b7e3b2efca8b9f24), isolated 5bce0b6c, Java 26.3 local server comparison: T0 cactus after exhaustion 4 leaves saturation 4, exhaustion 0.099999905 and recovery timer 1; all seven contact traces match."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "Reach exactly four exhaustion with positive saturation and step into cactus. Compare exhaustion and saturation both on contact and next tick against dry and rejected controls. Exactly four on its own must not debit. Do not infer stored saturation from the presence or absence of Health alone."

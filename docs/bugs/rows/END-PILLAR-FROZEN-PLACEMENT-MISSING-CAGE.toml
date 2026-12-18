@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-PILLAR-FROZEN-PLACEMENT-MISSING-CAGE"
+title = "An End crystal accepted before the fight initializes can leave a guarded pillar without its iron cage"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "DERGuardN4/red1/validation/20261216T164554-test-nse1in6_/test.log:280-283 (0dffe9fce9ccb1727a1e09378505e942689b04c283d8a6fbea12b6ba764d61bc) on a test-only projection of 411478b2ad512063cb12a19ad869cf4dc36379f6. The crystal survived; its expected wall was air. The unguarded first-entry and imported custom-shaft controls passed in the same run. DERGuardN4/fixed1/validation/20261216T165102-test-patgglpm/test.log:401-446 (91a52ddf60c6beaec2540f7290863f52e3197216e2ccd97429401d6e35d546e7): both guarded caps sampled after placement, custom blocks and the prior crystal retained, including restore before the first scan. Imported towers with an existing crystal remained untouched. MainR39G77/guard/fight.stage.log:470,497 and full2/direct.stage.log (1058bf2232d234af9a79deb527c030311d26b15377103b98954364e84e57eaff), both guarded cases passed; full2 still red on the separate raw cold seed. MainR39G77/java-field.json records the ordinary first scan and sampled bars on both guarded pillars on seeds 42 and 1234, not frozen placement by a Java player."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "On seed 42 use a crystal on the guarded bedrock at (-34,79,24) while the world is frozen before the first fight scan. Unfreeze, require the original paid crystal and both complete cages. Exercise a save and reload while frozen and verify that a customized imported shaft and cage do not get rewritten. See frozen_placement_keeps_both_cages_and_the_guarded_crystal."

@@ -42,8 +42,8 @@
     },
     "harness:fauna-float:drowned-conversion": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario drowned-conversion --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DrownedSeal/.analysis/validation/20261208T165122-ledger-promote-krgw_065/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DrownedSeal/.analysis/validation/20261208T165122-ledger-promote-krgw_065/client-artifacts/20261208T165619-drowned-conversion-v07tmrgi/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario drowned-conversion --client java exited 1; see <work>/wt/D83DrownedSeal/.analysis/validation/20261208T165122-ledger-promote-krgw_065/regressions-client-6.log",
+      "receipt": "<work>/wt/D83DrownedSeal/.analysis/validation/20261208T165122-ledger-promote-krgw_065/client-artifacts/20261208T165619-drowned-conversion-v07tmrgi/result.json",
       "assertion": {
         "name": "submerged_zombie_replaced_with_equipment"
       }
@@ -60,7 +60,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DrownedSeal/.analysis/validation/20261208T161701-drowned-conversion-78kb_vb3/result.json",
+    "path": "<work>/wt/D83DrownedSeal/.analysis/validation/20261208T161701-drowned-conversion-78kb_vb3/result.json",
     "tree_head": "a32c0da9dd5e60b26275512f0ce836fd8a121fa3",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -89,5 +89,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DrownedSeal/.analysis/validation/20261208T165122-ledger-promote-krgw_065"
+  "artifact_dir": "<work>/wt/D83DrownedSeal/.analysis/validation/20261208T165122-ledger-promote-krgw_065"
 }

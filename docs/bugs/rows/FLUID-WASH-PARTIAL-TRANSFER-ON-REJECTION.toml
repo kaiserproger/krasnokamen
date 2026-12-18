@@ -1,0 +1,11 @@
+[[bug]]
+id = "FLUID-WASH-PARTIAL-TRANSFER-ON-REJECTION"
+title = "A rejected head wash can abort a tick while settling a cross-column spill"
+area = "gameplay"
+severity = "blocker"
+status = "open"
+source = "DERWash90/red2/validation/20261217T073428-test-i2lg8ju9/test.log:283-284 (afae8ed11faa05c1b30b79c232dd56d32a9ba44ebc14fe716a5053ac241668d7), test-only tree e60f0b22a1ec73cbcc68389425409fb62eee8718 on Bank88 5cb6ecfc483e14e6a60e9b5ffa526d7842b210fe. The source column is no longer resident at the liquid write: panic at fluids/hydro.rs:280 (admitted liquid endpoint). This observation alone does not establish a durable item or water loss. Also reproduced without Bank88 on Main 1eab135ebe556836b6f2d05674034a80d3df2d05 plus tests, DERWash90/redmain12/validation/20261217T074238-test-6mzm3ih3/test.log:283-284 (2ae1cf5d27f9590a06ba5e6721b9d12ca15fcef23c83a491d801071a8f875469)."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run core::fluid_runoff_tests::lake::a_rejected_wash_does_not_pay_a_spill_from_a_quarantined_pool from DERWash90/test2/change.patch. Start a two-bucket covered pool at x=16..17 with a west floor outlet at x=15 and a washable player head at x=18. An invalid components tag must quarantine the eastern column without crediting the west lip or paying a drop. A valid head must allow 12000q into the lip with 84000q remaining in the pool."

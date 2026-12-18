@@ -30,8 +30,8 @@
     },
     "harness:settlement-map-qa:verge_connected": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run settlement-map-qa --client native --windowed --timeout-seconds 3600 -- --scenario verge exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetVergePromote/.analysis/validation/20261205T005711-ledger-promote-8lo95869/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetVergePromote/.analysis/validation/20261205T005711-ledger-promote-8lo95869/client-artifacts/20261205T010153-settlement-map-qa-5jho3b6x/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run settlement-map-qa --client native --windowed --timeout-seconds 3600 -- --scenario verge exited 1; see <work>/wt/D83StreetVergePromote/.analysis/validation/20261205T005711-ledger-promote-8lo95869/regressions-client-6.log",
+      "receipt": "<work>/wt/D83StreetVergePromote/.analysis/validation/20261205T005711-ledger-promote-8lo95869/client-artifacts/20261205T010153-settlement-map-qa-5jho3b6x/result.json"
     }
   },
   "restored": {
@@ -41,7 +41,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetVergePromote/.analysis/validation/20261205T004631-settlement-map-qa-bmc4jnp3/result.json",
+    "path": "<work>/wt/D83StreetVergePromote/.analysis/validation/20261205T004631-settlement-map-qa-bmc4jnp3/result.json",
     "tree_head": "1d4851a5d66dab943198041b20c462f2d5838810",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -70,5 +70,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StreetVergePromote/.analysis/validation/20261205T005711-ledger-promote-8lo95869"
+  "artifact_dir": "<work>/wt/D83StreetVergePromote/.analysis/validation/20261205T005711-ledger-promote-8lo95869"
 }

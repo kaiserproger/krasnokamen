@@ -1,0 +1,11 @@
+[[bug]]
+id = "HOPPER-BEEHIVE-BLOCKS-HARVEST"
+title = "Honeycomb stays in a full hive above the hopper instead of being collected"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-b1/HopperLid/logs/red.log"
+regression = ["cargo:mc-core:redstone::containers::tests::hopper_beehives_do_not_block_entity_suction","cargo:mc-core:redstone::containers::tests::hive_harvest_honeycomb_is_collected_by_hopper_below_beehive"]
+repro_check = "Harvest a full hive with dispenser shears over a hopper. Check all three combs, one remaining item at near-capacity, a stone lid and an empty dispenser lid."

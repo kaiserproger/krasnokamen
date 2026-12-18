@@ -1,0 +1,11 @@
+[[bug]]
+id = "PROFILER-RESTORE-METADATA-DIAGNOSTIC"
+title = "A malformed profile can echo archive metadata in operator diagnostics"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = ".analysis/codex-logs/urgent-dec13/profiler-y/y1.oid, storage review: Session::restore decoded options and saved again and propagated the decoder text to the operator."
+regression = ["cargo:mc-edge:dashboard::profiler::archive::tests::corrupt_latest_never_falls_back_or_echoes_contents"]
+failing_first = "reported"
+repro_check = "Restore a valid compressed frame with a malformed nested options value or saved count. Expect a static error, no file content in operator feedback, and no stale fallback."

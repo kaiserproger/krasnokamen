@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-MOVEMENT-EXHAUSTION-DISTANCE"
+title = "Movement exhaustion uses unrounded or inapplicable travel distance"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/MoveCost/baseline.log"
+regression = ["cargo:mc-core:tick_tests::movement_tests::accepted_movement_exhaustion_matches_java","cargo:mc-core:tick_tests::movement_tests::accepted_movement_exhaustion_uses_collision_clipped_distance"]
+repro_check = "Compare a 0.604 block sprint (0.0604 instead of 0.06), takeoff, airborne movement, landing, wading and swimming against Java movement statistics."

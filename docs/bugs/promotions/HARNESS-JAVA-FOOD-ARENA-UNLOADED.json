@@ -20,8 +20,8 @@
   "negative_control": {
     "harness:entities:java-food-held-use": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-food-held-use --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161751-ledger-promote-4j64t3u5/regressions-client-4.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161751-ledger-promote-4j64t3u5/client-artifacts/20261208T162140-java-food-held-use-27upazf8/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-food-held-use --client java exited 1; see <work>/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161751-ledger-promote-4j64t3u5/regressions-client-4.log",
+      "receipt": "<work>/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161751-ledger-promote-4j64t3u5/client-artifacts/20261208T162140-java-food-held-use-27upazf8/result.json",
       "assertion": {
         "name": "arena_fills_reached_loaded_chunk"
       }
@@ -29,7 +29,7 @@
   },
   "restored": {},
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161501-java-food-held-use-jo5ovj4q/result.json",
+    "path": "<work>/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161501-java-food-held-use-jo5ovj4q/result.json",
     "tree_head": "d6a226abca90fe633711f758910cab221732e7cc",
     "tree_dirty": true,
     "tree_sha256": "407fe5f958e6944d701cd6ba46b2c85d688e8bdf9ce0153dd6b649d93a928ef7",
@@ -56,5 +56,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161751-ledger-promote-4j64t3u5"
+  "artifact_dir": "<work>/wt/D83ClientHarnessFoodArena/.analysis/validation/20261208T161751-ledger-promote-4j64t3u5"
 }

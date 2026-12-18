@@ -20,8 +20,8 @@
   "negative_control": {
     "harness:civilization-seed-qa:planner_read_blocked_by_status_dialog": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario planner_read_blocked_by_status_dialog exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/planner-blocked-read-gate/.analysis/validation/20261202T055412-ledger-promote-ij4xo1md/regressions-client-4.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/planner-blocked-read-gate/.analysis/validation/20261202T055412-ledger-promote-ij4xo1md/client-artifacts/20261202T055624-civilization-seed-qa-ld7m41bf/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario planner_read_blocked_by_status_dialog exited 1; see <work>/planner-blocked-read-gate/.analysis/validation/20261202T055412-ledger-promote-ij4xo1md/regressions-client-4.log",
+      "receipt": "<work>/planner-blocked-read-gate/.analysis/validation/20261202T055412-ledger-promote-ij4xo1md/client-artifacts/20261202T055624-civilization-seed-qa-ld7m41bf/result.json"
     },
     "python:tools.harness.test_civilization_seed_qa:PlannerReadRecoveryTests.test_a_console_reply_embedded_in_a_perf_line_is_accepted": {
       "state": "green",
@@ -49,7 +49,7 @@
     "harness:civilization-seed-qa:planner_read_blocked_by_status_dialog": {
       "state": "green",
       "detail": "",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/planner-blocked-read-gate/.analysis/validation/20261202T055412-ledger-promote-ij4xo1md/client-artifacts/20261202T055748-civilization-seed-qa-166r1n15/result.json"
+      "receipt": "<work>/planner-blocked-read-gate/.analysis/validation/20261202T055412-ledger-promote-ij4xo1md/client-artifacts/20261202T055748-civilization-seed-qa-166r1n15/result.json"
     },
     "python:tools.harness.test_civilization_seed_qa:PlannerReadRecoveryTests.test_a_console_reply_embedded_in_a_perf_line_is_accepted": {
       "state": "green",
@@ -69,7 +69,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/planner-blocked-read-gate/.analysis/validation/20261202T055043-civilization-seed-qa-70lt2ywl/result.json",
+    "path": "<work>/planner-blocked-read-gate/.analysis/validation/20261202T055043-civilization-seed-qa-70lt2ywl/result.json",
     "tree_head": "5860069e9bfb931c875d6014152235b6495b05b3",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -96,5 +96,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/planner-blocked-read-gate/.analysis/validation/20261202T055412-ledger-promote-ij4xo1md"
+  "artifact_dir": "<work>/planner-blocked-read-gate/.analysis/validation/20261202T055412-ledger-promote-ij4xo1md"
 }

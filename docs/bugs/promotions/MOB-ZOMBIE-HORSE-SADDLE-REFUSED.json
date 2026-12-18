@@ -35,8 +35,8 @@
     },
     "harness:scene-shot:native-zombie-horse-saddle": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-zombie-horse-saddle --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SaddlePostPort/.analysis/validation/20261209T193811-ledger-promote-dcqdos2t/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SaddlePostPort/.analysis/validation/20261209T193811-ledger-promote-dcqdos2t/client-artifacts/20261209T194229-native-zombie-horse-saddle-swkr279z/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-zombie-horse-saddle --client native --windowed exited 1; see <work>/wt/D83SaddlePostPort/.analysis/validation/20261209T193811-ledger-promote-dcqdos2t/regressions-client-6.log",
+      "receipt": "<work>/wt/D83SaddlePostPort/.analysis/validation/20261209T193811-ledger-promote-dcqdos2t/client-artifacts/20261209T194229-native-zombie-horse-saddle-swkr279z/result.json",
       "assertion": {
         "name": "tamed_saddle_transferred"
       }
@@ -49,7 +49,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83EquineBatch/exact-player.GhvvQpIg/20261209T192204-native-zombie-horse-saddle-6dzz19me/result.json",
+    "path": "<work>/receipts/D83EquineBatch/exact-player.GhvvQpIg/20261209T192204-native-zombie-horse-saddle-6dzz19me/result.json",
     "tree_head": "8391649ca3d40e7b0aee30e7a33f7c38939f39ba",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -79,5 +79,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SaddlePostPort/.analysis/validation/20261209T193811-ledger-promote-dcqdos2t"
+  "artifact_dir": "<work>/wt/D83SaddlePostPort/.analysis/validation/20261209T193811-ledger-promote-dcqdos2t"
 }

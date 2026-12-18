@@ -20,8 +20,8 @@
   "negative_control": {
     "harness:fauna-float:fauna-float": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario fauna-float --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FloatCanonicalPrep/.analysis/validation/20261207T090442-ledger-promote-zvnpvz8e/regressions-client-4.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FloatCanonicalPrep/.analysis/validation/20261207T090442-ledger-promote-zvnpvz8e/client-artifacts/20261207T090454-fauna-float-b4t19h9f/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario fauna-float --client java exited 1; see <work>/wt/D83FloatCanonicalPrep/.analysis/validation/20261207T090442-ledger-promote-zvnpvz8e/regressions-client-4.log",
+      "receipt": "<work>/wt/D83FloatCanonicalPrep/.analysis/validation/20261207T090442-ledger-promote-zvnpvz8e/client-artifacts/20261207T090454-fauna-float-b4t19h9f/result.json",
       "assertion": {
         "name": "land_animals_rise_in_deep_and_diagonal_water"
       }
@@ -29,7 +29,7 @@
   },
   "restored": {},
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83FloatCanonicalPrep/20261207T085530-fauna-float-lhq5ltxg/result.json",
+    "path": "<work>/receipts/D83FloatCanonicalPrep/20261207T085530-fauna-float-lhq5ltxg/result.json",
     "tree_head": "586f4083b44aadfb3b4387116b3dbe32601040f4",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -58,5 +58,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FloatCanonicalPrep/.analysis/validation/20261207T090442-ledger-promote-zvnpvz8e"
+  "artifact_dir": "<work>/wt/D83FloatCanonicalPrep/.analysis/validation/20261207T090442-ledger-promote-zvnpvz8e"
 }

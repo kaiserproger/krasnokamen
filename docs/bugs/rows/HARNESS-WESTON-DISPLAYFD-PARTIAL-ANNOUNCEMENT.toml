@@ -1,0 +1,14 @@
+[[bug]]
+id = "HARNESS-WESTON-DISPLAYFD-PARTIAL-ANNOUNCEMENT"
+title = "A split Xwayland display announcement aborts the private Java display before GLX starts"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "X11Fence/stock-1 and stock-3, java/weston.log: Cannot write display number to fd 1; glxinfo failed before Java launch. Owner: Main."
+regression = [
+  "python:tools.harness.test_java_clients:WestonDisplayTests.test_split_display_announcement_requires_terminator",
+  "python:tools.harness.test_java_clients:WestonDisplayTests.test_truncated_display_number_is_not_a_ready_display",
+]
+repro_check = "Deliver display digits and newline in separate writes. Wait for the complete number, reject EOF without newline and verify hardware GLX and actual client renderer on an isolated Weston display."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-BEES-ENTER-BLOCKS"
+title = "Bees fly into solid blocks"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends owner, 2026-12-13, server binary 207c84cad5b682b60631598929b7b499c1979ff30f658b98758c086cb24add20. Client unspecified."
+regression = []
+failing_first = "reported"
+repro_check = "Compare bee body bounds and actual client rendering while flying toward a flower and returning to a nest with a solid wall, a corner and a clear opening. Distinguish legitimate hive entry from solid block penetration."

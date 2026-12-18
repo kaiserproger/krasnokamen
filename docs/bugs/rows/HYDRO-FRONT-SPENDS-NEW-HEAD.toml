@@ -1,0 +1,13 @@
+[[bug]]
+id = "HYDRO-FRONT-SPENDS-NEW-HEAD"
+title = "A shallow edge propagates water that has not reached it yet"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "<work>/receipts/MainHydroR4/check3/test.log: the initial 6,000 q edge paid 24,000 q to a dry cell. The leading wave left 18,000 q per cell after 22 ticks."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:core::fluid_runoff_tests::old_settled_edge_resumes_from_a_checkpoint_and_fsynced_wal_then_recedes",
+]
+failing_first = "reported"
+repro_check = "Use the settled gradient from native blocks with an empty tick queue. Require the exact initial front, then evict, reopen through checkpoint and WAL, and drain into the shaft."

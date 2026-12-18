@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-DRAGON-DEATH-SEQUENCE-RESTARTS"
+title = "The dragon death effect resets and starts again"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner video 203115, 11.375–11.409 s, frames 341–342; rays return from frame 352. DERDragon16/peer43-xp-wire.json (bdec7be6bb529b8ae5f45f99d16ef89097c72e664ea2cd5ece78850dba193e71), separate seed 42 PeerEnd43 fight, not the owner video. Dragon 435 kept one UUID through all 200 death steps; 199 zero-health phase 9 updates. This does not demonstrate uninterrupted rendered rays. A distinct queue issue, ENTITY-ACCEPTED-PREFIX-RESPAWNS-ON-WORLD-REFUSAL, can remove and add a still-tracked dying dragon. No packet log ties it to frames 341-342; the owner case and visual comparison remain open."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Observe one complete fight ending on Java. Compare entity identity, death progress, removals, tracking and the visible effect through completion and a tracking boundary. Compare with the stock client and server."

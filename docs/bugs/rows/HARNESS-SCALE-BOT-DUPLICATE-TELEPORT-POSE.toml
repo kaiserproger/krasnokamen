@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-SCALE-BOT-DUPLICATE-TELEPORT-POSE"
+title = "The 26.3 scale client echoes each corrected pose twice and reports raw coordinates for relative corrections"
+area = "harness"
+severity = "major"
+status = "open"
+source = "MainFaceS79/span1/{bots-wire.jsonl,summary.json,observations.jsonl}, span1-reject.json: 190 movement writes, five further position synchronizations. At T432,450,452,469,501 the diagnostic counted 3 Move calls with 2 accepted. The bot forces an extra PosRot after every confirmation. The 26.3 handleMovePlayer method sends a resolved pose once inside AcceptTeleportation (MainPose79/stock-handler.txt:22-41, vanilla SHA 4508d006323f24fa02876310c192d739af56516eb259000ac50f0909a68c9a2d). The next ordinary client step may still send a PosRot in that tick, as in 20261214T103946-java-join-actions-4e3n9pi5 action-wire indices 8-10. Aggregate counts cannot identify the refused call. MainMove79/outcome.json on the corrected bot: 190 submitted ordinary moves, 185 accepted including three unchanged positions, five received before the corresponding teleport confirmation, measured separately from confirmations. Work gate still RED."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Use actual 26.3 frames for absolute and relative synchronization. Require one confirmation carrying the resulting coordinates and rotation, no forced second pose from this handler before the next real input. Keep ordinary following position packets, even at the same coordinates. Separately trace ordinary movement vs. confirmations and refusals end to end in the 200-tick Survival run including the 190 scheduled movements."

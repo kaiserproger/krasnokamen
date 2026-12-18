@@ -1,0 +1,15 @@
+[[bug]]
+id = "CIVILIZATION-LUMBERJACK-ABANDONS-PARTIAL-TRUNK"
+title = "A lumberjack returning after delivery abandons the remaining trunk above the empty stump"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerMixedCut1725982/logs/cut-1.log:570–575 and path-1.log:308–317. After the first cut at tick 2249, a worker carrying three bread banked 30 and 31 logs at tick 2346. The empty base at (7,201,13) had no visible approach; the next birch log at Y202 had eight. The worker dropped the target at tick 2387 and left five logs. Unlike CIVILIZATION-MIXED-LOG-HAUL-STARVATION, delivery itself succeeded."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:villager::lumber_tests::mixed_cut::a_mixed_haul_crosses_the_stack_mark_by_cutting_and_resumes_the_trunk",
+  "cargo:mc-core:villager::lumber_tests::mixed_cut::the_ration_fills_the_haul_but_does_not_count_as_timber",
+  "cargo:mc-core:villager::lumber::approach_tests::a_missing_or_unreachable_overhang_releases_the_worker_to_cut_another_tree",
+]
+failing_first = "reported"
+repro_check = "Cut eleven six-log trees with and without carried food. Keep the same worker, actual walk and mixed delivery, conservation of wood and food, and finish the interrupted tree. Preserve ordinary approach and timing, stump reach and protections. A truly unreachable or vanished tree must not hold the worker."

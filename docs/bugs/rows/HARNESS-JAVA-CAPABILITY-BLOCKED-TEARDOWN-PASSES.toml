@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-JAVA-CAPABILITY-BLOCKED-TEARDOWN-PASSES"
+title = "Java capability still reports pass when a missing file interrupts teardown after Play"
+area = "harness"
+severity = "major"
+status = "open"
+source = "DERPairJudge16/golden-boundary.json C01, outcomes.py:12-26 on 31ca7a96. Both the group and the server context emitted status=pass and passed=true after a FileNotFoundError during exit. The ordinary RuntimeError case in HARNESS-JAVA-CAPABILITY-PASSED-AFTER-STOP-FAIL remains a distinct control."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "In tools/harness/backends/java_matrix.py run_capabilities, observe in_play successfully, then raise FileNotFoundError on exit from each context separately. Check both the returned object and persisted result.json. Preserve observations and the error, but never a pass on a blocked exit. Also exercise MissingCapability and Blocked after Play, start failure, clean exit and ordinary RuntimeError."

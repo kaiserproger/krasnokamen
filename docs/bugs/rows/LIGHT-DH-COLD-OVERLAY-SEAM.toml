@@ -1,0 +1,13 @@
+[[bug]]
+id = "LIGHT-DH-COLD-OVERLAY-SEAM"
+title = "A pending torch outside the resident area fails to illuminate adjacent distant terrain"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "The T3 and T4e terrain sampler returned block light 0 at the pending torch instead of 14. The resolved base already had complete light arrays."
+failing_first = "reported"
+regression = [
+  "cargo:mc-core:terrain::tests::overlay_torch_lights_the_adjacent_leaf_without_touching_the_base",
+]
+repro_check = "Sample the west edge before and after a torch at x=63. Require 14 at the source, 13 in the next leaf, and darkness both on the held old sample and after removal."

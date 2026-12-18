@@ -1,0 +1,15 @@
+[[bug]]
+id = "PARCHED-NO-RANGED-ATTACK"
+title = "A parched walks up to the player instead of shooting weakness arrows"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "C1 game-c/MobProduct/final.log:9. Observed 20 HP, no shot and movement towards the target."
+regression = [
+    "cargo:mc-core:hostile_tests::parched_shot_tests::parched_shot_gameplay_hit_miss_disarmed_and_skeleton_control",
+    "cargo:mc-core:hostile_tests::parched_shot_tests::parched_shot_cadence_matches_java_goal_order",
+    "cargo:mc-core:hostile_tests::parched_shot_tests::parched_shot_weakness_immunity_does_not_extend_to_skeleton",
+]
+repro_check = "Compare health, bow, shot and the effect on the target with a Java 26.3 parched and an ordinary skeleton."

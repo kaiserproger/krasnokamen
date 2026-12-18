@@ -1,0 +1,15 @@
+[[bug]]
+id = "BUCKET-CAULDRON-REFILL-AND-SUBMERSION"
+title = "Repeated cauldron fills do not exchange buckets and submerged cauldrons accept lava and powder snow"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "2026-12-15. X15a skipped equal-state fills and did not check the water above the cauldron. Java 26.3 CauldronInteraction permits replacement and refilling the same content. See X16Bucket red.log and cauldrons.javap."
+regression = [
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_cauldron_checks_water_after_earlier_actor_even_if_the_click_arrived_first",
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_cauldron_refuses_top_up_replacement_and_repeat_without_payment",
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_submerged_cauldron_rejects_lava_and_powder_snow_but_not_water",
+]
+repro_check = "Compare stock Java 26.3 top-up, replacement and repeat against the finite-water contract. In Survival a partial or full cauldron has no room for another bucket; check unchanged liquid, hand, statistics and acknowledgement. Try water, lava and powder snow on an empty cauldron with water directly above, including a change earlier in the tick."

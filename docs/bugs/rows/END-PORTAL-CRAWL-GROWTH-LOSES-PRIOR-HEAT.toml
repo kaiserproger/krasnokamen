@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-PORTAL-CRAWL-GROWTH-LOSES-PRIOR-HEAT"
+title = "Leaving a low passage can miss lethal lava just before an End crossing"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainChain88/red2/direct.stage.log (3b9e9ed5203417143790f4615a067c960975baaa711f78f2ebb5b91d0cf649ef) on 38471e22c29a1b4507bc02a89b1dc16ac68f11a4 plus tests. Moving out of a dry crawl through lava at 3 HP published a dimension change instead of dying on the source side."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Close the low trapdoor, move through lava under a low ceiling and stand up into the portal in one accepted step. Check prior heat at 3 and 20 HP, both without leave and with immediate Leave including retained health in the journal."

@@ -64,8 +64,8 @@
     },
     "harness:scene-shot:native-zombie-horse-inventory": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-zombie-horse-inventory --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83EmberZombieMenu3114/.analysis/validation/20261211T065826-ledger-promote-lf6vx57r/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83EmberZombieMenu3114/.analysis/validation/20261211T065826-ledger-promote-lf6vx57r/client-artifacts/20261211T070343-native-zombie-horse-inventory-yjz1qqyp/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-zombie-horse-inventory --client native --windowed exited 1; see <work>/wt/D83EmberZombieMenu3114/.analysis/validation/20261211T065826-ledger-promote-lf6vx57r/regressions-client-6.log",
+      "receipt": "<work>/wt/D83EmberZombieMenu3114/.analysis/validation/20261211T065826-ledger-promote-lf6vx57r/client-artifacts/20261211T070343-native-zombie-horse-inventory-yjz1qqyp/result.json",
       "assertion": {
         "name": "zombie_secondary_opens_inventory"
       }
@@ -90,7 +90,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83EmberZombieMenu3114/run.aGf6WR0t/20261211T063218-native-zombie-horse-inventory-4g4zvx_0/result.json",
+    "path": "<work>/receipts/D83EmberZombieMenu3114/run.aGf6WR0t/20261211T063218-native-zombie-horse-inventory-4g4zvx_0/result.json",
     "tree_head": "3114eb0aa9532d61ef99706c05a0edc985206c46",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -119,5 +119,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83EmberZombieMenu3114/.analysis/validation/20261211T065826-ledger-promote-lf6vx57r"
+  "artifact_dir": "<work>/wt/D83EmberZombieMenu3114/.analysis/validation/20261211T065826-ledger-promote-lf6vx57r"
 }

@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-CONTACT-HIT-MISSING-SELF-MOTION"
+title = "The player misses their own passive motion update after contact or starvation"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerFoodFire96/stock4/tick.log:124,214,304,394,481,571,1129 vs PeerFoodCombo98/c1/replay.log (dd86d27a4a2ecd928ebff9de6c535febc537285ac6b6b0e9a1ed247fea6ea2a5). Java 26.3 sends 24 Motion events in 13 runs. 8551b2de sends only four, despite matching Health and Damage. Grounded air Y -0.0784000015258789; grounded lava -0.02. Separate open-fire case PLAYER-FIRE-HIT-MISSING-SELF-MOTION. MainMotionCombo112/result.json (2e1df63f8307a12b4a6935f2eee6f1ca1a10b22099e80cc8b7e3b2efca8b9f24), isolated 5bce0b6c, Java 26.3 local server comparison: 24/24 ticks and vectors match before wire encoding; no live-client comparison."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "Walk from dry stone into cactus or lava and hold through a second hit. Compare self Motion on the next tracker step, horizontal velocity, fresh hit, repeated hit and lethal cases. Include magma, berries, campfire, mixed fire, dry starvation, drowning with no impact and withdrawal before publication."

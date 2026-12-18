@@ -1,0 +1,11 @@
+[[bug]]
+id = "EGG-BREEDING-MISSING-REWARDS"
+title = "Egg-laying pairs fail to credit breeding experience and advancements"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-b1/NestRewards/nest-rewards-baseline.log"
+regression = ["cargo:mc-core:entity_life_tests::nest_rewards_frog_once_from_food_through_hatch","cargo:mc-core:entity_life_tests::nest_rewards_sniffer_once_from_food_through_hatch","cargo:mc-core:entity_life_tests::nest_rewards_turtle_once_from_food_through_hatch","cargo:mc-core:entity_life_tests::nest_rewards_mob_drops_off_still_credits_the_breeder"]
+repro_check = "Follow feeding, laying and hatching for a sniffer, turtle and frog pair. Check one breeding credit and one orb at mating, none on hatching; disable mob drops and retain the credit."

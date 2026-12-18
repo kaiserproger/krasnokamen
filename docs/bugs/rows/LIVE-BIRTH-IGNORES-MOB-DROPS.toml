@@ -1,0 +1,11 @@
+[[bug]]
+id = "LIVE-BIRTH-IGNORES-MOB-DROPS"
+title = "Animal breeding pays experience while mob drops are disabled"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-b1/NestRewards/live-birth-rewards-baseline.log"
+regression = ["cargo:mc-core:entity_life_tests::live_birth_rewards_once_with_or_without_mob_drops"]
+repro_check = "Breed cows with mob drops on and off. Check one calf, one advancement, and one 1–7 XP orb only with drops enabled."

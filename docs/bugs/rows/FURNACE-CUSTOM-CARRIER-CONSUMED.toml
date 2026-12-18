@@ -1,0 +1,11 @@
+[[bug]]
+id = "FURNACE-CUSTOM-CARRIER-CONSUMED"
+title = "Furnaces accept custom carriers as ordinary fuel, ingredients or buckets"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/ItemIdentity/red2.log OperatorRecoveredArchive20261217/pictured-debug-parts-deletions.tsv:253 records removal of the deps directory for ItemIdentity/red2.log:1,9 (mc_core-abfd5288ac8c78e8). The log remains, not the historical test binary or its exact digest. New MainGoods110/result.json at tree 60789850: all eleven original Rust test names passed, retained test binary SHA-256 fa8d478efac6a907fd296fdbe20791ff95881baffa764f5bde760f0d23947f13. Not a replacement inverse."
+regression = ["cargo:mc-core:item_identity_tests::furnace_quick_move_leaves_custom_ore_and_fuel_in_player_custody","cargo:mc-core:item_identity_tests::furnace_refuses_loaded_custom_fuel_and_only_cooks_an_explicit_custom_input","cargo:mc-core:item_identity_tests::drying_sponge_fills_only_a_vanilla_bucket_in_an_already_lit_furnace","cargo:mc-core:item_identity_tests::hoppers_skip_custom_machine_inputs_and_move_one_decorated_item"]
+repro_check = "Test inventory quick move, hopper transfer and loaded custom stacks; smelt wet sponge and check empty and filled bucket identities."

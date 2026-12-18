@@ -1,0 +1,15 @@
+[[bug]]
+id = "LIGHT-EVICTION-STALE-SEAM"
+title = "An interior edit after eviction leaves an adjacent light seam stale"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "cargo"
+source = "Y3 and T3 eviction replay: 0/0 instead of 13/14."
+regression = [
+  "cargo:mc-light:top100_h10_tests::h10_eviction_then_interior_edit_publishes_reopened_seam",
+  "cargo:mc-light:top100_h10_tests::eviction_without_admission_reopens_the_two_missing_chunk_path",
+  "cargo:mc-core:light_world_tests::player_view_shrink_publishes_eviction_light_before_any_arrival_or_edit",
+]
+failing_first = "not recorded"
+repro_check = "Evict a neighbour, edit inside the remaining column before another arrival, and compare the published seam with a fresh solve. Also evict the diagonal with no subsequent edit or admission. On T3 and T4s a cached 0 disagrees with the fresh 1 until another neighbour arrives (.analysis/codex-logs/urgent-dec13/profiler-y/t4-pair/s-light/order-t4s.log)."

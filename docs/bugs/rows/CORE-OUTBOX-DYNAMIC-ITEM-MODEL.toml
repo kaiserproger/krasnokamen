@@ -1,0 +1,11 @@
+[[bug]]
+id = "CORE-OUTBOX-DYNAMIC-ITEM-MODEL"
+title = "Reliable queue bytes omit dynamically allocated item model names"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "cargo"
+source = "The outbox counted item_model as registry-owned even though mc-data can build it from item NBT."
+regression = ["cargo:mc-core:core::outbox::tests::dynamic_stack_models_share_charge_only_for_the_same_allocation"]
+repro_check = "Queue a nonempty batch before offering two stacks with shared versus independent model allocations. Count each distinct allocation once."
+failing_first = "not recorded"

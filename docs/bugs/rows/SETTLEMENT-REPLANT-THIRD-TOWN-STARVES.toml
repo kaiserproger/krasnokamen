@@ -1,0 +1,18 @@
+[[bug]]
+id = "SETTLEMENT-REPLANT-THIRD-TOWN-STARVES"
+title = "A shared stump never reaches the third settlement in the planting check"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "X38Lumber red.log: three legally overlapping settlements. Both first checks approve; a third approval or refusal is never reached in six turns because two available checks start from the first settlement every time."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:settlements::construction::queue_tests::shared_stump_keeps_the_third_towns_door_open",
+  "cargo:mc-core:settlements::construction::queue_tests::shared_stump_progress_survives_a_single_spare_slice_and_far_brain_gaps",
+  "cargo:mc-core:settlements::construction::queue_tests::shared_stump_plants_after_all_three_towns_allow",
+  "cargo:mc-core:settlements::construction::queue_tests::shared_stump_rechecks_a_new_certificate_without_a_terrain_edit",
+  "cargo:mc-core:settlements::construction::queue_tests::shared_stump_rechecks_a_reopened_door_before_planting",
+  "cargo:mc-core:settlements::construction::queue_tests::shared_stump_rechecks_the_first_door_before_overlay_fold",
+]
+failing_first = "reported"
+repro_check = "Run the worker with three overlapping approvals, then repeat with an obstructed doorway in the third village. Change an earlier approval between turns. Require the actual planting or refusal, unchanged rights and no starvation of the next stump."

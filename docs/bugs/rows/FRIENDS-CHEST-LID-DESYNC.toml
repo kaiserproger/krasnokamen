@@ -1,0 +1,14 @@
+[[bug]]
+id = "FRIENDS-CHEST-LID-DESYNC"
+title = "A second player can miss an open or closed chest lid"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Owner report from Friends, 2026-12-14. Separate from CHEST-OPENING-SILENT: the observer sometimes sees the wrong lid state."
+regression = [
+  "harness:scene-shot:java-peer-chest",
+  "harness:scene-shot:java-chest-lids",
+]
+repro_check = "Use Java clients to observe a single and double chest through first open, a second viewer, first close, last close, late arrival, leaving range and returning, and a disconnect with an open menu. Compare the observer's lid with stock, including under slow ticks. Distinguish server opener counts, delivery after chunk data and rendered animation."

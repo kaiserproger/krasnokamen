@@ -31,8 +31,8 @@
     },
     "harness:entities:java-airborne-fall-rise": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-airborne-fall-rise --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044228-ledger-promote-_t92_kqv/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044228-ledger-promote-_t92_kqv/client-artifacts/20261210T044732-java-airborne-fall-rise-gy40myqt/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-airborne-fall-rise --client java exited 1; see <work>/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044228-ledger-promote-_t92_kqv/regressions-client-6.log",
+      "receipt": "<work>/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044228-ledger-promote-_t92_kqv/client-artifacts/20261210T044732-java-airborne-fall-rise-gy40myqt/result.json",
       "assertion": {
         "name": "airborne_rise_discards_the_previous_descent"
       }
@@ -45,7 +45,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83RiptideCanonicalNow/real-green.3iaR7RHh/20261210T043615-java-airborne-fall-rise-1uhml7ga/result.json",
+    "path": "<work>/receipts/D83RiptideCanonicalNow/real-green.3iaR7RHh/20261210T043615-java-airborne-fall-rise-1uhml7ga/result.json",
     "tree_head": "b0b4374a51ebf0f944fc487a686b1fbda19a67cd",
     "tree_dirty": true,
     "tree_sha256": "36dcf87467561eb925b9a91c29f6c7be3929f040aef0c468a5eb998199616c04",
@@ -74,5 +74,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044228-ledger-promote-_t92_kqv"
+  "artifact_dir": "<work>/wt/D83RiptideCanonicalNow/.analysis/validation/20261210T044228-ledger-promote-_t92_kqv"
 }

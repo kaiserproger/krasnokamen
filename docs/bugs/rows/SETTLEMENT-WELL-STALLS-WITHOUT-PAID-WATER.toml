@@ -1,0 +1,16 @@
+[[bug]]
+id = "SETTLEMENT-WELL-STALLS-WITHOUT-PAID-WATER"
+title = "An eight-stone well stalls at the unpaid water cell"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "X44Well pre.log: ten residents built eight of nine cells. The village plan requested a free full water block that finite-liquid placement would not supply."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:settlements::construction::fortification_tests::a_well_skips_a_field_and_a_roof_without_remodelling_the_plaza",
+  "cargo:mc-core:settlements::construction::fortification_tests::neither_a_hole_nor_a_plug_is_a_well_and_only_the_missing_rim_stone_is_billed",
+  "cargo:mc-core:settlements::construction::fortification_tests::ten_residents_wall_the_town_in_with_four_gates_and_one_well",
+  "cargo:mc-core:settlements::construction::fortification_tests::rain_fills_the_well_and_a_survival_bucket_empties_it_without_reopening_work",
+]
+failing_first = "reported"
+repro_check = "Build on an intact floor for eight cobblestone. Check both blocked sites and rim repair. Rain must fill the basin, one Survival draw must empty it and neither a partial fill nor a dry basin may reopen construction."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-DRAGON-LETHAL-HIT-SKIPS-RETURN"
+title = "A lethal hit on a flying End dragon starts death and XP at altitude instead of returning to the podium"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainDeathRed196/red1/game.stage.log (1c08aaac1ea262e82c25e72785e7e6f8d080cb3e9c88bb8e5b26ff61f0d22934), isolated flight candidate tree e93130389f6e2672c43d25100973556d61c48765. Line 1128: hit in flight published health 0 and death clock 1 instead of 1 and 0. Not evidence about client rendering. PeerDragonDeath117/stock.json (8793a94226cbcc09e781ebcd2a11ea2ee9f59156935de1745c2f07029c81bb42), stock Java 26.3 static reference."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run end_fight::tests::a_lethal_arrow_in_flight_starts_the_return_before_the_death_clock. With a joined player, hit the airborne dragon at 1 HP with a player arrow. Require live health 1 and phase 9 before the return, then approach to the central column, death clock 0 on the first HP 0 frame, followed by 200 ticks. Check a restart on the way and XP near the exit."

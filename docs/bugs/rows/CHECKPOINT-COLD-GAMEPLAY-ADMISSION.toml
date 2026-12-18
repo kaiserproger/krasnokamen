@@ -1,0 +1,13 @@
+[[bug]]
+id = "CHECKPOINT-COLD-GAMEPLAY-ADMISSION"
+title = "An unloaded column made resident by a save can miss its first scheduled fluid and village inhabitant"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Native3 synthetic worlds. receipts/MainChest72/red2/test.log:287-290 and MainChest73/red1/test.log:289-314. A pending storage-only save also triggered gameplay before demand. A same-tick eviction and cross-dimension return published the column but missed its gameplay work. Not measured on Friends or inferred from resident counts. Before ACK, the first same-column fluid schedule also lost a pre-existing lava deadline at all three boundaries: live, WAL replay and reopen after another checkpoint (receipts/MainChest74/red1/test.log:311-314). A village loaded during a freeze also failed to bind its resident on unfreeze (lines 292-293). Fresh native4 reference c79e03d39c7524b4eca73c8d09cbd493db9720db: MainColdR476/before/test.log, missed first demand, same-tick travel and unfreeze adoption, with native deadline 126 priority -2 also absent from live, WAL replay and reopen on a new lava write. In a separate burst of 33 simultaneously active columns, MainColdR476/burst2/test.log:307-310 is missing [520,80,40] at the first valid deadline."
+repro = "source"
+regression = [
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::replay_of_a_dry_edit_does_not_start_a_cold_native_clock_or_claim",
+]
+failing_first = "reported"
+repro_check = "After the initial scan, save a cold WAL-only owner in a column with a scheduled lava tick and one generated inhabitant. Keep demand, withhold the ACK without a player or ticket, then test prompt ACK and teleport into a recent hit. Require one deadline with the original priority and one inhabitant on demand, no work from the storage pin alone and no second publication."

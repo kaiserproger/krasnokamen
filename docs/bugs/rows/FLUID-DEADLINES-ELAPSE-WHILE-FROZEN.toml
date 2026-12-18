@@ -1,0 +1,11 @@
+[[bug]]
+id = "FLUID-DEADLINES-ELAPSE-WHILE-FROZEN"
+title = "Water and lava updates become due while simulation is frozen"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Nether Java comparison, 2026-12-13. Flowing lava changed level from 3 to 4 after the first simulation step following a frozen hold. Stock waits for the scheduled fluid delay."
+regression = ["cargo:mc-core:fluids_tests::parity::fluid_deadlines_scoop_and_trench_wait_for_each_fifth_step", "cargo:mc-core:fluids_tests::parity::fluid_deadlines_and_empty_tombstone_survive_wal_and_manifest_restart", "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::fluid_clock_tests::fluid_deadlines_survive_cold_unload_child_wal_and_frozen_reopen"]
+failing_first = "reported"
+repro_check = "With the server frozen, place and hold a Nether flow, then step simulation and observe every transition through the tenth step. Verify separate Overworld water deadlines through a freeze, unload, checkpoint, WAL tail and reopen. Compare post-step block states with Java 26.3."

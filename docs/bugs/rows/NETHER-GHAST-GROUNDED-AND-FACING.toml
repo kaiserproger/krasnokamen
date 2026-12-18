@@ -1,0 +1,18 @@
+[[bug]]
+id = "NETHER-GHAST-GROUNDED-AND-FACING"
+title = "Ghasts stay on the ground and fire without turning to the player"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends player report via RC4, 2026-12-13. Java 26.3 Nether: .analysis/validation/20261214T134311-java-nether-ghast-range-prbalqqq/java-nether-ghast-range/scenario.json. Unassisted lift and aimed launch on stock and Core; distant flight is not distant acquisition. Cover and reacquisition are separate controls."
+regression = [
+  "cargo:mc-core:special_mobs::ghast_tests::ghast_lifts_from_nether_platform_before_its_first_owned_shot",
+  "cargo:mc-core:special_mobs::ghast_tests::ghast_open_volume_has_both_vertical_directions_and_coasts",
+  "cargo:mc-core:special_mobs::ghast_tests::ghast_rejects_blocked_courses_until_low_ceiling_opens",
+  "cargo:mc-core:special_mobs::ghast_tests::ghast_faces_player_behind_and_follows_side_step_under_cover",
+  "cargo:mc-core:special_mobs::ghast_tests::ghast_cover_unwinds_partial_charge_and_preserves_post_launch_cooldown",
+  "cargo:mc-core:special_mobs::ghast_tests::ghast_height_filter_applies_again_after_sight_memory_expires",
+]
+failing_first = "reported"
+repro_check = "Use a real Java 26.3 client in the Nether. Observe a ghast starting on a clear flat platform with room overhead and the player initially behind it. Compare altitude, visible orientation and launch direction at the first shot with vanilla. Move behind solid cover and back, check line of sight and the next shot. Verify that the ghast can leave the ground without being pushed."

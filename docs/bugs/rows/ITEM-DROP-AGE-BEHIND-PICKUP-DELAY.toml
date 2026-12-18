@@ -1,0 +1,15 @@
+[[bug]]
+id = "ITEM-DROP-AGE-BEHIND-PICKUP-DELAY"
+title = "A player-dropped item ages one tick less than its pickup delay advances"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "client"
+source = "Java 26.3 pickup56a on a5e3e1a3: all four freshly dropped diamonds had Age plus PickupDelay equal to 39. After five movement steps Age was 4 and PickupDelay 35. Vanilla advances both clocks on each ordinary item tick. All four items returned to inventory."
+regression = [
+  "harness:scene-shot:java-item-trip",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::game_clock_tests::native_q_diamond_first_motion_clocks_and_pickup_on_step_40",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::game_clock_tests::native_q_diamond_released_before_step_survives_freeze_and_in_flight_replay",
+]
+failing_first = "reported"
+repro_check = ["Drop one fresh diamond with Q in an active chunk. Compare first motion, Age and PickupDelay through pickup to Vanilla 26.3. Check pickup eligibility and exact custody, including release before a tick boundary.", "java-item-trip observes the settled diamond and its clocks across a clean restart. It does not prove first-tick timing or pickup eligibility."]

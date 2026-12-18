@@ -71,7 +71,7 @@ The real ledger restore must remain green on the final frozen selector tree.
 ## Graphical proving ref: timed original-route control
 
 `harness:civilization-seed-qa:storage_worksite_replay` uses the exact preserved original world via
-`KRASNOKAMEN_STORAGE_WORKSITE_REPLAY=/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/evidence/StorageWorksiteDiag/validation/20261201T123911-civilization-seed-qa-bwoyksp_/world`.
+`KRASNOKAMEN_STORAGE_WORKSITE_REPLAY=<evidence>/StorageWorksiteDiag/validation/20261201T123911-civilization-seed-qa-bwoyksp_/world`.
 The retained world begins after the historical first release, so the original short replay was only
 candidate evidence. The spent generic-gate 84k acceptance diagnostic is removed: only this selector
 reads `KRASNOKAMEN_STORAGE_WORKSITE_REPLAY`; other selectors ignore it and retain their prior bounds,

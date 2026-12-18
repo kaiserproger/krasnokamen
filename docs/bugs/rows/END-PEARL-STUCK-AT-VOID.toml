@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-PEARL-STUCK-AT-VOID"
+title = "An End pearl stalls above the void and keeps writing its state after restart"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Java 26.3 Survival, fresh seed 42 revision 39, 1cb6261f04e816b23891253b89b6c3819e12b5b4. PeerEnd43/obstacles.json (3156869563f47464bcef1603b03272697938e827b52d4e8b2bfb3b5de677c253) and live2/fight. Pearl 1007 from the missed crossing stayed at Y=1.47278158 with nonzero downward motion for all 9404 ticks from T9511 to T18914. Next Y would be -0.18292. Same identity and position after restart, 1584 full Entity records over T19102 to T20685 while age increased to 11066. This is distinct from losing gateway contact. VoidFlight88/red.log and green.log: four failures on the original sweep. Candidate 72476ad8e4887eb3dc9289ebb072af8a16776fc3 continued the flight, crossed the void and published one removal without replay resurrection. Java 26.3, fresh local seed 42, MainPearl88 tree 38471e22c29a1b4507bc02a89b1dc16ac68f11a4, PeerPearl88/result.json and MainPearl88/peer-java-crosscheck.json. 119 descending positions T322-440 through Y=0, one removal T441, owner still at source, 15 pearls and 20 HP. No recurrence through stop T729 or on the same reopened world T732-1121. No claim for T730-731 or crash recovery."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Throw an unobstructed pearl down past the lower build limit. Verify continued flight and eventual removal without owner teleport, no further image after removal and no resurrection through WAL and checkpoint. Preserve nearby real impacts, legal suspended pearls and cold-column behavior."

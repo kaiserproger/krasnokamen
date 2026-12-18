@@ -1,0 +1,14 @@
+[[bug]]
+id = "WORLDGEN-MUSHROOM-FIELDS-GRASSLAND"
+title = "Mushroom fields generate grass and oaks instead of mycelium and mushrooms"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "D8Regions: 18 chunks on seeds 42 and 81 contained 4608 grass blocks and no mushrooms; Java 26.3 confirmed grass at (3080,69,-376)."
+failing_first = "reported"
+regression = [
+  "cargo:mc-worldgen:terrain::mushrooms_tests::generated_islands_have_intact_mushrooms_in_either_chunk_order",
+  "cargo:mc-worldgen:terrain::mushrooms_tests::red_patch_stops_at_the_waterline_and_grassland",
+]
+repro_check = "Check fresh land, submerged floors, stems and cap states across seams in either creation order. Check both small mushrooms and adjacent grassland."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "CORE-SESSION-MIN-QUEUE-CREDIT"
+title = "A server configured with a four-slot input queue cannot admit even its first session"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "core_session.rs reserves Leave plus four initial inputs concurrently, but core.rs allowed a capacity of four."
+regression = ["cargo:mc-core:core::session_tests::smallest_configured_queue_accepts_a_complete_session"]
+repro_check = "Open Core with input_queue_cap=4 and admit a complete session including the reserved leave."
+failing_first = "not recorded"

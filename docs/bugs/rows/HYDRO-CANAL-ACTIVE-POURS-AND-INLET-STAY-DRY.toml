@@ -1,0 +1,15 @@
+[[bug]]
+id = "HYDRO-CANAL-ACTIVE-POURS-AND-INLET-STAY-DRY"
+title = "Water stays in the three poured cells and never enters an open stepped canal beside a full pond"
+area = "gameplay"
+severity = "blocker"
+status = "open"
+source = "Owner reports bucket empties without filling the canal. Local fresh seed 101, Survival Java 26.3, Weston, D4 f317af10409c, X63HydroAck/canal/d4-r38f-1/{comparison.json,partial-solaris.json,X57-FINITE-CANAL/solaris/screenshots/final-clear.png}. Fixture has the same XZ and a +80 Y offset. The driver checks hands, ACK, transfer and publication, not subsequent flow. Fresh g29: MainCanal79/driver/fresh1, SHA 0ece79a3b6ff8e2bab62c6466e5347311d2a40fdf652b461468d88694ad823ac. MainCanal79/downstream1.json independently observes twelve initially dry non-target cells wet before the gate opens, +2144186 q in gate plus channel by clock 932, both lower drain cells wet, and all 131 readings identical upon rejoin. Original solaris_physical and strict checks remain RED; see HARNESS-FINITE-CANAL-REFILLED-POND-AND-PREWET-FRONT. Not an acceptance or field result."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = [
+  "Use the original real-client input plan including the dry third scoop, three reserve scoops and three canal pours. N02 at (-4,141,-898): clock 604 to 608 receives 48000 units, 47991 still there at 1201; the adjacent active cell stays dry. ACK is not a flow observation.",
+  "Open the 3 by 3 inlet at clock 808. At 952, 1201 and rejoin all nine active cells are still dry with 48000 units next door. Only the three poured cells out of 80 contain water, total 143982; the separate drain extension has zero. At clock 1201 the last wave completed 40 and deferred 984, with 205472 queued. Distinguish scheduler delay from physically blocked or exhausted stock.",
+  "Require real volume to move into previously dry reachable cells and through the opened inlet, published to Java and retained on rejoin. Keep finite stock, one bucket, weather and unrelated due work. Do not require an infinite source or a full trench from three buckets.",
+]

@@ -44,8 +44,8 @@
     },
     "harness:native-matrix:26.3.tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run native-matrix --client native --windowed --only-id tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0 --server-bin /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/pins/090703eb0680-65642f4d-server-x86_64-unknown-linux-gnu-incr/krasnokamen --plugins-dir /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/solaris-default-plugins exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PersistenceF32MsptCandidate/.analysis/validation/20261202T153707-ledger-promote-u2t4288j/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PersistenceF32MsptCandidate/.analysis/validation/20261202T153707-ledger-promote-u2t4288j/client-artifacts/20261202T153909-native-matrix-acdulhdm/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run native-matrix --client native --windowed --only-id tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0 --server-bin <work>/pins/090703eb0680-65642f4d-server-x86_64-unknown-linux-gnu-incr/krasnokamen --plugins-dir <work>/solaris-default-plugins exited 1; see <work>/wt/PersistenceF32MsptCandidate/.analysis/validation/20261202T153707-ledger-promote-u2t4288j/regressions-client-6.log",
+      "receipt": "<work>/wt/PersistenceF32MsptCandidate/.analysis/validation/20261202T153707-ledger-promote-u2t4288j/client-artifacts/20261202T153909-native-matrix-acdulhdm/result.json",
       "assertion": {
         "name": "server_no_error_or_panic"
       }
@@ -67,7 +67,7 @@
     "harness:native-matrix:26.3.tr.dupe.kill9_between_click_and_checkpoint:containers.chest/native_linux/survival/overworld/normal/1/normal/crash_kill9_wal_replay/non_op_0": {
       "state": "green",
       "detail": "",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PersistenceF32MsptCandidate/.analysis/validation/20261202T153707-ledger-promote-u2t4288j/client-artifacts/20261202T153958-native-matrix-d7s55ucm/result.json"
+      "receipt": "<work>/wt/PersistenceF32MsptCandidate/.analysis/validation/20261202T153707-ledger-promote-u2t4288j/client-artifacts/20261202T153958-native-matrix-d7s55ucm/result.json"
     },
     "python:tools.harness.test_protocol_lifecycle:LifecycleGuardTests.test_kill9_restart_sends_sigkill_and_requires_minus9": {
       "state": "green",
@@ -75,7 +75,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PersistenceF32MsptCandidate/.analysis/validation/20261202T151309-native-matrix-ojb2u_yi/result.json",
+    "path": "<work>/wt/PersistenceF32MsptCandidate/.analysis/validation/20261202T151309-native-matrix-ojb2u_yi/result.json",
     "tree_head": "090703eb06803f066918c3ce1097942a3fa84fc9",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -104,5 +104,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/PersistenceF32MsptCandidate/.analysis/validation/20261202T153707-ledger-promote-u2t4288j"
+  "artifact_dir": "<work>/wt/PersistenceF32MsptCandidate/.analysis/validation/20261202T153707-ledger-promote-u2t4288j"
 }

@@ -1,0 +1,20 @@
+[[bug]]
+id = "NETHER-PLANT-SUPPORT-AND-PORTAL"
+title = "Nether plants can stay on invalid supports after digging or portal creation"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "Friends photo near a portal, 2026-12-15; the exact plant and support in the photo are unknown. X24Roots/stock-results.tsv and red.log: Java 26.3 rejects warped roots on warped wart, obsidian and netherrack. X23a allowed bad planting and retained unsupported plants above a newly created exit. WORLDGEN-NETHER-TERRAIN-AND-CONTENT tracks separate terrain overwrites."
+regression = [
+  "cargo:mc-core:farming_tests::plants_tests::nether_old_unsupported_roots_wait_for_a_neighbor_update",
+  "cargo:mc-core:farming_tests::plants_tests::nether_ground_cover_needs_soil_at_placement_and_after_digging",
+  "cargo:mc-core:farming_tests::plants_tests::nether_twisting_vine_rechecks_restored_support_before_breaking",
+  "cargo:mc-core:farming_tests::plants_tests::nether_twisting_vine_respects_a_claim_created_before_the_due_tick",
+  "cargo:mc-core:farming_tests::plants_tests::nether_twisting_vines_grow_on_wart_and_lose_the_column",
+  "cargo:mc-core:farming_tests::plants_tests::nether_twisting_vines_reject_roots",
+  "cargo:mc-core:portals::tests::nether_fallback_frame_updates_plants_above_its_roof_and_exit",
+  "cargo:mc-core:portals::tests::nether_fallback_obeys_global_claims_and_drop_rule_in_reloaded_chunk",
+]
+repro_check = "Compare accepted and rejected supports and item counts at placement. Remove support, including through a new portal exit, and check block updates and drops. Twisting vines can grow on wart but not roots; each segment must recheck a restored support before breaking."

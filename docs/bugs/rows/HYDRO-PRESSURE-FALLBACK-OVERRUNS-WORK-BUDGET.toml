@@ -1,0 +1,13 @@
+[[bug]]
+id = "HYDRO-PRESSURE-FALLBACK-OVERRUNS-WORK-BUDGET"
+title = "A pressure search and its fallback can overrun the remaining runoff budget"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainHydroR4 check4: the previous one-window test allowed a pressure search followed by a second full pool scan with only 127 visits left. The earlier level-pools run measured a separate overrun."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:core::fluid_runoff_tests::a_pressure_search_and_its_surface_fallback_keep_the_original_queue_suffix",
+]
+failing_first = "not recorded"
+repro_check = "Leave 127 visits after 63 entries. Neither of the two remaining pours may run early. Preserve their deadline, priority and sequence; both must advance on the next step."

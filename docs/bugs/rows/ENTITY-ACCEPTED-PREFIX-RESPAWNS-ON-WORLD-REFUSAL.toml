@@ -1,0 +1,11 @@
+[[bug]]
+id = "ENTITY-ACCEPTED-PREFIX-RESPAWNS-ON-WORLD-REFUSAL"
+title = "A later world queue refusal removes and respawns entities already delivered"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainPrefixRed153/result.json 0de1ab2d7ebbd25d5b7d0bb9aadd849088c9b8bae0c797c0bab72ad1c4c07e97. The FIFO accepted entity 435 and its phase 9, zero-health data, then 500 without its metadata. The next publication replaced both on viewer 2 instead of only 500. MainPrefix154/result.json 7802d1f2d6a9d6def175f58fb4266aca5cb0bce9ba1e4d31abed8b7b97d1dc46 checks the split and an already accepted movement and removal before an unrelated rejected effect. This is not a replay of the owner video."
+repro = "cargo"
+regression = ["cargo:mc-edge:plan::plan_tests::entity_interest_tests::delivery::a_later_refusal_cannot_restart_an_already_delivered_dragon_death", "cargo:mc-edge:plan::plan_tests::entity_interest_tests::delivery::accepted_removal_and_move_survive_a_refused_trailing_effect"]
+failing_first = "reported"
+repro_check = "Have two viewers track the same entities. Accept an entire dying dragon pairing before refusing a later pairing in the second viewer queue. After moving across the chunk boundary only the unfinished pairing should be replaced. A later dropped effect must preserve a delivered removal and the next relative move from the accepted endpoint."

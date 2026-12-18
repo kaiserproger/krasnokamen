@@ -1,0 +1,11 @@
+[[bug]]
+id = "CORE-SITE-QUOTA-DIMENSIONS"
+title = "Construction and planting can consume a full server budget in each dimension"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "The dimension-local site turn refilled two planning slices per world inside a single root tick."
+regression = ["cargo:mc-core:settlements::construction::queue_tests::whole_server_site_tick_bounds_three_worlds_and_each_order_starts","cargo:mc-core:settlements::construction::queue_tests::nether_stump_waits_when_overworld_site_work_spent_both_slices","cargo:mc-core:tick_budget::tests::denied_site_work_keeps_its_turn_until_the_next_brain_run"]
+repro_check = "Compete for lots across three active dimensions and exercise a planting request after both slices have been used. All work must progress within the shared allowance."
+failing_first = "not recorded"

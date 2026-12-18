@@ -1,0 +1,11 @@
+[[bug]]
+id = "SKELETON-LODGED-DROP-PICKUP"
+title = "An ordinary skeleton leaves no recoverable arrow after its shot lodges in a block"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D5Arrow/arrow-red-wal.log: a newly freed inventory slot stayed empty. Intentional server rule requested for Friends, not vanilla parity."
+regression = ["cargo:mc-core:hostile_tests::natural_skeleton_arrow_pickup_preserves_single_ammo_across_wal_reopens","cargo:mc-core:hostile_tests::special_mob_and_battle_arrows_remain_uncollectable","harness:scene-shot:java-skeleton-drop"]
+failing_first = "reported"
+repro_check = "Let the NPC act, try pickup with full inventory, reopen the WAL, free a slot and collect exactly one. After another reopen the projectile must not return. Special mob and battle drops are excluded."

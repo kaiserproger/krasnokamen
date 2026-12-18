@@ -1,0 +1,14 @@
+[[bug]]
+id = "MELON-PUMPKIN-STEM-BINOMIAL-DROPS"
+title = "Melon and pumpkin stems lose their seed drop tables"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "not recorded"
+source = "X12c source review, 2026-12-15. The binomial count provider in conditional and attached stem tables is unsupported. Owner: X15Crops."
+regression = [
+  "cargo:mc-block-drops:tests::crop_stem_binomial_varies_by_age_not_fortune_and_attached_matches_mature",
+  "cargo:mc-data:loot::context_tests::crop_binomial_plain_entry_zero_and_invalid_providers_never_mint_seeds",
+]
+repro_check = "Break immature, ripe and attached melon and pumpkin stems over a fixed range of seeds. Compare counts and item types with the Java 26.3 tables, including legitimate zero outcomes."

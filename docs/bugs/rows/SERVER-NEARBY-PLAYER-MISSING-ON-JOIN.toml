@@ -1,0 +1,16 @@
+[[bug]]
+id = "SERVER-NEARBY-PLAYER-MISSING-ON-JOIN"
+title = "A nearby player is listed but invisible to the later arrival"
+area = "gameplay"
+severity = "blocker"
+status = "open"
+repro = "client"
+source = "Friends owner via RC4, 2026-12-13, 5e8b. Same dimension, standing together. Each saw the other in Tab, and interaction was possible. After the first player joined again the direction reversed. Origin and client versions not yet established."
+regression = [
+    "cargo:mc-edge:plan::plan_tests::player_visibility_tests::late_profile_pairs_stationary_peer_once_then_moves_and_retires_on_return",
+    "cargo:mc-edge:server::pump::roster_seed_tests::an_earlier_players_roster_cannot_satisfy_a_late_join",
+    "harness:scene-shot:java-player-pair",
+]
+proving_assertions = { "harness:scene-shot:java-player-pair" = "both_join_orders_list_and_draw_one_moving_peer" }
+failing_first = "reported"
+repro_check = ["On two ordinary Java clients observe the same dimension and adjacent positions. Join in each order and leave and return with each identity. Verify both clients list and draw exactly one other player, including a moved player, and record spawn, metadata, removal and roster ordering. Compare with the preceding build.","Original additional ref harness:scene-shot:java-player-pair-plain is absent. The registered java-player-pair scenario uses the vanilla client profile."]

@@ -1,0 +1,16 @@
+[[bug]]
+id = "ZOMBIE-MELEE-OUTSIDE-HITBOX"
+title = "A zombie lands attacks outside the melee contact box"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "C1 game-c/MobProduct/probes.log: first tick hits at axial offsets 1.50, 2.00 and 2.19; Java 26.3 contact fails for all three."
+regression = [
+    "cargo:mc-core:hostile_tests::zombie_contact::first_swing_needs_overlapping_boxes_not_a_radius",
+    "cargo:mc-core:hostile_tests::zombie_contact::family_closes_the_gap_before_damaging_the_player",
+    "cargo:mc-core:hostile_tests::zombie_contact::held_spear_applies_both_limits_and_its_damage_modifier",
+    "cargo:mc-core:hostile_tests::zombie_contact::shield_wears_only_when_the_zombie_closes_into_reach",
+]
+repro_check = "Compare fist contact along one axis and diagonally, including a visible player outside the box. Check sustained cadence independently of target reacquisition."

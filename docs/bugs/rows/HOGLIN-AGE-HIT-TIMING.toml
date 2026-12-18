@@ -1,0 +1,11 @@
+[[bug]]
+id = "HOGLIN-AGE-HIT-TIMING"
+title = "Adult hoglins strike too often and babies deal adult damage"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D4HogTime/hoglin-red.log: an adult hit on ticks 1, 21 and 41 rather than 1 and 42. Stock observations: stock-hoglin-5/receipt.json in that directory."
+regression = ["cargo:mc-core:piglin::tests::hoglin_contact::swings_use_stock_age_timing_and_damage"]
+failing_first = "reported"
+repro_check = "Compare successive admitted hits at fixed range, not first approach. Check both ages against a player and a mob, including difficulty scaling."

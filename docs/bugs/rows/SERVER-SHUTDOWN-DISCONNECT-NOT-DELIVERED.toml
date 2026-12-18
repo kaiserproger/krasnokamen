@@ -1,0 +1,18 @@
+[[bug]]
+id = "SERVER-SHUTDOWN-DISCONNECT-NOT-DELIVERED"
+title = "Stopping the server leaves players with EOF or a timeout instead of the server-closed screen"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Owner via Friends, 2026-12-14. Private Java 26.3 B1: SIGTERM exited cleanly but Play saw EOF without a Disconnect. Console stop delivered Server closed. See .analysis/codex-logs/urgent-dec13/game-b1/StopWitness/b1-proof/result.json."
+regression = [
+  "cargo:mc-edge:stop_tests::sigterm_delivers_shutdown_on_wire",
+  "cargo:mc-edge:stop_tests::sigint_delivers_shutdown_on_wire",
+  "cargo:mc-edge:stop_tests::console_stop_delivers_shutdown_on_wire",
+  "cargo:mc-edge:server::admin_tests::stop_drains_shutdown_disconnect_and_checkpoints",
+  "cargo:mc-edge:server::serve_guard_tests::shutdown_uses_the_outbound_phase_across_both_acks_and_join_wait",
+  "cargo:mc-edge:translation::tests::terminal_disconnect_before_ack_on_both_legacy_routes",
+]
+repro_check = "Compare console stop and SIGTERM on a private server with an ordinary Java 26.3 player. Check the phase-specific disconnect component, delivery before EOF, rendered screen and bounded drain while preserving checkpoint handling."

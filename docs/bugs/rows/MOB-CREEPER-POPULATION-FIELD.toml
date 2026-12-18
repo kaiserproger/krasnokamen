@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-CREEPER-POPULATION-FIELD"
+title = "Creepers seem overrepresented in ordinary play"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends field report via RC4, 2026-12-13. The observation concerns relative abundance, not the independent cave ceiling report. The cause is unknown."
+regression = []
+failing_first = "reported"
+repro_check = "Compare multiple matching biome, difficulty, light and player-distance samples with Java 26.3. Report attempted and admitted packs, their sizes and the fraction of surviving monsters. Distinguish spawn weights, local and global caps, despawning and exposure time before changing rates."

@@ -60,16 +60,16 @@
     },
     "harness:scene-shot:native-village-exit-foliage": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-village-exit-foliage --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100800-ledger-promote-kqe6ymj3/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100800-ledger-promote-kqe6ymj3/client-artifacts/20261209T101246-native-village-exit-foliage-8c83fniy/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-village-exit-foliage --client native --windowed exited 1; see <work>/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100800-ledger-promote-kqe6ymj3/regressions-client-6.log",
+      "receipt": "<work>/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100800-ledger-promote-kqe6ymj3/client-artifacts/20261209T101246-native-village-exit-foliage-8c83fniy/result.json",
       "assertion": {
         "name": "door_headroom_upper_clear"
       }
     },
     "harness:scene-shot:native-village-doorway-bed": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-village-doorway-bed --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100800-ledger-promote-kqe6ymj3/regressions-client-7.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100800-ledger-promote-kqe6ymj3/client-artifacts/20261209T101259-native-village-doorway-bed-l03j7w81/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-village-doorway-bed --client native --windowed exited 1; see <work>/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100800-ledger-promote-kqe6ymj3/regressions-client-7.log",
+      "receipt": "<work>/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100800-ledger-promote-kqe6ymj3/client-artifacts/20261209T101259-native-village-doorway-bed-l03j7w81/result.json",
       "assertion": {
         "name": "resident_sleeps_in_generated_house_min"
       }
@@ -96,7 +96,7 @@
   "client_receipt": {
     "receipts": [
       {
-        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100250-native-village-exit-foliage-iyw2p8kj/result.json",
+        "path": "<work>/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100250-native-village-exit-foliage-iyw2p8kj/result.json",
         "tree_head": "c47a63e8d5139e5d94d4a7446aa66dc0a01589a6",
         "tree_dirty": false,
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -107,7 +107,7 @@
         "profile": "scene-shot"
       },
       {
-        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100301-native-village-doorway-bed-31bgwxj4/result.json",
+        "path": "<work>/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100301-native-village-doorway-bed-31bgwxj4/result.json",
         "tree_head": "c47a63e8d5139e5d94d4a7446aa66dc0a01589a6",
         "tree_dirty": false,
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -143,5 +143,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100800-ledger-promote-kqe6ymj3"
+  "artifact_dir": "<work>/wt/D83CanonicalDoorwayWake/.analysis/validation/20261209T100800-ledger-promote-kqe6ymj3"
 }

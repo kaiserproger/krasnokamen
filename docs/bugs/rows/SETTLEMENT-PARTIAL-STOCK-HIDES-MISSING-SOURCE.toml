@@ -1,0 +1,14 @@
+[[bug]]
+id = "SETTLEMENT-PARTIAL-STOCK-HIDES-MISSING-SOURCE"
+title = "An unfinished plank order says to wait for production even when the settlement has no lumber camp"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Project details, Storage L1. With 3 of 26 oak planks and no logs or camp, the detail and Back page reported 23 awaiting production. The same order at zero planks correctly named the missing camp. Reproduced in the project selection game test."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:settlements::ui::tests::project_selection::storage_material_click_and_back_recount_partial_planks_from_the_live_chest",
+  "harness:scene-shot:java-construction-materials",
+]
+failing_first = "reported"
+repro_check = "Use the same Storage order, select its plank card, change the chest from zero to three planks and return to the detail. Distinguish a missing camp from a camp without a lumberjack and from an actual worker. Verify delivery to the same chest, and no bill debit, reorder or phantom shortage after the full stack arrives."

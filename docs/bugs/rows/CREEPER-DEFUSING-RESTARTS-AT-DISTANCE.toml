@@ -1,0 +1,14 @@
+[[bug]]
+id = "CREEPER-DEFUSING-RESTARTS-AT-DISTANCE"
+title = "A partially defused creeper resumes swelling outside its starting range"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "C1 game-c/MobProduct/final.log:24. After 12 ticks of swelling and four ticks at distance 8 the player returns only to distance 5. Fuse grows from 8 to 16."
+regression = [
+    "cargo:mc-core:hostile::creeper_avoidance_tests::reentry_at_five_cannot_reverse_a_decaying_fuse",
+    "cargo:mc-core:hostile::creeper_avoidance_tests::cat_can_interrupt_decay_motion_but_close_reentry_resumes_the_remaining_fuse",
+]
+repro_check = "Compare retreat and approach at 5 versus within 3 on Java 26.3. Check a fully reset fuse and explicit ignition separately."

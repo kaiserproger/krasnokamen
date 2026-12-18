@@ -7,5 +7,10 @@ status = "open"
 repro = "manual"
 failing_first = "not recorded"
 source = "Friends report and clarification, 2026-12-12, item 7. The concern is the per-tick cost of mobs across the map. The owner distinguishes intentional abstract simulation from live mob activity. An idle snapshot with zero loaded chunks and 2911 total entities does not show 2911 mobs running AI. This is a hypothesis to measure, not a request to delete stored entities."
-regression = []
+regression = [
+  "cargo:mc-core:allay::tests::vanished_target_does_not_redirect_an_allay_to_a_replacement_in_the_same_slot",
+  "cargo:mc-core:natural_spawn::audit_s12_tests::inactive::collection_keeps_one_spawn_scan_with_a_distant_inactive_population",
+  "cargo:mc-core:natural_spawn::audit_s12_tests::inactive::forced_halo_eviction_return_and_distance_despawn_preserve_live_identity",
+  "cargo:mc-core:natural_spawn::audit_s12_tests::inactive::tied_pickups_follow_chunk_then_original_slot_order_across_compaction",
+]
 repro_check = "Keep one real player active and compare identical nearby work with and without a distant population. At unchanged view and simulation distance, record active, resident-inactive and actually evicted chunks, forced tickets, per-phase work, admitted AI, motion, ages, despawns and tick times. Distinguish index and whole-store traversal from live simulation. Return to the area and check retained identities and legitimate despawns. Do not substitute client forget packets or the global entity count for server eviction or active work."

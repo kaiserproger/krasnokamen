@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-GATEWAY-PEARL-RECONTACT-COOLDOWN"
+title = "A second gateway contact gives a falling pearl the normal mob cooldown"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Test-only tree 4b9cbda15a3b47cd7162bf692fb23927dd156409 on MainPearl88. MainChain88/red1/direct.stage.log (b2c7d1a656dd2e9404fdcb0bf95808c4812224ea167a2ff4b6cda3ecbf22e007). The first transfer gave the pearl a short cooldown, but the same pearl did not reach a lower aperture after crossing an intervening gateway during protection."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Throw through a linked gateway, let the pearl touch another aperture while protected, then fall into the lower one. Require the same projectile identity, a single debit and no early movement of the thrower."

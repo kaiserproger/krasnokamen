@@ -1,0 +1,15 @@
+[[bug]]
+id = "BUCKET-UNCHANGED-SOURCE-EXCHANGE"
+title = "Pouring into an existing source or wet slab rejects the exchange or spills into the next cell"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "X16a, X21Bucket/preimage.log. Java 26.3 BucketItem.emptyContents accepts an unchanged source and ignores a redundant container write."
+regression = [
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_repeat_on_wet_slab_keeps_the_bucket_only_sneak_pours_above",
+  "cargo:mc-core:fluids_tests::parity::source_ray_respects_torch_outline_and_pays_into_the_open_neighbor_of_a_full_cell",
+  "cargo:mc-core:fluids_tests::parity::bucket_previous_cell_waterlogs_before_source_fallback_and_lava_cannot_waterlog",
+]
+repro_check = "Compare the stock exchange without a block delta against finite Survival. A full target must keep its existing water: count a complete paid bucket in reachable space or keep it in hand if there is no room. Ordinary use on a wet slab must not spill into the next block. Sneak to pour above. Check both corrections and acknowledgements."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-DRAGON-NECK-REDUCES-ARROW-DAMAGE"
+title = "An arrow through only the dragon neck deals reduced body damage"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainDeathRed196/red1/game.stage.log (1c08aaac1ea262e82c25e72785e7e6f8d080cb3e9c88bb8e5b26ff61f0d22934), isolated flight candidate tree e93130389f6e2672c43d25100973556d61c48765. Line 1182: Health 196.5 instead of 190 on part 2 alone. Original head and body controls passed. PeerDragonDeath117/stock.json (8793a94226cbcc09e781ebcd2a11ea2ee9f59156935de1745c2f07029c81bb42), stock Java 26.3 static reference."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run end_fight::tests::an_arrow_through_the_neck_takes_the_same_health_as_a_head_hit. Fire a speed-five arrow horizontally two blocks above the base of the neck, outside the expanded boxes of the seven other parts; require ten damage and keep the control through the torso."

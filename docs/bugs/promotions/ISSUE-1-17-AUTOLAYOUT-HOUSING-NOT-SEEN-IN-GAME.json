@@ -55,8 +55,8 @@
     },
     "harness:civilization-seed-qa:births": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83Seed24Fresh/.analysis/validation/20261207T010114-ledger-promote-tqaivoby/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83Seed24Fresh/.analysis/validation/20261207T010114-ledger-promote-tqaivoby/client-artifacts/20261207T010352-civilization-seed-qa-pbbi013a/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 exited 1; see <work>/wt/D83Seed24Fresh/.analysis/validation/20261207T010114-ledger-promote-tqaivoby/regressions-client-6.log",
+      "receipt": "<work>/wt/D83Seed24Fresh/.analysis/validation/20261207T010114-ledger-promote-tqaivoby/client-artifacts/20261207T010352-civilization-seed-qa-pbbi013a/result.json"
     }
   },
   "restored": {
@@ -82,7 +82,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83Seed24Fresh/.analysis/seed24-fresh.KxCgwgig/20261207T000432-civilization-seed-qa-441xgw_a/result.json",
+    "path": "<work>/wt/D83Seed24Fresh/.analysis/seed24-fresh.KxCgwgig/20261207T000432-civilization-seed-qa-441xgw_a/result.json",
     "tree_head": "744c852f8573a0f9b9beac250ad5800723d8a3f2",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -111,5 +111,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83Seed24Fresh/.analysis/validation/20261207T010114-ledger-promote-tqaivoby"
+  "artifact_dir": "<work>/wt/D83Seed24Fresh/.analysis/validation/20261207T010114-ledger-promote-tqaivoby"
 }

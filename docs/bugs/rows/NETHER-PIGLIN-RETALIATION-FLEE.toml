@@ -1,0 +1,13 @@
+[[bug]]
+id = "NETHER-PIGLIN-RETALIATION-FLEE"
+title = "An adult piglin flees a provoking player before retaliating"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Nether differential W9Piglin/comparison.json, gold_hit, Java 26.3: distance reached 10.2 blocks on V9a versus 3.68 on stock. First return damage observed at tick 96 versus 32. Separate from initial gold neutrality. Owner: Main."
+regression = [
+  "cargo:mc-core:piglin::tests::reactions::gold_armored_player_hit_does_not_send_adult_piglin_fleeing",
+]
+repro_check = "Strike an adult piglin once in a clear Nether lane while wearing gold boots. Follow its target, distance and actual return damage from the hit. Compare with stock and retain the unprovoked, baby and fire controls."

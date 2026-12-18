@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-DRAGON-REWARD-FALLS-OFF-ARENA"
+title = "Investigate whether the dragon reward falls beyond the reachable arena"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner video 203115, frame 454 at 15.14 s. Bright points drift down beside the arena. Identity as XP and loss of the reward are not established. DERDragon16/peer43-xp-wire.json (bdec7be6bb529b8ae5f45f99d16ef89097c72e664ea2cd5ece78850dba193e71), separate seed 42 PeerEnd43 fight, not the owner video. Of 12000 XP, 6137 stood on obsidian at y100 and 5863 on end stone at y61 to 63. No pickup, player XP stayed 100. All 64 orbs expired 6000 ticks after spawn or their merge. This fight does not show void loss or prove that players can reach the reward."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Match visible points to actual spawn types, positions, XP totals and pickups. Trace their paths relative to supporting terrain through the full death sequence. Distinguish effects from particles, orbs and collected experience."

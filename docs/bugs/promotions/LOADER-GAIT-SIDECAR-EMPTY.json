@@ -20,7 +20,7 @@
     "java-agent/src/test/java/dev/krasnokamen/agent/javaagent/VanillaTickTransformerTest.java"
   ],
   "loader_checkout": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderGaitBatchCandidate",
+    "path": "<work>/wt/LoaderGaitBatchCandidate",
     "head": "8588512fb1ceedd23849cddf96c4fc923a47923d",
     "untracked": []
   },
@@ -29,7 +29,7 @@
       "state": "red",
       "detail": "screenshotKeepsExtractedGaitWhenRenderStateIsClearedBeforeIoCompletion() AssertionError",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-loader-control-p1/java-agent/src/test/java/dev/krasnokamen/agent/javaagent/VanillaFrameCaptureTest.java",
+        "file": "<work>/wt/ledger-loader-control-p1/java-agent/src/test/java/dev/krasnokamen/agent/javaagent/VanillaFrameCaptureTest.java",
         "line": 66,
         "error": "AssertionError"
       }
@@ -43,14 +43,14 @@
     "harness:scene-shot:java-gait-sidecar": {
       "state": "green",
       "detail": "passed real-client receipt",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/LoaderGaitBatchCandidate/scene/20261202T185202-java-gait-sidecar-y_usom_k/result.json",
+      "receipt": "<work>/receipts/LoaderGaitBatchCandidate/scene/20261202T185202-java-gait-sidecar-y_usom_k/result.json",
       "assertion": [
         "zombie-phase_render_phase"
       ]
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/LoaderGaitBatchCandidate/scene/20261202T185202-java-gait-sidecar-y_usom_k/result.json",
+    "path": "<work>/receipts/LoaderGaitBatchCandidate/scene/20261202T185202-java-gait-sidecar-y_usom_k/result.json",
     "tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -71,5 +71,5 @@
       "zombie-phase_render_phase"
     ]
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/LoaderGaitBatchExact/.analysis/validation/20261202T185445-ledger-promote-0u7lly8c"
+  "artifact_dir": "<work>/wt/LoaderGaitBatchExact/.analysis/validation/20261202T185445-ledger-promote-0u7lly8c"
 }

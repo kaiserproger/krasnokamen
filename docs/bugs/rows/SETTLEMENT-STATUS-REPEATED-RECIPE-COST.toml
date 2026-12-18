@@ -1,0 +1,20 @@
+[[bug]]
+id = "SETTLEMENT-STATUS-REPEATED-RECIPE-COST"
+title = "Opening construction details repeatedly resolves the same missing building supplies in the input tick"
+area = "gameplay"
+repro = "manual"
+severity = "major"
+status = "open"
+source = "X17Planner/ui-risk.json: owner with one builder and empty bootstrap storage, nine material shortages for storage level 1. Each project view makes nine explanation calls and costs about 85 ms of input CPU in a debug build. No calls during 20 idle ticks. This is distinct from the empty dialog disconnect."
+regression = [
+  "cargo:mc-core:settlements::construction::availability::tests::missing_explanation_reports_the_same_leaf_and_its_missing_capability",
+  "cargo:mc-core:settlements::construction::availability::tests::queued_bill_prefers_canonical_registry_order_but_accepts_a_stocked_alternative",
+  "cargo:mc-core:settlements::ui::tests::d8_shared_material_detail_names_each_sites_own_shortage",
+  "cargo:mc-core:settlements::ui::tests::projects_show_localized_missing_owned_furnace_for_house_wool",
+  "cargo:mc-core:settlements::ui::tests::recipe_funded_pending_order_has_no_physical_shortage_to_present",
+  "cargo:mc-core:settlements::ui::tests::selected_shortage_preserves_native_translatable_production_input_hint",
+  "cargo:mc-core:settlements::ui::tests::project_selection::storage_material_click_and_back_recount_partial_planks_from_the_live_chest",
+  "harness:scene-shot:java-construction-materials",
+]
+failing_first = "reported"
+repro_check = "Join as the settlement owner, request /settlement build storage, then open /settlement menu projects. Navigate slots 52, 11, 28 and Back. Compare input work and the exact shortage and source shown for each material. Change available stock and staff, reopen and verify updated reasons and quantities."

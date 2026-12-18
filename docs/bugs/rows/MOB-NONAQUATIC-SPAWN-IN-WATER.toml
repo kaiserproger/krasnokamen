@@ -1,0 +1,16 @@
+[[bug]]
+id = "MOB-NONAQUATIC-SPAWN-IN-WATER"
+title = "Water must not admit a spawn for a mob without an aquatic habitat"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Friends owner request, 2026-12-12 22:38. Apply the water exclusion by mob habitat, including passive land animals. MOB-ZOMBIE-SKELETON-REPORTED-UNDERWATER-SPAWN retains its separate two-species field evidence and site replay requirement. Owner: Main."
+repro = "client"
+regression = [
+  "cargo:mc-core:natural_spawn::parity_tests::water_tests::ocean_pack_publishes_a_cod_in_water",
+  "cargo:mc-core:natural_spawn::parity_tests::water_tests::land_packs_reject_wet_bodies_but_can_enter_water_after_publication",
+  "cargo:mc-core:natural_spawn::parity_tests::water_tests::patrol_rejects_a_submerged_captain",
+  "cargo:mc-core:natural_spawn::parity_tests::water_tests::phantom_rejects_water_crossing_only_the_side_of_its_body",
+]
+failing_first = "not recorded"
+repro_check = ["Compare actual spawn admission in matched wet and dry habitats for a passive land animal and a land hostile beyond the zombie and skeleton report. Check source water, flowing water, submerged vegetation and waterlogged space overlapping the spawn body; keep dry ground beside water eligible.","Record the water state and position at admission, then match the entity identity to a real observer. Walking, drifting or falling into water later is not an underwater spawn. Require successful dry land spawns and successful aquatic spawns in suitable water; no summon substitute or blanket reduction in spawning."]

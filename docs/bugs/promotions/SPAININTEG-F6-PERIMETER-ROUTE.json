@@ -31,8 +31,8 @@
     },
     "harness:civilization-seed-qa:church_roof_uses_walkable_perimeter": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 900 -- --scenario church_roof_uses_walkable_perimeter exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041809-ledger-promote-y4p_e8n2/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041809-ledger-promote-y4p_e8n2/client-artifacts/20261208T042042-civilization-seed-qa-rhi84_26/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 900 -- --scenario church_roof_uses_walkable_perimeter exited 1; see <work>/wt/D83SpainF4F6Current/.analysis/validation/20261208T041809-ledger-promote-y4p_e8n2/regressions-client-6.log",
+      "receipt": "<work>/wt/D83SpainF4F6Current/.analysis/validation/20261208T041809-ledger-promote-y4p_e8n2/client-artifacts/20261208T042042-civilization-seed-qa-rhi84_26/result.json"
     },
     "python:tools.harness.test_gathering_audit:GatheringAuditTests.test_finalizer_without_block_frames_never_requests_an_empty_native_probe": {
       "state": "green",
@@ -90,7 +90,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041751-civilization-seed-qa-346e4hdt/result.json",
+    "path": "<work>/wt/D83SpainF4F6Current/.analysis/validation/20261208T041751-civilization-seed-qa-346e4hdt/result.json",
     "tree_head": "fc2ce82699752bd8db27baf3d564e9cb43a14c52",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -119,5 +119,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041809-ledger-promote-y4p_e8n2"
+  "artifact_dir": "<work>/wt/D83SpainF4F6Current/.analysis/validation/20261208T041809-ledger-promote-y4p_e8n2"
 }

@@ -1,0 +1,11 @@
+[[bug]]
+id = "PROFILER-UNSAVED-FINAL-READY"
+title = "Stopping a recording with a full archive reports Ready despite an unsaved final report"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "manual"
+source = ".analysis/codex-logs/urgent-dec13/profiler-y/crash-y1/result.json: the final timer report was in memory only with saved=0 and an archive error, yet state was ready."
+regression = []
+failing_first = "reported"
+repro_check = "Reserve the remaining archive quota, then try manual Stop and timer expiry. Both must give Failed, leave the report accessible in memory and preserve the last archived bytes across restart."

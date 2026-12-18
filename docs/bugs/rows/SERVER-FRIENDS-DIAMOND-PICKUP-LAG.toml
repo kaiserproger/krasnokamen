@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-FRIENDS-DIAMOND-PICKUP-LAG"
+title = "Picking up a diamond takes about five seconds during a gap in updates"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends player report on E13e, 2026-12-13. How the diamond was dropped is not known. A deliberate player drop has its own pickup delay."
+regression = []
+failing_first = "reported"
+repro_check = "Observe a mined drop and a player-dropped diamond separately. Track the same entity through server pickup eligibility, actual pickup, removal and the inventory update while smelting and loading chunks. Verify count and subsequent use. Do not charge the intentional pickup delay to packet delivery."

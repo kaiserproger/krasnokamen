@@ -1,0 +1,14 @@
+[[bug]]
+id = "FRIENDS-ZOMBIE-TWO-HIT-DOG"
+title = "A zombie reportedly killed a pet dog in two hits"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends player report via operator, 2026-12-14. Keep field behaviour separate from balance proposals."
+regression = [
+    "cargo:mc-core:hostile::wolves::tests::wolf_zombie_regression::zombie_contacts_tamed_wolf_health_and_armor",
+    "cargo:mc-core:hostile::wolves::tests::wolf_zombie_regression::creeper_blast_then_two_zombie_contacts_leaves_fresh_tamed_wolf_alive",
+]
+repro_check = "Record difficulty, server health and max health before the first hit, equipment, nearby attackers, damage source and cooldowns for both hits. Compare a fresh tamed adult and an already injured dog in Java 26.3. Client tail pose alone does not establish server health."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-FIRE-LOWER-STEP-CONTACT"
+title = "Stepping over a fire one block below misses the first contact"
+area = "gameplay"
+severity = "minor"
+status = "open"
+source = "PeerFireExit92/stock1/tick.log (0dcf4a5d812d583ed438cb8ac54f45b21308e338bfd263c3b00f9ab302ec67db), Java 26.3 GameTestServer, Survival, movement accepted before connection.tick. LowerFire: horizontal step from support to air at Y74 with fire below, stock already has 19 HP, Fire -19 and vy -0.1552320045166016 after the step, without moving the tracked position down. The b5a0e775 edge_fire_uses_one_air_step_for_two_moves_and_survives_landing_before_send case expects no hit there. A separate AfterStep control places fire only after that move: first hit after the next two moves at vy -0.230527368912964. See PLAYER-FIRE-EXIT-MISSES-SECOND-HIT. PeerFireExit92/c3/green.log (335/335) on isolated 5b0f5c60: original LowerFire plus placement after departure and placement between split packets match GameTestServer 26.3. Self Y on the next publication is -0.1552320045166016, -0.230527368912964 or -0.30431682745754424 respectively. Solid support blocks contact. No duplicate impulse."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "Follow the same horizontal movement, two accepted vertical moves in one tick and landing in both fire arrangements. Check exact contact, support, damage, and the next owner velocity. A solid supporting block must prevent contact below the player."

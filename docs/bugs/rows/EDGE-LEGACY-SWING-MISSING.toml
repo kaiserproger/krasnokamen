@@ -1,0 +1,11 @@
+[[bug]]
+id = "EDGE-LEGACY-SWING-MISSING"
+title = "Observers miss hand swings from Java 26.1.2 and 26.2 players"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "Adjacent protocol translation decoded and discarded legacy hand swings. This is independent of the Friends report involving two Java 26.3 players."
+regression = ["cargo:mc-edge:translation::tests::both_legacy_routes_keep_the_hand_and_reject_malformed_swing","cargo:mc-core:tick::mining_tests::legacy_swing_keeps_attack_charge_while_punch_still_resets_it"]
+repro_check = "Check both hands, peer animation, no echo to the actor, unchanged legacy charge and canonical Punch semantics. Exercise mixed-protocol real Play connections."
+failing_first = "not recorded"

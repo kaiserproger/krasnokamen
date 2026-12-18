@@ -1,0 +1,18 @@
+[[bug]]
+id = "WOLF-PURSUIT-STALLS-ON-OPEN-PLATFORM"
+title = "A wolf pursuing a visible target stays pressed against its owner on open ground"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "X23a snapshot e1dc5c4c, X30Wolves/pre.log: nine failures before the held-item change. A wolf moving from x=4.5 to a cow at x=10.5 stops at x=7.899999976 when the owner stands at x=8.5. See also FRIENDS-ZOMBIE-TWO-HIT-DOG for a separate field observation."
+regression = [
+  "cargo:mc-core:hostile::wolves::tests::owner_attack_starts_a_chase_only_when_standing",
+  "cargo:mc-core:hostile::wolves::tests::owner_hurt_preempts_assist_and_never_requires_an_owner_attack",
+  "cargo:mc-core:hostile::wolves::tests::wolves_hunt_skeletons_but_only_wild_wolves_choose_sheep",
+  "cargo:mc-core:hostile::wolves::tests::wolf_finishes_the_chase_before_catching_up_to_a_distant_owner",
+  "cargo:mc-core:hostile::wolves::tests::wolf_rejects_an_unsupported_exit_and_resumes_direct_chase_when_the_player_moves",
+  "cargo:mc-core:hostile::wolves::tests::wolf_takes_the_open_side_without_cutting_through_the_owner_or_a_wall",
+]
+repro_check = "Retain start positions, target identity, range and contact deadlines. Show a real chase round the player with legal body clearance, a clear course and a blocked alternative."

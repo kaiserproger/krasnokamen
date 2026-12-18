@@ -1,0 +1,11 @@
+[[bug]]
+id = "FLUID-QUEUE-RETIREMENT-TEST-MISSING-PROJECTION"
+title = "The scheduler recovery test retires Nether fluid coverage without an empty projected checkpoint"
+area = "harness"
+severity = "major"
+status = "open"
+source = "MainClean225/c1/direct.stage.log:301-302 and MainRoof227/tomb1/game.stage.log:287-288 (e219abbd4cfedc18e2f2b77b50afe3d5314edc6b7fa332863ab40a3d1a7e30b9). With or without the candidate queue, block_ticks_tests.rs:565 expected a T3 retirement after a T2 WAL-only deletion. The nonempty checkpoint still owned the native seed. Expected recovery refusal, not evidence of a production writer failure."
+repro = "cargo"
+regression = ["cargo:mc-core:block_ticks::tests::scheduler_fail_closed_boundary_preserves_valid_images_and_final_tombstones"]
+failing_first = "reported"
+repro_check = "Keep the exact Nether T3 retirement and its two covered columns. Verify refusal without a T2 projection, publish the recovered T2 empty cut, then replay the same tail and require only the Nether to retire, with the other two tombstones and the checkpoint clock unchanged."

@@ -12,6 +12,7 @@ regression = [
   "cargo:mc-core:villager::smelting_tests::employed_resident_delivers_owned_furnace_output_without_iron_demand",
   "cargo:mc-core:villager::smelting_tests::guards::lumberjack_collects_output_without_starting_smelting_work",
   "cargo:mc-core:villager::smelting_tests::guards::nitwit_does_not_collect_owned_furnace_output",
+  "cargo:mc-core:villager::smelting_tests::guards::newly_employed_mason_banks_only_owned_native_iron_after_house_cancellation",
   "harness:civilization-seed-qa:iron_smelted",
 ]
 fix_commit = "patch:8cd11a6fb971a2fbe4eb9713b44ae01eb1bb40f6050abd32163406ad2783bc80"

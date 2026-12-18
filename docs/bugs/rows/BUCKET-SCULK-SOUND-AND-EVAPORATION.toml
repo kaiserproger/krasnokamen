@@ -1,0 +1,16 @@
+[[bug]]
+id = "BUCKET-SCULK-SOUND-AND-EVAPORATION"
+title = "Bucket pickup and evaporation emit the vibration of a fluid placement"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "2026-12-15. X15a reported FluidPlace unconditionally and omitted observer sound and smoke. See X16Bucket red-effects.log and Java 26.3 BucketItem, CauldronInteraction and particle packet observations."
+regression = [
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_nether_evaporation_hisses_and_smokes_without_triggering_sculk",
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_pickup_and_pour_reach_active_sculk_and_correct_sound_listeners",
+  "cargo:mc-edge:translation::adjacent::play::tests::level_particles_complete_packets_preserve_supported_options_on_both_steps",
+  "cargo:mc-edge:plan::plan_tests::command_sound_and_particle_changes_encode_packets",
+]
+repro_check = "Use a sculk sensor and a second listener. Compare pickup (12) with placement (13), including cauldrons and sources. In the Nether ordinary water evaporates without a vibration; check hiss, eight large smoke particles, ordinary command particles and translation to adjacent versions."

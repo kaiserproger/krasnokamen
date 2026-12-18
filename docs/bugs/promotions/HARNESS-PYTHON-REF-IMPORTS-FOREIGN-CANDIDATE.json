@@ -24,7 +24,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_regressions.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_regressions.py",
         "line": 2415,
         "error": "AssertionError"
       }
@@ -54,5 +54,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PythonIsolationPromotion/.analysis/validation/20261208T054040-ledger-promote-orw2b6cn"
+  "artifact_dir": "<work>/wt/D83PythonIsolationPromotion/.analysis/validation/20261208T054040-ledger-promote-orw2b6cn"
 }

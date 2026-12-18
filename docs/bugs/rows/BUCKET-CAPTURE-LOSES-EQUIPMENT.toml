@@ -1,0 +1,14 @@
+[[bug]]
+id = "BUCKET-CAPTURE-LOSES-EQUIPMENT"
+title = "Catching a fish can delete its equipped items"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, LandDurable493: the captured mob payload represents its name and life data but not its equipment."
+failing_first = "not recorded"
+regression = [
+  "cargo:mc-core:fluids_tests::bucket_click::equipped_named_cod_capture_refuses_without_exchange_or_removal",
+  "cargo:mc-core:fluids_tests::bucket_click::finite::mob_capture_and_release_transfers_one_named_living_mob_and_exactly_one_water_bucket",
+]
+repro_check = "Equip a named cod with three stone, interact with a water bucket and require the unchanged live fish, equipment and original bucket. Check ordinary capture and release as well."

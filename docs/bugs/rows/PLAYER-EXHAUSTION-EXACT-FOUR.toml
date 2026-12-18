@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-EXHAUSTION-EXACT-FOUR"
+title = "Exactly four exhaustion points spend a saturation or food point too early"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D5RegenPlay: secondary finding while comparing regeneration. Java 26.3 FoodData.tick bytecode 10–17 skips the debit at or below 4.0. Previous survival test expected a debit at 4.0."
+regression = ["cargo:mc-survival:tests::exhaustion_spends_saturation_before_food"]
+failing_first = "reported"
+repro_check = "At full hunger with one saturation point, add four exhaustion and advance one tick. Verify no debit until exceeding four and that only one point is charged per tick."

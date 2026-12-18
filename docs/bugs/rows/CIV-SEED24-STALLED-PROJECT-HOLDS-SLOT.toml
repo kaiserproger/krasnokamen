@@ -10,7 +10,10 @@ failing_first = "reported"
 regression = [
   "cargo:mc-core:villager::building_preparation_tests::clearing_stand_on_a_hill_edge_is_within_felling_reach_of_the_pit_footing",
   "cargo:mc-core:settlements::construction::site_tests::builder_that_cannot_advance_the_project_is_replaced_and_chosen_last",
+  "cargo:mc-core:villager::building_preparation_tests::a_hill_builder_walks_into_felling_reach_and_stores_the_overhanging_log",
+  "cargo:mc-core:settlements::construction::site_tests::a_replacement_resumes_the_stalled_lumber_camp_at_its_next_paid_cell",
   "harness:civilization-seed-qa:new_house",
+  "cargo:mc-core:settlements::construction::parallel_tick_tests::camp_slot::replacement_finishes_the_paid_pit_camp_before_starting_the_funded_house",
 ]
 fix_commit = "patch:c289957a9d229a911fcad4fcec00a9182ccb2eaef03023927f5d06a4190e3ba5"
 repro_check = [

@@ -1,0 +1,15 @@
+[[bug]]
+id = "CHISELED-BOOKSHELF-STACK-SPLIT"
+title = "One click puts a whole stack of books in one chiseled bookshelf slot"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Survival seed 101, E13a. receipts/D83GameplayProps19/findings/finding-04-chiseled-bookshelf-stack-split.json: hand 6 to 0 and slot 0 to 6. Java 26.3 ChiseledBookShelfBlock.addBook takes one book. Distinct from loading old saves."
+regression = [
+  "cargo:mc-core:core::checkpoint_custody_tests::chiseled_bookshelf_old_save_interaction_preserves_all_books",
+  "cargo:mc-core:shelf::tests::chiseled_bookshelf_uses_one_book_in_the_selected_hand",
+  "cargo:mc-core:core::checkpoint_custody_tests::bookshelf::chiseled_bookshelf_two_player_tick_checkpoint_reopens_six_books",
+]
+repro_check = "Use a stack of six books on the upper left slot in survival. The hand keeps five, one slot contains one book and both players see it occupied. Fill all six slots individually, remove and return a book, save, and reopen. Check all six books across player and shelf. Test both hands and that creative insertion does not debit the player."

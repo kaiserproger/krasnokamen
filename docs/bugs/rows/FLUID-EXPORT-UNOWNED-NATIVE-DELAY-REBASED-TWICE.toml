@@ -1,0 +1,14 @@
+[[bug]]
+id = "FLUID-EXPORT-UNOWNED-NATIVE-DELAY-REBASED-TWICE"
+title = "Export turns a pending native liquid delay into overdue work before first admission"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "X66Export/fluid-export-red.log:233-245 on 06b39cfafc6c. At tick 79 all three raw native delays of 9 were exported as -70. Covered deadlines 70 and 75 correctly exported as -9 and -4."
+repro = "cargo"
+regression = [
+  "cargo:mc-world-conversion:roundtrip_tests::fluid_export_tests::fluid_export_preserves_unowned_delays_and_covered_deadlines",
+  "cargo:mc-world-conversion:roundtrip_tests::fluid_export_tests::fluid_export_does_not_resurrect_seed_in_covered_empty_column",
+]
+failing_first = "reported"
+repro_check = "Export an unadmitted native seed beside a covered column at nonzero game time. Check the signed Anvil delays, priorities, order and IDs before and after reimport. Empty coverage must suppress stale native work."

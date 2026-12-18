@@ -1,0 +1,13 @@
+[[bug]]
+id = "NETHER-WART-HAND-HARVEST"
+title = "Hand harvesting Nether wart reportedly produces no item"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends report: the player broke nether_wart by hand in the Nether. A missing drop and an immediate pickup must be distinguished."
+regression = [
+  "cargo:mc-data:loot::context_tests::nether_wart_hand_and_fortune_yields_follow_growth_stage",
+]
+failing_first = "reported"
+repro_check = "In Java Survival in the Nether, break immature and mature nether_wart by hand on soul sand. Check harvested cells, item entities before pickup and the exact inventory after pickup. Compare age and Fortune rules with stock 26.3."

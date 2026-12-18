@@ -1,0 +1,13 @@
+[[bug]]
+id = "WORLDGEN-WILD-NEST-EXIT-TIMER"
+title = "Bees in new wild nests wait as long as returning nectar carriers"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "D8Regions: reopening two generated nests showed a minimum of 2400 ticks. A natural Java 26.3 occupant without nectar has a minimum of 600."
+failing_first = "reported"
+regression = [
+  "cargo:mc-worldgen:terrain::decorations_tests::natural_bee_nests_hang_beside_intact_trunks_with_bees_and_clear_entrance",
+]
+repro_check = "Generate a wild nest and reopen its native chunk. Check each nectar-free occupant has minimum 600 and initial time 0 through 598. Do not reset existing occupants."

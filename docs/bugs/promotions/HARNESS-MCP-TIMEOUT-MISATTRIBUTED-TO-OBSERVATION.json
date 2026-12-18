@@ -23,7 +23,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
         "line": 1611,
         "error": "AssertionError"
       }
@@ -32,7 +32,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_probe_steps_wait.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_probe_steps_wait.py",
         "line": 134,
         "error": "AssertionError"
       }
@@ -41,7 +41,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_probe_steps_wait.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_probe_steps_wait.py",
         "line": 75,
         "error": "AssertionError"
       }
@@ -50,7 +50,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_probe_steps_wait.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_probe_steps_wait.py",
         "line": 92,
         "error": "AssertionError"
       }
@@ -92,5 +92,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HarnessAttribution/.analysis/validation/20261210T035347-ledger-promote-mf5j5oh6"
+  "artifact_dir": "<work>/wt/D83HarnessAttribution/.analysis/validation/20261210T035347-ledger-promote-mf5j5oh6"
 }

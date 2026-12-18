@@ -34,8 +34,8 @@
     },
     "harness:entities:native-v2-ledger-dragon-egg": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-ledger-dragon-egg --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild/client-artifacts/20261203T015129-native-v2-ledger-dragon-egg-zny44d73/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-ledger-dragon-egg --client native --windowed exited 1; see <work>/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild/regressions-client-6.log",
+      "receipt": "<work>/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild/client-artifacts/20261203T015129-native-v2-ledger-dragon-egg-zny44d73/result.json",
       "assertion": {
         "name": "egg_left_original_cell"
       }
@@ -53,11 +53,11 @@
     "harness:entities:native-v2-ledger-dragon-egg": {
       "state": "green",
       "detail": "",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild/client-artifacts/20261203T020942-native-v2-ledger-dragon-egg-av6nvl6d/result.json"
+      "receipt": "<work>/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild/client-artifacts/20261203T020942-native-v2-ledger-dragon-egg-av6nvl6d/result.json"
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityBatch/.analysis/validation/20261202T185306-native-v2-ledger-dragon-egg-6e0mwz92/result.json",
+    "path": "<work>/wt/InteractionParityBatch/.analysis/validation/20261202T185306-native-v2-ledger-dragon-egg-6e0mwz92/result.json",
     "tree_head": "1dcd1b306d0ce0888da8b041b393dad4db0b6a12",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -86,5 +86,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild"
+  "artifact_dir": "<work>/wt/InteractionParityPromote/.analysis/validation/20261203T010830-ledger-promote-flbhaild"
 }

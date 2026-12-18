@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-FRIENDS-MOTION-BEHIND-TERRAIN"
+title = "Mob movement lags behind a second viewer during terrain delivery"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Two real Java 26.3 clients at 16/16 in motion61a and motionbytes63a, 2026-12-13. At 512 KiB/s the actor received movement more than one second behind the peer. A field report described a lateral snap; these observations alone do not establish its cause."
+regression = []
+failing_first = "reported"
+repro_check = "Follow a single moving mob before and after a measured position reset. Compare both clients, authoritative positions and packet endpoints while queued terrain crosses both walking windows. Require matching ordered positions, no unexplained jumps and no more than 500 ms skew; distinguish queue delay from coordinate error."

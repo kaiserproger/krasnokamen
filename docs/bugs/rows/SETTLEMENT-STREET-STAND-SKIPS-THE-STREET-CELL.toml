@@ -6,7 +6,11 @@ repro = "client"
 severity = "major"
 status = "open"
 source = "D123Civ lane, found while fixing the civilization gate's street phase: `layout::stand` searched a stand only at the street line's own anchor-band height, so a cell below the band returned no stand and the road/meadow project stalled (fix 3ae4c84ca8 searches around the cell and at the cell's level). Product fix landed without a row; filed on 2026-11-24 (review D123Civ6 note d) so a real-client receipt can close it."
-regression = ["harness:civilization-seed-qa:all", "cargo:mc-core:villager::building::body_safety_tests::a_street_cell_below_the_anchor_band_still_has_a_stand"]
+regression = [
+  "harness:civilization-seed-qa:all",
+  "cargo:mc-core:villager::building::body_safety_tests::a_street_cell_below_the_anchor_band_still_has_a_stand",
+  "cargo:mc-core:villager::building::body_safety_tests::a_builder_walks_down_the_planned_street_and_paves_below_the_bell_band",
+]
 failing_first = "reported"
 # Identity closed 2026-11-26: the fix is the single commit 3ae4c84ca (its own message records the test
 # red with only this hunk reverted: `left None, right Some([7, 192, 7])`); its non-test hunk is committed

@@ -1,0 +1,18 @@
+[[bug]]
+id = "SKELETON-IGNORES-NEARBY-WOLF"
+title = "A skeleton stands and fires instead of escaping from a nearby wolf"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "C1 game-c/MobProduct/final.log:7–8, Java 26.3 AbstractSkeleton goal registration."
+regression = [
+    "cargo:mc-core:hostile::skeleton_avoidance_tests::sitting_wolf_forces_flight_past_sensor_range_then_a_fresh_draw_at_the_player",
+    "cargo:mc-core:hostile::skeleton_avoidance_tests::wolf_at_six_interrupts_the_release_tick_but_one_beyond_six_does_not",
+    "cargo:mc-core:hostile::skeleton_avoidance_tests::wild_wolf_preempts_both_weapon_goals_of_the_skeleton_family",
+    "cargo:mc-core:hostile::skeleton_avoidance_tests::hidden_wolf_or_no_walkable_exit_does_not_cancel_a_shot",
+    "cargo:mc-core:hostile::skeleton_avoidance_tests::wolf_wakes_targetless_skeleton_and_route_turns_around_solid_wall",
+    "cargo:mc-core:hostile::skeleton_avoidance_tests::wolf_does_not_drive_an_unhelmeted_skeleton_out_of_daylight_shelter",
+]
+repro_check = "Compare skeleton movement and first shot with and without a visible wolf on dry traversable ground."

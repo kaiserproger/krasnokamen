@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-SLEEP-ABSORBED-HIT-DOES-NOT-WAKE"
+title = "A sleeper remains in bed after a fully absorbed hit"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/SleepHit/logs/prefix-sleep-tests.log"
+regression = ["cargo:mc-core:sleep::tests::damage_fully_absorbed_by_absorption_wakes_the_sleeper","cargo:mc-core:sleep::tests::a_hit_the_tick_the_player_lies_down_wakes_them_even_when_absorbed","cargo:mc-core:sleep::tests::weaker_hit_inside_the_hurt_window_wakes_the_sleeper_without_damage"]
+repro_check = "Hit a sleeping player on entry, with absorption and in the hurt window. Check immediate wake, bed occupancy after mirroring and a rejected creative hit."

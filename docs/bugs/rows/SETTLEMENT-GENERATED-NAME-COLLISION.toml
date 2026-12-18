@@ -1,0 +1,11 @@
+[[bug]]
+id = "SETTLEMENT-GENERATED-NAME-COLLISION"
+title = "Player-chosen names can block outpost handover and village adoption"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-b1/ColonyKeys/colony-keys-red.log"
+regression = ["cargo:mc-core:settlements::autonomy::tests::automatic_settlement_name_collision_preserves_generated_village_adoption","cargo:mc-core:settlements::construction::founding::tests::automatic_settlement_name_collision_preserves_paid_outpost_handover"]
+repro_check = "Reserve colony_3 or village_00000002 manually. Complete the corresponding handover or adoption twice and reopen the checkpoint. Check original and assigned names, owners and stock."

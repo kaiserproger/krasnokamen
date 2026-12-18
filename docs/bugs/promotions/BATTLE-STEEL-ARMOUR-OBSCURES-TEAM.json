@@ -30,8 +30,8 @@
     },
     "harness:scene-shot:owner-battle-surcoats": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario owner-battle-surcoats --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleSurcoatPromote/.analysis/validation/20261204T015544-ledger-promote-lyhrvaqs/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleSurcoatPromote/.analysis/validation/20261204T015544-ledger-promote-lyhrvaqs/client-artifacts/20261204T021221-owner-battle-surcoats-4jg73q93/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario owner-battle-surcoats --client native --windowed exited 1; see <work>/wt/MainBattleSurcoatPromote/.analysis/validation/20261204T015544-ledger-promote-lyhrvaqs/regressions-client-6.log",
+      "receipt": "<work>/wt/MainBattleSurcoatPromote/.analysis/validation/20261204T015544-ledger-promote-lyhrvaqs/client-artifacts/20261204T021221-owner-battle-surcoats-4jg73q93/result.json",
       "assertion": {
         "name": "standard_composite_chest_accent"
       }
@@ -44,7 +44,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/BattleOwnerAcceptanceLive/final-registered/20261204T012221-owner-battle-surcoats-i4duszsu/result.json",
+    "path": "<work>/receipts/BattleOwnerAcceptanceLive/final-registered/20261204T012221-owner-battle-surcoats-i4duszsu/result.json",
     "tree_head": "8d7ddee9825c3e4cd0c9f261ea7c310736e6b9db",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -73,5 +73,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainBattleSurcoatPromote/.analysis/validation/20261204T015544-ledger-promote-lyhrvaqs"
+  "artifact_dir": "<work>/wt/MainBattleSurcoatPromote/.analysis/validation/20261204T015544-ledger-promote-lyhrvaqs"
 }

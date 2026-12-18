@@ -1,0 +1,15 @@
+[[bug]]
+id = "NETHER-PIGLIN-GOLD-REACTION"
+title = "Ordinary piglins do not respond to a player without gold armour"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends reported passive adult piglins in the Nether even without protective gold."
+regression = [
+    "cargo:mc-core:piglin::tests::reactions::bare_approach_pursues_then_gold_stops_an_existing_chase_until_removed",
+    "cargo:mc-core:piglin::tests::reactions::guarded_open_needs_a_witness_but_break_without_sight_is_also_a_provocation",
+    "cargo:mc-core:piglin::tests::reactions::living_hit_alerts_adults_without_turning_a_baby_into_a_fighter",
+]
+failing_first = "reported"
+repro_check = "Approach an unprovoked adult in Survival in the Nether without holding or dropping items. Compare naked, equipping and removing gold, chest opening and provocation, with a neutral control. Observe actual pursuit and damage versus Java 26.3."

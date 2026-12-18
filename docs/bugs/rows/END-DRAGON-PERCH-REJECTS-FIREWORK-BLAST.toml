@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-DRAGON-PERCH-REJECTS-FIREWORK-BLAST"
+title = "A perching End dragon ignores a firework explosion as if it were an arrow"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainSource219/red2/game.stage.log (075720c492f723bfe0683b2034eb81e2005f8e517eb96b57a7c59b966a9a19b5), tree 97d40e9e65115d9b6a632488b566e67f5accb210. Line 1478: the launched rocket was consumed and the boss retained 200 HP rather than 193. PeerDragonDamage116/stock.json (54c3b9a0eff22c5fef2dfac959d62fdddf508f0cd45bfa5a190397dc909b64a2), static Java 26.3 reference."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run end_fight::tests::a_perched_dragon_takes_an_unowned_firework_blast_but_not_a_player_arrow. Confirm the perched player arrow has no effect, then detonate an unowned rocket with one explosion star at the same boss. Require the explosion to take seven health."

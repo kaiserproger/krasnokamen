@@ -6,7 +6,13 @@ repro = "source"
 severity = "major"
 status = "open"
 source = "SlotStall native probe on a copy of SpainCulture trial-4 at ab2d945c9 (receipts/SlotStall/README.md, logs/before-trial4.log, logs/dump-trial4.log): residents at (116.3-116.7, 69.6, 7.5) float in water (116,69,7), rimmed by acacia_wood at y=69, with acacia_leaves at (116,72,7) and its neighbours and an acacia trunk at (116,70..73,9); they hold navigation targets and 40-130-node paths but do not move from tick 304106 to 328106. mc-physics step_entity lets a body jump out of fluid only when a 0.6 rise is free of collision; from y=69.6 the 1.95-high body would reach 72.15 and meets the crown at y=72. Not established: whether vanilla frees villagers here, and how the crown came to stand over the basin (lumber replant or natural growth)."
-regression = ["cargo:mc-core:villager::brain::tests::stroll_swim_tests::resident_in_roofed_plaza_basin_reaches_an_available_worksite"]
+# On X23a the original claim and the Builder's paid placement both succeed
+# with 8f350f49 reversed. Only escape before sinking back to swimming depth
+# reacts. That distinction does not establish the historical 24,000-tick trap.
+regression = [
+  "cargo:mc-core:villager::brain::tests::stroll_swim_tests::resident_in_roofed_plaza_basin_reaches_an_available_worksite",
+  "cargo:mc-core:villager::brain::tests::stroll_swim_tests::a_builder_swims_out_under_the_plaza_crown_and_places_a_paid_block",
+]
 failing_first = "reported"
 fix_commit = "patch:8f350f49ca28175efd3043c223e873c53316a5ed3989ce787590c07bd731440b"
 repro_check = "The focused in-process worksite fixture reproduced a claimed target and path but a trapped body on base 0dab6c69b; the same assertion passed after a villager-only non-vanilla fluid-exit clearance change. See receipts/BasinResidents/FINDING.md. The row remains open pending promotion and real-client observation of trial-4 geometry and construction work."

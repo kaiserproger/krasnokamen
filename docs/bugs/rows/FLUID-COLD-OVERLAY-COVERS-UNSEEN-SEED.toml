@@ -1,0 +1,11 @@
+[[bug]]
+id = "FLUID-COLD-OVERLAY-COVERS-UNSEEN-SEED"
+title = "A cold fluid edit can supersede an unread local native delay in the same column"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainColdR476/burst4/test.log:290-293 (4b8d5a9d4c526c203e42c7bd9c3ebdace8403958b65fa14bc92a4e976136e979), tree d87de405b26df641655514ea73e3c33f3959eb65, test-only seed through NativeStore::import_chunk plus internal serial write, not a client or an Anvil import. The original delay is absent from live, WAL and the reopened checkpoint. Ordinary Anvil import projects into covered pages and fresh world generation does not publish this local seed. See MainColdR476/burst4/decision-boundary.json. Original witness still red in the combined 39 source f6c538d590cdc3871b5dd03e17ff8bcd0cc36150: MainR39G77/full1/direct.stage.log:333-351 (219ef3cb795c4b45df0dc82dc0ecf162a0756fa262503722f78e53ce03a277e0), 224/225. In that same run fluid_deadlines_generated_nether_cold_overlay_preserves_paid_queue passed on a generated column after a real checkpoint, eviction and restart, with a second cold unrequested overlay write followed by WAL and checkpoint recovery. The two sources are not interchangeable. Standalone additive test projection for the merged sources: MainR39G77/raw-seed-witness.patch, SHA-256 3e09841e48c550e2995b5b32a0740425602ae5b4d887a584f78190ec2a9382a7, same named assertion. This case is not solved by the fresh-world admission change."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run cold_nether_overlay_lava_cannot_retire_unseen_native_deadlines from the retained MainColdR476 burst4 patch on the native4 candidate. Put a local delay 123 with priority -2 at (44,80,44) in an uncovered column; write lava at (35,80,40) before any demand. Observe both schedules and the original deadline 124 in the first frame, after WAL recovery and after checkpoint plus reopen; do not advance the delay on later admission or turn on runoff early."

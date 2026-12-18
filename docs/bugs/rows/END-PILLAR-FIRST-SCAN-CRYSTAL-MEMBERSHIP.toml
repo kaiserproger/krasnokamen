@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-PILLAR-FIRST-SCAN-CRYSTAL-MEMBERSHIP"
+title = "The first End fight scan duplicates a crystal placed during freeze or misses a removed imported crystal"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "DERCrystalN4/red1/validation/20261216T163010-test-ukjs0_9v/test.log:262-265,283-286 (f3667750711f90318a7dc9dec1bd0a55b957850c6befff50395a5dd383af8988), test-only on revision 39 f094a24f14d6ec35a0dad9386dff16ab66ef5925. At the first cap the paid player crystal 2 was joined by 3 after unfreezing. Removing one imported crystal before initialization instead left nine occupied caps out of ten. DERCrystalN4/fixed1/validation/20261216T163403-test-r85s8ttd/test.log:401,410 and MainR39G77/full1/direct.stage.log:387-388: both membership cases passed. The separate cage outcome is tracked by END-PILLAR-FROZEN-PLACEMENT-MISSING-CAGE."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run end_fight::tests::pillar_tests::frozen_first_entry_keeps_the_players_crystal_on_unfreeze and first_scan_replaces_a_removed_import_without_losing_the_other_cap. In a fresh seed 42 End, enter during freeze and use a crystal on (42,100,0) before the first fight tick. Require a single spent item, exactly one crystal retaining its identity at that cap and complete membership. Separately remove one imported crystal before the scan and require the missing cap to be rebuilt without replacing its surviving neighbour."

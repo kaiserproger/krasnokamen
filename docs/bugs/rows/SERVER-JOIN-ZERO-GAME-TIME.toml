@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-JOIN-ZERO-GAME-TIME"
+title = "The join burst sends zero game time before the running world clock"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "PeerNether41/live1 on g32 af677e17a80a1319110aacbe5427d297fad61a33, server b0fc0d69326ff9da28f1653a690c0d45d02e30d5755d5f2705beb58c52c932aa, Java 26.3 Survival, seed 42, after continuous Nether travel and restart. receipts/PeerNether41/classification.json SHA-256 fff1bc5adcb4766bdb386119a32e6cebe8ada9d65b8bcf3975cb8377a99877f1; live1/opening.json SHA-256 806152c1b1cbf92edce3f8de3dbd67df56316f8c9d6b138561f4f22700141116. Play Login is packet #1. SetTime #8 and #20 both sent game time 0 when the restored player joined at tick 658. The next SetTime (#36) sent 659, followed by 679, 699 and 719. No freeze or clock reset was requested. This is not a measurement of a visual clock flash."
+regression = ["cargo:mc-edge:play::tests::join_burst_carries_load_start_before_center", "cargo:mc-edge:plan::plan_tests::first_clock_and_heartbeat_use_world_age_even_after_held_ticks"]
+failing_first = "reported"
+repro_check = "Rejoin a running world with nonzero game age. Compare every opening SetTime to the authoritative join snapshot, including age, day time and rate. Also check a paused clock, legitimate zero age and the first regular heartbeat. Do not equate simulation age to the WAL frame counter or accept a later heartbeat in lieu of the first sync. Candidate: receipts/PeerJoin41/{fresh1/result.json,same1/transitions.json}, Java 26.3 on efe37f584cf99ea7e7126f7329258de07d18a5e0511ce0022ffc346d3f1cc1a3. After restart of the same T522 save, the first SetTime at #30 had age 664 then 684. Fresh return 808 then 828. With advance_time false: 890 then 910, both day 732 rate 0. See SERVER-NETHER-PAUSED-CLOCK-RATE-OSCILLATES separately for later command refreshes."

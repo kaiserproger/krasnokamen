@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-MINER-NO-WORK-AT-ASSIGNED-MINE"
+title = "A miner at a second settlement does not work"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Separate Friends player report, 2026-12-16. Do not infer the cause from the screenshots of the first mine or the earlier ISSUE-1-27."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "On a matching private copy identify the assigned miner, station and legal shift. Follow actual route, block removal, stock, carry and delivery, including the next shift. A profession label is not extraction."

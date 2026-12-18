@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-FIRE-HIT-MISSING-SELF-MOTION"
+title = "Java misses its own motion update after open fire damage"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerPortalCorrection88/result.json (9e4a3702ac66101a2347e036c43412d34907ef351abdf7b153200a0fa23904e9), one Java 26.3 W10 each over stone, lava and prior open fire, vs PeerPearl88 on 38471e22. Stock sent self motion #731 and #759 after in_fire events #726 and #754. No matching self motion on the candidate. The fifth movement differed after four matched moves. Influence on later hits is not established. PeerHeatPortal90/result.json (1c5874c3bef1c84530e97e1a72f5e1b376ed4cf5e56793e9b6982a449c47d67b), detached candidate 79375e5f: Still one in_fire (#7472), no own motion and only eight consecutive fire contacts versus eleven on stock. First four approach movements match, then Z41.3323 versus vanilla Z41.2249. See also PLAYER-FIRE-HEALTH-BEFORE-DAMAGE-EVENT. PeerFireMotion91/result.json (32bfca9da7b77ebd8448e5aabe86cf606ca8b5ea5ee5ee38c7947dd8d765dd96), separate b5a0e775 Java 26.3 W10: #6089 first in_fire at client +3, #6116 owner Motion 01f9ff7ffeebed at +4 matches stock. The first 14 movement payloads and client offsets now agree, but the second hit and its Motion are absent. See PLAYER-FIRE-EXIT-MISSES-SECOND-HIT. PeerFireExit92, isolated 5b0f5c60 W10: #7073 to #7097 and #7648 to #7675 each one client tick, raw 01f9ff7ffeebed and 01f9ff7ffed841 match stock; floor and lava no self Motion. A later differently phased input on PeerFirstSupportY93 has only one hit before the changed sync; do not conflate a missing hit with a dropped velocity packet. PeerFirePhase94 compared the same packet groups with the actual vanilla 26.3 tracker. The two c3 and one Y LPVec3 payloads and following tick agree. HP and saturation still differ independently, see PLAYER-FIRE-REGENERATION-ONE-TICK-LATE."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Match the first in_fire contact, player motion payload and actual Java speed before and after the damage. Compare subsequent steps and hit intervals. Distinguish hurt motion from a position correction and from the separate ignition timer."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "CRAFTING-OVERLAPPING-INGREDIENTS"
+title = "Crafting and recipe-book placement can reject a valid choice of overlapping ingredients"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-b1/RecipeMatch/red.log"
+regression = ["cargo:mc-core:player::tests::overlap_grid_matches_both_orders_and_debits_each_cell_once","cargo:mc-core:player::tests::overlap_book_increments_both_orders_without_spending_the_narrow_source_twice","cargo:mc-core:player::tests::overlap_book_fills_repeated_shaped_cells_from_split_stacks","cargo:mc-core:player::tests::overlap_grid_and_book_require_distinct_sources_not_custom_carriers"]
+repro_check = "Use a broad ingredient followed by a narrow one or the opposite order. Compare grid and book with two split stacks, repeated cells and an insufficient-stock control. Check every debit."

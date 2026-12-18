@@ -1,0 +1,14 @@
+[[bug]]
+id = "SETTLEMENT-HOUSE-INSET-DOOR-STREET-ACCESS"
+title = "A finished house with an inset doorway has no recognized connection to the street"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "After clearing two birches, the rotated seed fixture certifies a house and bed. The door at [12,201,16] leads over a supported column at x=11 between the certificate and verge (x=10), but Network::walk.access_column returns None. See the forest preparation case in CIVILIZATION-NATURAL-FOREST-SITE-PREPARATION."
+regression = [
+  "cargo:mc-core:settlements::construction::road_tests::inset_house_door_reaches_the_avenue_only_across_a_clear_threshold",
+  "cargo:mc-core:settlements::forestry::tests::a_funded_house_clears_its_forest_lot_and_walk_and_becomes_habitable",
+]
+repro_check = "Use the funded natural-forest case through completion. Require a walkable threshold from the real door through the reserved lot to the verge and street, and reject blocked headroom and missing support."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "LIGHT-HEIGHT-HINT-EMITTER"
+title = "A transparent light source above the highest opaque block disappears during baking"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "cargo"
+source = "Y3 and T3 height-hint replay: fast 0, full solve 15."
+regression = ["cargo:mc-world:light::tests::transparent_emitter_above_height_hint_survives_bake"]
+failing_first = "not recorded"
+repro_check = "Place a transparent emitter above a trusted height hint and compare the baked light with the full solve."

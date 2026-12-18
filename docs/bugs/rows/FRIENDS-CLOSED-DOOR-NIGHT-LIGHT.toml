@@ -1,0 +1,15 @@
+[[bug]]
+id = "FRIENDS-CLOSED-DOOR-NIGHT-LIGHT"
+title = "Some closed doors glow at night until opened and closed again"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends owner, 2026-12-13. On the second floor near (250, 97, -383), about half of the doors appeared lit. No screenshot or door species recorded."
+regression = [
+  "cargo:mc-core:light_world_tests::door_passes_torch_light_on_both_halves_before_and_after_use",
+  "cargo:mc-core:light_world_tests::saved_door_light_is_repaired_on_streaming_admission_and_checkpointed",
+  "cargo:mc-edge:light::light_tests::door_light_crosses_sections_and_chunks_once_even_with_deferred_credit",
+]
+failing_first = "reported"
+repro_check = "Compare both halves in the same night scene before any use, after open/close, and after relog. Record incident light, emitted light and what the client displays; distinguish torch leakage from stale client lighting."

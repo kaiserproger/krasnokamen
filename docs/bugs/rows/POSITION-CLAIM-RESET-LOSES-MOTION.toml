@@ -1,0 +1,14 @@
+[[bug]]
+id = "POSITION-CLAIM-RESET-LOSES-MOTION"
+title = "Reset can discard player motion after the writer has already taken it"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, LandDurable493: the pump could cancel an empty group and advance generation before the writer checked the generation."
+failing_first = "not recorded"
+regression = [
+  "cargo:mc-edge:server::world_queue::world_queue_tests::writer_claim_before_cancel_and_reset_publishes_the_complete_group",
+  "cargo:mc-edge:server::world_queue::world_queue_tests::cancellation_or_stale_generation_never_sends_the_queued_position",
+]
+repro_check = "Schedule reset and cancellation at claim, before claim and before a stale frame is taken. Require the winning group or returned movement exactly once, with all queue credit released."

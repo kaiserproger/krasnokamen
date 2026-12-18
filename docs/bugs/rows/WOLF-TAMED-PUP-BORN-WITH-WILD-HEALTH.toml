@@ -1,0 +1,11 @@
+[[bug]]
+id = "WOLF-TAMED-PUP-BORN-WITH-WILD-HEALTH"
+title = "A puppy bred by two tamed wolves starts at 8 of 40 health instead of 40"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "manual"
+failing_first = "reported"
+source = "Paired Java 26.3 and local Core 31ca7a96bf44 + diff 038a14a8, 2026-12-14. .analysis/animal-astra63-TBmruOaR/{stock,core}-online/actions.jsonl, pup events. Current health before damage, after 3 damage and on clean restart: stock 40/37/37, Core 8/5/5. Not a live-world observation."
+regression = ["cargo:mc-core:taming::tests::bred_wolf_pup_starts_at_full_tamed_health_not_the_wild_maximum"]
+repro_check = "Breed two tamed wolves with their owner connected. Observe the new UUID, age, owner and health, apply 3 damage, reopen the same save and check 37 of 40 without healing on restore. Compare an untamed offspring and a checkpoint plus WAL replay."

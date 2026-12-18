@@ -89,8 +89,8 @@
     },
     "harness:scene-shot:native-f5-released-carry": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-f5-released-carry --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainCarryProof/.analysis/validation/20261208T053144-ledger-promote-r1jnmw3y/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainCarryProof/.analysis/validation/20261208T053144-ledger-promote-r1jnmw3y/client-artifacts/20261208T053606-native-f5-released-carry-o0knvqx0/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-f5-released-carry --client native --windowed exited 1; see <work>/wt/D83SpainCarryProof/.analysis/validation/20261208T053144-ledger-promote-r1jnmw3y/regressions-client-6.log",
+      "receipt": "<work>/wt/D83SpainCarryProof/.analysis/validation/20261208T053144-ledger-promote-r1jnmw3y/client-artifacts/20261208T053606-native-f5-released-carry-o0knvqx0/result.json",
       "assertion": {
         "name": "f5_fence_placed_from_released_carry"
       }
@@ -147,7 +147,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainCarryProof/.analysis/validation/20261208T053030-native-f5-released-carry-hqz704ja/result.json",
+    "path": "<work>/wt/D83SpainCarryProof/.analysis/validation/20261208T053030-native-f5-released-carry-hqz704ja/result.json",
     "tree_head": "fb2abdb8882432186c1d4ed3869414b5c2dedc7a",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -176,5 +176,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainCarryProof/.analysis/validation/20261208T053144-ledger-promote-r1jnmw3y"
+  "artifact_dir": "<work>/wt/D83SpainCarryProof/.analysis/validation/20261208T053144-ledger-promote-r1jnmw3y"
 }

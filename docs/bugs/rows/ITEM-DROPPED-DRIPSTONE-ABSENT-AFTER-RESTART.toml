@@ -1,0 +1,16 @@
+[[bug]]
+id = "ITEM-DROPPED-DRIPSTONE-ABSENT-AFTER-RESTART"
+title = "A dropped dripstone item was no longer visible after a clean restart"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends player report via RC4, 2026-12-13. A dropped item was missing after restart. The variant, time, location and cause are not established. No item lifetime or pickup conclusion is implied."
+regression = [
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::game_clock_tests::mined_dripstone::native_mined_motionless_dripstone_clock_clean_restart_and_crash_tail_pickup_once",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::game_clock_tests::mined_dripstone::native_mined_motionless_dripstone_block_clock_clean_restart_and_crash_tail_pickup_once",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::game_clock_tests::mined_dripstone::native_mined_motionless_dripstone_replay_despawn_boundary_5999_alive_6000_gone",
+  "harness:scene-shot:java-item-trip",
+]
+failing_first = "reported"
+repro_check = ["Drop pointed dripstone and a dripstone block separately on safe ground with no collector. Track identities, ages, counts and pickup delays before clean shutdown, after reopen and after pickup, including an uncheckpointed WAL case. Distinguish expiration, transfer and client visibility.", "java-item-trip checks server and Java visibility across a clean restart, not pickup or crash replay. Both mined forms have pickup and crash replay coverage. The pointed form also covers expiry."]

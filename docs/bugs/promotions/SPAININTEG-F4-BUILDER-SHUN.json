@@ -84,8 +84,8 @@
     },
     "harness:civilization-seed-qa:builder_shun_rotates_on_simulated_ticks": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 900 -- --scenario builder_shun_rotates_on_simulated_ticks exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041151-ledger-promote-f7n90i1u/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041151-ledger-promote-f7n90i1u/client-artifacts/20261208T041522-civilization-seed-qa-u0ddall6/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 900 -- --scenario builder_shun_rotates_on_simulated_ticks exited 1; see <work>/wt/D83SpainF4F6Current/.analysis/validation/20261208T041151-ledger-promote-f7n90i1u/regressions-client-6.log",
+      "receipt": "<work>/wt/D83SpainF4F6Current/.analysis/validation/20261208T041151-ledger-promote-f7n90i1u/client-artifacts/20261208T041522-civilization-seed-qa-u0ddall6/result.json"
     }
   },
   "restored": {
@@ -119,7 +119,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041053-civilization-seed-qa-naz7iwdv/result.json",
+    "path": "<work>/wt/D83SpainF4F6Current/.analysis/validation/20261208T041053-civilization-seed-qa-naz7iwdv/result.json",
     "tree_head": "fc2ce82699752bd8db27baf3d564e9cb43a14c52",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -148,5 +148,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainF4F6Current/.analysis/validation/20261208T041151-ledger-promote-f7n90i1u"
+  "artifact_dir": "<work>/wt/D83SpainF4F6Current/.analysis/validation/20261208T041151-ledger-promote-f7n90i1u"
 }

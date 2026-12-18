@@ -1,0 +1,11 @@
+[[bug]]
+id = "CREEPER-RETALIATION-AFTER-FUSE-RESET"
+title = "A creeper ignores the next attacker after its fuse has fully reset"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "D6a retarget scenario: no new explosion in 160 ticks. D7 and stock 26.3 both re-ignite by tick 2 after the hit."
+regression = ["cargo:mc-core:hostile::creeper_retaliation_tests::attributed_hit_after_full_reset_starts_a_new_fuse_on_the_attacker"]
+failing_first = "not recorded"
+repro_check = "Interrupt ignition with cover, wait for full reset and have a different visible resident hit the creeper. Observe who the next explosion hurts."

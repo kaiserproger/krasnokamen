@@ -1,0 +1,16 @@
+[[bug]]
+id = "VILLAGER-MEETING-ARRIVALS-OVERLAP"
+title = "Adult residents remain inside one another at the same bell"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "VillageAnarcho standalone-observations: two awake adult walkers arrived at the same bell and overlapped for all 151 joint ticks in the open-ground reproducer."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:villager::brain::tests::stroll_swim_tests::meeting_trade_window_protects_either_id_until_close_in_both_slot_orders",
+  "cargo:mc-core:villager::brain::tests::stroll_swim_tests::meeting_unsupported_cell_keeps_the_supported_neighbour_responsible",
+  "cargo:mc-core:villager::brain::tests::stroll_swim_tests::meeting_wet_edge_keeps_the_dry_neighbour_responsible",
+  "cargo:mc-core:villager::brain::tests::stroll_swim_tests::synthetic_resident_meeting_does_not_stack_two_arrivals_on_open_ground",
+]
+failing_first = "reported"
+repro_check = "Keep both villagers at the meeting, not asleep or riding. Compare consecutive overlapping body boxes, travel and settled positions with both insertion orders, a crowded bell and a temporarily closed exit. No teleport or POI loss."

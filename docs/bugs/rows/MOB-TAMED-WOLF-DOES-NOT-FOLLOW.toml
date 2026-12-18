@@ -1,0 +1,17 @@
+[[bug]]
+id = "MOB-TAMED-WOLF-DOES-NOT-FOLLOW"
+title = "A standing tamed wolf neither follows its owner nor catches up at a distance"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends field report via RC4, 2026-12-13. The owner reported both missing behaviors. The sitting pose and dimension at the time were not recorded."
+regression = [
+  "cargo:mc-core:tick::companion_travel::tests::companion_travel_sitting_ownership_walk_and_species_stop",
+  "cargo:mc-core:tick::companion_travel::tests::companion_travel_catches_up_at_twelve_only_to_a_safe_landing",
+  "cargo:mc-core:core::checkpoint_custody_tests::companion_travel_same_chunk_snap_and_pose_survive_native_restart",
+  "cargo:mc-core:tick::companion_travel::tests::companion_travel_does_not_replace_missing_or_spectator_owner_with_stranger",
+  "cargo:mc-core:tick::companion_travel::tests::companion_travel_waits_in_place_for_remote_owner_and_resumes_only_if_unordered",
+]
+failing_first = "reported"
+repro_check = "Tame one wolf in survival. Observe that same wolf through sit, stand, a short walk and a long gap with a safe and an unsafe landing area. Compare owner, stranger, absent owner and another dimension against Java 26.3. Verify identity and position again after restart."

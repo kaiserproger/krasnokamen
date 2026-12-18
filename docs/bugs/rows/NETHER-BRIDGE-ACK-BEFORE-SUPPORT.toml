@@ -1,0 +1,16 @@
+[[bug]]
+id = "NETHER-BRIDGE-ACK-BEFORE-SUPPORT"
+title = "Chained netherrack placements can be acknowledged before the bridge supports the player"
+area = "gameplay"
+repro = "client"
+severity = "blocker"
+status = "open"
+source = "Friends, 2026-12-12 around 18:11 UTC: players reported losing their footing and burning while building over Nether lava. A separate E9c tick reproduction applied only one of three blocks, returned all three sequence numbers and lost ground contact. No attribution to a specific death without its inputs."
+regression = [
+    "cargo:mc-core:build_precommit::tests::nether_bridge_same_batch_and_separate_ticks_support_each_step",
+    "cargo:mc-core:build_precommit::tests::nether_bridge_denied_link_and_dependent_repair_before_cumulative_ack",
+    "harness:scene-shot:java-nether-bridge",
+]
+proving_assertions = { "harness:scene-shot:java-nether-bridge" = "bridge_all_supports_before_first_covering_ack" }
+failing_first = "reported"
+repro_check = "Use Java Survival in the Nether above lava. Place B on A, C on B and D on C, cross a chunk edge and step onto the new blocks. Compare one input batch with three separate ticks. Require three authoritative supports, matching client state, exactly three items spent and supported movement. A refused placement must repair prediction before cumulative acknowledgement and spend no item."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "FLUID-REJECTED-WASH-STRANDS-DONOR"
+title = "A rejected wash can strand the remaining wet end of a channel"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "DERWash90/review/red3/validation/20261217T083706-test-mxvnkmus/test.log (a628187d6b4c2182979f4d6882f84a14c483a1e9ca78d9d4ab31426584d294e2), on 66d808f3b80c975f89d19a1a72f4163e7d7a795c plus tests. At tick 6 the intact source at x16 still had 48000q instead of 24000q after the adjacent head was refused. No outside event woke its open bank. See also FLUID-QUARANTINE-STALE-PRESSURE and FLUID-WASH-PARTIAL-TRANSFER-ON-REJECTION."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Use one scheduled source with a payable invalid head across a column boundary and a valid opposite bank. On refusal, keep the live source through the rest of this wave and require flow at its next normal clock, not before. Keep the bad column quarantined."

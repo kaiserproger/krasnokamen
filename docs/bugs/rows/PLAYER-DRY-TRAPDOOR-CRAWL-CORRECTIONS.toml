@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-DRY-TRAPDOOR-CRAWL-CORRECTIONS"
+title = "Walking under a trapdoor in a dry one-block passage keeps correcting the player back"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Java 26.3 Survival, fresh seed 42 revision 39, 1cb6261f04e816b23891253b89b6c3819e12b5b4. PeerEnd43/obstacles.json (3156869563f47464bcef1603b03272697938e827b52d4e8b2bfb3b5de677c253) and live2/fight. Java 1294 standing to 1297 dry swimming with 0.6 m hull. After 26 forward ticks at 1302 the player received nine corrections (#158865 through #159198) at x=-93.70 before reaching the gateway. A throw from this pose hit upper bedrock at y=76.4671. DryPose88/red.log: three failures before the pose change. DryPose88/green.log: real lid action, passable low roof, solid wall, actual projectile path, reopening and removal; server checks, not Java. Java 26.3, fresh local seed 42, MainPearl88 tree 38471e22c29a1b4507bc02a89b1dc16ac68f11a4, PeerPearl88/result.json and MainPearl88/peer-java-crosscheck.json. No return correction on W26: pose 3, flags 0, eye 75.4, height 0.6. With the gate, only the destination position #2467; 16 pearls and 20 HP. Without the gate, W26 then W42 reached x=-99.117 standing. Separate low throw #2344 from under the lid reached the outer side."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Close a trapdoor over a standing player in a dry passage and walk through without sprinting. Compare Java and authoritative hull, pose, swimming flag, eye and throw trajectory before, during and after the low ceiling. Verify real obstacles still stop movement and that water swimming and crouch are preserved."

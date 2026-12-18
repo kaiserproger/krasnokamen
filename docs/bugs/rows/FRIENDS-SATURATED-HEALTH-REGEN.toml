@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-SATURATED-HEALTH-REGEN"
+title = "A Friends player reports no health recovery despite saturation"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Two Friends reports (UTC+7): 2026-12-14 21:56–21:58 before the profiler update and 2026-12-15 00:23:32. Missing hearts and apparently full hunger; the owner reported that neither bar moved. Read-only queries found Easy and natural_health_regeneration=true. Server HP, actual food and saturation and mode at the incidents are unknown. Distinguish PLAYER-HEALTH-ROLLS-BACK-AFTER-NATURAL-REGEN."
+failing_first = "reported"
+regression = ["cargo:mc-core:effects::tests::natural_regeneration_syncs_player_appearance_health","harness:scene-shot:java-natural-regen"]
+repro_check = "On fresh Java 26.3 Survival worlds at Easy, compare the same damage and no effects, food 20 with measured positive saturation. Observe server Health, food and saturation versus client health before and through recovery. Compare the rule off and on. Separately check health after a final half-heart heals and a physical crouch. No healing commands or live player changes."

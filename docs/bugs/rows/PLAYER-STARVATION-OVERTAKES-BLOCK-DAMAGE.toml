@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-STARVATION-OVERTAKES-BLOCK-DAMAGE"
+title = "Starvation takes the first damage event from cactus or lava"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerFoodFire96, Java 26.3 GameTestServer vs isolated core 7529df53 before an ordering change. stock2/tick.log:942-948,1404-1411,1870-1877 vs core1/replay.log:1044-1047,758-761,1328-1332. Dry starvation at timer 79 takes both to HP 19. On contact instead, Java sends cactus then HP 19 or lava then HP 16. Core sends starve in both, with HP 19 then 16 on lava. Final HP alone hides the wrong damage owner. MainMotionCombo112/result.json (2e1df63f8307a12b4a6935f2eee6f1ca1a10b22099e80cc8b7e3b2efca8b9f24), isolated 5bce0b6c, Java 26.3 local server comparison: at food timer 79, cactus first to 19 HP and lava first to 16 HP; no preceding starvation, both tracker velocities match on +1 and +11. Dry control still starves."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "At zero food and starvation timer 79, enter cactus or lava on the next tick. Compare the entire damage and health stream against Java, including the first accepted source and attribution when the final HP agrees. Also check a dry starving player."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "WORLDGEN-END-EGG-ISLAND"
+title = "The End is dominated by an egg-shaped island instead of an explorable landscape"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner request, 2026-12-16. Existing terrain must remain reproducible under its original generator revision. DERWorldN4/reference1/test.log (2db500390bb3489d8d4c9a82dd09daf81f6af0d450a08ba684e2879723f7e5e2): on revision 38 incoming Survival players at (100.5,49,0.5) could advance only two blocks on foot towards the arena on both 42 and 1234. The same game test on revision 39 reaches 24 blocks on both with a save and reopen (DERWorldN4/joint1/test.log, c60004896196bca04cdefac645f34098332a3d656ccc0f4696c08deddc090033). Not yet a client walk. Java 26.3 on fresh revision 39, g25 server ee4799a85656c6d4d525b91d585eca7fecff9a9c826739cc7c64c21e5d1217f7: MainR39G77/java-field.json (92a1e65919a83a69c5f6164f54c4221d87a245a9890d86ef84a6795884e61064). end42a and end1234a passed real Survival entry, over 17 blocks on foot from the arrival platform, save and the same position on end stone after restart. Separate spectator inspection covered ten crystals, bars on both guarded pillars, underside, city and ship. Not a full fight, live gateway crossing or exit. PeerEnd43/fight.json (37444cbb17d879c9a50fafdac6121fbc8af962d693a76c2bcb814827e4113403), later Survival run on fresh revision 39 seed 42, tree 1cb6261f04e816b23891253b89b6c3819e12b5b4: the player killed the dragon with an arrow and saw the egg, exit and gateway, crossed to the outer island and back, went home through the exit and walked back into the End after restart. Egg, exit and gateway remained, no second dragon. Low throws onto the floor worked; direct pearl and dry crawl did not. See END-GATEWAY-PEARL-COLD-EXIT, PLAYER-DRY-TRAPDOOR-CRAWL-CORRECTIONS and END-TOWER-JUMP-USE-NO-ASCENT. No second seed fight."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Inspect the central arena, edges, islands, travel and return routes from ordinary Java on multiple fresh seeds. Include terrain continuity, the arrival platform, fight, exit, outer access, saved revision and a reopen."

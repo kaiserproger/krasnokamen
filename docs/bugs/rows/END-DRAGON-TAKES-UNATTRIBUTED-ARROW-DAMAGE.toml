@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-DRAGON-TAKES-UNATTRIBUTED-ARROW-DAMAGE"
+title = "An ordinary arrow without a player cause damages the End dragon"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainSource219/red1/game.stage.log (a1cc8ff29da44b93be0124dd9396645b228bd82cb6e116c9f76857be09e44e7a), isolated tree 45e759fa6634ddd910dfa1540eba9f7d2cd98b49. The same shot through only part 2 consumed the arrow and left 190 rather than 200 HP for both a skeleton and an absent owner. A joined player correctly dealt ten. The head and torso controls also passed. A direct command hit without a cause also removed 8 HP (MainSource219/red2/game.stage.log:291, same gameplay code). PeerDragonDamage116/stock.json (54c3b9a0eff22c5fef2dfac959d62fdddf508f0cd45bfa5a190397dc909b64a2), static Java 26.3 reference."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run end_fight::tests::a_skeleton_arrow_intersects_the_neck_without_dragon_damage and end_fight::tests::an_ownerless_arrow_intersects_the_neck_without_dragon_damage. The speed-five arrow must cross only the neck. Do not reject the reference hit owned by a player. Independently verify an explosion is still allowed."

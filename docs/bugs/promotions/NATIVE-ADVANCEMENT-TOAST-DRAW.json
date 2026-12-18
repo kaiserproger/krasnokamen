@@ -11,7 +11,7 @@
   "control_tree": "client",
   "control": "client_receipt_pair",
   "negative_control": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastCoreProof/.analysis/validation/20261208T152158-native-gameplay-toasts-7rb9cft4/result.json",
+    "path": "<work>/wt/D83ToastCoreProof/.analysis/validation/20261208T152158-native-gameplay-toasts-7rb9cft4/result.json",
     "client_head": "76764809c19f3d2a9f8d0a1499646b474ca542f6",
     "server_binary_sha256": "131b7ad434f89cbbb3381e9b815d337719cdc9917205822d9fd9a82b0b55fb57",
     "red": [
@@ -22,7 +22,7 @@
     }
   },
   "restored": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastCoreProof/.analysis/validation/20261208T152620-native-gameplay-toasts-yq2shxd1/result.json",
+    "path": "<work>/wt/D83ToastCoreProof/.analysis/validation/20261208T152620-native-gameplay-toasts-yq2shxd1/result.json",
     "client_head": "4b249c5aa18dd2990533454eb589b14f2490f18d",
     "server_binary_sha256": "131b7ad434f89cbbb3381e9b815d337719cdc9917205822d9fd9a82b0b55fb57",
     "green": [
@@ -36,7 +36,7 @@
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastCoreProof/.analysis/validation/20261208T152620-native-gameplay-toasts-yq2shxd1/result.json",
+    "path": "<work>/wt/D83ToastCoreProof/.analysis/validation/20261208T152620-native-gameplay-toasts-yq2shxd1/result.json",
     "client_head": "4b249c5aa18dd2990533454eb589b14f2490f18d",
     "server_binary_sha256": "131b7ad434f89cbbb3381e9b815d337719cdc9917205822d9fd9a82b0b55fb57",
     "green": [
@@ -56,5 +56,5 @@
     ]
   },
   "candidate_refs": {},
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ToastCoreProof/.analysis/validation/20261208T152758-ledger-promote-etu7fii3"
+  "artifact_dir": "<work>/wt/D83ToastCoreProof/.analysis/validation/20261208T152758-ledger-promote-etu7fii3"
 }

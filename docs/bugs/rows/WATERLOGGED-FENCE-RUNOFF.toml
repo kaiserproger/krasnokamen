@@ -1,0 +1,11 @@
+[[bug]]
+id = "WATERLOGGED-FENCE-RUNOFF"
+title = "Water from a waterlogged fence loses its feed across a chunk boundary"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "Waterlogged fence gameplay regression; .analysis/codex-logs/urgent-dec13/d7a/focus1.log."
+regression = ["cargo:mc-core:core::fluid_runoff_tests::feed::waterlogged_fence_feeds_across_admission_and_restart_until_scooped"]
+failing_first = "not recorded"
+repro_check = "Place a waterlogged fence beside an absent chunk, admit that chunk and restart. Check that water is fed until the source is scooped."

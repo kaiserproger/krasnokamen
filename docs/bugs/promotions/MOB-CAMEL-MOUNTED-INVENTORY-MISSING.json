@@ -34,8 +34,8 @@
     },
     "harness:scene-shot:java-camel-mounted-inventory": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-camel-mounted-inventory --client java --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CamelPostPortPromote/.analysis/validation/20261209T202208-ledger-promote-3dnt4ck6/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CamelPostPortPromote/.analysis/validation/20261209T202208-ledger-promote-3dnt4ck6/client-artifacts/20261209T202702-java-camel-mounted-inventory-izaum6yw/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-camel-mounted-inventory --client java --windowed exited 1; see <work>/wt/D83CamelPostPortPromote/.analysis/validation/20261209T202208-ledger-promote-3dnt4ck6/regressions-client-6.log",
+      "receipt": "<work>/wt/D83CamelPostPortPromote/.analysis/validation/20261209T202208-ledger-promote-3dnt4ck6/client-artifacts/20261209T202702-java-camel-mounted-inventory-izaum6yw/result.json",
       "assertion": {
         "name": "camel_mounted_player_menu"
       }
@@ -48,7 +48,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83EquineBatch/exact-player.GhvvQpIg/20261209T192116-java-camel-mounted-inventory-46di9fsg/result.json",
+    "path": "<work>/receipts/D83EquineBatch/exact-player.GhvvQpIg/20261209T192116-java-camel-mounted-inventory-46di9fsg/result.json",
     "tree_head": "8391649ca3d40e7b0aee30e7a33f7c38939f39ba",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -77,5 +77,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CamelPostPortPromote/.analysis/validation/20261209T202208-ledger-promote-3dnt4ck6"
+  "artifact_dir": "<work>/wt/D83CamelPostPortPromote/.analysis/validation/20261209T202208-ledger-promote-3dnt4ck6"
 }

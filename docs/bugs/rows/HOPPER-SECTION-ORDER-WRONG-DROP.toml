@@ -1,0 +1,11 @@
+[[bug]]
+id = "HOPPER-SECTION-ORDER-WRONG-DROP"
+title = "A hopper with space for one item takes a different stack than Java at a section seam"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/HopperOrder/hopper-order-before.log"
+regression = ["cargo:mc-core:redstone::containers::hopper_radius_tests::ground_item_suction_follows_java_section_order_and_preserves_the_other_drop"]
+repro_check = "Present iron and gold in opposite spawn orders across section seams. Check the selected slot and the single remaining drop, including section re-entry."

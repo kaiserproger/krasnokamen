@@ -1,0 +1,13 @@
+[[bug]]
+id = "PLAYER-REJOIN-SELECTED-HOTBAR-SLOT"
+title = "Reconnecting restores the inventory but selects a different hotbar slot on the client"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "X35WaterJava paired03: Java 26.3 rejoined with slot 0 selected while the server still selected slot 4. The bucket remained in slot 4. X36Rejoin reproduced the first incorrect held-slot packet on protocols 775, 776 and 777."
+repro = "client"
+regression = [
+  "cargo:mc-edge:server::rejoin_inventory_tests::rejoin_inventory_uses_the_first_wire_held_slot_777",
+]
+failing_first = "reported"
+repro_check = "Select slot 4 with a bucket and a different item in slot 0. Reconnect after a restart without scrolling; inspect the very first held-slot update and use swap hands. Confirm the bucket moves, both inventories agree and locked sessions reveal no stored selection before authentication. Check Java 26.1.2, 26.2 and 26.3."

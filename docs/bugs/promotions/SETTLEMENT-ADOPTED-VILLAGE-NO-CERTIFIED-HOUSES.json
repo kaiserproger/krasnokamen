@@ -135,8 +135,8 @@
     },
     "harness:civilization-seed-qa:adopted_houses_certified": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T062923-ledger-promote-han4botr/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T062923-ledger-promote-han4botr/client-artifacts/20261211T063401-civilization-seed-qa-50580qpb/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 exited 1; see <work>/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T062923-ledger-promote-han4botr/regressions-client-6.log",
+      "receipt": "<work>/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T062923-ledger-promote-han4botr/client-artifacts/20261211T063401-civilization-seed-qa-50580qpb/result.json"
     }
   },
   "restored": {
@@ -194,7 +194,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T055654-civilization-seed-qa-jbedwskp/result.json",
+    "path": "<work>/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T055654-civilization-seed-qa-jbedwskp/result.json",
     "tree_head": "5a60f676230e9295c7778dd84c29d75bf882ec38",
     "tree_dirty": true,
     "tree_sha256": "5be4e63f80937329be9d372acfb016c45ea6c440f65e60cc7c440275a649e34f",
@@ -223,5 +223,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T062923-ledger-promote-han4botr"
+  "artifact_dir": "<work>/wt/D83AdoptedHousingPromote/.analysis/validation/20261211T062923-ledger-promote-han4botr"
 }

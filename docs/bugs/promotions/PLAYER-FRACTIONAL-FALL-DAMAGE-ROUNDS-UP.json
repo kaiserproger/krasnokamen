@@ -37,8 +37,8 @@
     },
     "harness:scene-shot:java-fractional-fall-damage": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-fractional-fall-damage --client java --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FractionalOnly/.analysis/validation/20261210T061348-ledger-promote-ns75iqll/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FractionalOnly/.analysis/validation/20261210T061348-ledger-promote-ns75iqll/client-artifacts/20261210T061820-java-fractional-fall-damage-4kta9hjk/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-fractional-fall-damage --client java --windowed exited 1; see <work>/wt/D83FractionalOnly/.analysis/validation/20261210T061348-ledger-promote-ns75iqll/regressions-client-6.log",
+      "receipt": "<work>/wt/D83FractionalOnly/.analysis/validation/20261210T061348-ledger-promote-ns75iqll/client-artifacts/20261210T061820-java-fractional-fall-damage-4kta9hjk/result.json",
       "assertion": {
         "name": "fractional_stone_drop_costs_one_health"
       }
@@ -51,7 +51,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83FractionalOnly/promote.jzQ2s3y0/green/20261210T061304-java-fractional-fall-damage-3sg9mkxn/result.json",
+    "path": "<work>/receipts/D83FractionalOnly/promote.jzQ2s3y0/green/20261210T061304-java-fractional-fall-damage-3sg9mkxn/result.json",
     "tree_head": "bdeb4d56e5e7a8a33f0ee314db79e94d0bfae9a4",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -81,5 +81,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FractionalOnly/.analysis/validation/20261210T061348-ledger-promote-ns75iqll"
+  "artifact_dir": "<work>/wt/D83FractionalOnly/.analysis/validation/20261210T061348-ledger-promote-ns75iqll"
 }

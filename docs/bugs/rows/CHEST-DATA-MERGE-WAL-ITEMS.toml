@@ -1,0 +1,23 @@
+[[bug]]
+id = "CHEST-DATA-MERGE-WAL-ITEMS"
+title = "Reloading a chest after a loot-table data merge can replace stored items or prevent startup"
+area = "gameplay"
+severity = "blocker"
+status = "open"
+repro = "cargo"
+source = "Local development comparison, not a live player report. .analysis/codex-logs/urgent-dec13/d6-lanes/L8Data/{t3-final,t4k-final}.log: after checkpoint the five stones lost their hydrated inventory on T4k; a string LootTableSeed accepted by the command stopped recovery. T3 passed both. T4m also restored intermediate items after two commands in one tick and rolled loot in an already empty chest after setblock: .analysis/codex-logs/urgent-dec13/d6-lanes/M8Merge/t4m.log and M8Set/t4m-v4.log. Historical T3 inputs reproduced on TPS1 and native3 D8 p2: receipts/DERD8A16/x2/test.log and DERD8P216/x2/test.log, 7 of 16 failed, including five real old histories. MainTail73/p2/test.log shows the reopened hopper-probed chest rerolling loot and the final opaque slot images missing from the player menu."
+failing_first = "reported"
+regression = [
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::historical_hopper_probe_keeps_final_empty_chest_after_ack",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::historical_chest_without_record_keeps_empty_opened_inventory",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::historical_clean_chest_keeps_checkpoint_slots_after_command_tail",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::same_tick_data_merge_then_item_replace_empty_chest_survives_crash",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::same_state_chest_loot_command_does_not_reroll_after_crash",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::data_chest_wal_checkpoint_five_stone",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::data_chest_wal_no_checkpoint_five_stone",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::data_chest_wal_checkpoint_empty",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::data_chest_wal_checkpoint_changed_slots",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::data_chest_wal_invalid_seed_does_not_lose_world",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::historical_opaque_chest_wal_opens_correct_slots_across_checkpoint",
+]
+repro_check = "Place a chest, save five stones, checkpoint, then /data merge block with LootTable. Recover from the journal before another checkpoint. Verify stored contents before and after opening. Check empty and newer slots, malformed seed rejection, previously accepted malformed metadata beside stored items, and a genuinely unopened chest. An empty hopper facing a sealed chest across the simulation boundary can leave a clean sealed column after its empty slot record is pruned. T3 writer, ACK 3: .analysis/codex-logs/urgent-dec13/profiler-y/t4-pair/q-hopper/{writer,setblock,t3,t4p}.log. Merge three stones then clear, or change the seed to a string. T3 rolled nine stacks; T4p returned three stones or refused startup. Preserve the final empty slots without changing a genuinely unopened chest's roll. After ACK, remove the table with both zero and nonzero seeds, or change 123 to 124 and back in separate ticks. The menu and exported chest must remain empty; two renames must retain the original roll. T3 inputs: .analysis/codex-logs/urgent-dec13/profiler-y/t4-pair/r-hopper/origin.log and .analysis/codex-logs/urgent-dec13/d6-lanes/R8Zero/writer.log. Also merge LootTableSeed:0L after ACK of a canonical no-seed chest. The menu must stay empty before and after another checkpoint, and Anvil must not contain a loot table. T3 opaque-only tail: .analysis/codex-logs/urgent-dec13/d6-lanes/S8Zero/run.tVpkvx7B/writer.log."

@@ -6,7 +6,21 @@ repro = "client"
 severity = "major"
 status = "open"
 source = "The seed-24 fresh scenario built and received the new house and bed but its milestone capture navigated directly through a closed door, aborting the run. The wt/CivSim5 correction uses ordinary entrance approach/use, awaits both open halves, preserves the exact bed raycast and rendered capture, and returns to the observer. Three canonical saved-world closed/open flows passed, with the unprepared closed route and missing/stale entrance controls refusing capture; 72 affected contracts and doclinks passed. Source and commands are retained in receipts/CivSimStallFix/house-harness-capture.json. Full original fresh acceptance remains 0/3; integration and formal ledger promotion remain pending."
-regression = ["harness:civilization-seed-qa:new_house", "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_house_capture_opens_both_halves_before_exact_bed_and_returns_outside", "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_house_capture_refuses_missing_or_changed_entrance_before_capture"]
+regression = [
+  "harness:civilization-seed-qa:new_house",
+  "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_house_capture_opens_both_halves_before_exact_bed_and_returns_outside",
+  "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_house_capture_refuses_missing_or_changed_entrance_before_capture",
+  "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_new_house_milestone_captures_exact_bed_through_closed_entrance",
+  "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_house_capture_rejects_arrival_inside_the_certified_house",
+  "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_house_capture_propagates_refused_walk_without_teleporting",
+  "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_house_capture_refuses_an_unobserved_walking_restore",
+  "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_teleport_restore_not_received_by_the_client_refuses_the_capture",
+]
+# Reversing the milestone dispatch bypasses capture_house; direct calls still exercise it.
+proving_refs = [
+  "harness:civilization-seed-qa:new_house",
+  "python:tools.harness.test_civilization_seed_qa:CivilizationEvidenceTests.test_new_house_milestone_captures_exact_bed_through_closed_entrance",
+]
 fix_commit = "patch:88c13dfe5026f7daa54a5fa033e70914b564ac575a321ff1d5fe5b05b864d006"
 repro_check = [
   "negative control receipts/XHarnessGates/neg-civ-house.log (door open/both-half wait removed -> 3 failures); candidate: no exact revert - only 2 of 8 hunks apply, the capture_house hunks conflict; control is fix-lines-only (door lookup/open/both-half wait removed), receipts/XHarnessGates/neg-civ-house.log",

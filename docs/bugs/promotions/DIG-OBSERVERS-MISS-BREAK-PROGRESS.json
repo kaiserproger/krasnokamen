@@ -44,8 +44,8 @@
     },
     "harness:scene-shot:native-mining-observer-clear": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-mining-observer-clear --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83MiningCoreLanding/.analysis/validation/20261207T062817-ledger-promote-jrlwjbjy/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83MiningCoreLanding/.analysis/validation/20261207T062817-ledger-promote-jrlwjbjy/client-artifacts/20261207T063048-native-mining-observer-clear-j9kfie_a/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-mining-observer-clear --client native --windowed exited 1; see <work>/wt/D83MiningCoreLanding/.analysis/validation/20261207T062817-ledger-promote-jrlwjbjy/regressions-client-6.log",
+      "receipt": "<work>/wt/D83MiningCoreLanding/.analysis/validation/20261207T062817-ledger-promote-jrlwjbjy/client-artifacts/20261207T063048-native-mining-observer-clear-j9kfie_a/result.json",
       "assertion": {
         "name": "observer_received_crack_progress"
       }
@@ -66,7 +66,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83MiningCoreLanding/public-native-pair.10bYF3y5/restore/validation/20261207T061708-native-mining-observer-clear-70dnnfp1/result.json",
+    "path": "<work>/receipts/D83MiningCoreLanding/public-native-pair.10bYF3y5/restore/validation/20261207T061708-native-mining-observer-clear-70dnnfp1/result.json",
     "tree_head": "939ca283476ce9865de97bcd799710b8abad0547",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -95,5 +95,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83MiningCoreLanding/.analysis/validation/20261207T062817-ledger-promote-jrlwjbjy"
+  "artifact_dir": "<work>/wt/D83MiningCoreLanding/.analysis/validation/20261207T062817-ledger-promote-jrlwjbjy"
 }

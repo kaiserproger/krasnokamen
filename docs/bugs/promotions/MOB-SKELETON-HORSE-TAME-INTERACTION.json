@@ -47,8 +47,8 @@
     },
     "harness:scene-shot:native-skeleton-horse-tame-interaction": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-skeleton-horse-tame-interaction --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonMenuExact3114/.analysis/validation/20261211T074934-ledger-promote-50msfwm2/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonMenuExact3114/.analysis/validation/20261211T074934-ledger-promote-50msfwm2/client-artifacts/20261211T075427-native-skeleton-horse-tame-interaction-vtjd8ouk/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-skeleton-horse-tame-interaction --client native --windowed exited 1; see <work>/wt/D83SkeletonMenuExact3114/.analysis/validation/20261211T074934-ledger-promote-50msfwm2/regressions-client-6.log",
+      "receipt": "<work>/wt/D83SkeletonMenuExact3114/.analysis/validation/20261211T074934-ledger-promote-50msfwm2/client-artifacts/20261211T075427-native-skeleton-horse-tame-interaction-vtjd8ouk/result.json",
       "assertion": {
         "name": "tamed_sneak_use_opens_horse_inventory"
       }
@@ -65,7 +65,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83SkeletonMenuBreaker3114/run.ryYuNBhY/20261211T074756-native-skeleton-horse-tame-interaction-xchcritj/result.json",
+    "path": "<work>/receipts/D83SkeletonMenuBreaker3114/run.ryYuNBhY/20261211T074756-native-skeleton-horse-tame-interaction-xchcritj/result.json",
     "tree_head": "3114eb0aa9532d61ef99706c05a0edc985206c46",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -98,5 +98,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SkeletonMenuExact3114/.analysis/validation/20261211T074934-ledger-promote-50msfwm2"
+  "artifact_dir": "<work>/wt/D83SkeletonMenuExact3114/.analysis/validation/20261211T074934-ledger-promote-50msfwm2"
 }

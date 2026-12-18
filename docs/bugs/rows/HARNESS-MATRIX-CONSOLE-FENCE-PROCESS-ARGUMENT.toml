@@ -1,0 +1,11 @@
+[[bug]]
+id = "HARNESS-MATRIX-CONSOLE-FENCE-PROCESS-ARGUMENT"
+title = "The console fence test stops before checking the fresh result"
+area = "harness"
+severity = "minor"
+status = "open"
+repro = "script"
+failing_first = "reported"
+source = "receipts/D83GameplayFence20/wire24.log. MatrixRuntimeTests.test_console_fence_is_private_and_requires_fresh_query_result stops at TypeError: wait() got an unexpected keyword argument 'process'. The runtime passes process=proc; the test callback accepts only three positional arguments. No production failure established."
+regression = ["python:tools.harness.test_matrix_runtime:MatrixRuntimeTests.test_console_fence_is_private_and_requires_fresh_query_result"]
+repro_check = "Run python3 -m unittest tools.harness.test_matrix_runtime.MatrixRuntimeTests.test_console_fence_is_private_and_requires_fresh_query_result and require the private query and freshness assertions to execute."

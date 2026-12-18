@@ -1,0 +1,11 @@
+[[bug]]
+id = "MINING-LOW-POSE-EYE-WATER"
+title = "Mining with submerged eyes in a low pose uses dry mining speed"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d4-lanes/D5Mining/probe-red.log: the same stone broke in three ticks dry and three with low-pose eyes in water."
+regression = ["cargo:mc-core:tick::mining_tests::mining_efficiency_pickaxe_and_pose_eye_water_aqua_affinity_break_real_block"]
+failing_first = "reported"
+repro_check = "Compare the same pickaxe on stone with water only at the lower eye position; test an empty head slot, Aqua Affinity on the head and the same enchantment on the wrong slot."

@@ -32,8 +32,8 @@
     },
     "harness:entities:java-bow-death": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-bow-death --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsBowProof/.analysis/validation/20261208T162445-ledger-promote-320_4gtf/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsBowProof/.analysis/validation/20261208T162445-ledger-promote-320_4gtf/client-artifacts/20261208T162915-java-bow-death-u9_dvu4m/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-bow-death --client java exited 1; see <work>/wt/D83HeldActionsBowProof/.analysis/validation/20261208T162445-ledger-promote-320_4gtf/regressions-client-6.log",
+      "receipt": "<work>/wt/D83HeldActionsBowProof/.analysis/validation/20261208T162445-ledger-promote-320_4gtf/client-artifacts/20261208T162915-java-bow-death-u9_dvu4m/result.json",
       "assertion": {
         "name": "recovered_bow_is_not_drawn_on_peer"
       }
@@ -46,7 +46,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83HeldActionsBowProof/candidate-validation/20261208T162210-java-bow-death-rjg7e4yu/result.json",
+    "path": "<work>/receipts/D83HeldActionsBowProof/candidate-validation/20261208T162210-java-bow-death-rjg7e4yu/result.json",
     "tree_head": "d6a226abca90fe633711f758910cab221732e7cc",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -75,5 +75,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsBowProof/.analysis/validation/20261208T162445-ledger-promote-320_4gtf"
+  "artifact_dir": "<work>/wt/D83HeldActionsBowProof/.analysis/validation/20261208T162445-ledger-promote-320_4gtf"
 }

@@ -1,0 +1,11 @@
+[[bug]]
+id = "ANVIL-CHEST-METADATA-WAL-EXPORT"
+title = "Exporting a renamed chest after rotation can lose the stored items"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "Local native-to-Anvil export, .analysis/codex-logs/urgent-dec13/d6-lanes/L8Export/t3-report.log and t4k-isolated.log. Both reopened with the name but zero instead of eleven emeralds. Evidence limitation (OperatorRecoveredArchive20261217/INCIDENT-20261217.txt, pictured-debug-parts-deletions.tsv:26,30): both original test executable directories were removed. L8Export/t3-report.log:15 and t4k-isolated.log:212 retain the invocations and original failures, not an exact-byte identity. A new run is a new build, not recovery of either historical executable. New proof on isolated dbffda5f: MainJoint106/export1/direct.log (ad9ec60e86c5116df001a0a1c6bb466c9a1cc81684c42358018db9580b14f1c2), mc-world-conversion test SHA a5fca6f9a4dacf7006f623df29c5d7511fc7b3974192cb2d1ded17e050a1ee60 checked at execution, 8/8 including the named regression. Reopened name-only chest keeps 11 emeralds; replacement and explicit clear are empty; stored Items with stale loot tags hold 5. Separate from historical L8Export, no retained test ELF claimed."
+failing_first = "reported"
+regression = ["cargo:mc-world-conversion:export_tests::metadata_chest_wal_distinguishes_missing_items_from_clear_and_replacement"]
+repro_check = "Export a checkpoint with a chest holding eleven emeralds, followed by a rotation and name-only journal image. Reopen Anvil and compare both name and slots. Check a replacement barrel, explicit empty Items, and stored items with leftover loot tags separately."

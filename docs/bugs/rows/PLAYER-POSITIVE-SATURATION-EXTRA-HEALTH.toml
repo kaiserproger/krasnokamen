@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-POSITIVE-SATURATION-EXTRA-HEALTH"
+title = "Losing saturation while still above zero sends a redundant health update"
+area = "gameplay"
+severity = "minor"
+status = "open"
+source = "PeerFoodPhase95/timers.json (82b0e2605d07976322d85a01ed1a912906f608a0c608733483dcecf871ddd9fc), Java 26.3 GameTestServer vs isolated 5b0f5c60, dry Survival, full hunger and saturation 5. Server and owner-packet observations, not a new graphical client run. After damage @s 1 minecraft:generic, all five vitals match for 23 frames. Stock health messages after the command at +0/+9/+19 only. Core additionally emits HP at +10 and +20 on saturation 5 to 4 and 4 to 3, unchanged health and food (core1/replay.log:633,665). MainDamage99/result.json (f7e8c60692a0c59d78f13bf002b439989701362b65264585c16f26a98f199717), Java 26.3 PeerDamageOrder96 on isolated 7529df53 / af77561a: the fire route also has redundant saturation-only Health at #8168 (4) and #8721 (3). Both previous HP values are repeated, 18.833334 and 19.5 respectively. Isolated MainSaturation101/result.json (b10e3119bbfed0ea1d8ac69f1800f49ed4bce43e36201be7485ece5baa60a6a6), a236d784: the dry command now emits at +0,+9,+19 only through +21; both unseen debits still apply. Spending the last saturation and then food produces both updates. No field or release claim."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "Compare full outgoing health records during natural recovery after the dry command. Check a saturation-only decrease above zero, crossing zero, real HP or food changes and a fresh join. Keep authoritative saturation, healing and exhaustion identical."

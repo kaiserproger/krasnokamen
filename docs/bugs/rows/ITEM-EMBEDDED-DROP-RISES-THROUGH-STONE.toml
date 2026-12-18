@@ -1,0 +1,11 @@
+[[bug]]
+id = "ITEM-EMBEDDED-DROP-RISES-THROUGH-STONE"
+title = "An item thrown inside stone flies up through the block instead of escaping sideways"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/DropFinish/drop-gameplay-baseline.log"
+regression = ["cargo:mc-core:tick_tests::item_motion_tests::item_motion_embedded_drop_escapes_sideways_before_rising"]
+repro_check = "Throw one item upward into stone with a clear side. Check first displacement, landing below the stone top and one pickup."

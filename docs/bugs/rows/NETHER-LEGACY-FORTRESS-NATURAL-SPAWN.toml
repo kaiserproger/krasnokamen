@@ -1,0 +1,33 @@
+[[bug]]
+id = "NETHER-LEGACY-FORTRESS-NATURAL-SPAWN"
+title = "Natural wither skeletons and blazes are missing from the legacy Nether fortress selection path"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends owner reports not seeing wither skeletons in the old Nether. T5a revision 34 chooses natural packs from the biome, without a fortress override. Stock 26.3 seed 26031215, X26FortressJava/fixture03-fresh.log:126-199 and fixture03-reload.log:117-193, distinguishes pieces, the brick-supported gap and outside. The field location and population are unknown. MainLegacy133/result.json 499633e0ba4dbec91c594f5ac4230764140b024d56de9e9e77d970a874c94f18, MainCap135/result.json 7e8a4d525acd6ea54130ff084681bd88477382acb92b8c210c18759048d3509e: checked the 26 synthetic revision-34 NBT columns from X44 in fresh local stores with no schema or revision changes. Cold start, 25 loaded, light 0/0, nether wastes Y65, nine eligible chunks. Sparse T1452 wither skeleton and T2012 blaze, T4310 capped at two. At 70, 48 and 1 configured Overworld limit, the same Nether births on saved 34 and generated 39. Continuous T3..4310 matched on both candidate settings and the historical census reference; full on 4270/4308, one wither skeleton at T640, no blaze in that sample. Separate Overworld control does change 70 to 48. Five direct controls and fresh/reloaded stock 26.3 agree on light, space, distance, pack and cap gates. No owner-world or live-client claim."
+regression = [
+  "cargo:mc-core:natural_spawn::fortress_tests::a_brick_floor_or_unrelated_start_does_not_create_a_fortress",
+  "cargo:mc-core:natural_spawn::fortress_tests::checkpoint_overlay_supersedes_pending_ticket_and_surveys_without_reloading",
+  "cargo:mc-core:natural_spawn::fortress_tests::corrupt_saved_start_never_turns_into_a_negative_biome_answer",
+  "cargo:mc-core:natural_spawn::fortress_tests::each_member_needs_its_own_spawn_entry_even_on_a_valid_floor",
+  "cargo:mc-core:natural_spawn::fortress_tests::failed_owner_before_any_neighbour_stays_quarantined_across_materialization",
+  "cargo:mc-core:natural_spawn::fortress_tests::foreign_local_start_cannot_borrow_an_uncovered_native_cross",
+  "cargo:mc-core:natural_spawn::fortress_tests::fortress_table_keeps_weighted_counts_but_not_weight_in_member_identity",
+  "cargo:mc-core:natural_spawn::fortress_tests::generated_outer_room_keeps_its_own_provenance_until_the_owner_exists",
+  "cargo:mc-core:natural_spawn::fortress_tests::invalid_local_start_cannot_publish_a_cross_even_when_the_link_was_already_live",
+  "cargo:mc-core:natural_spawn::fortress_tests::local_cross_links_require_an_unambiguous_bounded_cardinal_owner",
+  "cargo:mc-core:natural_spawn::fortress_tests::local_native_cross_never_overrides_an_import_or_a_corrupt_owner",
+  "cargo:mc-core:natural_spawn::fortress_tests::local_start_wins_over_competing_uncovered_cross_without_losing_its_own_piece",
+  "cargo:mc-core:natural_spawn::fortress_tests::memory_only_loader_refuses_start_probes_but_still_delivers_plain_jobs",
+  "cargo:mc-core:natural_spawn::fortress_tests::natural_fortress_packs_reach_the_outer_room_after_native_reopen",
+  "cargo:mc-core:natural_spawn::fortress_tests::nether_monsters_use_species_light_and_ground_rules",
+  "cargo:mc-core:natural_spawn::fortress_tests::stored_start_outside_current_grid_survives_cancel_and_recent_readmission",
+  "cargo:mc-core:natural_spawn::fortress_tests::unlinked_saved_room_checks_distance_and_local_cap_for_each_member",
+  "cargo:mc-core:natural_spawn::fortress_tests::stored_citadel_requires_the_complete_box_and_retires_stale_geometry",
+  "cargo:mc-core:world::world_tests::later_join_resolves_only_its_shared_unread_fortress_probes",
+  "cargo:mc-chunk-loader:survey_tests::abandoned_survey_releases_its_ticket_without_authorizing_unread_starts",
+  "cargo:mc-core:world::world_tests::later_join_restores_only_the_columns_with_a_citadel_link",
+]
+repro_check = "Generate a synthetic revision 34 fortress, checkpoint, reopen and sample the saved start including a cold low-view room. Verify group and member positions, eligible support, light, space, difficulty, category caps, outside negatives and the separate blaze spawner. Do not infer a saved start from the current generator. MainCross52 reviews1.log: when a shared survey finishes, restore only the linked column, even if an unlinked neighbour completed the read. An unreadable local start must not suppress the biome outside a possible piece or brick-supported footprint."

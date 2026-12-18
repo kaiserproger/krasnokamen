@@ -43,8 +43,8 @@
     },
     "harness:inventory:java-peer-respawn": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-peer-respawn --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T215353-ledger-promote-vowmw032/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T215353-ledger-promote-vowmw032/client-artifacts/20261207T215722-java-peer-respawn-9juokeoy/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-peer-respawn --client java exited 1; see <work>/wt/D83GameplayFoodFixture/.analysis/validation/20261207T215353-ledger-promote-vowmw032/regressions-client-6.log",
+      "receipt": "<work>/wt/D83GameplayFoodFixture/.analysis/validation/20261207T215353-ledger-promote-vowmw032/client-artifacts/20261207T215722-java-peer-respawn-9juokeoy/result.json",
       "assertion": {
         "name": "peer_replaced_dead_entity_after_respawn"
       }
@@ -71,7 +71,7 @@
   "client_receipt": {
     "receipts": [
       {
-        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/candidate-runs.GbRPQ770/java-peer-respawn-1/validation/20261207T210825-java-peer-respawn-6y6iev2p/result.json",
+        "path": "<work>/receipts/D83GameplayFoodFixture/candidate-runs.GbRPQ770/java-peer-respawn-1/validation/20261207T210825-java-peer-respawn-6y6iev2p/result.json",
         "tree_head": "a5e68d3f47c337d7691970298846634702425244",
         "tree_dirty": false,
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -82,7 +82,7 @@
         "profile": "inventory"
       },
       {
-        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/unaffected-runs.hUHGEYgb/java-peer-respawn-2/validation/20261207T211625-java-peer-respawn-yym9ubhq/result.json",
+        "path": "<work>/receipts/D83GameplayFoodFixture/unaffected-runs.hUHGEYgb/java-peer-respawn-2/validation/20261207T211625-java-peer-respawn-yym9ubhq/result.json",
         "tree_head": "a5e68d3f47c337d7691970298846634702425244",
         "tree_dirty": false,
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -93,7 +93,7 @@
         "profile": "inventory"
       },
       {
-        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83GameplayFoodFixture/unaffected-runs.hUHGEYgb/java-peer-respawn-3/validation/20261207T211748-java-peer-respawn-kun5a74a/result.json",
+        "path": "<work>/receipts/D83GameplayFoodFixture/unaffected-runs.hUHGEYgb/java-peer-respawn-3/validation/20261207T211748-java-peer-respawn-kun5a74a/result.json",
         "tree_head": "a5e68d3f47c337d7691970298846634702425244",
         "tree_dirty": false,
         "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -127,5 +127,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T215353-ledger-promote-vowmw032"
+  "artifact_dir": "<work>/wt/D83GameplayFoodFixture/.analysis/validation/20261207T215353-ledger-promote-vowmw032"
 }

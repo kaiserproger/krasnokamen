@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-COMMAND-HEALTH-BEFORE-SAME-TICK-REGEN"
+title = "Early command damage publishes an extra health update just before recovery"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerFoodContact97/clock/tick.log:268-277, G9G: server health reaches 19 internally but the only Health packet is 19.833334. PeerFoodCombo98/c1/replay.log:4260 and MainMotionCombo112/c1/replay.stage.log:4622 both publish 19 then 19.833334. Damage and final health agree in all seven measured windows. PeerGenericHP99/c2/trace.log:214-223 (a6cc2fcf0ba75825f9a9ed37cdbf49696b6b740aa7ca63933f222eea30466b99) confirms the two actual SetHealth frames #5 and #6 on loopback TCP with compression threshold 256. No new Damage frame. Separate ordering on a fresh command: PLAYER-COMMAND-HEALTH-BEFORE-PASSIVE-MOTION. Isolated MainStep117/result.json (078b8470095e671a5fb662e1bdc1f8948c467c8f3ed7bbc0c557fc1fd1299006), clean tree 791f96d0; MainStepProof117/c1/replay.stage.log (7a8f718b02efd6f50db990c96281ec669d5cf6de844fcc6ceb9d6479fade8d9f): G9G +9 now sends one HP 19.833334 (lines 4583, 5321). G9C at +9 retains one HP 19.333334. All 74 states across seven windows and 16 decoded command gameplay frames agree with the server oracle."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "Start on dry stone with full food and saturation 5. Apply generic damage 0.5, then generic damage 1 at +9 before the player step. Observe all Health and Damage messages, including the initial hit and the tick that heals. Control +10, contact after command, and unrelated sources."

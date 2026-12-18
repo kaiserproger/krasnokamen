@@ -31,8 +31,8 @@
     },
     "harness:entities:native-v2-survival-gravel": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-survival-gravel --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T160908-ledger-promote-7n1ek7s2/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T160908-ledger-promote-7n1ek7s2/client-artifacts/20261208T161311-native-v2-survival-gravel-jhuzny_g/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-survival-gravel --client native --windowed exited 1; see <work>/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T160908-ledger-promote-7n1ek7s2/regressions-client-6.log",
+      "receipt": "<work>/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T160908-ledger-promote-7n1ek7s2/client-artifacts/20261208T161311-native-v2-survival-gravel-jhuzny_g/result.json",
       "assertion": {
         "name": "fortune_three_gravel_drops_flint"
       }
@@ -45,7 +45,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T155901-native-v2-survival-gravel-8agmxrlm/result.json",
+    "path": "<work>/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T155901-native-v2-survival-gravel-8agmxrlm/result.json",
     "tree_head": "44669c017ea9fd30769c67a791157a231b7a26dc",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -74,5 +74,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T160908-ledger-promote-7n1ek7s2"
+  "artifact_dir": "<work>/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T160908-ledger-promote-7n1ek7s2"
 }

@@ -1,0 +1,16 @@
+[[bug]]
+id = "HARNESS-PICKUP-REPLAY-ACCEPTS-INCOMPLETE-ARMS"
+title = "The documented pickup replay comparison accepts equally truncated or incomplete observations"
+area = "harness"
+severity = "major"
+status = "open"
+source = "X52Path doc-before-missing-both.log and doc-before-truncated-both.log: the reader succeeded without the ordinal-5 input on every arm or with all arms truncated to eight observations. The original comparison did not establish equal pre-Move pickup projections."
+repro = "source"
+regression = [
+  "python:tools.harness.test_first_divergence:PickupTraceTests.test_control_requires_a_different_winner_not_just_a_changed_move",
+  "python:tools.harness.test_first_divergence:PickupTraceTests.test_equal_missing_input_and_truncated_recovery_are_not_replays",
+  "python:tools.harness.test_first_divergence:PickupTraceTests.test_different_pre_move_actor_order_invalidates_repeat_and_control",
+  "cargo:mc-core:journal_touched::tests::item_motion_tests::pickup_tests::pickup_contest_preserves_components_and_balance_through_checkpoint_and_wal",
+]
+failing_first = "reported"
+repro_check = "Run the documented reader on the full contest output. Require equal starts, nine ordered observations per arm, A/A equality and a changed first pickup winner for the single changed Move. Reject lost input or a missing recovery even when absent on all arms."

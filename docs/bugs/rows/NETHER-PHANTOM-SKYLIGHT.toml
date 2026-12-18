@@ -1,0 +1,15 @@
+[[bug]]
+id = "NETHER-PHANTOM-SKYLIGHT"
+title = "Nether chunks carry daylight from absent neighbours despite having no sky"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "Java 26.3 dimension_type/the_nether.json disables skylight. The shared sky solver previously seeded missing columns with level 15 in every dimension."
+regression = [
+  "cargo:mc-core:chunk_loader::tests::nether_repairs_stored_sky_keeps_seam_emission_and_reopens_dark",
+  "cargo:mc-core:chunk_loader::tests::stored_nether_sky_is_repaired_without_a_block_edit_or_even_residency",
+  "cargo:mc-edge:dh::dto::dto_tests::nonresident_native_nether_dh_runs_keep_block_light_but_never_old_sky",
+]
+failing_first = "not recorded"
+repro_check = "Load a legacy sky-lit Nether column with a torch at a seam. Admit its neighbour, change the source and restart. Check block emission and the absence of sky including the upper packet layer."

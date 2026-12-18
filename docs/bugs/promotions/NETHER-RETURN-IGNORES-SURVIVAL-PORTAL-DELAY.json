@@ -30,16 +30,16 @@
     },
     "harness:scene-shot:native-nether-return-survival-delay": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-nether-return-survival-delay --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/client-artifacts/20261207T040006-native-nether-return-survival-delay-m7ktpkr9/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-nether-return-survival-delay --client native --windowed exited 1; see <work>/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/regressions-client-6.log",
+      "receipt": "<work>/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/client-artifacts/20261207T040006-native-nether-return-survival-delay-m7ktpkr9/result.json",
       "assertion": {
         "name": "configured_return_delay_observed"
       }
     },
     "harness:scene-shot:native-nether-return-creative-delay": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-nether-return-creative-delay --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/regressions-client-7.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/client-artifacts/20261207T040020-native-nether-return-creative-delay-rils_lm2/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-nether-return-creative-delay --client native --windowed exited 1; see <work>/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/regressions-client-7.log",
+      "receipt": "<work>/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu/client-artifacts/20261207T040020-native-nether-return-creative-delay-rils_lm2/result.json",
       "assertion": {
         "name": "configured_return_delay_observed"
       }
@@ -54,7 +54,7 @@
   "client_receipt": {
     "receipts": [
       {
-        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83PortalGlobalRules/registered.FvZ573iP/validation/20261207T034555-native-nether-return-survival-delay-tdqrbykf/result.json",
+        "path": "<work>/receipts/D83PortalGlobalRules/registered.FvZ573iP/validation/20261207T034555-native-nether-return-survival-delay-tdqrbykf/result.json",
         "tree_head": "808744fe9eb64f6d2536d3ec160b8af2859df49a",
         "tree_dirty": true,
         "tree_sha256": "8c5594b1de6e63da88a7b16ee52f8600c59b2a1c1e071f1275fbc56835209e59",
@@ -65,7 +65,7 @@
         "profile": "scene-shot"
       },
       {
-        "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83PortalGlobalRules/registered.FvZ573iP/validation/20261207T034610-native-nether-return-creative-delay-87uv_eqb/result.json",
+        "path": "<work>/receipts/D83PortalGlobalRules/registered.FvZ573iP/validation/20261207T034610-native-nether-return-creative-delay-87uv_eqb/result.json",
         "tree_head": "808744fe9eb64f6d2536d3ec160b8af2859df49a",
         "tree_dirty": true,
         "tree_sha256": "8c5594b1de6e63da88a7b16ee52f8600c59b2a1c1e071f1275fbc56835209e59",
@@ -100,5 +100,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu"
+  "artifact_dir": "<work>/wt/D83PortalGlobalRules/.analysis/validation/20261207T035739-ledger-promote-oiz738vu"
 }

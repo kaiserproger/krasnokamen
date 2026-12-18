@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-REPEATED-FISHERMAN-LABELS"
+title = "One building displays three identical vacant fisherman workshop labels"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends owner, 2026-12-13. A photo shows three lines reading Мастерская · рыбак нет. A prior report concerned a farm around 258 110 -693; location of the new photo is unconfirmed."
+regression = []
+failing_first = "reported"
+repro_check = "Compare server building certificates and raw job sites with the visible labels on a farm with barrels, a fisherman workshop, unassigned beds and barrels, and an unrelated site outside the village. Check changing workers and reconnect."

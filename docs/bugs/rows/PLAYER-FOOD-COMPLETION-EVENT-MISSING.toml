@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-FOOD-COMPLETION-EVENT-MISSING"
+title = "Eating finishes on the server without the matching finish-use event on the player’s client"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Java 26.3 sync56a on a5e3e1a3: the server consumed two apples but the actor received no event 9 for either. Vanilla ServerPlayer.completeUsingItem sends one per completed use. Distinct from holding use consuming only one item."
+regression = ["cargo:mc-core:tick_tests::player_use_metadata_tests::food_completion_publishes_stop_then_can_begin_the_next_use","harness:scene-shot:java-meal-finish"]
+failing_first = "reported"
+repro_check = "Eat two apples in consecutive uses under terrain load. Verify each server debit, food, held stack, use flag, actor finish event exactly once and the ability to begin the second use. Releasing early must not send a completion."

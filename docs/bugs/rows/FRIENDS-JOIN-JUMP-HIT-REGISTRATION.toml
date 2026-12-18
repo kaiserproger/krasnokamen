@@ -1,0 +1,13 @@
+[[bug]]
+id = "FRIENDS-JOIN-JUMP-HIT-REGISTRATION"
+title = "A Friends player reported missed jumps, position desync on joining and hits not registering"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Owner report relayed 2026-12-14. The first-day join was not retested by the reporter. Exact incident time and recurrence on the current version are unknown."
+regression = [
+  "harness:scene-shot:java-join-actions",
+]
+repro_check = "Capture on-foot MovePlayerPos and PosRot, accepted movement, position corrections, observed hit outcomes, input drop and pump skip deltas separately. Compare stationary and changed support on admission with and without queued terrain."
+failing_first = "reported"

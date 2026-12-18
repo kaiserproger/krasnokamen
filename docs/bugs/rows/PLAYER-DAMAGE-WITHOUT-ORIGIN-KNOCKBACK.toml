@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-DAMAGE-WITHOUT-ORIGIN-KNOCKBACK"
+title = "Damage command without origin launches a stationary player in a random direction"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerFoodPhase95/timers.json (82b0e2605d07976322d85a01ed1a912906f608a0c608733483dcecf871ddd9fc), Java 26.3 GameTestServer vs isolated 5b0f5c60, dry Survival, full hunger and saturation 5. Server and owner-packet observations, not a new graphical client run. After damage @s 1 minecraft:generic without at or by on stone, core1/replay.log:603 records the owner impulse (-0.38525361, 0.4, -0.10760880) blocks/tick. Real vanilla tracker stock1/tick.log:52 sent (0, -0.0784000015258789, 0), LPVec3 f9ff7ffeebed. Missing source position and coincident known position currently both use the random-direction branch. Isolated MainOrigin102/result.json (6d5838e57a9544bf6a6e0d1a6eee13f647012d6e7a76eb025b20cc115ced8f5c), c81173be: one passive Motion on stone, no extra impulse on rejection. Controls for explicit offset, coincident origin and by with or without from still push. Does not address the independent cooldown boundary."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "At rest on dry support with no other forces, compare the fresh generic command without source, an explicit position, an explicit coincident source and a directional attacker. Track accepted HP and the full owner-velocity stream, preserving any real incoming vertical speed."

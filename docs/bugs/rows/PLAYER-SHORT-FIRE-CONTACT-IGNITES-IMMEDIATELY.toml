@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-SHORT-FIRE-CONTACT-IGNITES-IMMEDIATELY"
+title = "Brief open fire contact starts a long burn before the End portal"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerPortalCorrection88/result.json (9e4a3702ac66101a2347e036c43412d34907ef351abdf7b153200a0fa23904e9), one Java 26.3 W10 each over stone, lava and prior open fire, vs PeerPearl88 on 38471e22. Stock Fire advanced from -20 to -9 then reset at T285 before the crossing. Two direct in_fire events, no sustained fire. On the candidate burn was already 159 at T338 and still 144 after transfer. Java 26.3 PeerFireContact88/stock.json (361edd31c9a757e18959c31752cd1e331ed4245f016c5786319d045f0e8e7d46), stationary player in two controlled cells. Timings use the server observation boundary. After 19 continuous ticks Fire was -1; tick 20 showed 160. A dry break restored -20. Offline playerdata, last tick T394 and first tick T642 agreed on -14. With 14 further contacts T656 reached 160. PeerHeatPortal90/result.json (1c5874c3bef1c84530e97e1a72f5e1b376ed4cf5e56793e9b6982a449c47d67b), detached candidate 79375e5f: Java W10 exposure lasted eight steps, then reset with no sustained burn. One actual in_fire; stock had eleven steps and two hits. No claim of matching movement or the full ignition sequence. PeerFireCut105/result.json 5516fbc41f80c86fa866756601128c2f6bebb4d39580417745c8307ce17d9937, MainRelative125/stock-fire-22.json 6d1c1ad1a2c00d0408926d5cb5d9c476a5aa17f97b3708370e103f1b8e6ae3df: actual W10 fire sequence 1..22 against Java 26.3, one accepted pose per step. HP, food, saturation, exhaustion and signed exposure match all 22 groups. In-fire hits at 279 and 289, regen at 288 and 298. Progress 1..11 never ignites. Both motion payloads and five health bodies match; no claim of equal client delivery ticks. Initial oracle stopped on its terminal Position guard; the strict second run required one Respawn then one Position after 22. Server-side replay, not a second live client."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Separate direct hit damage from ignition. Match brief, interrupted and sustained exposure. Check a dry break, active fire, lava, disabled fire damage and the first destination metadata. Retain the old contact and ordinary injury controls."

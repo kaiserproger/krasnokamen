@@ -22,7 +22,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_native_v2.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_native_v2.py",
         "line": 83,
         "error": "AssertionError"
       }
@@ -52,5 +52,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/MainStartupBudgetPromote/.analysis/validation/20261203T021159-ledger-promote-dl3wk2je"
+  "artifact_dir": "<work>/wt/MainStartupBudgetPromote/.analysis/validation/20261203T021159-ledger-promote-dl3wk2je"
 }

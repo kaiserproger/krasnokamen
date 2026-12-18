@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-BEE-HITBOX"
+title = "Bee hitboxes appear offset or incorrectly sized"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends owner, 2026-12-13. Client and exact dimensions not reported. Distinct from flight through a block."
+regression = []
+failing_first = "reported"
+repro_check = "Compare adult and baby bee selection, hits just inside and outside the body, collision bounds and visible position against Java 26.3, at rest and moving next to a block. Retain images and server coordinates."

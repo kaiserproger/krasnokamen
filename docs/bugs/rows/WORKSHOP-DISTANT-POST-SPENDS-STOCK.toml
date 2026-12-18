@@ -1,0 +1,11 @@
+[[bug]]
+id = "WORKSHOP-DISTANT-POST-SPENDS-STOCK"
+title = "A remote work post can consume workshop materials"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/ShopFinish/red.log"
+regression = ["cargo:mc-core:settlements::ui::tests::shop_reach::start_eight_blocks_from_table_cannot_spend_stock","cargo:mc-core:settlements::ui::tests::shop_reach::autocraft_eight_blocks_from_table_cannot_spend_stock"]
+repro_check = "Issue start and automatic craft with a post eight blocks from the workbench. Check the chest count, carried goods and output."

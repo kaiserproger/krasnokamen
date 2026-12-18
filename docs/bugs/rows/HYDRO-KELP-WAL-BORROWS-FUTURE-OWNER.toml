@@ -1,0 +1,16 @@
+[[bug]]
+id = "HYDRO-KELP-WAL-BORROWS-FUTURE-OWNER"
+title = "A later kelp block can authorize an earlier unowned water reserve during recovery"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainCross52 reviews2.log: a new 12000-unit layer was accepted with an ambiguous block time. In reviews3.log the native reader accepted a deliberately malformed two-tick journal frame after a real checkpoint with stone and no water at the position. This is a recovery validation defect, not evidence that regular gameplay emitted that frame."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:journal::hydro::tests::whole_layer_proof_cannot_cross_a_tick_or_revive_cleared_stock",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::hydro_tests::kelp_stock_cannot_borrow_an_untimed_block_from_a_later_tick",
+  "cargo:mc-core:journal::hydro::tests::kelp_layers_need_a_matching_dimension_and_final_block_without_relaxing_bounds",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::hydro_tests::kelp_native_wal_checkpoint_and_support_loss_preserve_exact_water_and_meal_debit",
+]
+failing_first = "reported"
+repro_check = "A whole layer needs the last kelp block write at the same tick, position and dimension, or unchanged surviving stock. Reject a later or overwritten owner, an ambiguous interval, and reuse after a clear in the frame. Keep consecutive growth and release, support loss, checkpoint and journal-only reopen working."

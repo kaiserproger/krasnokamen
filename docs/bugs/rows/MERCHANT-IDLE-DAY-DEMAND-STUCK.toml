@@ -1,0 +1,11 @@
+[[bug]]
+id = "MERCHANT-IDLE-DAY-DEMAND-STUCK"
+title = "A trading day without sales leaves wheat demand high for the next player"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-b1/DemandDay/inverse.log"
+regression = ["cargo:mc-core:tick::merchant::tests::wheat_demand_day_changes_second_players_merchant_price"]
+repro_check = "After increasing wheat demand let a full workday pass without a sale. Compare the price for a second player with and without a job site, excluding reputation bonuses."

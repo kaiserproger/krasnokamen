@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-GATEWAY-PEARL-COLD-EXIT"
+title = "A pearl crosses an unlinked End gateway for one tick without opening the route"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Java 26.3 Survival, fresh seed 42 revision 39, 1cb6261f04e816b23891253b89b6c3819e12b5b4. PeerEnd43/obstacles.json (3156869563f47464bcef1603b03272697938e827b52d4e8b2bfb3b5de677c253) and live2/fight. Throw a pearl through the middle of an unlinked gateway with its destination unloaded. The actual pearl traversed (-96,75,-1) at T9435, elapsed 1 then 0 at T9436, with no pair or player transfer. It continued to x=-154.79 by T9487. A later throw onto the floor moved the player into the aperture and completed the trip; that is a distinct path. MainPearl88/pre2/gate.stage.log (f217289594f4f7462d96b40fb8f967e334e83b228cbfaddf38ea277215e3b23b) independently reproduces the missed entry after loading the requested destination. PeerPearl43/result.json (b108d17fb7bf2f69690fcc2eaf69e9384d49a37b397a7486c75384d47794ca8c), stock Java 26.3: both cold and warm linked exact exits transferred the same pearl with zero velocity; its owner moved only 24 ticks later at impact. Not a stock observation of automatic pair creation. Java 26.3, fresh local seed 42, MainPearl88 tree 38471e22c29a1b4507bc02a89b1dc16ac68f11a4, PeerPearl88/result.json and MainPearl88/peer-java-crosscheck.json. One direct use #2038 at 89/1, 16 to 15. Unlinked at T216. T314-315 elapsed 1 to 2, T316 reciprocal gates and the same pearl at rest outside while its owner was still at the source. T317 removal, arrival and 15 HP. No direct residency dump. See END-PEARL-DAMAGE-SOURCE-FALL for the event identity."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Replay the first throw (Java observations 1176 to 1181, use #130030). Check projectile, owner, tickets, both gateway blocks, cooldowns and arrival through destination admission. Compare a warm pair and a removed or cooling gate. Do not substitute a player standing inside or a floor hit."

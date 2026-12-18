@@ -1,0 +1,11 @@
+[[bug]]
+id = "FLUID-SUBMERGED-PIPE-MISSES-COLD-REENTRY"
+title = "A full submerged pipe stays idle when its outlet chunk becomes active again"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "DERPressureEdges148/direct1/validation/20261218T063314-test-x7jqltq3/test.log (34b1920cfd0ba3fc3742dca21101bf021a8336b75ddbadb30091e6acef214213). Test-only tree 522fdc083bf08a157adc485c6142f9e75132eeb9 on g74, core::fluid_runoff_tests::canal::a_full_submerged_pipe_wakes_when_its_far_column_returns, fluid_runoff_canal_tests.rs:196. Warm donor and outlet: 42000 and 6000 q on tick 1. After readmission: 48000 and 0 q, no pending rows after 64 active ticks. No world border change."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "Use DERPressureEdges148/clean1/change.patch (81a61bc6bf9f94c12569ee3dffe71ef6088c37e527da8069014b79f471e1ac52). Roof both ends at x=14 and 17, y=200, z=8, connected only by four full water cells one block lower. Schedule the full inlet once, with chunk (1,0) inactive for eight ticks. Restore the ticket without editing blocks. Keep the normal water delay, require at least 6000 q at the outlet within 64 active ticks, all four pipe cells full and exactly 48000 q between the two ends. Compare the always-active control."

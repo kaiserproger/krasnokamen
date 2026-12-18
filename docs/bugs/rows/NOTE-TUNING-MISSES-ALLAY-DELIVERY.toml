@@ -1,0 +1,11 @@
+[[bug]]
+id = "NOTE-TUNING-MISSES-ALLAY-DELIVERY"
+title = "Tuning a note block does not play the note that attracts allays"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/NoteGame/note-core-original.log"
+regression = ["cargo:mc-core:allay::tests::tuned_note_routes_two_allays_cargo_through_stone_but_not_wool"]
+repro_check = "Tune the note block with two laden allays nearby. Check that an unobstructed allay brings its cargo to the note rather than the player."

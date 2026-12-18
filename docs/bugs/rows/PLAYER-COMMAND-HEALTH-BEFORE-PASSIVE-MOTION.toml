@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-COMMAND-HEALTH-BEFORE-PASSIVE-MOTION"
+title = "A fresh generic command hit sends health before the owner motion"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerFoodPhase95/stock1/tick.log:49,52,54 (fecb92ebd172445a5b588e2243d83bd73eee2062003b313f4f228d808d34700c), Java 26.3 on stone: Damage, tracker Motion, then connection Health 19. PeerGenericHP99/c2/trace.log:197-202 (a6cc2fcf0ba75825f9a9ed37cdbf49696b6b740aa7ca63933f222eea30466b99) on 45498628 with an isolated observation: actual decoded loopback sends Damage, chat, Health 19, Motion. Distinct from absent-source knockback and from PLAYER-COMMAND-HEALTH-BEFORE-SAME-TICK-REGEN. No graphical consequence measured. Isolated MainStep117/result.json (078b8470095e671a5fb662e1bdc1f8948c467c8f3ed7bbc0c557fc1fd1299006), clean tree 791f96d0; MainStepProof117/c1/replay.stage.log (7a8f718b02efd6f50db990c96281ec669d5cf6de844fcc6ceb9d6479fade8d9f): lines 5284–5291 show decoded Damage, chat, Motion, Health on dry stone. Plain, G9G and G10G match all 16 comparable frames including raw LPVec3; all 22 chat frames remain identical. This is a loopback writer test, not live player acceptance."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "With passive travel on stone and no attacker position, issue damage @s 1 minecraft:generic. Compare the order of Damage, Motion and Health in decoded packets, not only final HP. Separate command feedback. Check +9 and +19 healing, rejected repeats, lethal damage and respawn."

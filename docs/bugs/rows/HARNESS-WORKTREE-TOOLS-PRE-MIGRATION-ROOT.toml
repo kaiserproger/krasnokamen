@@ -5,7 +5,7 @@ area = "harness"
 repro = "script"
 severity = "minor"
 status = "fixed"
-source = "On 2026-12-02, runtime Main tools/dev/wt-new MainAuthPromptPromote 89cc49e755be7f71e348de987cb84698c2513716 refused: base is not a commit in /run/media/kaiserroman/games/solaris-work/solaris. tools/dev/wtlib.py hardcodes WORK=/run/media/kaiserroman/games/solaris-work, while the active checkout and worktrees are under /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime."
+source = "On 2026-12-02, runtime Main tools/dev/wt-new MainAuthPromptPromote 89cc49e755be7f71e348de987cb84698c2513716 refused: base is not a commit in /run/media/kaiserroman/games/solaris-work/solaris. tools/dev/wtlib.py hardcodes WORK=/run/media/kaiserroman/games/solaris-work, but the active checkout and its worktrees used a different root."
 failing_first = "reported"
 regression = ["python:tools.dev.test_wtlib:WorkRootTests.test_relocated_checkout_anchors_shared_paths_to_its_runtime"]
 fix_commit = "patch:b3ecb1f05c72eea378084a52ab22cea69618e21193ca078a9d9056f0eb273003"

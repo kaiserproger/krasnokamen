@@ -19,7 +19,7 @@
     "src/session/observation.rs"
   ],
   "client_checkout": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ClientFmt",
+    "path": "<work>/wt/D83ClientFmt",
     "head": "30e11686a498f6534a6bc5643ea8f81183b1b072",
     "untracked": []
   },
@@ -43,5 +43,5 @@
     }
   },
   "client_receipt": null,
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FormatGate/.analysis/validation/20261208T030846-ledger-promote-dufvbhp0"
+  "artifact_dir": "<work>/wt/D83FormatGate/.analysis/validation/20261208T030846-ledger-promote-dufvbhp0"
 }

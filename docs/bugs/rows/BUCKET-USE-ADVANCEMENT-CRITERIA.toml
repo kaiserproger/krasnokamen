@@ -1,0 +1,14 @@
+[[bug]]
+id = "BUCKET-USE-ADVANCEMENT-CRITERIA"
+title = "Accepted bucket actions miss their advancement criteria"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "X16a, X21Bucket/preimage.log. Cauldron interactions and ordinary pours did not credit their Java 26.3 triggers."
+regression = [
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_cauldron_advances_only_paid_fill_and_stacked_drain_but_not_repeat_pass_or_sneak",
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_ray_awards_placed_for_pours_and_evaporation_and_filled_only_for_pickup",
+]
+repro_check = "Watch item_used_on_block for a paid cauldron fill, stacked drain, submerged refusal and repeat. Refused top-ups and repeats must not spend stock or award use. An ordinary pour or evaporation must award placed_block; an ordinary pickup must award filled_bucket, not placed_block. Check pass and secondary use separately."

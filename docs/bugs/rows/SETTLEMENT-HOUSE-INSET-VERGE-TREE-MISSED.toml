@@ -1,0 +1,13 @@
+[[bug]]
+id = "SETTLEMENT-HOUSE-INSET-VERGE-TREE-MISSED"
+title = "An inset house approach skips the birch on its verge"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "Natural forest preparation, civ-lot-before.log:63-67. A street at x=9 connects to the reserved lot at x=11 and the door at x=12. Clearing misses the trunk at [10,201,16]; storage receives only four of the eight birch logs. Separate from identifying door access in a finished house."
+regression = [
+  "cargo:mc-core:settlements::forestry::tests::a_tree_on_the_verge_of_an_inset_house_is_felled_into_storage",
+]
+repro_check = "From the funded lot with both trees, require the verge to be cleared through normal work, all eight logs deposited and the doorway to remain reachable. Retain the separate blocked-threshold check."

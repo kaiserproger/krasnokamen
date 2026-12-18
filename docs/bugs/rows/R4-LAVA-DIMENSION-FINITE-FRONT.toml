@@ -1,0 +1,11 @@
+[[bug]]
+id = "R4-LAVA-DIMENSION-FINITE-FRONT"
+title = "Dimension check expects an unpaid lava front and does not exercise the Nether drop range"
+area = "gameplay"
+repro = "source"
+severity = "major"
+status = "open"
+source = "PeerClock42Red/check1/lava.log:288-291 (8a6bb76e2cee8ae133e2cfdd02e26c00bc3ca4f963832d0de83f95e3109a90fa) and PeerClock42/check1/core.log:323-326: Overworld first adjacent cell level 7 instead of 2, before reaching the Nether assertion. Unlike the narrow R4-FLOWING-LAVA-CHANNEL-LEVEL channel, this fixture has four open directions. One 48000 q bucket cannot pay level 2 in each. MainLava86/direct1/cases.stage.log (b9c464be78e4b3d1e538f5ebaec80965e042229d6c09edddeb92dd40baf8451b): on the original physics all five cells have 9600 q and level 7. With a drop four steps away only Nether lava moves toward it, leaving 24000 q on the donor and first step. No lava behavior change."
+regression = ["cargo:mc-core:dimensions::tests::nether_lava_retains_short_delay_and_longer_horizontal_flow"]
+failing_first = "reported"
+repro_check = "Check a flat stone base, then a drop four steps east, in each dimension. Verify no early write, 10 versus 30 tick delays, the exact amount and published state at every cell of the first front, and the Nether-only preference. Do not accept an infinite source or infer range from one adjacent level."

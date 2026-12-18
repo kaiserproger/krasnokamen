@@ -1,0 +1,16 @@
+[[bug]]
+id = "FRIENDS-RESPAWN-MISSING-TERRAIN-AND-MOBS"
+title = "After respawn the terrain disappears, then mobs disappear and only torches remain"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends player report via owner, 2026-12-13. The ordering of server packets is a hypothesis, not established."
+regression = [
+    "cargo:mc-edge:plan::plan_tests::player_visibility_tests::same_dimension_respawn_reloads_terrain_before_stationary_players_and_mobs",
+    "cargo:mc-edge:server::pump::delivery_tests::death_respawn_alone_fences_the_old_batch_only_when_replacing_the_level",
+    "harness:scene-shot:java-player-pair",
+]
+proving_assertions = { "harness:scene-shot:java-player-pair" = "same_place_respawn_keeps_terrain_mobs_and_lighting_like_rejoin" }
+failing_first = "reported"
+repro_check = "Respawn in the same dimension and compare rejoining the same location. Check actual visible terrain, mobs and lights on Java, plus center, full chunk, light and entity delivery order."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-LAND-MOBS-UNRESPONSIVE-IN-WATER"
+title = "Land mobs float looking up and ignore a reachable bank"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends field report via RC4, 2026-12-13. The animals already float. This is not the earlier failure to rise from the bottom or just a dry route preference."
+regression = ["harness:scene-shot:java-cow-shore"]
+failing_first = "reported"
+repro_check = "Compare the same species in dry and wet lanes with a visible player and an accessible bank. Observe direction, pitch, motion, response and real exit from the water, with a lure or other species-appropriate motivation. Compare a disabled-AI control and Java 26.3."

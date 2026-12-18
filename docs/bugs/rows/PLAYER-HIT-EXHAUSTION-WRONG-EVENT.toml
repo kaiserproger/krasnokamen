@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-HIT-EXHAUSTION-WRONG-EVENT"
+title = "Survival melee exhaustion follows equipment wear rather than the outcome of the hit"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/ExhaustGame/attack-exhaustion-test-before.log"
+regression = ["cargo:mc-core:tick_tests::attack_exhaustion_only_on_landed_melee"]
+repro_check = "Compare hunger cost after an accepted bare-hand hit, a fully blocked hit and a refused repeat. Check that exactly the successful hit costs 0.1."

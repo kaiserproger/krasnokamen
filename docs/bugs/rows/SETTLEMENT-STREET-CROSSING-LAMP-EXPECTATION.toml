@@ -1,0 +1,13 @@
+[[bug]]
+id = "SETTLEMENT-STREET-CROSSING-LAMP-EXPECTATION"
+title = "The standing-building street check disagrees with the additional crossing lamp"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "X23a street/proof/crossing-consumers.log, layout_tests.rs:329 street_features_owe_work_on_the_walks_to_standing_buildings: an extra lamp from [10,201,10] to [10,203,10] precedes the original two at Z 19 and 28. The consumer contract is being checked independently of the storage builder fixture."
+regression = [
+  "cargo:mc-core:settlements::layout::tests::street_features_owe_work_on_the_walks_to_standing_buildings",
+]
+repro_check = "Compare the crossing geometry to the generated maintenance work; verify the left and right paths, charges and both original lamps. Do not omit an existing expected lamp."

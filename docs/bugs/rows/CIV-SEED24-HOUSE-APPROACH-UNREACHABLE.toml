@@ -1,0 +1,15 @@
+[[bug]]
+id = "CIV-SEED24-HOUSE-APPROACH-UNREACHABLE"
+title = "The observer needs a teleport between the plaza and the new house entrance"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "X23a civilization-seed-qa 20261215T112425-civilization-seed-qa-uxnycxgb transcript.json:3839387,3840270,3840309,3840348. The destination is not loaded; three intermediate goals at Y 76 are unreachable. The capture records observer_teleported before door use. Opening the door and reaching the bed then pass."
+regression = [
+  "harness:civilization-seed-qa:new_house",
+  "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_house_round_trip_uses_supported_heights_when_both_endpoints_stream_out",
+  "python:tools.harness.test_civilization_seed_qa:RemoteHouseDoorTests.test_a_route_scan_transport_error_is_not_a_reason_to_teleport",
+]
+repro_check = "Use the preserved synthetic world, start on the plaza, reach the closed door at [96,64,-297] by ordinary navigation without teleport, open both halves and walk to the bed. Preserve the rendered view and the return."

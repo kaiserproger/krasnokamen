@@ -1,0 +1,11 @@
+[[bug]]
+id = "SHELF-FIRE-RETAINS-OLD-INVENTORY"
+title = "A burning shelf retains its old inventory instead of dropping its contents"
+area = "gameplay"
+severity = "blocker"
+status = "open"
+source = "Native3 D8 p1 in receipts/MainChest72/red2/test.log:329-332. Combustion replaced the oak shelf but the live owner remained, without the seven diamonds appearing as a drop. No player incident attributed. Native4 runtime c79e03d39c7524b4eca73c8d09cbd493db9720db with test-only projection: MainColdR476/before/test.log:330-333, fire::tests::burning_a_filled_shelf_releases_the_stack_once_at_combustion observed no indexed drop and a retained owner instead of a single seven-diamond stack. MainColdR476/wave1/test.log:66 (05e701c63447b85ab4dcb3e4548df3c6cd75eda3722c296aee0a05be30cffdcf): one named stack of seven diamonds with the same dropped UUID survived WAL-only restart and checkpoint reopen; replacing the shelf did not resurrect the old slots."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Deposit seven diamonds using the shelf interaction. Burn the shelf through scheduled fire, commit the block and its inventory, then remove the block at the same position. Require one matching drop at combustion, a durable removal and no later second drop."

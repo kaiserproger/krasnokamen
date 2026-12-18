@@ -1,0 +1,14 @@
+[[bug]]
+id = "SWEET-BERRY-POOL-FORTUNE"
+title = "Fortune does not increase drops when breaking a sweet berry bush"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "not recorded"
+source = "X12c source review, 2026-12-15. The pool-level apply_bonus follows set_count, but the block evaluator retains only the pool count. Owner: X15Crops."
+regression = [
+  "cargo:mc-block-drops:tests::crop_berry_pool_applies_fortune_only_at_fruiting_ages",
+  "cargo:mc-data:loot::context_tests::crop_pool_functions_keep_json_order_and_parameters_after_entry_counts",
+]
+repro_check = "Break age two and three bushes with and without Fortune III. Check both the normal range and the upper tail from the pool-level bonus against Java 26.3."

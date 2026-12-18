@@ -1,0 +1,15 @@
+[[bug]]
+id = "MOUNTS-PIG-SADDLE-EQUIP-FAILS"
+title = "A player cannot equip a saddle on a pig"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends player report via RC4, 2026-12-13. Pig age and selected hand were not recorded."
+regression = [
+    "harness:scene-shot:java-saddle-use-pig",
+    "cargo:mc-core:mounts::saddle_use_tests::hand_saddles_and_survival_debits_survive_a_checkpoint_and_wal_replay",
+    "cargo:mc-core:mounts::saddle_use_tests::wild_horse_and_young_mounts_refuse_saddles_without_taking_a_seat",
+]
+failing_first = "reported"
+repro_check = "Equip an adult pig in Survival from each hand. Check appearance, inventory, riding and persistence after restart. Include a baby refusal."

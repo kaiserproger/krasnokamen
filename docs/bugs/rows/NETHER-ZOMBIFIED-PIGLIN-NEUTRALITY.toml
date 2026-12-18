@@ -1,0 +1,15 @@
+[[bug]]
+id = "NETHER-ZOMBIFIED-PIGLIN-NEUTRALITY"
+title = "Zombified piglins reportedly attack before the player strikes one"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends field report of unprovoked hostility; separate initial neutrality from group anger."
+regression = [
+    "cargo:mc-core:piglin::tests::reactions::fresh_zombified_group_never_acquires_an_unarmed_survival_player",
+    "cargo:mc-core:piglin::tests::reactions::striking_one_zombified_alerts_the_other_only_if_the_victim_survives",
+    "cargo:mc-core:piglin::tests::reactions::zombie_remembers_only_its_attacker_after_loss_then_returns_to_neutral",
+]
+failing_first = "reported"
+repro_check = "Use a fresh isolated group in the Nether. With no prior hit verify neutrality, then provoke one and observe retaliation, propagation and eventual recovery. Record actual species and reactions against Java 26.3."

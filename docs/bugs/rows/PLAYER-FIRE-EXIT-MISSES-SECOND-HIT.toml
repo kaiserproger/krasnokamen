@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-FIRE-EXIT-MISSES-SECOND-HIT"
+title = "Leaving the fire above the End portal misses the second damage event"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerFireMotion91/result.json (32bfca9da7b77ebd8448e5aabe86cf606ca8b5ea5ee5ee38c7947dd8d765dd96), separate b5a0e775 Java 26.3 W10, server d0a7d618b3610b3e9daadfed794c960982173fbbdade6a9e56032012762c119b. First 14 move payloads and relative client ticks match stock. After #6490 at Y74 Z42.3467198655 and #6539 at Y73.9216 Z42.3809246435 the fire progress drops from 10 to 0 in WAL T324 to T325. Only one in_fire event and one self Motion before the switch. Stock T284 has Fire -9 and 18.8333 HP, second in_fire #754 and Motion #759. Compare PLAYER-FIRE-ENTRY-POSE-DIFFERS and PLAYER-FIRE-HIT-MISSING-SELF-MOTION. PeerFireExit92/stock1/tick.log (0dcf4a5d812d583ed438cb8ac54f45b21308e338bfd263c3b00f9ab302ec67db), Java 26.3 GameTestServer, Survival, movement accepted before connection.tick: WalkOne and WalkPair (one vs two accepted moves before doTick) both take the second hit on walk12, Fire -10 to -9, Hurt 1 to 10, vertical velocity -0.1552320045166016. Separate contact while leaving from stationary time outside: the starting box touches fire, standing at the endpoint does not. PeerFireExit92/result.json (d751d1b2b86f2be8dfebd6df9cf75100a3abc28f8a5190a14b0f010db4977470), isolated 5b0f5c60 W10: all 25 source moves match raw/relative ticks. Both damage events after positions 3 and 13, WAL T284/T294, progress 11 then zero on T295. Negative control PeerFirstSupportY93 before its changed sync: first damage #7548 after two positions, #7577 Motion, fourth move differs, no second hit. Separate input phasing, not a stable pass. Matched-group control PeerFirePhase94: a real 26.3 server also hits twice for c3 and only once for the Y sequence. At contact 10, c3 is supported at Z42.2840737593 while Y has lost support and reached Z42.3015528927. No delayed timer is warranted."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Walk off the fire edge in Survival for ten client ticks. Check the final exposure both as separate moves and as two moves admitted in one server tick. Compare both hits, velocity, subsequent movement, dry controls and the transition. Distinguish swept contact from a stale extra tick at rest."

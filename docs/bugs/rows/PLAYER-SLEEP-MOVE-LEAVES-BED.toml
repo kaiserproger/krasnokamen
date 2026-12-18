@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-SLEEP-MOVE-LEAVES-BED"
+title = "A sleeping player can move off an occupied bed after acknowledging the bed teleport"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "manual"
+failing_first = "reported"
+source = "Paired Java 26.3 and local Core 31ca7a96bf44 + diff 038a14a8, 2026-12-14. .analysis/animal-astra63-TBmruOaR/{stock,core}-1/actions.jsonl, bed events only. Stock retained X=5.5, Core reported 5.75, 6.5 and 6.75. The later unrelated stock breeding fixture failed. Not a live-world observation."
+regression = ["cargo:mc-core:sleep::tests::sleeping_player_move_input_keeps_the_bed_position_and_corrects_only_outside_one_block"]
+repro_check = "Enter a bed, acknowledge the teleport and check occupancy. Send position updates at +0.25, +1.00 and +1.25 blocks from the same accepted point. Check an unchanged sleeping position, correction only above one block, its acknowledgement and ordinary movement before and after sleep."

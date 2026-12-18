@@ -1,0 +1,18 @@
+[[bug]]
+id = "BOAT-UNDERWATER-PASSENGER-ADMISSION"
+title = "Boats admit new passengers while their eye is under water"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "2026-12-15. X15a mounts::action checks seat count, but not immersion. Java 26.3 AbstractBoat.canAddPassenger checks both. See X15Riders javap.log and X15RideReview."
+regression = [
+  "cargo:mc-core:vehicles::tests::boat_seating::boat_eye_at_source_surface_refuses_driver_until_the_next_dry_sample",
+  "cargo:mc-core:vehicles::tests::boat_seating::flowing_water_checks_the_center_eye_not_the_hull_or_post_input_motion",
+  "cargo:mc-core:vehicles::tests::boat_seating::boat_eye_uses_the_capped_source_and_deflated_fluid_box_at_a_cell_edge",
+  "cargo:mc-core:vehicles::tests::boat_seating::submerged_boat_and_raft_leave_the_first_seat_empty_without_opening_a_menu",
+  "cargo:mc-core:vehicles::tests::boat_seating::submerged_boat_and_raft_keep_driver_and_refuse_rear_until_surfaced",
+  "cargo:mc-core:vehicles::tests::boat_seating::submerged_empty_chest_boat_and_raft_open_cargo_then_allow_boarding",
+]
+repro_check = "Board at the surface and under water using the same boat. Check first and second passenger admission, passenger updates and recovery after resurfacing, plus the chest boat and raft variants."

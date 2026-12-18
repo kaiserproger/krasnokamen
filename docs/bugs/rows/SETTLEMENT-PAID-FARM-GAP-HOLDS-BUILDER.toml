@@ -1,0 +1,20 @@
+[[bug]]
+id = "SETTLEMENT-PAID-FARM-GAP-HOLDS-BUILDER"
+title = "An unplanned gap in the Farm floor admits a stalled upgrade and keeps its Builder"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Farm II [4,0,5]. <work>/receipts/VillageKolya/farm-fixture.log and PeerFarmFloorControl1725982/logs/floor-control-3.log; per-cause observations in PeerFarmFloor1725982/delivery/receipts.json."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:settlements::construction::floor_tests::a_funded_farm_waits_for_an_unplanned_floor_cell_without_spending_or_losing_its_order",
+  "cargo:mc-core:settlements::construction::floor_tests::a_missing_site_floor_cannot_win_the_autonomous_upgrade_in_any_rotation",
+  "cargo:mc-core:settlements::construction::floor_tests::a_paid_farm_releases_its_worker_until_the_missing_ground_returns",
+  "cargo:mc-core:settlements::construction::floor_tests::the_freed_worker_returns_the_farm_surplus_before_paving_another_site",
+  "cargo:mc-core:settlements::construction::founding::tests::ledger::a_farm_reopens_unpaid_then_paid_and_rehires_only_for_real_damage",
+  "cargo:mc-core:settlements::ui::menus::tests::queued_farm_card_points_to_the_unpaid_floor_in_both_languages",
+  "cargo:mc-core:settlements::ui::menus::tests::paid_farm_card_names_the_missing_floor_instead_of_announcing_completion",
+  "cargo:mc-core:settlements::ui::map::tests::a_paid_farm_with_a_missing_floor_is_still_a_blocked_site_on_the_map",
+]
+failing_first = "reported"
+repro_check = "Try funding each rotation with one untouched floor cell missing. Then remove that ground after paying. Check the order, both menu languages, map, carry and worker through save/reopen. Restore the ground, then damage an actual paid block."

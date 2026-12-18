@@ -1,0 +1,15 @@
+[[bug]]
+id = "DASHBOARD-TPS-INCLUDES-EMPTY-PAUSE"
+title = "Rolling TPS counts hours of empty-server pause after a single command"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "T3, 2026-12-15: .analysis/friends-t4s-preflight-20261215/t3-idle-timeline.log and t4s-stop.log. The empty world stopped at tick 2712643. A console command advanced it once after 6 h 46 min; the 1200-sample dashboard window then reported 0.049036695 TPS."
+regression = [
+  "cargo:mc-core:pause_when_empty_tests::empty_server_stops_ticking_and_a_join_resumes",
+  "cargo:mc-core:singleplayer_pause::tests::singleplayer_pause_stops_world_until_resume",
+  "cargo:mc-edge:dashboard::tests::tps_excludes_only_world_pauses_even_if_the_wake_tick_was_skipped",
+]
+repro_check = "Record regular ticks, a long idle pause followed by one command, and a second pause where the subscriber misses the first resumed tick. Both stats and profiler must exclude only the explicit pauses. An equally slow active interval must reduce TPS. Preserve latency history."

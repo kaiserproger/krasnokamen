@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-LAVA-DISABLED-IGNITION"
+title = "Lava does not set the player on fire with fire damage disabled"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Java 26.3 PeerFireContact88/stock.json (361edd31c9a757e18959c31752cd1e331ed4245f016c5786319d045f0e8e7d46), stationary player in two controlled cells. Timings use the server observation boundary. Stock T338: Fire 300 and wire flag #853, without damage. The original ignition_extends_timer_water_extinguishes_and_rule_suppresses_damage expects 20 HP and no ignition. PeerHeatPortal90/result.json (1c5874c3bef1c84530e97e1a72f5e1b376ed4cf5e56793e9b6982a449c47d67b), detached candidate 79375e5f: Player data and game tick with fire_damage=false retained 20 HP, set the burning flag and 300 ticks, then 299 on leaving and no burn after water. Java W10 only crossed above the lava."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "With fire_damage false and a cleared player, compare the lava contact bit, signed timer, damage and flag before, on and after contact. Preserve full health; distinguish a fire timer from an actual hit."

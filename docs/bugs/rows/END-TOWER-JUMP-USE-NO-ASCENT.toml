@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-TOWER-JUMP-USE-NO-ASCENT"
+title = "Jumping and placing end stone beneath the player made no progress in the arena"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Java 26.3 Survival, fresh seed 42 revision 39, 1cb6261f04e816b23891253b89b6c3819e12b5b4. PeerEnd43/obstacles.json (3156869563f47464bcef1603b03272697938e827b52d4e8b2bfb3b5de677c253) and live2/fight. Java 284 to 287: at x=18.86 z=10.70, y=61 before and after jump and use held for 96 ticks. Slot 3 retained all 64 end stone. A later ground fight succeeded. The cause and whether a legal placement reached the server are not established. PeerEnd43/tower.json (57e743fcfe9da936b668db44cef1a6b8cfd7152f2d66675273c659df596946aa): 97 accepted motions without corrections, 24 UP uses/ACKs over air, no placement or debit. All 24 tracked enderman positions would overlap the target under the estimated 0.3 half width. A separate climb placement succeeded outside mob contact. The observations are consistent with legitimate obstruction; there is no proof of a refusal in free space."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Correlate Java position, collision footprint, crosshair hit, block placement and correction packets with authoritative movement and block changes at T1272 to T1380. Contrast a centered jump with the original edge pose and retain any refused placement."

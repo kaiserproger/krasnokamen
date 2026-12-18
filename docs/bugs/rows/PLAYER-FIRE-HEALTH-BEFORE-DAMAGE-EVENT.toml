@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-FIRE-HEALTH-BEFORE-DAMAGE-EVENT"
+title = "Open-fire health update arrives before its damage event"
+area = "gameplay"
+severity = "minor"
+status = "open"
+source = "PeerHeatPortal90/motion.json (8f2d72835c9d8db4488a7c175a73199037c2f95b2b14de8f07889d045e6e484b); Java 26.3, isolated tree 79375e5f43535b46f2242b33f68d363817c802dc, binary beee957ad322e65c2d6e6177e6729497798db27105a10d0b9e69836bbe433a0d. Java 26.3 W10 in open fire: on the candidate HP 19 (#7445) precedes in_fire (#7472) within client tick 145. Stock sends in_fire (#726) and then HP 19 (#727) in client tick 126. Separate from PLAYER-FIRE-HIT-MISSING-SELF-MOTION. No separate gameplay consequence inferred yet. PeerFireMotion91/result.json (32bfca9da7b77ebd8448e5aabe86cf606ca8b5ea5ee5ee38c7947dd8d765dd96), separate b5a0e775 Java 26.3 W10: #6065 HP 19 before #6089 in_fire on the same client tick, despite the subsequent matching self Motion. PeerFireExit92 W10 5b0f5c60: HP updates #7043/#7622 precede in_fire #7073/#7648, unlike stock damage #726/#754 then HP #727/#755. Both corresponding Motion frames do arrive on the next client tick. MainDamage99/result.json (f7e8c60692a0c59d78f13bf002b439989701362b65264585c16f26a98f199717), Java 26.3 PeerDamageOrder96 on isolated 7529df53 / af77561a: two owner in_fire events, each followed immediately by the corresponding HP loss (#7544 to #7545, #8105 to #8106); no duplicates. Regeneration #8104 is not the second loss. Both motion payloads match stock one client tick later. One route, not integrated or promoted."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Capture the first accepted in_fire in normal Survival and compare the ordered owner DamageEvent, SetHealth and metadata messages against vanilla. Track event versus health publication through skipped snapshots and a second accepted hit. Do not reorder ordinary movement, teleport or explosion messages."

@@ -1,0 +1,19 @@
+[[bug]]
+id = "SETTLEMENT-CONSTRUCTION-TOOLTIP-LINE-BREAKS"
+title = "The construction summary shows line-feed markers on a single inventory tooltip line"
+area = "gameplay"
+repro = "client"
+severity = "major"
+status = "open"
+source = "Friends owner screenshot: active projects, queue and first order run together and show line-feed symbols."
+regression = [
+  "cargo:mc-core:settlements::ui::tests::construction_clock_separates_title_and_lore_in_both_locales",
+  "cargo:mc-core:settlements::ui::tests::project_status_active_shows_readable_progress",
+  "harness:scene-shot:java-construction-tooltip-ru",
+  "harness:scene-shot:java-construction-tooltip-en",
+]
+proving_refs = [
+  "cargo:mc-core:settlements::ui::tests::construction_clock_separates_title_and_lore_in_both_locales",
+]
+failing_first = "reported"
+repro_check = "Hover the summary clock in Java ru_ru and en_us. Confirm a separate title and readable lore lines for the queue and first order, with no literal control characters. Inspect an active project and the empty list too."

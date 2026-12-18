@@ -1,0 +1,13 @@
+[[bug]]
+id = "WAGON-FALLS-WHILE-FROZEN"
+title = "An unsupported wagon can keep falling during a tick freeze"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, LandArch493: the autonomous motion pass still integrated gravity on frozen updates."
+failing_first = "not recorded"
+regression = [
+  "cargo:mc-core:vehicles::tests::carriage::claims::frozen_wagon_keeps_gravity_for_step_ticks_only",
+]
+repro_check = "Remove support, observe unchanged height while frozen, advance exactly one step and freeze again. Keep velocity across the second freeze."

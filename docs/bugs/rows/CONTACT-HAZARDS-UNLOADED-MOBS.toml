@@ -1,0 +1,11 @@
+[[bug]]
+id = "CONTACT-HAZARDS-UNLOADED-MOBS"
+title = "Unloaded mobs still cost a contact scan and repeated failed feet probes"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "D8Radius radius-final.json: 108 vs 9 candidates and 48 extra feet probes per tick after eviction of 99 mobs."
+regression = ["cargo:mc-core:tick_tests::contact_hazards_tests::absent_columns_skip_contact_until_an_overlay_or_a_move_makes_it_real"]
+failing_first = "not recorded"
+repro_check = "Move away until the distant herd is evicted. Check contact work, then expose a real cauldron by a pending edit or a move and check damage."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-DRAGON-SUFFOCATES-IN-OBSIDIAN-PILLARS"
+title = "An approaching End dragon can suffocate inside its obsidian spike without a player hit"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainLanding184/natural1/game.stage.log (2817e8afa4d330719b17914d1e958f3bc2e0af630b09a928b91395c97ff68176), isolated flight candidate tree 2e50ebc9038e41cca9281f43666e9af83bf3d82c. MainLanding184/probe1/result.json (27bc0bc0fb3a6b797a488a9c1605f3485d17a1b0c94060073df8e283e3a7e9d0): same 55 approach positions, then eye contact with obsidian at 46,98,-1 and lethal Suffocation 1, source None, same UUID and tick 1009. PeerDragonDamage116/stock.json: Java 26.3 noPhysics excludes automatic eye suffocation, separately from wall slowdown. Not evidence about the owner video."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Run end_fight::tests::the_live_dragon_returns_toward_the_fountain_with_two_survival_players. In seed 42 place two grounded Survival players at (-31.5,76,5.5) and (-31.5,76,-1.5), destroy the crystals and set Health to 1 before the flight. Do not shoot. Require living descent into the fountain approach. In the same obsidian pillar require a normal living mob still to take eye suffocation."

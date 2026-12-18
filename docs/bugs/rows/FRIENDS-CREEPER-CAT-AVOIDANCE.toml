@@ -1,0 +1,16 @@
+[[bug]]
+id = "FRIENDS-CREEPER-CAT-AVOIDANCE"
+title = "Creepers approach players without avoiding nearby cats"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends player report via operator, 2026-12-14. Keep field behaviour separate from balance proposals."
+regression = [
+    "cargo:mc-core:hostile::creeper_avoidance_tests::sitting_cat_turns_a_chasing_creeper_away_without_becoming_its_victim",
+    "cargo:mc-core:hostile::creeper_avoidance_tests::ocelot_wakes_a_resting_creeper_without_an_attackable_player",
+    "cargo:mc-core:hostile::creeper_avoidance_tests::occluded_cat_does_not_interrupt_pursuit_until_the_wall_opens",
+    "cargo:mc-core:hostile::creeper_avoidance_tests::swell_preempts_flight_at_start_and_through_the_existing_fuse",
+]
+repro_check = "Compare a reachable cat, a hidden cat and no cat at matched distances, including an already active fuse. Record actual movement, target and fuse transitions on stock and Core Java 26.3."

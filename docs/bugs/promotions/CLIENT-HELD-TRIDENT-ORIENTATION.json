@@ -11,7 +11,7 @@
   "control_tree": "client",
   "control": "client_receipt_pair",
   "negative_control": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83TridentRigLanding/player-proof.T0O0SSDE/control/validation/20261206T233409-native-use-pose-on33j8y0/result.json",
+    "path": "<work>/receipts/D83TridentRigLanding/player-proof.T0O0SSDE/control/validation/20261206T233409-native-use-pose-on33j8y0/result.json",
     "client_head": "b32b3839e93c1afc3256affe136df584178bd25a",
     "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
     "red": [
@@ -22,7 +22,7 @@
     }
   },
   "restored": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83TridentRigLanding/player-proof.T0O0SSDE/restore-1/validation/20261206T233431-native-use-pose-nt8kxvpm/result.json",
+    "path": "<work>/receipts/D83TridentRigLanding/player-proof.T0O0SSDE/restore-1/validation/20261206T233431-native-use-pose-nt8kxvpm/result.json",
     "client_head": "bb5b65d94f123c680b46daff7fa9cf694e77d9f8",
     "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
     "green": [
@@ -36,7 +36,7 @@
     "tree_sha256": "18bc712e92e93d7cdce98f8d391325d2268b66e27fbece187cdf359c6dece8dd"
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83TridentRigLanding/player-proof.T0O0SSDE/restore-1/validation/20261206T233431-native-use-pose-nt8kxvpm/result.json",
+    "path": "<work>/receipts/D83TridentRigLanding/player-proof.T0O0SSDE/restore-1/validation/20261206T233431-native-use-pose-nt8kxvpm/result.json",
     "client_head": "bb5b65d94f123c680b46daff7fa9cf694e77d9f8",
     "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
     "green": [
@@ -69,5 +69,5 @@
       "detail": ""
     }
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83TridentRigLanding/.analysis/validation/20261206T233642-ledger-promote-tnap6aah"
+  "artifact_dir": "<work>/wt/D83TridentRigLanding/.analysis/validation/20261206T233642-ledger-promote-tnap6aah"
 }

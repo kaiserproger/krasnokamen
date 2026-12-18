@@ -1,0 +1,11 @@
+[[bug]]
+id = "HYDRO-ROOFED-SOURCE-MISSES-BORDER-REENTRY"
+title = "A roofed source stays still after the world border admits its dry neighbour"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "X60Roof/final.log:289–400: expanding at tick 32 moved 24000 q. Expanding at 33 left the pair at 48000 and 0 through 71, even after unload and readmission. Two native chunk readers reproduced the dry pair. X62RoofCase/test.log on cb55442d81ce plus test only: expected 24000, observed 0 at 43."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "In seed 0 stone, open [8,5,3] at tick 26 and set water at [7,5,3] at 27. Set border size 16 at 28. Expand to 128 before the due step at 32, then in a separate run at 33. Require both active cells to publish the transfer without another block edit, and preserve all 48000 q. Check cold readmission separately."

@@ -1,0 +1,16 @@
+[[bug]]
+id = "DIRT-PATH-RETAINS-SOLID-COVER"
+title = "A dirt path stays a path when a player places a solid block on top"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends via operator, 2026-12-14. Check path before grass; these are separate mechanics."
+regression = [
+    "cargo:mc-core:farming_tests::soil_cover::shovel_path_reverts_one_block_tick_after_placing_solid_cover",
+    "cargo:mc-core:farming_tests::soil_cover::only_an_up_update_schedules_path_and_the_next_tick_publishes_dirt",
+    "cargo:mc-core:farming_tests::soil_cover::removing_cover_does_not_cancel_path_tick_but_replacing_path_does",
+    "cargo:mc-core:farming_tests::soil_cover::placing_path_item_below_existing_roof_resolves_immediately",
+]
+repro_check = "Compare Java 26.3 player placement and the first subsequent scheduled tick with no random ticks, including removing cover, exceptions and a neighbouring uncovered control."

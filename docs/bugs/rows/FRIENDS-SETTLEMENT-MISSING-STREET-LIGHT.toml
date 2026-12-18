@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-SETTLEMENT-MISSING-STREET-LIGHT"
+title = "Settlements leave occupied streets and entrances dark enough for hostile spawns"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Friends owner, 2026-12-16. This is a placement and maintenance report, not just light propagation."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "On an existing settlement check paid lights, actual light levels on independent path, plaza and entrance cells, spawn eligibility and observed spawns before and after nightfall. Remove a lamp and verify a paid repair."

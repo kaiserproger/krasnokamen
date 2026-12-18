@@ -20,8 +20,8 @@
   "negative_control": {
     "harness:actor-mining-audio:horizon-mining-actor": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/screen_audio_graph.sh /usr/bin/python3 -m tools.harness run scenario horizon-mining-actor --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160411-ledger-promote-4vt8wrgc/regressions-client-4.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160411-ledger-promote-4vt8wrgc/client-artifacts/20261208T160824-horizon-mining-actor-xe5vqo5v/result.json",
+      "detail": "client receipt is 'failed', not passed; <work>/wt/ledger-control-p1-candidate/tools/harness/screen_audio_graph.sh /usr/bin/python3 -m tools.harness run scenario horizon-mining-actor --client java exited 1; see <work>/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160411-ledger-promote-4vt8wrgc/regressions-client-4.log",
+      "receipt": "<work>/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160411-ledger-promote-4vt8wrgc/client-artifacts/20261208T160824-horizon-mining-actor-xe5vqo5v/result.json",
       "assertion": {
         "name": "actor_hears_repeated_hits_before_destroying_stone"
       }
@@ -29,7 +29,7 @@
   },
   "restored": {},
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160331-horizon-mining-actor-mffeoix7/result.json",
+    "path": "<work>/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160331-horizon-mining-actor-mffeoix7/result.json",
     "tree_head": "4b667d76bf92d77aabd4f15873d6507c5f78afff",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -58,5 +58,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160411-ledger-promote-4vt8wrgc"
+  "artifact_dir": "<work>/wt/D83HeldActionsActorProof/.analysis/validation/20261208T160411-ledger-promote-4vt8wrgc"
 }

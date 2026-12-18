@@ -1,0 +1,11 @@
+[[bug]]
+id = "SERVER-FRIENDS-CHAT-NOT-DELIVERED"
+title = "Player chat does not appear while other updates stall"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends E13e field report during the delayed pickup. The report did not establish whether only the sender or another player missed the line."
+regression = []
+failing_first = "reported"
+repro_check = "Send distinct messages while receiving chunks and smelting. Check both the sender and a second player, including chat display, packet order, duplicates and recovery. Compare normal delivery to a bandwidth-limited session."

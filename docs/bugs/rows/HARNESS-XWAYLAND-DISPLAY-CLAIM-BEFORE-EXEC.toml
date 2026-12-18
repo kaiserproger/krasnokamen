@@ -1,0 +1,14 @@
+[[bug]]
+id = "HARNESS-XWAYLAND-DISPLAY-CLAIM-BEFORE-EXEC"
+title = "Private Xwayland can pick the desktop display number before the harness rejects it"
+area = "harness"
+severity = "major"
+status = "open"
+source = "X35WaterJava, 2026-12-15: a separate network namespace shared /tmp. Display :0 was rejected before the client started, but its host pathname was missing afterwards. The desktop compositor was still running."
+repro = "script"
+regression = [
+  "python:tools.harness.test_harness:WestonTests.test_occupied_abstract_displays_refuse_before_launch_without_touching_path_sockets",
+  "python:tools.harness.test_native_focus:NativeFocusDiscoveryTests.test_two_independent_clients_share_the_private_display",
+]
+failing_first = "reported"
+repro_check = "In a private tmpfs and network namespace reserve the allowed abstract displays and leave unrelated temporary socket and lock pathnames. Require refusal before exec and unchanged foreign inodes. Free two numbers, start two authorized clients and verify independent leases, accelerated rendering and refusal without the cookie. Never touch a desktop socket."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "SETTLEMENT-STORAGE-STREET-BUILDER-INACTIVE"
+title = "The standing-storage street check stalls before paving and lighting"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "X23a, peer-settlements-1725982/x23a/integration-logs/paving-diagnostic.log: the bound resident has no profession and reports builder_inactive at tick 85220. The fixture's assignment contract is under investigation. No short grass was present; this is not CIV-SEED24-ROAD-CLEAR-STALL."
+regression = ["cargo:mc-core:settlements::construction::site_tests::standing_storage_gets_the_street_its_door_faces_paved_then_lit"]
+repro_check = "Exercise actual builder assignment and completion for the original 42 cells. Keep the door-facing alignment, paid paving, lighting and time limits. Distinguish fixture setup from resident behavior."

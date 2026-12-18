@@ -1,0 +1,53 @@
+[[bug]]
+id = "CHECKPOINT-COLD-CONTAINER-REMOVAL"
+title = "Cold container removal can restore retired slots or erase a neighbouring chest"
+area = "gameplay"
+severity = "blocker"
+status = "open"
+repro = "cargo"
+source = "D8Freeze/ext: T3 and T4e preserved eleven old emeralds after chest to air to chest at one cold cell. Removing the only replayed live owner instead lost the other chest. Both reached raw native readback. No player incident or ordinary input sequence established."
+failing_first = "reported"
+regression = [
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_absent_replaced_chest_loses_only_its_old_slots",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_absent_last_owner_removal_preserves_other_chest",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_absent_replacement_survives_wal_only_restart",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_absent_last_owner_survives_wal_only_restart",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_mixed_replacement_clears_live_wal_slots_at_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_mixed_replacement_clears_live_wal_slots_on_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_mixed_new_inventory_wins_on_replay_and_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_mixed_quiet_tick_then_replacement_clears_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_mixed_quiet_tick_then_replacement_clears_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_first_barrel_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_first_barrel_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_first_facing_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_first_facing_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_first_noop_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_first_noop_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_first_admit_between_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_first_admit_between_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_remove_after_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_remove_after_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_base_admit_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_base_admit_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_changed_keep_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_changed_keep_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_changed_facing_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_changed_facing_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_changed_barrel_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_changed_barrel_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_evicted_barrel_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_compose_evicted_barrel_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_readmit_base_return_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_readmit_base_return_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_readmit_keep_barrel_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_readmit_keep_barrel_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_readmit_facing_barrel_checkpoint",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_readmit_facing_barrel_replay",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_new_barrel_after_ack_and_quiet_wal",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_new_barrel_without_ack_and_quiet_wal",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_empty_barrel_after_quiet_wal",
+  "cargo:mc-world-conversion:export_tests::historical_wal_retires_only_replaced_container_images_on_replay_and_export",
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::historical_opaque_chest_wal_opens_correct_slots_across_checkpoint",
+  "cargo:mc-core:datapacks::worldgen::tests::selected_nether_wal_only_container_uses_original_generated_family",
+]
+repro_check = "Keep both chest blocks. Check empty replacement, intact named gold and diamonds next door, both on immediate freeze and on WAL-only restart followed by checkpoint, ACK, pruning and raw reopen. T4f retained four live emeralds when replacing the cold chest after recovery. Run immediately and after one empty tick. A fresh inventory of three lapis must survive. T3 and T4g returned four emeralds on a single barrel write and when admission split the two replacement writes. Check no-op and facing changes keep all four instead. Also exercise 4 to 3 before that first write, explicit removal after no-op, admission before folding a base-only chest and replacement after an acknowledged eviction. T4h lost the 3 on WAL-only same-family replay and restored 4 on explicit removal; T4g and T4h both returned 11 on base-only admission. T3 and T4i returned four or three after admission between a matching or rotated chest write and a barrel. Repeat with fresh slots. Check older typed and opaque WAL across multiple changes and selected generation for a column with no physical base. After capture, journal a quiet tick and reopen with and without ACK. T4j lost the replacement barrel with three lapis before ACK and the empty barrel after ACK; T4i and T4j kept stale comparator power when the filled barrel went cold again. Cover a return to a checkpoint-only chest after an intermediate barrel or stone as well as an uninterrupted rotation."

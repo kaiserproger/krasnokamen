@@ -1,0 +1,11 @@
+[[bug]]
+id = "FLUID-QUARANTINE-LOSES-DRAINED-DEADLINES"
+title = "Quarantining a column loses its selected but unstarted flow deadlines"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "DERWash90/review/red3/validation/20261217T083706-test-mxvnkmus/test.log (a628187d6b4c2182979f4d6882f84a14c483a1e9ca78d9d4ab31426584d294e2), on 66d808f3b80c975f89d19a1a72f4163e7d7a795c plus tests. The unstarted lateral deadline (2,2,0) vanished before reopen. The vertical rejection also lost deadlines (0,-2,0) and (0,1,3). See also FLUID-QUARANTINE-STALE-PRESSURE and FLUID-WASH-PARTIAL-TRANSFER-ON-REJECTION."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Exercise both rejection phases. Return unstarted rows with the original deadline, priority and sequence but do not restore paid endpoints. Verify the real checkpoint and subsequent journal delta reopen with the same remaining obligation and execute it once on a readable column."

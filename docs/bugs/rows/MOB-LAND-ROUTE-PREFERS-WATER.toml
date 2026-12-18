@@ -1,0 +1,16 @@
+[[bug]]
+id = "MOB-LAND-ROUTE-PREFERS-WATER"
+title = "Land mobs should prefer a dry detour over a shortcut through water"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Friends owner request, 2026-12-12 22:38. Strongly discourage nonaquatic mobs from entering water while pathfinding (roughly 32 units of penalty, not a reward or an absolute ban). The village well fix does not establish this for general mob navigation. Owner: Main."
+repro = "client"
+regression = [
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::land_route_tests::pursuing_zombie_takes_either_dry_bridge_and_hits_player",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::land_route_tests::swimmer_follows_food_along_the_same_channel",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::land_route_tests::tempted_cow_takes_either_dry_bridge_to_wheat",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::land_route_tests::sole_ford_stays_traversable_and_wet_mobs_climb_out",
+]
+failing_first = "not recorded"
+repro_check = ["Offer the same reachable goal via a short ford or a slightly longer dry route. Observe actual movement to the goal for a land animal and a pursuing land mob. Swap the dry route to the other side to distinguish preference from neighbour order.","Remove the dry option and verify a traversable ford still works. A mob already in water must be able to leave. Compare a water-class mob on the same water route and keep its normal navigation. Do not change fluid flow or spawn rules to pass this check."]

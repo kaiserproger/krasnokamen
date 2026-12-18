@@ -23,8 +23,8 @@
   "negative_control": {
     "harness:civilization-seed-qa:iron_recipe_outlives_collected_output": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario iron_recipe_outlives_collected_output exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/CivIronPromote2d8d/.analysis/validation/20261202T082535-ledger-promote-8ppu6_qg/regressions-client-4.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/CivIronPromote2d8d/.analysis/validation/20261202T082535-ledger-promote-8ppu6_qg/client-artifacts/20261202T082947-civilization-seed-qa-dn89bs7f/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run civilization-seed-qa --client native --windowed --timeout-seconds 7200 -- --scenario iron_recipe_outlives_collected_output exited 1; see <work>/wt/CivIronPromote2d8d/.analysis/validation/20261202T082535-ledger-promote-8ppu6_qg/regressions-client-4.log",
+      "receipt": "<work>/wt/CivIronPromote2d8d/.analysis/validation/20261202T082535-ledger-promote-8ppu6_qg/client-artifacts/20261202T082947-civilization-seed-qa-dn89bs7f/result.json"
     },
     "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_a_baseline_furnace_with_a_prewritten_counter_proves_nothing": {
       "state": "green",
@@ -46,7 +46,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
         "line": 1164,
         "error": "AssertionError"
       }
@@ -63,7 +63,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_civilization_seed_qa.py",
         "line": 1204,
         "error": "AssertionError"
       }
@@ -89,7 +89,7 @@
     "harness:civilization-seed-qa:iron_recipe_outlives_collected_output": {
       "state": "green",
       "detail": "",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/CivIronPromote2d8d/.analysis/validation/20261202T082535-ledger-promote-8ppu6_qg/client-artifacts/20261202T083119-civilization-seed-qa-6jpxhupu/result.json"
+      "receipt": "<work>/wt/CivIronPromote2d8d/.analysis/validation/20261202T082535-ledger-promote-8ppu6_qg/client-artifacts/20261202T083119-civilization-seed-qa-6jpxhupu/result.json"
     },
     "python:tools.harness.test_civilization_seed_qa:IronEvidenceTests.test_a_baseline_furnace_with_a_prewritten_counter_proves_nothing": {
       "state": "green",
@@ -141,7 +141,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/CivGateRemainingFixtures/.analysis/validation/iron-independent-qa/run-6uCrP5QW/seed-24/validation/20261202T052159-civilization-seed-qa-rfqhl63_/result.json",
+    "path": "<work>/wt/CivGateRemainingFixtures/.analysis/validation/iron-independent-qa/run-6uCrP5QW/seed-24/validation/20261202T052159-civilization-seed-qa-rfqhl63_/result.json",
     "tree_head": "2d8d787cba9564ed0066fa82bedad4cd5ec23942",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -168,5 +168,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/CivIronPromote2d8d/.analysis/validation/20261202T082535-ledger-promote-8ppu6_qg"
+  "artifact_dir": "<work>/wt/CivIronPromote2d8d/.analysis/validation/20261202T082535-ledger-promote-8ppu6_qg"
 }

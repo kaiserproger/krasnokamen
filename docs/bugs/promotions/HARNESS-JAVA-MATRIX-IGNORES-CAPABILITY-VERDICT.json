@@ -24,7 +24,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_java_clients.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_java_clients.py",
         "line": 308,
         "error": "AssertionError"
       }
@@ -54,5 +54,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83JavaCapabilitySummary/.analysis/validation/20261205T044104-ledger-promote-vahm0r71"
+  "artifact_dir": "<work>/wt/D83JavaCapabilitySummary/.analysis/validation/20261205T044104-ledger-promote-vahm0r71"
 }

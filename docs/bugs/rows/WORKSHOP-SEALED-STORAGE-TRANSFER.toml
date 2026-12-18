@@ -1,0 +1,11 @@
+[[bug]]
+id = "WORKSHOP-SEALED-STORAGE-TRANSFER"
+title = "Workshop materials and deliveries cross a sealed wall"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/ShopFinish/red.log"
+regression = ["cargo:mc-core:settlements::ui::tests::shop_reach::sealed_chest_keeps_inputs_until_the_worker_has_access","cargo:mc-core:settlements::ui::tests::shop_reach::sealing_after_craft_keeps_output_in_worker_custody_until_reopened"]
+repro_check = "Close the only route to the chest before pickup and again after crafting. Verify that two planks stay in storage or four finished sticks stay with the worker until the route reopens."

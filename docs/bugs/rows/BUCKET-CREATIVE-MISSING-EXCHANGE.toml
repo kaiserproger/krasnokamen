@@ -1,0 +1,15 @@
+[[bug]]
+id = "BUCKET-CREATIVE-MISSING-EXCHANGE"
+title = "Creative bucket collection does not add a missing result"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "2026-12-15. On X15a the hand stayed unchanged but neither the filled bucket nor the empty result from a cauldron was added. Java 26.3 ItemUtils.createFilledResult checks matching items including components. See X16Bucket red.log and oracle.javap."
+regression = [
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_creative_full_inventory_keeps_hand_without_survival_overflow_drop",
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_creative_only_cauldron_pours_grant_a_missing_empty_bucket",
+  "cargo:mc-core:fluids_tests::bucket_click::bucket_creative_pickup_keeps_either_hand_and_adds_only_one_matching_result",
+]
+repro_check = "Collect water, lava and powder snow with both hands. Check normal and named stacks, another matching result, no creative overflow drop, Survival overflow, and a cauldron pour versus an ordinary pour."

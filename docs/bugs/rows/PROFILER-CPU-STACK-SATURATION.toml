@@ -1,0 +1,11 @@
+[[bug]]
+id = "PROFILER-CPU-STACK-SATURATION"
+title = "A full CPU stack budget hides new hot paths later in a recording"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "Y3 recording 3, slices 170–221: 2,666 paths, 16 bytes remaining and 32,069 further samples excluded."
+regression = ["cargo:mc-edge:dashboard::cpu::linux::tests::previews_never_commit_and_sealed_epochs_keep_late_heat_and_account_for_evictions"]
+failing_first = "not recorded"
+repro_check = "Fill the CPU stack budget, change the workload and compare previews with sealed reports. New hot stacks must remain visible with bounded storage and accounted evictions."

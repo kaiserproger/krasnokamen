@@ -65,8 +65,8 @@
     },
     "harness:scene-shot:native-entity-relative-trajectory": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-entity-relative-trajectory --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FieldMovementPromote/.analysis/validation/20261208T154726-ledger-promote-2tk90zqo/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FieldMovementPromote/.analysis/validation/20261208T154726-ledger-promote-2tk90zqo/client-artifacts/20261208T155112-native-entity-relative-trajectory-q66502zb/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-entity-relative-trajectory --client native --windowed exited 1; see <work>/wt/D83FieldMovementPromote/.analysis/validation/20261208T154726-ledger-promote-2tk90zqo/regressions-client-6.log",
+      "receipt": "<work>/wt/D83FieldMovementPromote/.analysis/validation/20261208T154726-ledger-promote-2tk90zqo/client-artifacts/20261208T155112-native-entity-relative-trajectory-q66502zb/result.json",
       "assertion": {
         "name": "relative_trajectory_returns_the_client_to_the_origin"
       }
@@ -91,7 +91,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83FieldMovement/drift-restore-graph/validation/20261208T153235-native-entity-relative-trajectory-eask2os1/result.json",
+    "path": "<work>/receipts/D83FieldMovement/drift-restore-graph/validation/20261208T153235-native-entity-relative-trajectory-eask2os1/result.json",
     "tree_head": "af8e4b5c679ad517f3f0716b5f5e65d84e1795fb",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -120,5 +120,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FieldMovementPromote/.analysis/validation/20261208T154726-ledger-promote-2tk90zqo"
+  "artifact_dir": "<work>/wt/D83FieldMovementPromote/.analysis/validation/20261208T154726-ledger-promote-2tk90zqo"
 }

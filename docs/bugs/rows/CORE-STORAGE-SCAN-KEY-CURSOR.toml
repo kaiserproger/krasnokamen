@@ -1,0 +1,11 @@
+[[bug]]
+id = "CORE-STORAGE-SCAN-KEY-CURSOR"
+title = "Storage scans cannot continue past a valid long storage key"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "The native plugin operation uses the last full key as the cursor. mc-script allowed 128-byte keys but only 64-byte page and request cursors. No guest WIT reproduction is claimed."
+regression = ["cargo:mc-core:plugin_tests::storage_scan_resumes_after_a_full_length_key","cargo:mc-core:plugin_tests::storage_scan_skips_tombstones_and_cursor_is_exclusive"]
+repro_check = "Scan two live entries with a page size of one, resume from a 128-byte key and reject an oversized cursor."
+failing_first = "not recorded"

@@ -1,0 +1,11 @@
+[[bug]]
+id = "CIVILIZATION-HOUSE-CLEARING-LOSES-LOW-ACCESS-FOOTING"
+title = "A paid House loses its clearing target when the access path dips below both height bands"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerForestGeo1725982/logs/geo-1.log:341–365 and geo-2.log:348–362. Seed 24, five generated residents, paid House at [164,79,-158]. Both builders stopped at 20/371, zero of twelve birch logs credited. Grass at Y69 under [105,71,-204] lies below bands 71..87 and 70..86 despite a walkable approach."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Repeat the original order at t1280 in the adopted village at [131,78,-217]. Require a reachable stand for work unit 21 in the same paid corridor, actual clearing of the generated birches, matching bank credits and completion of that House. No replacement trees, teleports or wider reach. This is distinct from the seed-24 Storage stall."

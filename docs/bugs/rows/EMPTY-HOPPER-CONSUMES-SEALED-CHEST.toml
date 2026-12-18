@@ -1,0 +1,11 @@
+[[bug]]
+id = "EMPTY-HOPPER-CONSUMES-SEALED-CHEST"
+title = "An empty hopper facing an unopened loot chest can leave the first player with no loot"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "Local T3 writer: .analysis/codex-logs/urgent-dec13/profiler-y/t4-pair/q-hopper/writer.log. A hopper at x=31 facing a chest at x=32 created empty live slots and a journal entry despite moving no items. Without the hopper the same chest had no live inventory. Separate from restoring historical commands after a checkpoint."
+failing_first = "reported"
+regression = ["cargo:mc-core:command_data::tests::mutation_tests::loot_tests::data_unopened_loot_metadata_preserves_single_and_double_chests_through_checkpoint_and_wal", "cargo:mc-core:tick_tests::maps_tests::saved_maps_hopper_deposit_waits_for_the_original_map_and_then_moves_one_item"]
+repro_check = "Point an enabled empty hopper at a sealed chest, tick it and rename the chest. Check the first and second opening live, after checkpoint and after journal replay. The original table must roll once; its items and the name must survive. Compare a chest without a hopper. Also check the hopper below the chest, a real deposit into an unopened chest, and a bare chest receiving /item before first open. Opposed empty hoppers must still unload exactly one item from a passing cart with cooldown 8."

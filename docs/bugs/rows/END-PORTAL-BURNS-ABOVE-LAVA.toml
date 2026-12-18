@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-PORTAL-BURNS-ABOVE-LAVA"
+title = "Entering an End portal above lava leaves the arriving player burning and taking damage"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner video 201006, 02:17.686 portal, next frame fire, then lava, 02:18.386 on End obsidian, still burning through 02:32.786. The frames do not establish which simulation step caused it. MainGate88/control1/direct.stage.log (5909dcbaf3043c633fadd1c7e96fa6d84385c33845a38cfb47e441e7e46a1ba5) on g37 with tests only: five of seven failed. Dry portal entry over lava yielded 16 HP, 299 burn ticks and fire flag 1 instead of 20/0/0. Existing fire was restarted, earlier lava could go uncharged and the cold entry could remain in the Overworld. This is a game test, not a measurement of the exact video crossing. MainGate88/result.json (49ba27f399c2285fe36a05bb5a834d99c22742625e3631539ec668deea8b5b37): all seven gameplay cases passed after ordering contact before the lower hazard, including an already burning player and earlier fatal heat. Frame-level Java comparison remains separate. Java 26.3, fresh local seed 42, MainPearl88 tree 38471e22c29a1b4507bc02a89b1dc16ac68f11a4, PeerPearl88/result.json and MainPearl88/peer-java-crosscheck.json. Over stone and lava, last Overworld and first End ticks, then 185 client ticks without burn or damage. With fire before entry, burn 145 to 144 to 143 at T359-361; first End metadata #10938 still burning. Separate source repositioning in END-PORTAL-SOURCE-CORRECTION. PeerPortalCorrection88/result.json (9e4a3702ac66101a2347e036c43412d34907ef351abdf7b153200a0fa23904e9), one Java 26.3 W10 each over stone, lava and prior open fire, vs PeerPearl88 on 38471e22. Dry arrivals unharmed on both. The identical short fire approach never produced sustained burning on vanilla: Fire stayed negative and reset before the portal. This does not prove that a previously burning player should be extinguished. See PLAYER-SHORT-FIRE-CONTACT-IGNITES-IMMEDIATELY."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Track contact and damage at the final source tick, transfer, first destination tick and later ticks on Java. Contrast lava under the portal with clear support, and prior burning with a dry entrant. Verify both sides of the transition."

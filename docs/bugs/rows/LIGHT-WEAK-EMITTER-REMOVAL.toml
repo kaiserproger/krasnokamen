@@ -1,0 +1,11 @@
+[[bug]]
+id = "LIGHT-WEAK-EMITTER-REMOVAL"
+title = "Removing a strong light extinguishes a weaker source"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "cargo"
+source = "Y3 and T3 weak-source replay: 0/0 instead of 13/14 after the edit."
+regression = ["cargo:mc-light:top100_h10_tests::h10_removal_preserves_intrinsic_emission_on_the_old_gradient"]
+failing_first = "not recorded"
+repro_check = "Place two light sources on one gradient. Remove the stronger source and measure the remaining source and its neighbour."

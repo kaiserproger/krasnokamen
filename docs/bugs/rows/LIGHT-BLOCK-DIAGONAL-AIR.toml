@@ -1,0 +1,11 @@
+[[bug]]
+id = "LIGHT-BLOCK-DIAGONAL-AIR"
+title = "Changing an emitter does not update the diagonal chunk through missing terrain"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "cargo"
+source = "Y3 and T3 diagonal replay: placement left level 0 instead of 13, removal left 13 instead of 0."
+regression = ["cargo:mc-light:top100_h10_tests::h10_edit_and_removal_cross_virtual_air_without_caching_it"]
+failing_first = "not recorded"
+repro_check = "Keep two diagonal columns resident with both side columns absent. Add and remove the corner source and read the opposite corner after each edit."

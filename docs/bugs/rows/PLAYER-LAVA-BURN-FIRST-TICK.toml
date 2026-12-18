@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-LAVA-BURN-FIRST-TICK"
+title = "The first lava contact appears one burn tick short"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Java 26.3 PeerFireContact88/stock.json (361edd31c9a757e18959c31752cd1e331ed4245f016c5786319d045f0e8e7d46), stationary player in two controlled cells. Timings use the server observation boundary. Stock T353 and T354 show 300 while touching lava; T355 clear shows 299. Local parity_lava_ignites_fifteen_seconds_then_retains_afterburn samples 299 then 298. That earlier observation did not establish phase alignment. PeerHeatPortal90/result.json (1c5874c3bef1c84530e97e1a72f5e1b376ed4cf5e56793e9b6982a449c47d67b), detached candidate 79375e5f: Game ticks kept 300 at first and continuing lava contact, and decremented only an older longer burn. First dry tick 299. W10 did not touch the lava below the portal."
+repro = "client"
+regression = []
+failing_first = "reported"
+repro_check = "Trace the same authoritative boundaries before changing duration. Check first and repeated contact, the first clear tick, fire flag and actual damage cadence, including movement through a portal."

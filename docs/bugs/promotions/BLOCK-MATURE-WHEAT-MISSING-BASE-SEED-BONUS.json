@@ -31,8 +31,8 @@
     },
     "harness:entities:native-v2-survival-wheat": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-survival-wheat --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T161616-ledger-promote-uabt0t2j/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T161616-ledger-promote-uabt0t2j/client-artifacts/20261208T161714-native-v2-survival-wheat-woqw4vkz/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-v2-survival-wheat --client native --windowed exited 1; see <work>/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T161616-ledger-promote-uabt0t2j/regressions-client-6.log",
+      "receipt": "<work>/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T161616-ledger-promote-uabt0t2j/client-artifacts/20261208T161714-native-v2-survival-wheat-woqw4vkz/result.json",
       "assertion": {
         "name": "mature_wheat_base_bonus_seeds"
       }
@@ -45,7 +45,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T155916-native-v2-survival-wheat-e_j0l0j5/result.json",
+    "path": "<work>/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T155916-native-v2-survival-wheat-e_j0l0j5/result.json",
     "tree_head": "44669c017ea9fd30769c67a791157a231b7a26dc",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -74,5 +74,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T161616-ledger-promote-uabt0t2j"
+  "artifact_dir": "<work>/wt/D83SurvivalLootRemaining/.analysis/validation/20261208T161616-ledger-promote-uabt0t2j"
 }

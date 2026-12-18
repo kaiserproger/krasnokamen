@@ -1,0 +1,16 @@
+[[bug]]
+id = "GRASS-BLOCK-UNDER-COVER-SURVIVAL"
+title = "Grass reportedly stays green under a placed block"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends via operator, 2026-12-14. The owner notes that conversion need not be immediate."
+regression = [
+    "cargo:mc-core:farming_tests::soil_cover::grass_waits_for_random_tick_and_checks_the_current_cover",
+    "cargo:mc-core:farming_tests::soil_cover::default_speed_kills_only_the_sampled_covered_grass",
+    "cargo:mc-core:farming_tests::soil_cover::grass_checks_the_bottom_face_not_just_opacity",
+    "cargo:mc-core:farming_tests::soil_cover::grass_distinguishes_full_fluid_from_shallow_flow_and_thin_snow",
+]
+repro_check = "Compare covered and open grass in Java 26.3 with random ticks disabled and enabled. Distinguish opaque, transparent and partial cover and record whether the block actually received a random tick."

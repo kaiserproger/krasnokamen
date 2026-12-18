@@ -1,0 +1,11 @@
+[[bug]]
+id = "BLOCK-EXPORT-UNOWNED-NATIVE-DELAY-REBASED-TWICE"
+title = "Anvil export runs unadmitted native block updates early in a column owned only by the liquid scheduler"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "X68Blocks/red.log, df614cf50041. Export at native tick 79 turned three sand and gravel delays of 9 into -70 even though the block scheduler had never admitted the column. See also FLUID-EXPORT-UNOWNED-NATIVE-DELAY-REBASED-TWICE."
+repro = "cargo"
+regression = ["cargo:mc-world-conversion:roundtrip_tests::fluid_export_tests::block_export_preserves_unowned_delays_in_fluid_covered_column"]
+failing_first = "reported"
+repro_check = "Export unowned block seeds beside stale covered liquid work. Compare NBT after export and again after reimport and re-export: delay, identity, priority, tie order, no stale liquid work. Verify both input worlds remain unchanged."

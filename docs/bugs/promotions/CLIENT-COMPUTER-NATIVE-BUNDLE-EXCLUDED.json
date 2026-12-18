@@ -12,13 +12,13 @@
     "computer/plugin.toml"
   ],
   "negative_control": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/ComputerBundleCore/runs/20261202T075250-screens-voice-qa-cl51swr5/result.json",
+    "path": "<work>/receipts/ComputerBundleCore/runs/20261202T075250-screens-voice-qa-cl51swr5/result.json",
     "states": {
       "harness:screens-voice-qa:native_loads_computer_monitor": "red"
     }
   },
   "restored": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/ComputerBundleCore/runs/20261202T075357-screens-voice-qa-6k9udp4i/result.json",
+    "path": "<work>/receipts/ComputerBundleCore/runs/20261202T075357-screens-voice-qa-6k9udp4i/result.json",
     "states": {
       "harness:screens-voice-qa:native_loads_computer_monitor": "green"
     }
@@ -26,5 +26,5 @@
   "server_binary_sha256": "a049af29d6714c4dfa8d2afd8caaae6299a481bec0146b7d34f472b89bdd0ce2",
   "client_head": "ac52d28526ee42ef9c3426101d80b8a48bd0e7ab",
   "candidate_refs": {},
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ComputerBundleCore/.analysis/validation/20261202T075433-ledger-promote-ky8nyl_6"
+  "artifact_dir": "<work>/wt/ComputerBundleCore/.analysis/validation/20261202T075433-ledger-promote-ky8nyl_6"
 }

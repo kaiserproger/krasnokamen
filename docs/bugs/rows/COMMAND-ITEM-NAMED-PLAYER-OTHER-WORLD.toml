@@ -1,0 +1,14 @@
+[[bug]]
+id = "COMMAND-ITEM-NAMED-PLAYER-OTHER-WORLD"
+title = "An item command cannot replace an online player’s hotbar slot in another dimension"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Nether Java comparison, 2026-12-13. From Overworld console the command reported No entity has the specified slot for an online Nether player; a same-world command worked."
+regression = [
+  "cargo:mc-core:command_item_replace::tests::console_item_combined_selection_counts_once_and_refuses_before_writing",
+  "cargo:mc-core:command_item_replace::tests::console_item_named_nether_player_copies_across_worlds_and_reopens_from_wal",
+]
+failing_first = "reported"
+repro_check = "From the Overworld console, target a named player in the Nether. Check exactly one replacement and inventory update on the right player, a same-name mob, source and target in different worlds, a combined selection, refused slots and restart custody."

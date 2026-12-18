@@ -1,0 +1,13 @@
+[[bug]]
+id = "MONSTER-SPAWNER-REJECTS-EXPLICIT-POS"
+title = "Spawner rejects a valid fixed position in its spawn data"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "The Java cave comparison on 2026-12-13 failed on custom spawner entity NBT is unsupported before a fixed-position trial could begin. Stock 26.3 accepted the same fixture."
+regression = [
+  "cargo:mc-core:monster_spawner::tests::explicit_spawner_position_collision_reset_and_motion",
+]
+failing_first = "reported"
+repro_check = "Set a valid three-double Pos in SpawnData.entity with the spawner active in a cave. Observe the actual birth position, collision and next motion before and after a delay reset. Compare natural spawn support independently."

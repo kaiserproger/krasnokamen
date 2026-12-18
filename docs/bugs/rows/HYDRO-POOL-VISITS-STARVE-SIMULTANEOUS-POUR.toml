@@ -1,0 +1,16 @@
+[[bug]]
+id = "HYDRO-POOL-VISITS-STARVE-SIMULTANEOUS-POUR"
+title = "Level pools can delay an isolated pour due on the same step"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "MainHydroR4 flat-before: two enclosed level pools of 56 cells each exhausted 4144 visits for 113 due entries. An independent bucket did not reach its second cell."
+repro = "cargo"
+regression = [
+  "cargo:mc-core:core::fluid_runoff_tests::level_pools_do_not_delay_a_later_pour_due_in_the_same_wave",
+  "cargo:mc-core:core::fluid_runoff_tests::lake::evaporated_deep_lake_does_not_delay_an_independent_pour",
+  "cargo:mc-core:core::fluid_runoff_tests::lake::a_remote_pipe_still_displaces_the_last_quantum_on_the_due_step",
+  "cargo:mc-core:core::fluid_runoff_tests::lake::an_incomplete_lake_survey_keeps_the_exact_cut_between_two_pours",
+]
+failing_first = "reported"
+repro_check = "Start the same pools and bucket together. On the first due step require all 113 completed within the visit limit, 24000 units in the receiving cell and exact total mass. Separate larger case X57Debt/controls.rollup: a level lake after evaporation delayed an independent pour due at tick 8 until tick 26. Of 775 eligible rows at tick 8, 42 completed and 733 were deferred after 4032 visits with no movement. The same resting stock without that wave reached the receiver at tick 8."

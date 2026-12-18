@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLAYER-EARLY-COMMAND-HURT-WINDOW-EXTRA-TICK"
+title = "Player contact nine ticks after an early damage command is treated as excess rather than a fresh hit"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerFoodFire96/result.json (0fade6e26ffadb2164b370f29580fceaa93ee0dc53bfc27ea4dc1b8d44552b09), stock4/tick.log:2372-2380 vs core2/replay.log:1614-1619 on isolated 7529df53. Both enter T0 with 19.5 HP, 20 food, saturation 5 and timer 9. Full Java 26.3 player tick emits a new cactus hit and 19.333334 HP after healing. Project emits HP 20 then 19.5 with no new hit. Separate the damage window from the erroneous early healing. Verify again without the generic command launch. PeerFoodContact97/clock/windows.json (fc5bb82e76df372574498a98e505037c9b4dfe53eebaa89f55c70e0d6373c600), Java 26.3: first generic then cactus is excess at +8 and fresh at +9/+10, generic then generic +9/+10 is excess/fresh, cactus then generic +10/+11 is rejected/fresh. Isolated MainHurt105/result.json (36dfe3610e76d89108705bdddae79a1805ad98700fba02654f8dd8e1c04b0163), 00c5f820: all seven event windows and actual hurt timestamps checked, not the combined healing outcome at +9. MainMotionCombo112/result.json (2e1df63f8307a12b4a6935f2eee6f1ca1a10b22099e80cc8b7e3b2efca8b9f24), isolated 5bce0b6c, Java 26.3 local server comparison: G9C sends one cactus damage event then HP 19.333334 without intermediate HP. All 74 health states and damage events match; see separate PLAYER-COMMAND-HEALTH-BEFORE-SAME-TICK-REGEN for an extra Health update. MainStep117/result.json 078b8470095e671a5fb662e1bdc1f8948c467c8f3ed7bbc0c557fc1fd1299006 (clean 791f96d0, 324/324); MainStepProof117/result.json 8af0b9984e0af054925babc51c193b12b35ab3bf888ddff9b6a55cab4e020a48 (340/340): all 74 clean-cut vitals and command event windows now agree together, including the single post-food HP in G9G +9 and the fresh G9C hit. These are not graphical gates or a change to the deployed server."
+repro = "cargo"
+regression = []
+failing_first = "reported"
+repro_check = "On dry support apply damage @s 0.5 minecraft:generic before the player tick and enter cactus at +8, +9 and +10. Compare the first damage type, amount, motion and HP. Compare consecutive commands, contacts, and the reverse order; do not shorten every hurt window by one tick or change spawn protection."

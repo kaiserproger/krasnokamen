@@ -1,0 +1,11 @@
+[[bug]]
+id = "FLUID-OVERDUE-TICK-BURST"
+title = "Reactivating a channel can consume the entire overdue fluid queue in one tick"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d3-lanes/DWaterDue/red.log: 1026 overdue events rather than 1024; 65537 total rather than 65536. The overdue budget is a local scheduling rule."
+regression = ["cargo:mc-core:fluids::ticks::tests::overdue_1025th_waits_ahead_of_fresh_work_but_not_behind_inactive_prefix","cargo:mc-core:fluids::ticks::tests::exactly_1024_overdue_can_share_the_vanilla_ceiling_with_current_ticks","cargo:mc-core:fluids::ticks::tests::native_and_imported_level_seven_backlog_survives_checkpoint_then_wal_reopen"]
+failing_first = "reported"
+repro_check = "Reactivate a backlog preceded by cold chunks. Check deadline order, per-tick limits, exactly-once processing through checkpoint and WAL reopen and unrelated cold work."

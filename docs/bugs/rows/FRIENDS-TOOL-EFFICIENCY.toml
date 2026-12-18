@@ -1,0 +1,15 @@
+[[bug]]
+id = "FRIENDS-TOOL-EFFICIENCY"
+title = "An Efficiency pickaxe appears to mine no faster than an unenchanted one"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Owner report from Friends, 2026-12-14. Other enchantments are suspected, not independently confirmed."
+regression = [
+  "harness:scene-shot:java-efficiency",
+  "cargo:mc-core:tick_tests::enchantment_tick_tests::existing_enchantment_fortune_silk_and_efficiency_change_real_loot_and_progress",
+  "cargo:mc-core:tick_tests::enchantment_tick_tests::efficiency_pickaxe_publishes_mining_efficiency_attribute",
+]
+repro_check = "Compare physical Survival mining with otherwise identical pickaxes on the same block in vanilla Java 26.3 and Krasnokamen. Read back held components; keep the player grounded, dry, without status effects. Measure server ticks to an authoritative block change separately from wall time and predicted animation. Check other enchantments against their own effects, not mining speed."

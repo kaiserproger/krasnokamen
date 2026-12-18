@@ -1,0 +1,20 @@
+[[bug]]
+id = "HORSE-HEAD-PITCH-FOLLOWS-VELOCITY"
+title = "Horses pitch their heads while floating and ignore a nearby player"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/HorsePose/horse-pose-logs/before.log"
+regression = [
+  "harness:scene-shot:java-horse-look",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::horse_look_tests::idle_pitch_is_level_through_shallow_flow_and_deep_float_cycles",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::horse_look_tests::resting_horse_releases_stale_pitch_even_between_far_decisions",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::horse_look_tests::nearby_empty_hand_gets_a_visible_glance_but_not_through_a_wall",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::horse_look_tests::temptation_tracks_eyes_not_feet_or_body_and_releases_a_steep_look",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::horse_look_tests::penned_horse_takes_a_grounded_step_only_when_the_lure_changes_sides",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::horse_look_tests::penned_horse_tracks_a_lure_without_breaching_shallow_water",
+  "cargo:mc-core:tick::entity_phase::entity_phase_tests::horse_look_tests::penned_horse_tracks_a_lure_without_breaching_deep_water",
+]
+repro_check = "Observe a horse at rest, in shallow flow and over repeated deep-water rises. Compare visible and hidden players and a lure above eye level."

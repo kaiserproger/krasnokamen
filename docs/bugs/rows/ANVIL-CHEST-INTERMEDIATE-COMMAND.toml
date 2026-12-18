@@ -1,0 +1,11 @@
+[[bug]]
+id = "ANVIL-CHEST-INTERMEDIATE-COMMAND"
+title = "Exported empty chests can regain a command's intermediate items or loot table after a checkpoint"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "Local T3 writer: .analysis/codex-logs/urgent-dec13/d6-lanes/N8Clean/{old,t3,export-t3}.log. After ACK 2, the unchanged column still had LSN 0. T3's recovered menu was empty but Anvil restored three stones. T4m also restored a loot table after same-state replacement: .analysis/codex-logs/urgent-dec13/profiler-y/t4-pair/n-postimage/export-m4.log. Not a live report."
+failing_first = "reported"
+regression = ["cargo:mc-world-conversion:export_tests::historical_command_tail_keeps_final_empty_slots_in_export"]
+repro_check = "Checkpoint an empty materialized chest. In one tick merge three stones into slot 0 and replace it from empty slot 1. Stop before a further checkpoint. Export and reopen Anvil: no items or pending loot, matching the menu. Also check same-state setblock and a sealed physical base after an empty hopper registered live slots. T3's export kept pending loot or wrote a nonnumeric seed unreadable on import; T4p restored three stones or refused export. See .analysis/codex-logs/urgent-dec13/profiler-y/t4-pair/q-hopper/export-{t3iso,t4piso}.log."

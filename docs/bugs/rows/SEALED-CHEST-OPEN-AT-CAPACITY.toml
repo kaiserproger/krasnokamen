@@ -1,0 +1,14 @@
+[[bug]]
+id = "SEALED-CHEST-OPEN-AT-CAPACITY"
+title = "A single click on a sealed exploration-map chest can disappear at the locate limit"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, LandItems493: a busy or unavailable lookup discarded openers. A failed callback also lost the waiting deposit; see SEALED-CHEST-DEPOSIT-WAIT."
+failing_first = "not recorded"
+regression = [
+  "cargo:mc-core:tick_tests::maps_tests::deposit_tests::one_open_behind_a_full_owner_queue_reaches_the_menu_when_capacity_returns",
+  "cargo:mc-core:tick_tests::maps_tests::deposit_tests::a_replaced_container_does_not_inherit_the_waiting_click",
+]
+repro_check = "Occupy both slots, click once and release the jobs. Require the inventory and one map. Replace the chest before release and ensure the new target does not inherit the old click."

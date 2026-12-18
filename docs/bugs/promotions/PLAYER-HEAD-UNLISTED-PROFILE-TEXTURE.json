@@ -11,7 +11,7 @@
   "control_tree": "client",
   "control": "client_receipt_pair",
   "negative_control": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83UnlistedHeadLanding/original-pair.aiQRVdoH/Pre/validation/20261206T224958-native-player-head-unlisted-x1bq19vx/result.json",
+    "path": "<work>/receipts/D83UnlistedHeadLanding/original-pair.aiQRVdoH/Pre/validation/20261206T224958-native-player-head-unlisted-x1bq19vx/result.json",
     "client_head": "8a7817c8b0fb0a31a9054e88c9a85a3caf9f4f5c",
     "server_binary_sha256": "88d4d0b9221b1e79c3a892ffdb8340af0ecfc2a4c9e4719d3c2a656071e052dd",
     "red": [
@@ -22,7 +22,7 @@
     }
   },
   "restored": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83UnlistedHeadLanding/original-pair.aiQRVdoH/Post/validation/20261206T225033-native-player-head-unlisted-_mh6buf3/result.json",
+    "path": "<work>/receipts/D83UnlistedHeadLanding/original-pair.aiQRVdoH/Post/validation/20261206T225033-native-player-head-unlisted-_mh6buf3/result.json",
     "client_head": "78fb611f0b7c1610d856659df36e2ee69411eaae",
     "server_binary_sha256": "88d4d0b9221b1e79c3a892ffdb8340af0ecfc2a4c9e4719d3c2a656071e052dd",
     "green": [
@@ -36,7 +36,7 @@
     "tree_sha256": "5b9b9ab8280e7b9b14c532d525a70d371f34c7507a6a947484a50764933e8096"
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83UnlistedHeadLanding/original-pair.aiQRVdoH/Post/validation/20261206T225033-native-player-head-unlisted-_mh6buf3/result.json",
+    "path": "<work>/receipts/D83UnlistedHeadLanding/original-pair.aiQRVdoH/Post/validation/20261206T225033-native-player-head-unlisted-_mh6buf3/result.json",
     "client_head": "78fb611f0b7c1610d856659df36e2ee69411eaae",
     "server_binary_sha256": "88d4d0b9221b1e79c3a892ffdb8340af0ecfc2a4c9e4719d3c2a656071e052dd",
     "green": [
@@ -66,5 +66,5 @@
     ]
   },
   "candidate_refs": {},
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83UnlistedHeadLanding/.analysis/validation/20261206T225320-ledger-promote-3puv8nhz"
+  "artifact_dir": "<work>/wt/D83UnlistedHeadLanding/.analysis/validation/20261206T225320-ledger-promote-3puv8nhz"
 }

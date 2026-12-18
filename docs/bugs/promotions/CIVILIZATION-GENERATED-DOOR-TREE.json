@@ -30,8 +30,8 @@
     },
     "harness:scene-shot:native-village-exit-foliage": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-village-exit-foliage --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorHeadroom/.analysis/validation/20261204T235935-ledger-promote-uf78hqe1/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorHeadroom/.analysis/validation/20261204T235935-ledger-promote-uf78hqe1/client-artifacts/20261205T000051-native-village-exit-foliage-vh5a4qnk/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-village-exit-foliage --client native --windowed exited 1; see <work>/wt/D83DoorHeadroom/.analysis/validation/20261204T235935-ledger-promote-uf78hqe1/regressions-client-6.log",
+      "receipt": "<work>/wt/D83DoorHeadroom/.analysis/validation/20261204T235935-ledger-promote-uf78hqe1/client-artifacts/20261205T000051-native-village-exit-foliage-vh5a4qnk/result.json",
       "assertion": {
         "name": "door_headroom_upper_clear"
       }
@@ -44,7 +44,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorHeadroom/.analysis/validation/20261204T235524-native-village-exit-foliage-sxbuq_kh/result.json",
+    "path": "<work>/wt/D83DoorHeadroom/.analysis/validation/20261204T235524-native-village-exit-foliage-sxbuq_kh/result.json",
     "tree_head": "f4998f77fd704d7c7385f1355cc5b3aac1376848",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -73,5 +73,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DoorHeadroom/.analysis/validation/20261204T235935-ledger-promote-uf78hqe1"
+  "artifact_dir": "<work>/wt/D83DoorHeadroom/.analysis/validation/20261204T235935-ledger-promote-uf78hqe1"
 }

@@ -26,7 +26,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_gathering_audit.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_gathering_audit.py",
         "line": 661,
         "error": "AssertionError"
       }
@@ -35,7 +35,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_gathering_audit.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_gathering_audit.py",
         "line": 499,
         "error": "AssertionError"
       }
@@ -73,5 +73,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83StorehouseWitnessOracle/.analysis/validation/20261209T112851-ledger-promote-4b1ab_g5"
+  "artifact_dir": "<work>/wt/D83StorehouseWitnessOracle/.analysis/validation/20261209T112851-ledger-promote-4b1ab_g5"
 }

@@ -1,0 +1,13 @@
+[[bug]]
+id = "END-PEARL-LETHAL-DEPARTURE"
+title = "Ender pearls can outlive a lethal final move despite the death rule"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, LandTick493: a lethal move committed just before departure discarded the owner death event."
+failing_first = "not recorded"
+regression = [
+  "cargo:mc-core:portals::tests::end_motion::admission::lethal_departure_applies_the_pearl_rule_before_removing_the_owner",
+]
+repro_check = "Move into lethal lava immediately before disconnect or a duplicate login. Check one removal with the rule enabled and no removal when disabled."

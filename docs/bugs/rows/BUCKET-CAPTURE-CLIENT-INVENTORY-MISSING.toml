@@ -1,0 +1,17 @@
+[[bug]]
+id = "BUCKET-CAPTURE-CLIENT-INVENTORY-MISSING"
+title = "A captured animal bucket prevents the inventory update from reaching the player"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, LandDurable493: the bucket carries bucket_entity_data but the item codec refused this component. MainRepairControl552/control: the preserved stack and the adjacent 61 to 59 conversion both failed."
+failing_first = "not recorded"
+regression = [
+  "cargo:mc-edge:plan::plan_tests::captured_bucket_entity_data_survives_slot_and_content_inventory_publication",
+  "cargo:mc-protocol:packets::play::copied_components::tests::copied_bucket_entity_data_uses_strict_compound_nbt_stream_codec",
+  "cargo:mc-edge:translation::adjacent::items::tests::bucket_entity_data_maps_between_canonical_61_and_legacy_59_verbatim",
+  "cargo:mc-protocol:packets::play::copied_components::tests::copied_bucket_entity_data_rejects_non_compound_nbt_roots",
+  "cargo:mc-core:fluids_tests::bucket_click::finite::mob_capture_and_release_transfers_one_named_living_mob_and_exactly_one_water_bucket",
+]
+repro_check = "Capture a named animal and check the slot and full menu packets, strict compound payload, adjacent translation and inventory save before releasing the animal."

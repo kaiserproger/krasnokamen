@@ -1,0 +1,11 @@
+[[bug]]
+id = "WATER-LEGACY-SEAM-DRAINS"
+title = "An old channel under a roof or beside a fence dries out when its feeding chunk is absent"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d3-lanes/DWaterEdge/edge-logs/red.log: old level-seven water disappeared on step six while the neighbouring supplier was unavailable."
+regression = ["cargo:mc-core:core::fluid_runoff_tests::old_seam_under_a_roof_or_beside_a_fence_keeps_its_missing_supplier","cargo:mc-core:core::fluid_runoff_tests::old_seam_waits_for_absent_feed_and_corner_then_drains_on_a_cut"]
+failing_first = "reported"
+repro_check = "Evict the feeding chunk next to an old covered or fenced channel. Do not force a load. Re-admit the supplier and distinguish continued feed from a real cut."

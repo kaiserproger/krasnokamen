@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-CREEPER-APPROACH-AND-FUSE-SILENT"
+title = "A player hears no warning before a creeper explosion"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends player report via operator, 2026-12-14. Keep field behaviour separate from balance proposals."
+regression = ["cargo:mc-core:hostile_tests::creeper_audio_follows_chase_cancel_resume_and_explosion"]
+repro_check = "Separate walking steps on known supports, onset of the priming hiss and the explosion. Record stock and Core 26.3 server sound events, listener packets and client audio independently."

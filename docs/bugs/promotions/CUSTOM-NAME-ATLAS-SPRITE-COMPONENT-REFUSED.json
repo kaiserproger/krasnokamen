@@ -100,5 +100,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AtlasCanonicalPort/.analysis/validation/20261209T085755-ledger-promote-fgj80g0d"
+  "artifact_dir": "<work>/wt/D83AtlasCanonicalPort/.analysis/validation/20261209T085755-ledger-promote-fgj80g0d"
 }

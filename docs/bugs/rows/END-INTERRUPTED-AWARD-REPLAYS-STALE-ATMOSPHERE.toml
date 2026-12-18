@@ -1,0 +1,11 @@
+[[bug]]
+id = "END-INTERRUPTED-AWARD-REPLAYS-STALE-ATMOSPHERE"
+title = "The interrupted End award test appends old arena state to a newer native checkpoint"
+area = "harness"
+severity = "major"
+status = "open"
+source = "MainDragonClean185/c1/direct.stage.log:308-309 (55d2eea8fd86bd2c4e38ffa119e62dced53a29924ccbbc2a095da79bbc34a4b6): hydro: End: regressing atmosphere at 7. The test rewrote only tick after checkpoint. MainDragonClean185/fixture1/failure.json: single-dimension test recovery corrected the clock but omitted multipart ID reservation; child ID 14 then overlapped an entity. Neither synthetic invalid tail is evidence of failure on a serving writer."
+repro = "cargo"
+regression = ["cargo:mc-core:end_fight::tests::interrupted_wal_death_award_reopens_native_checkpoint_without_duplicate_xp"]
+failing_first = "reported"
+repro_check = "Allow at least three empty startup ticks before the checkpoint. Recover the complete identity space before admitting the fighter; preserve all six real WAL batches and the interrupted temporary file. Require the End clock to advance by six, then 960 XP, one dragon and death frame 155 across both independent restarts."

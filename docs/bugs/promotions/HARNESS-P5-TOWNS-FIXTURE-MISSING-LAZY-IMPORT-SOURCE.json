@@ -22,7 +22,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p1-candidate/tools/harness/test_java_p5.py",
+        "file": "<work>/wt/ledger-control-p1-candidate/tools/harness/test_java_p5.py",
         "line": 33,
         "error": "AssertionError"
       }
@@ -52,5 +52,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83GameplayFoodFixture/.analysis/validation/20261207T211951-ledger-promote-r9vqnd3l"
+  "artifact_dir": "<work>/wt/D83GameplayFoodFixture/.analysis/validation/20261207T211951-ledger-promote-r9vqnd3l"
 }

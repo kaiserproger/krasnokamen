@@ -1,0 +1,11 @@
+[[bug]]
+id = "VILLAGER-WORK-STROLL-REVERSES-AT-JOB-REACH"
+title = "Farmer steps back and forth across workstation reach after taking a job"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "PeerWalkScene107/one/server/stride140.jsonl 5a5b786f271cdc30589c35368905db712e870b4013129d28da5819a101ca7d42, MainStride140/result.json 1b5768ac7ad7c24c7431416213a1877d98c1cf30292a501620ddeab93c61d4aa and PeerWalkTurns108/turns.json 46a3e12173c837f0aa38bf88039ee945540ecf593b7ba7a26345ca8be1c57d17. On synthetic Java 26.3 the newly assigned farmer repeatedly crossed the three-block reach boundary. The work and stroll targets alternated for runs of 41, 41 and 79 ticks. In the last run Java and renderer submissions changed Z direction 26 times. A reversal is not a three-tick pause. MainStrollRed144/result.json ced40886a6b0d3f520a876bf55129334253ae0c9213442e84b3075bfeb41594d: the in-process farmer repeated opposite strides at tick 291. MainStrollLive144/result.json f58e328b00ab4b364d6540641cf59206d0eff3ca50ebf8efb2314d1142b32d4b: on a separate Java 26.3 scene the farmer took 82 steps near the composter with no immediate reversals in 457 active work ticks. Different start ticks and actor IDs. Two paired in-process fixtures in MainJobNew148/result.json 245c25cf98b9ce667a59ede0848e0db2619c66dc21baea4a2e0938aeb95f4fd4 retained work and movement without repeated returns; they do not reproduce the entire live traces."
+repro = "cargo"
+regression = ["cargo:mc-core:villager::brain::tests::job_memory_tests::farmer_strolls_without_reversing_across_the_work_radius"]
+failing_first = "reported"
+repro_check = "On a flat dry platform place a composter 24 blocks away during working hours. Observe the first approach, job acquisition, work and subsequent strolling. A work stroll must not alternate with the same return trip at the edge of reach. Retain movement, work and a genuine return when the job changes."

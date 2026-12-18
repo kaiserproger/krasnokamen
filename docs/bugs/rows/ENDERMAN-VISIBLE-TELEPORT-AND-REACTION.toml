@@ -1,0 +1,11 @@
+[[bug]]
+id = "ENDERMAN-VISIBLE-TELEPORT-AND-REACTION"
+title = "Endermen lack visible teleport and hit reactions in normal play"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "Owner report, 2026-12-16. Also retain the separate NETHER-ENDERMAN-TELEPORTS-INTO-LAVA safety case. PeerEnderman118 stock1/facts.jsonl:39-49,149-177,196-204 and rust2/run.log:306-321,339-340,366-371: two stock trackers received status 46 and world event 2018 before position sync, with sound at a nearby destination. Core TickOutput lacked these cues. Stock published stared before angry and acquisition; core acquired on the first observed step with no extra metadata. This is a server comparison, not a rendering check."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "Compare normal interaction, gaze, movement, hits and misses with stock Java 26.3. Require valid landing and a consistent teleport and reaction for both actor and observer, with no invented client animation."

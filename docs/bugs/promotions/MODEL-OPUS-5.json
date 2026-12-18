@@ -11,7 +11,7 @@
   "control_tree": "client",
   "control": "client_receipt_pair",
   "negative_control": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83RenderProofLanding/pairs.05ScAV10/slime-control/validation/20261206T230135-native-slime-face-geometry-5lg9niqq/result.json",
+    "path": "<work>/receipts/D83RenderProofLanding/pairs.05ScAV10/slime-control/validation/20261206T230135-native-slime-face-geometry-5lg9niqq/result.json",
     "client_head": "e589a32eff3a6285193e5bbdc69c75ce5da8e91c",
     "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
     "red": [
@@ -22,7 +22,7 @@
     }
   },
   "restored": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83RenderProofLanding/pairs.05ScAV10/slime-restore/validation/20261206T230148-native-slime-face-geometry-5dha87m3/result.json",
+    "path": "<work>/receipts/D83RenderProofLanding/pairs.05ScAV10/slime-restore/validation/20261206T230148-native-slime-face-geometry-5dha87m3/result.json",
     "client_head": "7c181dac18abf167a75f9d788c71500b4f1a59f8",
     "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
     "green": [
@@ -36,7 +36,7 @@
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83RenderProofLanding/pairs.05ScAV10/slime-restore/validation/20261206T230148-native-slime-face-geometry-5dha87m3/result.json",
+    "path": "<work>/receipts/D83RenderProofLanding/pairs.05ScAV10/slime-restore/validation/20261206T230148-native-slime-face-geometry-5dha87m3/result.json",
     "client_head": "7c181dac18abf167a75f9d788c71500b4f1a59f8",
     "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
     "green": [
@@ -62,5 +62,5 @@
       "detail": ""
     }
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83RenderProofLanding/.analysis/validation/20261206T230907-ledger-promote-lkrikdrb"
+  "artifact_dir": "<work>/wt/D83RenderProofLanding/.analysis/validation/20261206T230907-ledger-promote-lkrikdrb"
 }

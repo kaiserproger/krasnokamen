@@ -142,5 +142,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83ComposterReview/.analysis/validation/20261212T105516-ledger-promote-bzrn1q67"
+  "artifact_dir": "<work>/wt/D83ComposterReview/.analysis/validation/20261212T105516-ledger-promote-bzrn1q67"
 }

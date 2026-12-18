@@ -20,13 +20,13 @@
   "negative_control": {
     "harness:admin-commands:all": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run admin-commands --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/validation/20261206T221631-ledger-promote-a3pkt4yz/regressions-client-4.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/validation/20261206T221631-ledger-promote-a3pkt4yz/client-artifacts/20261206T221836-admin-commands-k49xrpz6/result.json"
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run admin-commands --client native --windowed exited 1; see <work>/wt/D83FreezeCameraLanding/.analysis/validation/20261206T221631-ledger-promote-a3pkt4yz/regressions-client-4.log",
+      "receipt": "<work>/wt/D83FreezeCameraLanding/.analysis/validation/20261206T221631-ledger-promote-a3pkt4yz/client-artifacts/20261206T221836-admin-commands-k49xrpz6/result.json"
     }
   },
   "restored": {},
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83FreezeCameraLanding/count-exact.kmBCAxdk/restore/admin proof \u25b7/20261206T220803-admin-commands-fns9htjf/result.json",
+    "path": "<work>/receipts/D83FreezeCameraLanding/count-exact.kmBCAxdk/restore/admin proof \u25b7/20261206T220803-admin-commands-fns9htjf/result.json",
     "tree_head": "5104cd3877ea8a08805ea08da69f9b6935dc592b",
     "tree_dirty": true,
     "tree_sha256": "c86a347fc19f01b06921f4036670d1746c98c2985a53ecc9d116e5061e4a3ea4",
@@ -55,5 +55,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83FreezeCameraLanding/.analysis/validation/20261206T221631-ledger-promote-a3pkt4yz"
+  "artifact_dir": "<work>/wt/D83FreezeCameraLanding/.analysis/validation/20261206T221631-ledger-promote-a3pkt4yz"
 }

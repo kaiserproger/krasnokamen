@@ -1,0 +1,19 @@
+[[bug]]
+id = "HARNESS-UNREGISTERED-CORE-REGRESSIONS"
+title = "Unregistered test modules leave data command and animal scenarios outside the test run"
+area = "harness"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = "The 2026-12-14 module inventory found command_data_owner_tests.rs, command_data_loot_tests.rs, parrot_tests.rs and sniffer_tests.rs outside the compiled module graph. The animal fixtures refer to older interfaces."
+regression = [
+    "cargo:mc-core:command_data::tests::mutation_tests::owner_tests::data_owner_jukebox_clock_publishes_exact_playback_transitions",
+    "cargo:mc-core:command_data::tests::mutation_tests::owner_tests::data_owner_idle_brewing_publishes_properties_without_reopening_or_brewing",
+    "cargo:mc-core:command_data::tests::mutation_tests::owner_tests::data_owner_lectern_updates_both_open_readers_and_clamps_page_atomically",
+    "cargo:mc-core:command_data::tests::mutation_tests::loot_tests::data_unopened_loot_metadata_preserves_single_and_double_chests_through_checkpoint_and_wal",
+    "cargo:mc-core:vanilla_mob_behavior_tests::parrot_tests::parrot_imitates_cave_spider_from_its_position_but_not_cows",
+    "cargo:mc-core:vanilla_mob_behavior_tests::sniffer_tests::active_sniffer_dig_survives_real_wal_and_region_checkpoint",
+    "cargo:mc-core:vanilla_mob_behavior_tests::sniffer_tests::sniffer_memory_round_trip_and_rejects_malformed_fields",
+]
+repro_check = "Exercise owner menu, loot and replay assertions and compare parrot and sniffer scenarios to the registered current behavior tests. Do not count stale fixtures as passes."
+failing_first = "not recorded"

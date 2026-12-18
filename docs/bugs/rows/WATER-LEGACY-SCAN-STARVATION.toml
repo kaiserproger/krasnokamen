@@ -1,0 +1,11 @@
+[[bug]]
+id = "WATER-LEGACY-SCAN-STARVATION"
+title = "Repeated chunk activity prevents older water columns from being examined"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+source = ".analysis/codex-logs/urgent-dec13/d3-lanes/DWaterEdge/edge-logs/red-rotation.log and red.log: repeated activity starved neighbours or reset a partially inspected column."
+regression = ["cargo:mc-core:core::fluid_runoff_tests::legacy_scan_survives_repeated_admission_requests","cargo:mc-core:core::fluid_runoff_tests::legacy_scan_rotates_busy_columns_and_revisits_changed_prefix_once","cargo:mc-core:core::fluid_runoff_tests::legacy_scan_survives_repeated_eviction_and_readmission"]
+failing_first = "reported"
+repro_check = "Keep one column busy while another waits, and interrupt a scan through eviction and readmission. Both columns and a changed earlier cell must be reached."

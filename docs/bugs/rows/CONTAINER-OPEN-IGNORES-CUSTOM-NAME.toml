@@ -1,0 +1,11 @@
+[[bug]]
+id = "CONTAINER-OPEN-IGNORES-CUSTOM-NAME"
+title = "Opening a named chest or barrel shows the generic title instead of its saved name"
+area = "gameplay"
+severity = "minor"
+status = "open"
+source = "DERD8P416/full/test.log:275-295 (0268b2a1431faec685b653373b3a00520abdc23b9f86f0abf427cdded55c1ae0), test-only native3 p4 tree 914b27a4f631f8cb10027d8b7a606cf1d33351fd, synthetic restored-neighbour case. All seven snapshots and the export retained CustomName. MenuOpened returned Chest on six renamed chests and Barrel on the barrel. Unmodified raw archive separately refused before open: missing baseline at 2,1."
+repro = "source"
+regression = []
+failing_first = "reported"
+repro_check = "Set distinct CustomName values on a single chest and barrel, save, reopen, use each block and compare the shown title and slots to the stored names and inventories. Unnamed controls should retain their translated defaults."

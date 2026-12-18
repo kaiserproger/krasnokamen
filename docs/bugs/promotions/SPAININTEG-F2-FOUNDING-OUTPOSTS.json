@@ -133,12 +133,12 @@
     "harness:buildings-qa:house.settlement_founded": {
       "state": "green",
       "detail": "",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/client-artifacts/20261208T053841-buildings-qa-8430hga2/result.json"
+      "receipt": "<work>/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/client-artifacts/20261208T053841-buildings-qa-8430hga2/result.json"
     },
     "harness:scene-shot:native-f2-daughter-outpost": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-f2-daughter-outpost --client native --windowed exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/regressions-client-7.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/client-artifacts/20261208T055323-native-f2-daughter-outpost-9vhmmy73/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-f2-daughter-outpost --client native --windowed exited 1; see <work>/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/regressions-client-7.log",
+      "receipt": "<work>/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/client-artifacts/20261208T055323-native-f2-daughter-outpost-9vhmmy73/result.json",
       "assertion": {
         "name": "f2_autonomous_daughter_became_visible_contains_0"
       }
@@ -232,11 +232,11 @@
     "harness:buildings-qa:house.settlement_founded": {
       "state": "green",
       "detail": "",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/client-artifacts/20261208T055920-buildings-qa-rkyoxz3y/result.json"
+      "receipt": "<work>/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p/client-artifacts/20261208T055920-buildings-qa-rkyoxz3y/result.json"
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T052118-native-f2-daughter-outpost-qdxcy10q/result.json",
+    "path": "<work>/wt/D83SpainOutpostFixture/.analysis/validation/20261208T052118-native-f2-daughter-outpost-qdxcy10q/result.json",
     "tree_head": "a7e8c35285d9733c1afae0d7eb6d5ec18d5b69a4",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -265,5 +265,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p"
+  "artifact_dir": "<work>/wt/D83SpainOutpostFixture/.analysis/validation/20261208T053316-ledger-promote-b_8ejf5p"
 }

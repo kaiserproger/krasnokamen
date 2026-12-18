@@ -1,0 +1,11 @@
+[[bug]]
+id = "BREWING-CUSTOM-CARRIER-CONSUMED"
+title = "Brewing stands use custom carriers as vanilla fuel or potion inputs"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-14, local game test. .analysis/codex-logs/urgent-dec13/game-y/ItemIdentity/red2.log OperatorRecoveredArchive20261217/pictured-debug-parts-deletions.tsv:253 records removal of the deps directory for ItemIdentity/red2.log:1,9 (mc_core-abfd5288ac8c78e8). The log remains, not the historical test binary or its exact digest. New MainGoods110/result.json at tree 60789850: all eleven original Rust test names passed, retained test binary SHA-256 fa8d478efac6a907fd296fdbe20791ff95881baffa764f5bde760f0d23947f13. Not a replacement inverse."
+regression = ["cargo:mc-core:item_identity_tests::stand_never_burns_loaded_custom_powder_or_starts_with_custom_wart","cargo:mc-core:item_identity_tests::last_tick_custom_ingredient_cancels_and_only_vanilla_bottles_brew","cargo:mc-core:item_identity_tests::menu_placement_keeps_custom_fuel_bottles_and_ingredients_on_the_cursor","cargo:mc-core:item_identity_tests::bottom_hoppers_only_take_vanilla_bucket_and_bottle_remainders"]
+repro_check = "Insert a custom bottle, powder or wart by hand and automation. Swap ingredients on the final tick. Check brew progress and retained input and remainder identities."

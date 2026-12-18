@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-CREEPER-SETTLEMENT-BLAST"
+title = "A reported creeper explosion destroyed about half a settlement"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+failing_first = "reported"
+source = "Friends player report via operator, 2026-12-14. Keep field behaviour separate from balance proposals."
+regression = []
+repro_check = "Compare single ordinary and charged explosions on reproducible builds against 26.3, count and map all changed blocks, check secondary explosions and subsequent structural changes. The field report did not establish a charged creeper or a chain."

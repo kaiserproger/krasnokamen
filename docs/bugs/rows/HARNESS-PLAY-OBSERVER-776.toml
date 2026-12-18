@@ -1,0 +1,14 @@
+[[bug]]
+id = "HARNESS-PLAY-OBSERVER-776"
+title = "The protocol observer rejects Java 26.2 after the server accepts Login"
+area = "harness"
+repro = "source"
+severity = "major"
+status = "open"
+source = "C3 private rehearsal on 2026-12-14: C3Legacy776 admitted, tools/harness/wire.py raised UnsupportedObservation before the first observed Play chunk. .analysis/friends-c3-preflight-20261214/rehearse-three-versions.log"
+regression = [
+    "python:tools.harness.test_protocol_wire:ProtocolWireTests.test_262_position_ack_and_spectator_body_boundary",
+    "python:tools.harness.test_protocol_input_verbs:EncodingTests.test_select_hotbar_uses_263_set_carried_item_packet",
+]
+failing_first = "reported"
+repro_check = "Join protocol 776 using the 26.2 reports, confirm a received chunk, select a non-default seed slot and plant. Compare 775 and 777. Do not translate a 775 spectate_entity body to 776 spectator_action by id alone."

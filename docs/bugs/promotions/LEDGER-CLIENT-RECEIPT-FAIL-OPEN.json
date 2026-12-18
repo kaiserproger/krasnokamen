@@ -23,7 +23,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p2-candidate/tools/harness/test_regressions.py",
+        "file": "<work>/wt/ledger-control-p2-candidate/tools/harness/test_regressions.py",
         "line": 1993,
         "error": "AssertionError"
       }
@@ -32,7 +32,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p2-candidate/tools/harness/test_regressions.py",
+        "file": "<work>/wt/ledger-control-p2-candidate/tools/harness/test_regressions.py",
         "line": 59,
         "error": "AssertionError"
       }
@@ -41,7 +41,7 @@
       "state": "red",
       "detail": "test assertion failed",
       "assertion": {
-        "file": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/ledger-control-p2-candidate/tools/harness/test_regressions.py",
+        "file": "<work>/wt/ledger-control-p2-candidate/tools/harness/test_regressions.py",
         "line": 322,
         "error": "AssertionError"
       }
@@ -79,5 +79,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/HarnessQuickReceiptAmendedPromote/.analysis/validation/20261202T234953-ledger-promote-vc17arx6"
+  "artifact_dir": "<work>/wt/HarnessQuickReceiptAmendedPromote/.analysis/validation/20261202T234953-ledger-promote-vc17arx6"
 }

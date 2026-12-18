@@ -34,8 +34,8 @@
     },
     "harness:entities:java-cat-sitting": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-cat-sitting --client java exited 1; see /mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AuthorityCatPromote/.analysis/validation/20261211T210256-ledger-promote-dzw8lc7l/regressions-client-6.log",
-      "receipt": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AuthorityCatPromote/.analysis/validation/20261211T210256-ledger-promote-dzw8lc7l/client-artifacts/20261211T210827-java-cat-sitting-crv_yd0k/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario java-cat-sitting --client java exited 1; see <work>/wt/D83AuthorityCatPromote/.analysis/validation/20261211T210256-ledger-promote-dzw8lc7l/regressions-client-6.log",
+      "receipt": "<work>/wt/D83AuthorityCatPromote/.analysis/validation/20261211T210256-ledger-promote-dzw8lc7l/client-artifacts/20261211T210827-java-cat-sitting-crv_yd0k/result.json",
       "assertion": {
         "name": "flooded_ordered_cat_stops_rendering_seated"
       }
@@ -48,7 +48,7 @@
     }
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83AuthorityCatPromote/20261211T205919-java-cat-sitting-gno7_qbq/result.json",
+    "path": "<work>/receipts/D83AuthorityCatPromote/20261211T205919-java-cat-sitting-gno7_qbq/result.json",
     "tree_head": "52f91f1eddd4f03d326740a09dc2e5be89770ef6",
     "tree_dirty": true,
     "tree_sha256": "5347577928a6a5a97391be5e234ccea01118c22781b933d0aefc3df89daac2df",
@@ -77,5 +77,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83AuthorityCatPromote/.analysis/validation/20261211T210256-ledger-promote-dzw8lc7l"
+  "artifact_dir": "<work>/wt/D83AuthorityCatPromote/.analysis/validation/20261211T210256-ledger-promote-dzw8lc7l"
 }

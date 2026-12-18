@@ -1,0 +1,11 @@
+[[bug]]
+id = "FRIENDS-SETTLEMENT-OFFLINE-OWNER-BLOCKS-PLAY"
+title = "Friends cannot keep using a claimed village when its owner signs out"
+area = "gameplay"
+severity = "blocker"
+status = "open"
+source = "Friends owner, 2026-12-16. Players cannot continue after the owner claims the settlement and leaves."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = "In game, without RCON or operator privileges, have the head add an assistant and a regular member. After the head leaves, verify the assistant can configure the village and place real orders, the member has ordinary access but cannot administer it, and a stranger cannot act. Verify persistence through restart and revocation by the head, including already open menus and another restart."

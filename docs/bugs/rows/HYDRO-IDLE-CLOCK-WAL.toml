@@ -1,0 +1,14 @@
+[[bug]]
+id = "HYDRO-IDLE-CLOCK-WAL"
+title = "Idle weather steps prevent grouping idle saves during shutdown"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+source = "Precommit tree 873b84cad2591f109b3e39a760ae2fda96d3e626, MainLand493 L2: the empty-plugin runtime no longer produced the required idle interval. This is not a measured recurrence of the 60-second battle timeout."
+failing_first = "reported"
+regression = [
+  "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::hydro_tests::idle_hydro_clocks_follow_game_time_across_clear_rain_hold_and_reopen",
+  "cargo:mc-core:core::stop_tests::empty_plugin_runtime_groups_idle_wal_on_graceful_stop",
+]
+repro_check = "Hold publication during otherwise idle ticks, then stop. Verify the queued interval groups. Compare actual and recovered clocks across rain, clear weather and frozen ticks in all dimensions."

@@ -1,0 +1,11 @@
+[[bug]]
+id = "PLUGIN-GRAVE-REPEATED-PUBLIC-NOTICE"
+title = "The owner receives repeated public notices for the same Nether grave"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Friends player report via RC4, 2026-12-13. The same grave coordinates and public notice repeat in chat. The deployed graves 0.1.0 component digest starts c2f4d57e; its private window is 300 s."
+regression = []
+failing_first = "reported"
+repro_check = ["Die twice with distinct stacks in the Nether before the first private window expires. Check one private and one public chat line per grave after both deadlines and several more sweeps. Restart the same world, verify no announcement replay, both barrels and exact contents. Also cover an offline owner.","Checks named in the original report but not present in this checkout: harness:scene-shot:java-grave-notices."]

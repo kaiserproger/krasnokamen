@@ -11,7 +11,7 @@
   "control_tree": "client",
   "control": "client_receipt_pair",
   "negative_control": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83CamelExactPivot/canonical-pair.T2CWsukL/control/results/20261207T030737-native-v2-camel-saddle-attachment-m6ius4mz/result.json",
+    "path": "<work>/receipts/D83CamelExactPivot/canonical-pair.T2CWsukL/control/results/20261207T030737-native-v2-camel-saddle-attachment-m6ius4mz/result.json",
     "client_head": "438a742fdb2edeaefdc5c7a2bf83e13a865d75bb",
     "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
     "red": [
@@ -22,7 +22,7 @@
     }
   },
   "restored": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83CamelExactPivot/canonical-pair.T2CWsukL/restore/results/20261207T030750-native-v2-camel-saddle-attachment-4onbd77i/result.json",
+    "path": "<work>/receipts/D83CamelExactPivot/canonical-pair.T2CWsukL/restore/results/20261207T030750-native-v2-camel-saddle-attachment-4onbd77i/result.json",
     "client_head": "770c1aae31b504490c1f497c080bd19393398538",
     "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
     "green": [
@@ -36,7 +36,7 @@
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "client_receipt": {
-    "path": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/receipts/D83CamelExactPivot/canonical-pair.T2CWsukL/restore/results/20261207T030750-native-v2-camel-saddle-attachment-4onbd77i/result.json",
+    "path": "<work>/receipts/D83CamelExactPivot/canonical-pair.T2CWsukL/restore/results/20261207T030750-native-v2-camel-saddle-attachment-4onbd77i/result.json",
     "client_head": "770c1aae31b504490c1f497c080bd19393398538",
     "server_binary_sha256": "a4264d9d52299deb7ac6d0024a2d6ec840e6af5b09ce3c2d5f802c579a121475",
     "green": [
@@ -56,5 +56,5 @@
     ]
   },
   "candidate_refs": {},
-  "artifact_dir": "/mnt/agentdata/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83CamelProofLanding/.analysis/validation/20261207T030931-ledger-promote-v6dym6zs"
+  "artifact_dir": "<work>/wt/D83CamelProofLanding/.analysis/validation/20261207T030931-ledger-promote-v6dym6zs"
 }

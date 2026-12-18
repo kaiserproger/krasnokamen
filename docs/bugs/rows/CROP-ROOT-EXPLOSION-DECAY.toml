@@ -1,0 +1,14 @@
+[[bug]]
+id = "CROP-ROOT-EXPLOSION-DECAY"
+title = "Crop drops do not apply the root explosion decay function"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "not recorded"
+source = "X12c source review, 2026-12-15. loot.rs ignores root functions in the wheat, carrots and other vanilla block tables. Owner: X15Crops."
+regression = [
+  "cargo:mc-block-drops:tests::crop_root_decay_applies_to_regular_and_state_pools_after_seed_bonus",
+  "cargo:mc-block-drops:tests::crop_root_decay_thins_each_mature_wheat_and_carrot_drop_independently",
+]
+repro_check = "Compare mature wheat and carrot drops across seeds with normal harvest and explosion radius four using the Java 26.3 tables. Check seed and crop survival separately."

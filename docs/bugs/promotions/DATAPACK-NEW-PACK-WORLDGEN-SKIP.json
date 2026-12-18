@@ -31,8 +31,8 @@
     },
     "harness:datapack-reload:native-datapack-reload": {
       "state": "red",
-      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-datapack-reload --client native --windowed exited 1; see /run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DatapackActivationTarget/.analysis/validation/20261205T023005-ledger-promote-_ptlhtc2/regressions-client-6.log",
-      "receipt": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DatapackActivationTarget/.analysis/validation/20261205T023005-ledger-promote-_ptlhtc2/client-artifacts/20261205T023502-native-datapack-reload-ay8zy68o/result.json",
+      "detail": "client receipt is 'failed', not passed; /usr/bin/python3 -m tools.harness run scenario native-datapack-reload --client native --windowed exited 1; see <work>/wt/D83DatapackActivationTarget/.analysis/validation/20261205T023005-ledger-promote-_ptlhtc2/regressions-client-6.log",
+      "receipt": "<work>/wt/D83DatapackActivationTarget/.analysis/validation/20261205T023005-ledger-promote-_ptlhtc2/client-artifacts/20261205T023502-native-datapack-reload-ay8zy68o/result.json",
       "assertion": {
         "name": "new_worldgen_pack_skipped_and_named"
       }
@@ -45,7 +45,7 @@
     }
   },
   "client_receipt": {
-    "path": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DatapackActivationTarget/.analysis/validation/20261205T021026-native-datapack-reload-iucekh2e/result.json",
+    "path": "<work>/wt/D83DatapackActivationTarget/.analysis/validation/20261205T021026-native-datapack-reload-iucekh2e/result.json",
     "tree_head": "279ba05d24508bb1c71c7a88bfdc5f0a3edd634a",
     "tree_dirty": false,
     "tree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -74,5 +74,5 @@
     "verdict": "pass",
     "problems": []
   },
-  "artifact_dir": "/run/media/kaiserroman/games/solaris-work/host-migration-20261201.s7KWM6/runtime/wt/D83DatapackActivationTarget/.analysis/validation/20261205T023005-ledger-promote-_ptlhtc2"
+  "artifact_dir": "<work>/wt/D83DatapackActivationTarget/.analysis/validation/20261205T023005-ledger-promote-_ptlhtc2"
 }

@@ -1,0 +1,11 @@
+[[bug]]
+id = "WORLDGEN-MISSING-MELONS"
+title = "New Overworld terrain lacks melons"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "client"
+source = "Owner field report, 2026-12-13."
+regression = []
+failing_first = "reported"
+repro_check = "Inspect fresh 26.3 Overworld terrain in eligible and ineligible biomes for melons, repeat from the same seed and compare existing chunks after upgrade."
