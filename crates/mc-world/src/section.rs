@@ -513,7 +513,7 @@ fn entries_per_word(bits_per_entry: u8) -> usize {
 
 fn reciprocal_for_epw(entries_per_word: usize) -> u32 {
     let divisor = entries_per_word as u64;
-    (((1u64 << 32) + divisor - 1) / divisor) as u32
+    (1u64 << 32).div_ceil(divisor) as u32
 }
 
 // ---------------------------------------------------------------------
