@@ -90,6 +90,86 @@ fn starvation_reports_passive_motion_but_drowning_has_no_impact() {
 }
 
 #[test]
+fn hazard_contacts_and_dry_starvation_defer_owner_motion_once() {
+    for name in ["magma", "berries", "campfire", "mixed_fire"] {
+        let (mut state, player, [x, y, z]) = fixture();
+        let slot = state.entities.slot_of(player).unwrap();
+        let at = match name {
+            "magma" => {
+                place(&mut state, [x, y - 1.0, z], "magma_block", &[]);
+                [x, y, z]
+            }
+            "berries" => {
+                place(&mut state, [x, y, z], "sweet_berry_bush", &[("age", "3")]);
+                [x + 0.01, y, z]
+            }
+            "campfire" => {
+                state.entities.set_pos(slot, [x, y + 0.4375, z]);
+                place(&mut state, [x, y, z], "campfire", &[("lit", "true")]);
+                [x, y + 0.4375, z]
+            }
+            _ => {
+                state.entities.set_pos(slot, [x, y + 0.4375, z + 0.5]);
+                place(&mut state, [x, y, z], "fire", &[]);
+                place(&mut state, [x, y, z + 1.0], "campfire", &[("lit", "true")]);
+                [x, y + 0.4375, z + 0.5]
+            }
+        };
+        for t in 0..12 {
+            let moved = if name == "berries" {
+                [at[0] + 0.001 * f64::from(t), at[1], at[2]]
+            } else {
+                at
+            };
+            let motion = step(&mut state, player, &[movement(moved, true)], false);
+            assert_eq!(state.entities.vel(slot), [0.0; 3], "{name} tick {t}");
+            assert_eq!(
+                state.players[&player].vitals.health,
+                if t < 10 { 19.0 } else { 18.0 },
+                "{name} tick {t}"
+            );
+            if matches!(t, 1 | 11) {
+                expect_y(motion, STANDING);
+            } else {
+                assert_eq!(motion, None, "{name} tick {t}");
+            }
+        }
+    }
+
+    // Leaving the cactus on the publication tick keeps the hit's motion.
+    let (mut state, player, [x, y, z]) = fixture();
+    place(&mut state, [x, y - 1.0, z + 1.0], "sand", &[]);
+    place(&mut state, [x, y, z + 1.0], "cactus", &[]);
+    assert_eq!(
+        step(
+            &mut state,
+            player,
+            &[movement([x, y, z + 0.25], true)],
+            false
+        ),
+        None
+    );
+    assert_eq!(state.players[&player].vitals.health, 19.0);
+    let withdrawal = step(&mut state, player, &[movement([x, y, z], true)], false);
+    expect_y(withdrawal, STANDING);
+    assert_eq!(state.players[&player].vitals.health, 19.0);
+    assert_eq!(step(&mut state, player, &[], false), None);
+
+    // Dry starvation publishes health on the hit tick and motion on the next.
+    let (mut state, player, _) = fixture();
+    state.difficulty = mc_survival::Difficulty::Normal;
+    let vitals = &mut state.players.get_mut(&player).unwrap().vitals;
+    vitals.food = 0;
+    vitals.saturation = 0.0;
+    for _ in 0..80 {
+        assert_eq!(step(&mut state, player, &[], false), None);
+    }
+    assert_eq!(state.players[&player].vitals.health, 19.0);
+    expect_y(step(&mut state, player, &[], false), STANDING);
+    assert_eq!(step(&mut state, player, &[], false), None);
+}
+
+#[test]
 fn stronger_hit_in_window_changes_hp_without_another_motion() {
     let (mut state, player, pos) = fixture();
     place(&mut state, pos, "fire", &[]);

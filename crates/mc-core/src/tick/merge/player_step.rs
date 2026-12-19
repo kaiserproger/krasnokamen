@@ -154,21 +154,26 @@ impl TickState {
         if let Some(changed) = pending {
             changed.insert(id);
         } else if let Some(connection) = self.connections.entity_connection(id) {
-            let motion = if self.entity_session_locked(id) {
-                None
-            } else {
-                self.players
-                    .get_mut(&id)
-                    .and_then(|player| player.travel.take_pending())
-            };
-            if let Some(vy) = motion {
-                self.push_player(
-                    connection,
-                    PlayerChange::Motion {
-                        entity: id,
-                        velocity: [0.0, vy, 0.0],
-                    },
-                );
+            // A body hit leaves its pending travel for the next tracker step.
+            // Only command damage committed after the food phase must flush it
+            // before the immediate health update it shares this drain with.
+            if matches!(source, Some(crate::intent::DamageSource::Command { .. })) {
+                let motion = if self.entity_session_locked(id) {
+                    None
+                } else {
+                    self.players
+                        .get_mut(&id)
+                        .and_then(|player| player.travel.take_pending())
+                };
+                if let Some(vy) = motion {
+                    self.push_player(
+                        connection,
+                        PlayerChange::Motion {
+                            entity: id,
+                            velocity: [0.0, vy, 0.0],
+                        },
+                    );
+                }
             }
             if let Some(player) = self.players.get(&id) {
                 self.push_player(connection, player.health_change());
