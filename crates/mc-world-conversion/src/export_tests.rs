@@ -1334,3 +1334,125 @@ fn export_refuses_ambiguous_player_tags_from_real_wal_without_publication() {
     assert_eq!(receipt.status, "FAIL");
     assert!(receipt.error.unwrap().contains("duplicate Tags field"));
 }
+
+#[test]
+fn same_state_setblock_on_sealed_checkpoint_export_does_not_restore_loot() {
+    use mc_data::item_nbt::field;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("native-world");
+    let target = dir.path().join("anvil-world");
+    let config = crate::test_support::config(source.clone(), 42);
+    let registry = crate::test_support::registry().unwrap();
+    let column = ChunkPos { x: 0, z: 0 };
+    let pos = |x| mc_world::BlockPos { x, y: 80, z: 1 };
+    let mut chunk = Chunk::empty(
+        column,
+        BlockStateId(registry.states.air),
+        Identifier::parse("minecraft:plains").unwrap(),
+    );
+    let chest = registry
+        .blocks
+        .by_name_and_props_or_default(&Identifier::parse("minecraft:chest").unwrap(), &[])
+        .unwrap();
+    let table = "minecraft:chests/simple_dungeon";
+    for x in 1..=5i32 {
+        chunk.set_block(x as u8, 80, 1, chest).unwrap();
+        chunk.chests.insert(
+            pos(x),
+            mc_world::ChestBlockEntity {
+                loot_table: Some(Identifier::parse(table).unwrap()),
+                loot_seed: if x == 2 { 0 } else { 123 },
+                ..Default::default()
+            },
+        );
+    }
+    let store = fixture_store(&config).unwrap();
+    store
+        .fill_generated(0, &[chunk], &registry.blocks, &registry.items)
+        .unwrap();
+    let mut manifest = read_manifest(&store).unwrap();
+    manifest.tick = 2;
+    write_manifest(&config, &store, &manifest).unwrap();
+    drop(store);
+    let opaque = |x: i32, seed: Option<i64>, name: bool| {
+        let mut fields = vec![
+            ("id".into(), Tag::String("minecraft:chest".into())),
+            ("x".into(), Tag::Int(x)),
+            ("y".into(), Tag::Int(80)),
+            ("z".into(), Tag::Int(1)),
+            ("LootTable".into(), Tag::String(table.into())),
+        ];
+        if let Some(seed) = seed {
+            fields.push(("LootTableSeed".into(), Tag::Long(seed)));
+        }
+        if name {
+            fields.push(("CustomName".into(), Tag::String("renamed".into())));
+        }
+        let mut bytes = Vec::new();
+        mc_nbt::write_network(&mut bytes, &Tag::Compound(fields)).unwrap();
+        JournalEntry::OpaqueBlockEntity {
+            pos: [x, 80, 1],
+            nbt: Some(bytes),
+        }
+    };
+    let edit = |x| JournalEntry::Block {
+        pos: [x, 80, 1],
+        state: chest.0,
+    };
+    let empty = |x| JournalEntry::BlockEntity {
+        pos: [x, 80, 1],
+        slots: vec![mc_data::ItemStack::EMPTY; 27],
+        furnace: None,
+        tick: 3,
+    };
+    let entries = vec![
+        edit(1),
+        opaque(1, Some(123), false),
+        edit(2),
+        opaque(2, None, false),
+        opaque(3, Some(123), true),
+        empty(4),
+        edit(4),
+        opaque(4, Some(123), false),
+        edit(5),
+        opaque(5, Some(456), false),
+    ];
+    let mut writer =
+        JournalWriter::open(&source, 1, mc_core::journal::test_wal_identity(&source)).unwrap();
+    writer.append(3, 3, &entries).unwrap();
+    writer.flush().unwrap();
+    drop(writer);
+    export_anvil(&config, &source, &target, &dir.path().join("receipt.json")).unwrap();
+    let after = read_exported_chunk(&target, Dimension::Overworld, column, &registry);
+    assert!(
+        after.chests[&pos(1)].loot_table.is_none(),
+        "same-state setblock seed123 kept loot"
+    );
+    assert!(
+        after.chests[&pos(2)].loot_table.is_none(),
+        "same-state setblock seed0 kept loot"
+    );
+    assert_eq!(
+        after.chests[&pos(3)]
+            .loot_table
+            .as_ref()
+            .map(|id| id.as_str()),
+        Some(table),
+        "metadata rename must keep loot"
+    );
+    let renamed = after.block_entities.get(&pos(3)).and_then(|bytes| {
+        let Tag::Compound(fields) = mc_nbt::read_network(&mut bytes.as_slice()).unwrap() else {
+            return None;
+        };
+        field(&fields, "CustomName").cloned()
+    });
+    assert_eq!(renamed, Some(Tag::String("renamed".into())));
+    assert!(
+        after.chests[&pos(4)].loot_table.is_none(),
+        "typed empty must win"
+    );
+    assert!(
+        after.chests[&pos(5)].loot_table.is_none(),
+        "changed seed must clear"
+    );
+}

@@ -895,6 +895,15 @@ fn resolve_owner_column(
                 ))
             })?;
         replay.retire_replaced(&registry.blocks, cell, old.0, transition);
+        // A first Block write that repeats the checkpoint state is the
+        // same-state /setblock replacement, not a rotation. Its Opaque image
+        // can carry the old loot tags but the command materialized the slots,
+        // so the checkpoint seal is broken even without a typed slot image.
+        if replay.first_blocks.get(&cell) == Some(&old.0)
+            && !replay.removed_containers.contains(&cell)
+        {
+            replay.prior_loot.insert(cell, None);
+        }
     }
     Ok(())
 }

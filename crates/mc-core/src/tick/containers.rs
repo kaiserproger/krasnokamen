@@ -235,14 +235,38 @@ pub(super) fn container_menu_for(
 ) -> Option<(mc_inventory::MenuKind, String, usize)> {
     let current = state.world.block_at(x, y, z)?;
     let menu = container_kind_for_state(state, current)?;
-    if container_cells(state, (x, y, z)).len() == 2 {
-        return Some((
+    let (kind, default_title, slots) = if container_cells(state, (x, y, z)).len() == 2 {
+        (
             mc_inventory::MenuKind::Chest { rows: 6 },
             "Large Chest".to_owned(),
             54,
-        ));
-    }
-    Some(menu)
+        )
+    } else {
+        menu
+    };
+    let title = container_custom_name(state, x, y, z).unwrap_or(default_title);
+    Some((kind, title, slots))
+}
+
+/// A container's saved vanilla `CustomName`, projected as its menu title.
+fn container_custom_name(state: &TickState, x: i32, y: i32, z: i32) -> Option<String> {
+    let chunk = state.world.chunk(ChunkPos {
+        x: x.div_euclid(16),
+        z: z.div_euclid(16),
+    })?;
+    let bytes = chunk.block_entities.get(&BlockPos { x, y, z })?;
+    let mut input = bytes.as_slice();
+    let mc_nbt::Tag::Compound(fields) = mc_nbt::read_network(&mut input).ok()? else {
+        return None;
+    };
+    let value = fields
+        .iter()
+        .find_map(|(key, value)| (key == "CustomName").then_some(value))?;
+    let name = mc_data::Name::from_nbt(value)?;
+    Some(
+        name.localized_text(state.registry.text_language())
+            .into_owned(),
+    )
 }
 
 /// Storage cells behind the container at `pos`, in menu order: one, or the

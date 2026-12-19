@@ -23,6 +23,8 @@ pub struct Replay {
     pub(crate) prior_loot: BTreeMap<(i32, i32, i32), Option<LootSource>>,
     /// Only the first block write at a cell can need its native predecessor.
     pub(crate) prior_owner_blocks: BTreeMap<(i32, i32, i32), OwnerTransition>,
+    /// First container block post-image in this WAL tail, before later edits.
+    pub(crate) first_blocks: BTreeMap<(i32, i32, i32), u32>,
     pub opaque_block_entities: BTreeMap<(i32, i32, i32), Option<Vec<u8>>>,
     /// Entity post-images by wire id.
     pub entities: BTreeMap<i32, ReplayEntity>,
@@ -1118,6 +1120,9 @@ fn apply_batch_entries(
             }
             JournalEntry::Block { pos, state } => {
                 let cell = (pos[0], pos[1], pos[2]);
+                if chest_kind(blocks, mc_world::BlockStateId(*state)).is_some() {
+                    replay.first_blocks.entry(cell).or_insert(*state);
+                }
                 let previous = replay.blocks.insert(cell, *state);
                 // This tick's typed image precedes Block but already belongs
                 // to the new state. Its opaque image follows Block in the WAL.

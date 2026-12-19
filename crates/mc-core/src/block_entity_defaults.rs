@@ -28,7 +28,12 @@ pub(crate) fn stage_item_components(
         return Ok(());
     };
     let Some(
-        kind @ (BlockEntityKind::Banner | BlockEntityKind::Skull | BlockEntityKind::DecoratedPot),
+        kind @ (BlockEntityKind::Banner
+        | BlockEntityKind::Skull
+        | BlockEntityKind::DecoratedPot
+        | BlockEntityKind::Chest
+        | BlockEntityKind::TrappedChest
+        | BlockEntityKind::Barrel),
     ) = state
         .registry
         .blocks
@@ -72,6 +77,9 @@ pub(crate) fn stage_item_components(
             ("minecraft:note_block_sound", "note_block_sound"),
         ][..],
         BlockEntityKind::DecoratedPot => &[("minecraft:pot_decorations", "sherds")][..],
+        BlockEntityKind::Chest | BlockEntityKind::TrappedChest | BlockEntityKind::Barrel => {
+            &[("minecraft:custom_name", "CustomName")][..]
+        }
         _ => unreachable!(),
     } {
         if let Some(value) = mc_data::item_nbt::field(components, component) {

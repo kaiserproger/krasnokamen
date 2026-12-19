@@ -1097,3 +1097,166 @@ fn external_custody_refresh_with_a_cold_partner_of_a_right_anchor_closes_the_men
     assert!(rig.state.players[&rig.player].open.is_none());
     assert!(!rig.state.open_containers.contains(&rig.player));
 }
+
+#[test]
+fn opening_named_chest_and_barrel_uses_saved_custom_name_and_keeps_slots() {
+    let mut rig = Rig::new();
+    let named_chest = rig.left;
+    let named_barrel = rig.right;
+    let plain_chest = BlockPos {
+        x: rig.left.x + 2,
+        y: rig.left.y,
+        z: rig.left.z,
+    };
+    let plain_barrel = BlockPos {
+        x: rig.left.x + 3,
+        y: rig.left.y,
+        z: rig.left.z,
+    };
+    let chest_state = chest(&rig.state, "single");
+    let barrel_state = block(&rig.state, "minecraft:barrel", &[("facing", "north")]);
+    for (pos, state) in [
+        (named_chest, chest_state),
+        (named_barrel, barrel_state),
+        (plain_chest, chest_state),
+        (plain_barrel, barrel_state),
+    ] {
+        rig.state.world.set_block(pos.x, pos.y, pos.z, state);
+    }
+    rig.state.world.fold_overlay();
+    let image = |pos: BlockPos, id: &str, custom_name: Option<mc_nbt::Tag>| {
+        let mut fields = vec![
+            ("id".to_owned(), mc_nbt::Tag::String(id.to_owned())),
+            ("x".to_owned(), mc_nbt::Tag::Int(pos.x)),
+            ("y".to_owned(), mc_nbt::Tag::Int(pos.y)),
+            ("z".to_owned(), mc_nbt::Tag::Int(pos.z)),
+        ];
+        if let Some(name) = custom_name {
+            fields.push(("CustomName".to_owned(), name));
+        }
+        let mut bytes = Vec::new();
+        mc_nbt::write_network(&mut bytes, &mc_nbt::Tag::Compound(fields)).unwrap();
+        bytes
+    };
+    rig.state.world.set_opaque_block_entity(
+        named_chest,
+        Some(image(
+            named_chest,
+            "minecraft:chest",
+            Some(mc_nbt::Tag::String("Emerald Vault".to_owned())),
+        )),
+    );
+    rig.state.world.set_opaque_block_entity(
+        named_barrel,
+        Some(image(
+            named_barrel,
+            "minecraft:barrel",
+            Some(mc_nbt::Tag::Compound(vec![
+                (
+                    "text".to_owned(),
+                    mc_nbt::Tag::String("Field Barrel".to_owned()),
+                ),
+                ("color".to_owned(), mc_nbt::Tag::String("gold".to_owned())),
+            ])),
+        )),
+    );
+    rig.state.world.set_opaque_block_entity(
+        plain_chest,
+        Some(image(plain_chest, "minecraft:chest", None)),
+    );
+    rig.state.world.set_opaque_block_entity(
+        plain_barrel,
+        Some(image(plain_barrel, "minecraft:barrel", None)),
+    );
+    let diamond = item(&rig.state, "minecraft:diamond", 4);
+    let dirt = item(&rig.state, "minecraft:dirt", 7);
+    for (pos, stack) in [(named_chest, diamond.clone()), (named_barrel, dirt.clone())] {
+        let mut slots = vec![mc_data::ItemStack::EMPTY; 27];
+        slots[5] = stack;
+        rig.state.block_entities.insert(
+            (pos.x, pos.y, pos.z),
+            BlockEntityState {
+                slots,
+                furnace: None,
+            },
+        );
+    }
+    let mut open = |pos: BlockPos, expected: &str| {
+        let drains = rig.open(pos);
+        assert_eq!(opened(&drains), Some((2, expected.to_owned())));
+        let slots = contents(&drains);
+        assert_eq!(slots.len(), 27 + 36);
+        let window = rig.state.players[&rig.player].open.as_ref().unwrap().window;
+        rig.input(PlayerInput::ContainerClose {
+            connection: ConnectionId(1),
+            window,
+        });
+        slots
+    };
+    assert_eq!(open(named_chest, "Emerald Vault")[5], Some(diamond.clone()));
+    assert_eq!(open(named_barrel, "Field Barrel")[5], Some(dirt.clone()));
+    assert_eq!(open(plain_chest, "Chest")[5], None);
+    assert_eq!(open(plain_barrel, "Barrel")[5], None);
+}
+
+#[test]
+fn placing_renamed_chest_and_barrel_preserves_name_for_open() {
+    let mut rig = Rig::new();
+    for (item_name, dx, expected) in [
+        ("minecraft:chest", -2, "Placed Vault"),
+        ("minecraft:barrel", 2, "Placed Barrel"),
+    ] {
+        let floor = BlockPos {
+            x: rig.left.x + dx,
+            y: Y,
+            z: rig.left.z,
+        };
+        rig.state
+            .players
+            .get_mut(&rig.player)
+            .unwrap()
+            .inventory
+            .slots[0] = item(&rig.state, item_name, 1).with_custom_name(expected);
+        rig.input(PlayerInput::UseItemOn {
+            connection: ConnectionId(1),
+            hand: Hand::Main,
+            position: floor,
+            face: 1,
+            cursor: [0.5, 1.0, 0.5],
+            sequence: 1,
+        });
+        let pos = BlockPos {
+            x: floor.x,
+            y: Y + 1,
+            z: floor.z,
+        };
+        assert!(rig.block_at(pos).is_some(), "{expected} placed");
+        let bytes = &rig
+            .state
+            .world
+            .chunk(crate::boundary::ChunkPos {
+                x: pos.x.div_euclid(16),
+                z: pos.z.div_euclid(16),
+            })
+            .expect("resident chunk")
+            .block_entities[&pos];
+        let mc_nbt::Tag::Compound(fields) = mc_nbt::read_network(&mut bytes.as_slice()).unwrap()
+        else {
+            panic!("{expected} block entity is a compound");
+        };
+        assert_eq!(
+            mc_data::item_nbt::field(&fields, "CustomName"),
+            Some(&mc_nbt::Tag::Compound(vec![(
+                "text".into(),
+                mc_nbt::Tag::String(expected.into())
+            )]))
+        );
+        let drains = rig.open(pos);
+        assert_eq!(opened(&drains), Some((2, expected.to_owned())));
+        let window = rig.state.players[&rig.player].open.as_ref().unwrap().window;
+        rig.input(PlayerInput::ContainerClose {
+            connection: ConnectionId(1),
+            window,
+        });
+    }
+}
