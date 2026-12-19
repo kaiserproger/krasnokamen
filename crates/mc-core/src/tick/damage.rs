@@ -477,7 +477,7 @@ impl TickState {
                 if killed && crate::villager::conversion::infect(self, slot, infection_attacker) {
                     continue;
                 }
-                if killed && crate::end_fight::begin_death(self, slot) {
+                if killed && crate::end_fight::handle_killing_blow(self, slot) {
                     continue;
                 }
                 let (body, row) = self.entities.parts_mut(slot);

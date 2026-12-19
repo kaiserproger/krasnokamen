@@ -1516,3 +1516,146 @@ fn several_dragons_dying_outside_the_end_are_removed_without_stale_slots() {
         assert_eq!(removed, expected, "mob_drops={mob_drops}");
     }
 }
+
+#[test]
+fn a_lethal_arrow_in_flight_starts_the_return_before_the_death_clock() {
+    let mut s = running();
+    let uuid = s.end_fight.dragon_uuid.unwrap();
+    let slot = s.entities.slot_of_uuid(uuid).unwrap();
+    s.entities.set_pos(slot, [0.0, 150.0, 0.0]);
+    s.entities.set_rot(slot, 0.0, 0.0);
+    s.entities.set_vel(slot, [0.0; 3]);
+    s.end_fight.phase = Phase::Circling;
+    s.end_fight.phase_ticks = 5;
+    s.end_fight.fly_target = [0.0, 150.0, 60.0];
+    s.end_fight.flight_history = [[150.0, 0.0]; 17];
+    s.end_fight.yaw_accel = 0.0;
+    s.entities.row_mut(slot).health = 1.0;
+    let player = s.connections.entity_of(ConnectionId(1)).unwrap();
+    let owner = s.entities.row(s.entities.slot_of(player).unwrap()).uuid;
+    let arrow = crate::projectiles::ProjectileState::new(
+        crate::projectiles::ProjectileKind::Arrow,
+        Some(owner),
+        mc_data::ItemStack::EMPTY,
+    );
+    crate::projectiles::launch(&mut s, arrow, [0.0, 150.5, -10.0], [0.0, 0.0, 5.0]).unwrap();
+    run_tick(&mut s, &[]);
+    let slot = s.entities.slot_of_uuid(uuid).unwrap();
+    assert_eq!(s.entities.row(slot).health, 1.0);
+    assert_eq!(s.entities.row(slot).appearance.health, 1.0);
+    assert!(s.entities.body(slot).alive);
+    assert_eq!(s.end_fight.phase, Phase::Dying);
+    assert_eq!(s.end_fight.death_ticks, 0);
+    assert!(
+        s.entities
+            .row(slot)
+            .appearance
+            .extra
+            .contains(&(16, EntityDataValue::VarInt(Phase::Dying as i32))),
+        "the lethal hit must publish phase 9 before returning"
+    );
+
+    let [x, y, z] = s.end_fight.exit_portal;
+    let fountain = [f64::from(x) + 0.5, f64::from(y + 4), f64::from(z) + 0.5];
+    let distance_to_fountain = |at: [f64; 3]| -> f64 {
+        at.into_iter()
+            .zip(fountain)
+            .map(|(at, target)| (at - target).powi(2))
+            .sum()
+    };
+    let start = s.entities.pos(s.entities.slot_of_uuid(uuid).unwrap());
+    for tick in 0..20 {
+        run_tick(&mut s, &[]);
+        let slot = s.entities.slot_of_uuid(uuid).unwrap();
+        assert_eq!(s.entities.row(slot).health, 1.0, "return tick {tick}");
+        assert_eq!(s.entities.row(slot).appearance.health, 1.0);
+        assert!(s.entities.body(slot).alive);
+        assert_eq!(s.end_fight.phase, Phase::Dying);
+        assert_eq!(s.end_fight.death_ticks, 0);
+    }
+    let mid = s.entities.pos(s.entities.slot_of_uuid(uuid).unwrap());
+    assert!(
+        distance_to_fountain(mid) < distance_to_fountain(start),
+        "the dying dragon must fly back toward the podium: start={start:?} mid={mid:?}"
+    );
+    let mut restarted = full_restore(&s);
+    join(&mut restarted);
+    s = restarted;
+    let slot = s.entities.slot_of_uuid(uuid).unwrap();
+    assert_eq!(s.entities.row(slot).health, 1.0);
+    assert_eq!(s.end_fight.phase, Phase::Dying);
+    assert_eq!(s.end_fight.death_ticks, 0);
+
+    let mut first_zero = None;
+    for _ in 0..2000 {
+        run_tick(&mut s, &[]);
+        let slot = s.entities.slot_of_uuid(uuid).unwrap();
+        if s.entities.row(slot).health <= 0.0 {
+            first_zero = Some(slot);
+            break;
+        }
+        assert_eq!(s.end_fight.phase, Phase::Dying);
+        assert_eq!(s.end_fight.death_ticks, 0);
+    }
+    let slot = first_zero.expect("the returning dragon reaches the central column");
+    assert_eq!(s.end_fight.phase, Phase::Dying);
+    assert_eq!(
+        s.end_fight.death_ticks, 0,
+        "the first zero-health frame must not advance the death clock"
+    );
+    let at = s.entities.pos(slot);
+    assert!(
+        distance_to_fountain(at) < 100.0,
+        "zero-health transition must happen at the podium, not at altitude: {at:?}"
+    );
+    assert_eq!(s.entities.row(slot).appearance.health, 0.0);
+
+    for tick in 1..=200 {
+        run_tick(&mut s, &[]);
+        if tick < 200 {
+            assert_eq!(s.end_fight.death_ticks, tick as u16);
+            assert_eq!(s.end_fight.phase, Phase::Dying);
+            assert!(s.entities.slot_of_uuid(uuid).is_some());
+        }
+    }
+    assert_eq!(s.end_fight.death_ticks, 200);
+    assert!(s.entities.slot_of_uuid(uuid).is_none());
+    assert!(s.end_fight.dragon_killed);
+    assert!(s.end_fight.previously_killed);
+    assert_eq!(s.end_fight.gateways.len(), 19);
+    let egg = s
+        .registry
+        .blocks
+        .by_id(mc_world::BlockStateId(
+            s.world.block_at(x, y + 4, z).unwrap(),
+        ))
+        .unwrap()
+        .block
+        .id
+        .path();
+    assert_eq!(egg, "dragon_egg");
+    let portal = s
+        .registry
+        .blocks
+        .by_id(mc_world::BlockStateId(
+            s.world.block_at(x + 1, y, z).unwrap(),
+        ))
+        .unwrap()
+        .block
+        .id
+        .path();
+    assert_eq!(portal, "end_portal");
+    assert_eq!(xp(&s), 12000);
+    for orb in s
+        .entities
+        .slots()
+        .filter(|slot| s.entities.row(*slot).appearance.experience_orb.is_some())
+    {
+        let at = s.entities.pos(orb);
+        let horizontal_sq = (at[0] - fountain[0]).powi(2) + (at[2] - fountain[2]).powi(2);
+        assert!(
+            horizontal_sq < 100.0 && at[1] < 120.0,
+            "dragon XP must drop near the exit, not at altitude: {at:?}"
+        );
+    }
+}

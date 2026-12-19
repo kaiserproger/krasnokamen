@@ -226,10 +226,16 @@ pub(super) fn run(state: &mut TickState, intents: &mut Vec<Intent>, slot: Entity
                 state.end_fight.fly_target = orbit(state.end_fight.cycle);
             }
         }
-        Phase::Dying | Phase::Hover => {}
+        Phase::Dying => {
+            if state.entities.row(slot).health > 0.0 {
+                state.end_fight.fly_target = fountain;
+            }
+        }
+        Phase::Hover => {}
     }
     let phase = state.end_fight.phase;
-    if !perched(phase) && phase != Phase::Dying {
+    let returning = phase == Phase::Dying && state.entities.row(slot).health > 0.0;
+    if !perched(phase) && (phase != Phase::Dying || returning) {
         steer(state, slot, phase);
     } else {
         state.entities.set_vel(slot, [0.0; 3]);
@@ -240,7 +246,9 @@ pub(super) fn run(state: &mut TickState, intents: &mut Vec<Intent>, slot: Entity
         f64::from(state.entities.rot(slot)[0]),
     ];
     metadata(state, slot, 16, EntityDataValue::VarInt(phase as i32));
-    heal(state, slot);
+    if !returning {
+        heal(state, slot);
+    }
     contact(state, intents, id);
     if crate::command_rules::boolean(state, crate::command_rules::BoolRule::MOB_GRIEFING) {
         break_blocks(state, intents, id);
@@ -490,7 +498,7 @@ fn steer(state: &mut TickState, slot: EntitySlot, phase: Phase) {
     let velocity = state.entities.vel(slot).map(|v| v / 20.0);
     let mut next = velocity;
     let speed = match phase {
-        Phase::Charging => 3.0_f32,
+        Phase::Charging | Phase::Dying => 3.0_f32,
         Phase::Landing => 1.5_f32,
         _ => 0.6_f32,
     };

@@ -310,6 +310,41 @@ pub(crate) fn begin_death(state: &mut TickState, slot: EntitySlot) -> bool {
     state.end_fight.phase(Phase::Dying);
     true
 }
+
+/// Vanilla `EnderDragon.handleKillingBlow`: a lethal hit on a flying fight
+/// dragon leaves it alive at 1 health in phase 9 so it can return to the
+/// podium; only sitting phases start the death clock immediately.
+pub(crate) fn handle_killing_blow(state: &mut TickState, slot: EntitySlot) -> bool {
+    if !is_dragon(state, slot) {
+        return false;
+    }
+    let sitting = matches!(
+        state.end_fight.phase,
+        Phase::PerchingScanning | Phase::PerchingAttacking | Phase::PerchingFlaming | Phase::Hover
+    );
+    if state.dimension != crate::dimensions::Dimension::End
+        || dragon_slot(state) != Some(slot)
+        || sitting
+    {
+        return begin_death(state, slot);
+    }
+    state.end_fight.phase(Phase::Dying);
+    state.end_fight.death_ticks = 0;
+    let id = state.entities.body(slot).id;
+    {
+        let row = state.entities.row_mut(slot);
+        row.health = 1.0;
+        std::sync::Arc::make_mut(&mut row.appearance).health = 1.0;
+    }
+    state.appearance_changed.push(id);
+    metadata(
+        state,
+        slot,
+        16,
+        EntityDataValue::VarInt(Phase::Dying as i32),
+    );
+    true
+}
 pub(crate) fn initialize_entity(state: &mut TickState, slot: EntitySlot) {
     if is_dragon(state, slot) {
         // Client EnderDragon creates eight children at parent wire-id + 1..8.
@@ -348,15 +383,17 @@ pub(crate) fn run(state: &mut TickState, intents: &mut Vec<Intent>, changes: &mu
     if state.end_fight.respawn.is_some() || state.end_fight.dragon_killed {
         return;
     }
-    if let Some(slot) = dragon_slot(state)
-        && state.end_fight.phase != Phase::Dying
-    {
-        let dpos = state.entities.pos(slot);
-        if state.world.is_active(
-            (dpos[0].floor() as i32).div_euclid(16),
-            (dpos[2].floor() as i32).div_euclid(16),
-        ) {
-            flight::run(state, intents, slot);
+    if let Some(slot) = dragon_slot(state) {
+        let returning =
+            state.end_fight.phase == Phase::Dying && state.entities.row(slot).health > 0.0;
+        if state.end_fight.phase != Phase::Dying || returning {
+            let dpos = state.entities.pos(slot);
+            if state.world.is_active(
+                (dpos[0].floor() as i32).div_euclid(16),
+                (dpos[2].floor() as i32).div_euclid(16),
+            ) {
+                flight::run(state, intents, slot);
+            }
         }
     }
 }
@@ -393,7 +430,13 @@ pub(crate) fn commit(state: &mut TickState, changes: &mut ChangeSet) {
     } else if let Some(slot) = dragon_slot(state)
         && state.end_fight.phase == Phase::Dying
     {
-        death_tick(state, changes, slot);
+        if state.entities.row(slot).health > 0.0 {
+            if state.end_fight.phase_ticks > 0 {
+                dying_return(state, slot);
+            }
+        } else {
+            death_tick(state, changes, slot);
+        }
     }
     sync_crystals(state);
 }
@@ -405,13 +448,15 @@ fn sync_crystals(state: &mut TickState) {
         .is_some_and(|uuid| state.entities.slot_of_uuid(uuid).is_none());
     if healing_lost {
         state.end_fight.healing_crystal = None;
-        if let Some(slot) = dragon_slot(state) {
+        if let Some(slot) = dragon_slot(state)
+            && state.end_fight.phase != Phase::Dying
+        {
             let (body, row) = state.entities.parts_mut(slot);
             row.health = (row.health - 10.0).max(0.0);
             std::sync::Arc::make_mut(&mut row.appearance).health = row.health;
             state.appearance_changed.push(body.id);
             if row.health == 0.0 {
-                begin_death(state, slot);
+                handle_killing_blow(state, slot);
             }
             damage_committed(state, slot, 10.0);
         }
@@ -459,6 +504,40 @@ fn sync_crystals(state: &mut TickState) {
             metadata(state, slot, 8, EntityDataValue::OptionalBlockPos(beam));
             state.entities.row_mut(slot).controls.invulnerable = invulnerable;
         }
+    }
+}
+
+/// Vanilla `DragonDeathPhase.doServerTick`: while returning from a lethal
+/// flight hit, live health stays 1 within 10..150 blocks of the podium and
+/// becomes 0 on arrival (or if too far), leaving the death clock untouched
+/// until the next tick.
+fn dying_return(state: &mut TickState, slot: EntitySlot) {
+    let [x, y, z] = state.end_fight.exit_portal;
+    let target = [f64::from(x) + 0.5, f64::from(y + 4), f64::from(z) + 0.5];
+    let at = state.entities.pos(slot);
+    let distance_sq: f64 = at
+        .into_iter()
+        .zip(target)
+        .map(|(at, target)| (at - target) * (at - target))
+        .sum();
+    let health = if (100.0..=22500.0).contains(&distance_sq) {
+        1.0
+    } else {
+        0.0
+    };
+    let id = state.entities.body(slot).id;
+    let changed = {
+        let row = state.entities.row_mut(slot);
+        if row.health != health || row.appearance.health != health {
+            row.health = health;
+            std::sync::Arc::make_mut(&mut row.appearance).health = health;
+            true
+        } else {
+            false
+        }
+    };
+    if changed {
+        state.appearance_changed.push(id);
     }
 }
 
