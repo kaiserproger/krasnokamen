@@ -467,10 +467,24 @@ struct ExecutionTrace {
     outcome: &'static str,
 }
 
+/// One queued plugin player output. A broadcast keeps its message once and
+/// records its recipients, so it is one unit of retained work regardless of
+/// how many players are online when the guest emits it.
+enum QueuedChange {
+    One {
+        connection: mc_domain::ConnectionId,
+        change: crate::boundary::PlayerChange,
+    },
+    Many {
+        connections: Vec<mc_domain::ConnectionId>,
+        change: crate::boundary::PlayerChange,
+    },
+}
+
 struct CommittedEvents {
     tick: u64,
     events: std::collections::VecDeque<mc_script::ScriptEvent>,
-    changes: Vec<(mc_domain::ConnectionId, crate::boundary::PlayerChange)>,
+    changes: Vec<QueuedChange>,
     traces: Vec<ExecutionTrace>,
 }
 
@@ -573,7 +587,7 @@ pub(crate) struct PluginRuntime {
     pub(crate) required_auth_plugins: Vec<String>,
     catalogs: crate::plugin_structures::Catalogs,
     pub(crate) stats: Arc<PluginStats>,
-    pending_changes: Vec<(mc_domain::ConnectionId, crate::boundary::PlayerChange)>,
+    pending_changes: Vec<QueuedChange>,
     pending_traces: Vec<ExecutionTrace>,
     observed_players: BTreeMap<u64, mc_script::ScriptPlayerContext>,
     pub(crate) pending_events: Vec<mc_script::ScriptEvent>,
@@ -753,8 +767,26 @@ impl PluginRuntime {
         connection: mc_domain::ConnectionId,
         change: crate::boundary::PlayerChange,
     ) {
+        self.queue_queued_change(QueuedChange::One { connection, change });
+    }
+
+    fn queue_broadcast_change(
+        &mut self,
+        connections: Vec<mc_domain::ConnectionId>,
+        change: crate::boundary::PlayerChange,
+    ) {
+        if connections.is_empty() {
+            return;
+        }
+        self.queue_queued_change(QueuedChange::Many {
+            connections,
+            change,
+        });
+    }
+
+    fn queue_queued_change(&mut self, change: QueuedChange) {
         if self.pending_changes.len() < mc_script::MAX_SCRIPT_EVENT_QUEUE_CAPACITY {
-            self.pending_changes.push((connection, change));
+            self.pending_changes.push(change);
         } else {
             self.delivery_failed = true;
         }
@@ -1504,18 +1536,20 @@ fn execute(
                 ..
             } = state;
             let runtime = plugin_runtime.as_mut().expect("runtime retained");
-            for connection in connections.all_connections().chain(
-                other_dimensions
-                    .values()
-                    .flat_map(|world| world.connections.all_connections()),
-            ) {
-                runtime.queue_change(
-                    connection,
-                    PlayerChange::Chat {
-                        message: message.clone(),
-                    },
-                );
-            }
+            let connections = connections
+                .all_connections()
+                .chain(
+                    other_dimensions
+                        .values()
+                        .flat_map(|world| world.connections.all_connections()),
+                )
+                .collect();
+            runtime.queue_broadcast_change(
+                connections,
+                PlayerChange::Chat {
+                    message: message.clone(),
+                },
+            );
             None
         }
         ScriptCommand::DisconnectPlayer { player_id, reason } => {

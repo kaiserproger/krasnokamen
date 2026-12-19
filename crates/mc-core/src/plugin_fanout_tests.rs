@@ -26,8 +26,6 @@ use crate::tick::{TickState, run_tick};
 mod deployment;
 use deployment::*;
 
-const AUTHORITY: &str = "plugin native authority failed: world halted (fail closed)";
-
 fn join(id: usize) -> PlayerInput {
     PlayerInput::Join {
         connection: ConnectionId(id as u64),
@@ -286,7 +284,7 @@ async fn pump_membership_is_rechecked_by_connection_at_ack_across_dimensions() {
     assert!(other.entity_of(ConnectionId(3)).is_some());
     assert!(other.entity_of(ConnectionId(2)).is_none());
     assert_eq!(s.counts(), (2, 0));
-    assert_eq!(s.runtime().backlog_len(), 6);
+    assert_eq!(s.runtime().backlog_len(), 4);
     s.ack(2);
     assert_eq!(s.counts(), (2, 0));
     s.ack(3);
@@ -369,24 +367,26 @@ async fn armed(players: usize) -> Scene {
 }
 
 #[tokio::test]
-async fn exact_seal_capacity_delivers_in_order_and_neighbor_recovers_after_ack() {
-    let mut s = armed(AT_LIMIT).await;
-    let busy = s.step(&[hello()]).unwrap();
-    assert_eq!(chats(&busy, 1), [plugin::COMMAND_BACKLOG_REFUSAL]);
-    assert_eq!(
-        s.runtime().backlog_len(),
-        mc_script::MAX_SCRIPT_EVENT_QUEUE_CAPACITY
-    );
+async fn reported_wave_to_sixteen_players_delivers_and_neighbor_progresses_without_halt() {
+    let mut s = armed(ROW_PLAYERS).await;
+    let wave = s.step(&[hello()]).unwrap();
+    assert!(chats(&wave, 1).is_empty());
+    // One queued broadcast and one trace per sender timer: the fanout count
+    // does not multiply by the 16 online players.
+    assert_eq!(s.runtime().backlog_len(), 2 * BROADCASTS + 1);
+    // A delayed acknowledgement retains the wave without exposing it.
     s.ack(2);
     assert_eq!(s.counts(), (BROADCASTS as u64, 0));
-    let retained = s.step(&[hello()]).unwrap();
-    assert_eq!(chats(&retained, 1), [plugin::COMMAND_BACKLOG_REFUSAL]);
-    s.ack(4);
-    let sent = s.step(&[hello()]).unwrap();
+    s.ack(3);
+    let total = (ROW_PLAYERS * BROADCASTS) as u64;
+    assert_eq!(s.counts(), (BROADCASTS as u64, total));
+    // The neighbor command admitted beside the wave runs before the next tick.
+    s.host_turns(1).await;
+    let sent = s.step(&[]).unwrap();
     let expected = (0..TIMERS)
         .map(|i| format!("timer-{i:02}:2:2"))
         .collect::<Vec<_>>();
-    for id in 1..=AT_LIMIT {
+    for id in 1..=ROW_PLAYERS {
         let messages = chats(&sent, id);
         assert_eq!(messages.len(), BROADCASTS);
         let (batches, remainder) = messages.as_chunks::<TIMERS>();
@@ -395,38 +395,66 @@ async fn exact_seal_capacity_delivers_in_order_and_neighbor_recovers_after_ack()
             assert_eq!(batch.as_slice(), expected);
         }
     }
-    let total = (AT_LIMIT * BROADCASTS) as u64;
-    assert_eq!(s.counts(), (BROADCASTS as u64, total));
-    assert_eq!(s.runtime().backlog_len(), 1);
-    s.ack(5);
-    s.host_turns(1).await;
-    assert!(chats(&s.step(&[]).unwrap(), 1).is_empty());
-    s.ack(6);
+    assert_eq!(s.runtime().backlog_len(), 2);
+    s.ack(4);
     assert_eq!(chats(&s.step(&[]).unwrap(), 1), [REPLY]);
     assert_eq!(s.counts(), (BROADCASTS as u64 + 1, total + 1));
-    assert_eq!(s.durable_plugins(7), PluginState::default());
+    assert_eq!(s.durable_plugins(5), PluginState::default());
     eprintln!(
-        "fanout ordered_core_outputs={total} recipients={AT_LIMIT} neighbor refused=3,4 accepted=5 delivered=7"
+        "fanout reported_wave recipients={ROW_PLAYERS} ordered_outputs={total} neighbor=accepted_and_delivered"
     );
 }
 
 #[tokio::test]
-async fn one_more_recipient_overflows_seal_then_queue_change_itself_saturates() {
-    for (players, reason) in [(AT_LIMIT + 1, BACKLOG), (AT_LIMIT + 2, AUTHORITY)] {
-        let mut s = armed(players).await;
-        assert_eq!(s.step(&[]).unwrap_err(), reason);
-        assert_eq!(s.counts(), (BROADCASTS as u64, 0));
-        assert_eq!(
-            s.runtime().backlog_len(),
-            mc_script::MAX_SCRIPT_EVENT_QUEUE_CAPACITY + BROADCASTS
-        );
-        assert_eq!(s.durable_plugins(2), PluginState::default());
-        eprintln!("fanout recipients={players} seal_refusal={reason} last_wal=2");
+async fn thirty_two_broadcasts_to_thirty_two_players_fit_without_halt() {
+    const PLAYERS: usize = 32;
+    const SENDERS: usize = 4;
+    const BROADCASTS: usize = 32;
+    let mut s = Scene::open(|root, bytes| {
+        for sender in 0..SENDERS {
+            package(
+                root,
+                bytes,
+                &format!("sender-{sender}"),
+                "events=['player.joined']",
+                "mode='timers'\nscript='fanout'\ncount=8\n",
+            );
+        }
+    });
+    s.step(&(1..=PLAYERS).map(join).collect::<Vec<_>>())
+        .unwrap();
+    s.ack(1);
+    s.host_turns(PLAYERS * SENDERS).await;
+    s.step(&[]).unwrap();
+    assert_eq!(s.counts(), (0, 0));
+    s.ack(2);
+    s.host_turns(1).await;
+    let wave = s.step(&[]).unwrap();
+    assert!(chats(&wave, 1).is_empty());
+    assert_eq!(s.runtime().backlog_len(), 2 * BROADCASTS);
+    s.ack(3);
+    let total = (PLAYERS * BROADCASTS) as u64;
+    assert_eq!(s.counts(), (BROADCASTS as u64, total));
+    let sent = s.step(&[]).unwrap();
+    let expected = (0..TIMERS)
+        .map(|i| format!("timer-{i:02}:2:2"))
+        .collect::<Vec<_>>();
+    for id in 1..=PLAYERS {
+        let messages = chats(&sent, id);
+        assert_eq!(messages.len(), BROADCASTS);
+        let (batches, remainder) = messages.as_chunks::<TIMERS>();
+        assert!(remainder.is_empty());
+        for batch in batches {
+            assert_eq!(batch.as_slice(), expected);
+        }
     }
+    assert_eq!(s.counts(), (BROADCASTS as u64, total));
+    assert_eq!(s.durable_plugins(4), PluginState::default());
+    eprintln!("fanout broadcasts={BROADCASTS} recipients={PLAYERS} ordered_outputs={total}");
 }
 
 #[tokio::test]
-async fn prior_storage_results_awaiting_ack_leave_too_little_room_at_the_boundary() {
+async fn storage_results_and_broadcast_wave_await_one_ack_without_halting() {
     let mut s = Scene::open(|root, bytes| {
         broadcasters(root, bytes);
         package(
@@ -437,33 +465,43 @@ async fn prior_storage_results_awaiting_ack_leave_too_little_room_at_the_boundar
             "mode='storage'\n",
         );
     });
-    s.step(&(1..=AT_LIMIT).map(join).collect::<Vec<_>>())
+    s.step(&(1..=ROW_PLAYERS).map(join).collect::<Vec<_>>())
         .unwrap();
     // A legal lagged writer schedule: tick 1 becomes visible at tick 3, then
     // tick 2 at tick 4. No command is injected into the host's output queue.
     s.step(&[]).unwrap();
     s.ack(1);
-    s.host_turns(AT_LIMIT * (SENDERS + 1)).await;
+    s.host_turns(ROW_PLAYERS * (SENDERS + 1)).await;
     s.step(&[]).unwrap();
-    assert_eq!(s.counts(), ((2 * AT_LIMIT) as u64, 0));
+    assert_eq!(s.counts(), ((2 * ROW_PLAYERS) as u64, 0));
     s.ack(2);
     s.host_turns(1).await;
-    let retained = 4 * AT_LIMIT; // one read and one CAS, each with a result and trace
+    let retained = 4 * ROW_PLAYERS; // one read and one CAS, each with a result and trace
     assert_eq!(s.runtime().backlog_len(), retained);
-    assert_eq!(s.step(&[]).unwrap_err(), BACKLOG);
-    assert_eq!(s.counts(), ((2 * AT_LIMIT + BROADCASTS) as u64, 0));
-    assert_eq!(
-        s.runtime().backlog_len(),
-        retained + mc_script::MAX_SCRIPT_EVENT_QUEUE_CAPACITY
-    );
-    let restored = s.durable_plugins(3);
+    let wave = s.step(&[]).unwrap();
+    assert!(chats(&wave, 1).is_empty());
+    assert_eq!(s.counts(), ((2 * ROW_PLAYERS + BROADCASTS) as u64, 0));
+    assert_eq!(s.runtime().backlog_len(), retained + 2 * BROADCASTS);
+    let restored = s.durable_plugins(4);
     assert_eq!(
         restored.storage_value_version("store", "coins:player"),
         Some((Some("3"), 1))
     );
+    // Release the retained storage results, then the wave, without failing the
+    // CAS already committed before the seal or losing any recipient's chat.
+    s.ack(3);
+    assert_eq!(s.runtime().backlog_len(), 2 * BROADCASTS);
+    s.ack(4);
+    let total = (ROW_PLAYERS * BROADCASTS) as u64;
+    assert_eq!(s.runtime().backlog_len(), 0);
+    assert_eq!(s.counts(), ((2 * ROW_PLAYERS + BROADCASTS) as u64, total));
+    let sent = s.step(&[]).unwrap();
+    for id in 1..=ROW_PLAYERS {
+        assert_eq!(chats(&sent, id).len(), BROADCASTS);
+    }
     eprintln!(
-        "fanout previous_results={} retained={retained} last_wal=3 restored_coins=3",
-        2 * AT_LIMIT
+        "fanout previous_results={} retained={retained} last_wal=3 restored_coins=3 wave_delivered={total}",
+        2 * ROW_PLAYERS
     );
 }
 
@@ -472,11 +510,11 @@ async fn two_individually_legal_waves_overlap_when_first_seal_still_awaits_ack()
     let mut s = Scene::open(broadcasters);
     // Join in two ticks. Both cohorts are already online when the first
     // broadcast is emitted. Clocks 2 and 3 each fire eight batches.
-    s.step(&(1..AT_LIMIT).map(join).collect::<Vec<_>>())
+    s.step(&(1..ROW_PLAYERS).map(join).collect::<Vec<_>>())
         .unwrap();
-    s.step(&[join(AT_LIMIT)]).unwrap();
+    s.step(&[join(ROW_PLAYERS)]).unwrap();
     s.ack(1);
-    s.host_turns((AT_LIMIT - 1) * SENDERS).await;
+    s.host_turns((ROW_PLAYERS - 1) * SENDERS).await;
     s.step(&[]).unwrap();
     s.ack(2);
     s.host_turns(SENDERS).await;
@@ -484,12 +522,39 @@ async fn two_individually_legal_waves_overlap_when_first_seal_still_awaits_ack()
     s.ack(3);
     s.host_turns(1).await;
     assert_eq!(s.counts(), (BROADCASTS as u64, 0));
-    let capacity = mc_script::MAX_SCRIPT_EVENT_QUEUE_CAPACITY;
-    assert_eq!(s.runtime().backlog_len(), capacity);
-    assert_eq!(s.step(&[]).unwrap_err(), BACKLOG);
+    let wave = 2 * BROADCASTS;
+    assert_eq!(s.runtime().backlog_len(), wave);
+    let second = s.step(&[]).unwrap();
+    assert!(chats(&second, 1).is_empty());
     assert_eq!(s.counts(), ((2 * BROADCASTS) as u64, 0));
-    assert_eq!(s.runtime().backlog_len(), 2 * capacity);
-    assert_eq!(s.durable_plugins(4), PluginState::default());
+    assert_eq!(s.runtime().backlog_len(), 2 * wave);
+    assert_eq!(s.durable_plugins(5), PluginState::default());
+    s.ack(5);
+    let total = (ROW_PLAYERS * 2 * BROADCASTS) as u64;
+    assert_eq!(s.counts(), ((2 * BROADCASTS) as u64, total));
+    assert_eq!(s.runtime().backlog_len(), 0);
+    let sent = s.step(&[]).unwrap();
+    let expected_first = (0..TIMERS)
+        .map(|i| format!("timer-{i:02}:2:2"))
+        .collect::<Vec<_>>();
+    let expected_second = (0..TIMERS)
+        .map(|i| format!("timer-{i:02}:3:3"))
+        .collect::<Vec<_>>();
+    for id in 1..=ROW_PLAYERS {
+        let messages = chats(&sent, id);
+        assert_eq!(messages.len(), 2 * BROADCASTS);
+        let (batches, remainder) = messages.as_chunks::<TIMERS>();
+        assert!(remainder.is_empty());
+        for (index, batch) in batches.iter().enumerate() {
+            let expected = if index < SENDERS {
+                &expected_first
+            } else {
+                &expected_second
+            };
+            assert_eq!(batch.as_slice(), expected);
+        }
+    }
+    eprintln!("fanout overlapping_waves recipients={ROW_PLAYERS} ordered_outputs={total}");
 }
 
 #[test]

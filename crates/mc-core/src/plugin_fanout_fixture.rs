@@ -3,15 +3,16 @@
 
 use std::path::Path;
 
-// Eight due callbacks per instance. 64 broadcasts leave room for 15 recipients
-// under the stock 1024-entry seal (one trace per broadcast), within the edge's
-// default 20-player limit. Neither the host nor the world gets a smaller queue.
+// Eight due callbacks per instance. One 64-broadcast wave reaches 16 recipients
+// (1024 per-recipient changes under the old per-change seal accounting),
+// within the edge's default 20-player limit. A broadcast is one retained unit,
+// so the recipient count no longer scales the backlog.
 pub const SENDERS: usize = 8;
 pub const TIMERS: usize = 8;
 pub const BROADCASTS: usize = SENDERS * TIMERS;
-pub const AT_LIMIT: usize = mc_script::MAX_SCRIPT_EVENT_QUEUE_CAPACITY / BROADCASTS - 1;
+/// Recipients in the reported failing wave.
+pub const ROW_PLAYERS: usize = mc_script::MAX_SCRIPT_EVENT_QUEUE_CAPACITY / BROADCASTS;
 pub const REPLY: &str = "Hello from a WASM plugin.";
-pub const BACKLOG: &str = "plugin callback backlog overflow: world halted (fail closed)";
 
 pub fn package(root: &Path, bytes: &[u8], id: &str, declarations: &str, config: &str) {
     let dir = root.join(id);

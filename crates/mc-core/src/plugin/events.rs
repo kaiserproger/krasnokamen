@@ -160,13 +160,31 @@ pub(crate) fn acknowledge_events(state: &mut TickState, written_tick: u64) {
             .committed_events
             .front_mut()
             .expect("written event batch");
-        for (connection, change) in std::mem::take(&mut batch.changes) {
-            if let Some(world) = player_world_mut(state, connection) {
-                world.push_player(connection, change);
-                runtime
-                    .stats
-                    .command_results
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        for queued in std::mem::take(&mut batch.changes) {
+            match queued {
+                QueuedChange::One { connection, change } => {
+                    if let Some(world) = player_world_mut(state, connection) {
+                        world.push_player(connection, change);
+                        runtime
+                            .stats
+                            .command_results
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+                QueuedChange::Many {
+                    connections,
+                    change,
+                } => {
+                    for connection in connections {
+                        if let Some(world) = player_world_mut(state, connection) {
+                            world.push_player(connection, change.clone());
+                            runtime
+                                .stats
+                                .command_results
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                }
             }
         }
         for trace in std::mem::take(&mut batch.traces) {

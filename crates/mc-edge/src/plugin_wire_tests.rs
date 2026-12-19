@@ -1598,17 +1598,16 @@ async fn broadcast_fanout_wire() {
     let _running = RunningCore(Arc::clone(&core));
     let manifest =
         mc_loader::LoaderManifest::from_script_bundles(core.plugin_client_bundles()).unwrap();
-    let mut viewers = Vec::with_capacity(AT_LIMIT + 1);
+    let mut viewers = Vec::with_capacity(ROW_PLAYERS);
     let mut delivered = 0;
     let mut replies = 0;
-    // Serialize joins by *received* batches. The live tick can split the
-    // eight host publications across pumps. At +1 distinguish an actual halt
-    // with a terminal packet for every viewer from a wholly delivered wave.
-    for n in 1..=AT_LIMIT + 1 {
+    // Serialize joins by *received* batches. The live tick can split the eight
+    // host publications across pumps. At the old 16-recipient seal boundary
+    // every viewer must receive the full wave and stay connected.
+    for n in 1..=ROW_PLAYERS {
         let name = format!("Fanout{n}");
         viewers.push(WireClient::connect(address, &name, &manifest).await);
         let mut first = Vec::with_capacity(BROADCASTS);
-        let mut disconnected = 0;
         for (index, client) in viewers.iter_mut().enumerate() {
             for line in 0..BROADCASTS {
                 let event = client
@@ -1618,9 +1617,7 @@ async fn broadcast_fanout_wire() {
                     })
                     .await;
                 let WireEvent::Chat(text) = event else {
-                    assert_eq!((n, line), (AT_LIMIT + 1, 0), "unexpected {event:?}");
-                    disconnected += 1;
-                    break;
+                    panic!("viewer {index} disconnected at viewers={n} line={line}: {event:?}");
                 };
                 if index == 0 {
                     assert!(
@@ -1634,24 +1631,9 @@ async fn broadcast_fanout_wire() {
                 delivered += 1;
             }
         }
-        if disconnected > 0 {
-            assert_eq!(disconnected, n);
-            assert_eq!(core.halt_reason().as_deref(), Some(BACKLOG));
-            assert_eq!(
-                core.plugin_host_operations(),
-                (n * BROADCASTS + replies) as u64
-            );
-            assert_eq!(core.plugin_command_results(), (delivered + replies) as u64);
-            eprintln!(
-                "fanout TCP viewers={n} terminal_packets={disconnected} wave_received=0 admitted={} dispatched={} halt={BACKLOG}",
-                core.plugin_host_operations(),
-                core.plugin_command_results(),
-            );
-            break;
-        }
         // A positive fence behind the boundary wave on *every* connection:
         // matching keeps any intervening extra timer in pending.
-        let start = if n >= AT_LIMIT { 0 } else { n - 1 };
+        let start = if n >= ROW_PLAYERS { 0 } else { n - 1 };
         for viewer in &mut viewers[start..] {
             viewer.command("hello", &[REPLY]).await;
             assert!(
