@@ -2034,6 +2034,181 @@ fn dripstone_throw_resting_clocks_and_pickup_survive_checkpoint_and_wal() {
     }
 }
 #[test]
+fn dripstone_throw_uncheckpointed_wal_survives_crash_and_pickup_once() {
+    use crate::boundary::PlayerInput;
+    use mc_domain::ConnectionId;
+
+    for name in ["minecraft:pointed_dripstone", "minecraft:dripstone_block"] {
+        let directory = tempfile::tempdir().unwrap();
+        let mut world = World::new(directory.path());
+        world
+            .state
+            .gamerules
+            .insert("spawn_mobs".into(), "false".into());
+        let connection = ConnectionId(78);
+        let player_uuid = uuid::Uuid::from_u128(78);
+        let join = || PlayerInput::Join {
+            connection,
+            uuid: player_uuid,
+            name: "WALThrower".into(),
+            permission_level: 0,
+        };
+        world.run(&[join()]);
+        let player = world.state.connections.entity_of(connection).unwrap();
+        assert!(!world.state.players[&player].creative());
+        assert!(!world.state.players[&player].spectator());
+        let item_type = world
+            .state
+            .registry
+            .items
+            .id_of(&mc_data::Identifier::parse(name).unwrap())
+            .unwrap();
+        world
+            .state
+            .players
+            .get_mut(&player)
+            .unwrap()
+            .inventory
+            .slots[0] = mc_data::ItemStack::new(item_type, 1);
+        let chunk = mc_world::ChunkPos { x: 0, z: 0 };
+        world.tick(|state| {
+            state.tickets.insert("custody-wal".into(), (chunk, 0));
+            state.refresh_active_chunks(state.tick);
+            state
+                .world
+                .ensure_blocking(&[(chunk, 0)].into_iter().collect());
+            let stone = state.registry.states.stone;
+            for x in 0..16 {
+                for z in 0..16 {
+                    state.world.set_block(x, 199, z, stone);
+                }
+            }
+            state.world.fold_overlay();
+            let player_slot = slot(state, player);
+            state.entities.set_pos(player_slot, [8.5, 200.0, 8.5]);
+            state.entities.set_vel(player_slot, [0.0; 3]);
+            state.entities.set_ground(player_slot, true);
+            state.entities.set_rot(player_slot, 0.0, 90.0);
+        });
+        let baseline = world.checkpoint();
+        assert!(world.state.entities.item_slots().next().is_none());
+        world.run(&[PlayerInput::DropSelected {
+            connection,
+            whole_stack: true,
+        }]);
+        let item = world
+            .state
+            .entities
+            .slots()
+            .find_map(|slot| {
+                world
+                    .state
+                    .entities
+                    .row(slot)
+                    .item
+                    .as_ref()
+                    .filter(|stack| stack.item_id == item_type)
+                    .map(|_| world.state.entities.body(slot).id)
+            })
+            .expect("player throw creates the dripstone item");
+        let uuid = uuid_of(&mut world.state, item);
+        assert_eq!(world.manifest.tick, baseline);
+        assert!(
+            !stored_image(&world.config).contains_key(&uuid),
+            "drop must not be in the baseline checkpoint"
+        );
+        let dropped = slot(&world.state, item);
+        assert_eq!(world.state.entities.row(dropped).age, 1);
+        assert_eq!(world.state.entities.body(dropped).pickup_delay, 39);
+        world.tick(|state| {
+            let player_slot = slot(state, player);
+            state.entities.set_pos(player_slot, [12.5, 200.0, 12.5]);
+            state.entities.set_vel(player_slot, [0.0; 3]);
+            state.entities.set_ground(player_slot, true);
+        });
+        for _ in 0..2 {
+            world.tick(|_| {});
+        }
+        assert_eq!(world.manifest.tick, baseline);
+        let item_slot = slot(&world.state, item);
+        let age = world.state.entities.row(item_slot).age;
+        let delay = world.state.entities.body(item_slot).pickup_delay;
+        let position = world.state.entities.pos(item_slot);
+        assert_eq!(age, 4);
+        assert_eq!(delay, 36);
+        assert!(position[1] < 201.32, "the drop began falling");
+        assert!(!stored_image(&world.config).contains_key(&uuid));
+        let mut world = world.crash();
+        assert_eq!(
+            world.manifest.tick, baseline,
+            "recovery must replay the WAL tail"
+        );
+        let restored = world
+            .state
+            .entities
+            .slot_of_uuid(uuid)
+            .expect("uncheckpointed throw survives WAL restore");
+        let row = world.state.entities.row(restored);
+        assert_eq!(row.age, age);
+        assert_eq!(world.state.entities.body(restored).pickup_delay, delay);
+        assert_eq!(world.state.entities.pos(restored), position);
+        let stack = row.item.as_ref().expect("recovered item stack");
+        assert_eq!(stack.item_id, item_type);
+        assert_eq!(stack.count, 1);
+        world.run(&[join()]);
+        let player = world.state.connections.entity_of(connection).unwrap();
+        let player_slot = slot(&world.state, player);
+        assert_eq!(
+            world.state.players[&player]
+                .inventory
+                .slots
+                .iter()
+                .filter(|stack| stack.item_id == item_type)
+                .map(|stack| stack.count)
+                .sum::<i32>(),
+            0
+        );
+        world.state.entities.set_pos(player_slot, position);
+        world.state.entities.set_vel(player_slot, [0.0; 3]);
+        for _ in 0..=delay + 2 {
+            world.tick(|_| {});
+        }
+        assert!(world.state.entities.slot_of_uuid(uuid).is_none());
+        assert!(
+            world.state.entities.item_slots().all(|slot| world
+                .state
+                .entities
+                .row(slot)
+                .item
+                .as_ref()
+                .map_or(true, |stack| stack.item_id != item_type)),
+            "no lingering dripstone item entity"
+        );
+        assert_eq!(
+            world.state.players[&player]
+                .inventory
+                .slots
+                .iter()
+                .filter(|stack| stack.item_id == item_type)
+                .map(|stack| stack.count)
+                .sum::<i32>(),
+            1
+        );
+        world.tick(|_| {});
+        assert_eq!(
+            world.state.players[&player]
+                .inventory
+                .slots
+                .iter()
+                .filter(|stack| stack.item_id == item_type)
+                .map(|stack| stack.count)
+                .sum::<i32>(),
+            1,
+            "no second pickup"
+        );
+    }
+}
+#[test]
 fn crash_after_commit_before_ack_reopens_at_the_fence() {
     let directory = tempfile::tempdir().unwrap();
     let mut world = World::new(directory.path());
