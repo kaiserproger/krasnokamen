@@ -1,4 +1,5 @@
 use super::{BlockPos, Face, dripstone, set, step};
+use mc_data::block_facts::{SturdyFace, has_full_sturdy_face};
 use mc_data::block_placement_26_1_2::{
     StairCell, StairNeighborState, StairProperties, resolve_stair_shape,
 };
@@ -42,9 +43,39 @@ fn connection_kind(path: &str) -> Option<u8> {
         Some(1)
     } else if path.ends_with("_pane") || path == "glass_pane" || path == "iron_bars" {
         Some(2)
+    } else if path.ends_with("_fence_gate") {
+        Some(3)
     } else {
         None
     }
+}
+
+fn is_exception_for_connection(path: &str) -> bool {
+    path.ends_with("_leaves")
+        || path.ends_with("shulker_box")
+        || matches!(
+            path,
+            "barrier" | "carved_pumpkin" | "jack_o_lantern" | "melon" | "pumpkin"
+        )
+}
+
+/// `BlockState.isFaceSturdy` reads support shapes: mud and soul sand expose a
+/// full cube even though their collision is 14 pixels high, and chorus
+/// flowers expose a 14-pixel column instead of their full collision cube.
+fn has_full_support_face(
+    state_id: u32,
+    block: &mc_data::Identifier,
+    properties: &[(String, String)],
+    face: SturdyFace,
+) -> bool {
+    let path = block.path();
+    if matches!(path, "mud" | "soul_sand") {
+        return true;
+    }
+    if path == "chorus_flower" {
+        return false;
+    }
+    has_full_sturdy_face(state_id, block, properties, face)
 }
 
 fn connected_state(
@@ -54,9 +85,34 @@ fn connected_state(
     kind: u8,
     read: &dyn Fn(BlockPos) -> Option<u32>,
 ) -> Option<u32> {
-    use mc_data::block_facts::{SturdyFace, has_full_sturdy_face};
     let entry = blocks.by_id(BlockStateId(id))?;
     let mut props = entry.properties.clone();
+    if kind == 3 {
+        let facing = entry
+            .properties
+            .iter()
+            .find(|(key, _)| key == "facing")
+            .map(|(_, value)| value.as_str())?;
+        let sides = match facing {
+            "north" | "south" => [Face::East, Face::West],
+            "east" | "west" => [Face::North, Face::South],
+            _ => return None,
+        };
+        let mut in_wall = false;
+        for direction in sides {
+            let neighbor_id = read(step(pos, direction))?;
+            let neighbor = blocks.by_id(BlockStateId(neighbor_id))?;
+            in_wall |= neighbor.block.id.path().ends_with("_wall");
+        }
+        set(
+            &mut props,
+            "in_wall",
+            if in_wall { "true" } else { "false" },
+        );
+        return blocks
+            .by_name_and_props(&entry.block.id, &props)
+            .map(|state| state.0);
+    }
     let mut connected = [false; 4];
     let directions = [Face::North, Face::South, Face::West, Face::East];
     let above = if kind == 1 {
@@ -72,14 +128,15 @@ fn connected_state(
         let neighbor_id = read(step(pos, direction))?;
         let neighbor = blocks.by_id(BlockStateId(neighbor_id))?;
         let neighbor_path = neighbor.block.id.path();
+        let neighbor_kind = connection_kind(neighbor_path);
         let same = match kind {
             0 => {
-                connection_kind(neighbor_path) == Some(0)
+                neighbor_kind == Some(0)
                     && (entry.block.id.path() == "nether_brick_fence")
                         == (neighbor_path == "nether_brick_fence")
             }
-            1 => connection_kind(neighbor_path) == Some(1),
-            _ => connection_kind(neighbor_path) == Some(2),
+            1 => neighbor_kind == Some(1),
+            _ => neighbor_kind == Some(2),
         };
         let gate = kind < 2
             && neighbor_path.ends_with("_fence_gate")
@@ -100,9 +157,13 @@ fn connected_state(
             Face::West => SturdyFace::East,
             _ => SturdyFace::West,
         };
-        connected[index] = same
-            || gate
-            || has_full_sturdy_face(neighbor_id, &neighbor.block.id, &neighbor.properties, face);
+        let sturdy = !is_exception_for_connection(neighbor_path)
+            && has_full_support_face(neighbor_id, &neighbor.block.id, &neighbor.properties, face);
+        connected[index] = match kind {
+            0 => same || gate || sturdy,
+            1 => same || neighbor_kind == Some(2) || gate || sturdy,
+            _ => same || neighbor_kind == Some(1) || sturdy,
+        };
         set(
             &mut props,
             direction.name(),

@@ -8,6 +8,9 @@ use super::{Click, Face, Reads, place};
 #[path = "dripstone_tests.rs"]
 mod dripstone;
 
+#[path = "fence_tests.rs"]
+mod fence_regression;
+
 /// Placed cells as `((x, y, z), state)`.
 type Cells = Vec<((i32, i32, i32), u32)>;
 
