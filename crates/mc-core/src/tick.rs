@@ -53,6 +53,7 @@ mod hydration;
 mod residency;
 pub(crate) use hydration::{refuse_record, sync_chunk_block_entities};
 mod input;
+pub(crate) mod kinetic;
 pub(crate) mod merchant;
 pub(crate) mod mining;
 pub(crate) mod navigation;

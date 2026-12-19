@@ -37,6 +37,8 @@ mod player_pose_tests;
 mod player_use_metadata_tests;
 #[path = "tick/solid_contact_tests.rs"]
 mod solid_contact_tests;
+#[path = "tick/spear_kinetic_tests.rs"]
+mod spear_kinetic_tests;
 #[path = "tick/statistics_tests.rs"]
 mod statistics_tests;
 
@@ -4235,31 +4237,27 @@ fn teleport_command_ignores_an_older_sync_pose_echo() {
         }],
     );
     assert_eq!(state.players[&entity].awaiting_teleport, Some(3));
+    let slot = state.entities.slot_of(entity).unwrap();
+    let facing = state.entities.rot(slot);
     run_tick(
         &mut state,
-        &[
-            PlayerInput::ConfirmTeleport {
-                connection,
-                teleport_id: 2,
-            },
-            PlayerInput::Move {
-                connection,
-                position: old,
-                yaw: 90.0,
-                pitch: 0.0,
-                on_ground: false,
-            },
-        ],
+        &[PlayerInput::ConfirmTeleportWithPose {
+            connection,
+            teleport_id: 2,
+            position: old,
+            yaw: 90.0,
+            pitch: -30.0,
+        }],
     );
-    let slot = state.entities.slot_of(entity).unwrap();
+    assert_eq!(state.entities.rot(slot), facing);
     assert_eq!(
         state.entities.pos(slot),
         destination,
         "old sync echo must not undo /tp"
     );
     assert_eq!(state.players[&entity].awaiting_teleport, Some(3));
-    // Only the newest matching confirmation releases movement. A status or
-    // look-only packet must not resurrect the decoder's pre-teleport pose.
+    // Only the newest confirmation releases movement, but a real look
+    // while waiting is effective immediately.
     run_tick(
         &mut state,
         &[
@@ -4281,6 +4279,7 @@ fn teleport_command_ignores_an_older_sync_pose_echo() {
     );
     assert_eq!(state.players[&entity].awaiting_teleport, Some(3));
     assert_eq!(state.entities.pos(slot), destination);
+    assert_eq!(state.entities.rot(slot), [45.0, 10.0, 45.0]);
     run_tick(
         &mut state,
         &[
@@ -4322,6 +4321,68 @@ fn teleport_command_ignores_an_older_sync_pose_echo() {
     );
     assert_eq!(state.entities.pos(slot), next);
 }
+
+#[test]
+fn pending_teleport_accepts_only_finite_explicit_look_until_matching_echo() {
+    let (mut state, entity, home) = flat_player_fixture();
+    let slot = state.entities.slot_of(entity).unwrap();
+    let connection = ConnectionId(1);
+    state.correct_position(connection, home, 0.0, 0.0);
+    let teleport_id = state.players[&entity].awaiting_teleport.unwrap();
+    let step = [home[0] + 0.125, home[1], home[2]];
+    let pose = |position, yaw, pitch| PlayerInput::Move {
+        connection,
+        position,
+        yaw,
+        pitch,
+        on_ground: false,
+    };
+    let ack = |pitch| PlayerInput::ConfirmTeleportWithPose {
+        connection,
+        teleport_id,
+        position: home,
+        yaw: 30.0,
+        pitch,
+    };
+    run_tick(
+        &mut state,
+        &[
+            pose(step, 270.0, 225.0),
+            pose([f64::NAN, home[1], home[2]], 10.0, 10.0),
+            pose(step, f32::INFINITY, 45.0),
+            ack(f32::NAN),
+            PlayerInput::MovePosition {
+                connection,
+                position: step,
+                on_ground: false,
+            },
+            PlayerInput::MoveStatus {
+                connection,
+                on_ground: false,
+            },
+        ],
+    );
+    assert_eq!(state.entities.rot(slot), [-90.0, -90.0, -90.0]);
+    assert_eq!(state.entities.pos(slot), home);
+    assert!(state.entities.ground(slot));
+    assert_eq!(state.players[&entity].awaiting_teleport, Some(teleport_id));
+    run_tick(
+        &mut state,
+        &[
+            ack(15.0),
+            PlayerInput::MovePosition {
+                connection,
+                position: step,
+                on_ground: true,
+            },
+            ack(40.0),
+        ],
+    );
+    assert_eq!(state.players[&entity].awaiting_teleport, None);
+    assert_eq!(state.entities.pos(slot), step);
+    assert_eq!(state.entities.rot(slot), [30.0, 15.0, 30.0]);
+}
+
 /// Real loaded storage must cook without a click driving synchronization.
 #[test]
 fn radius_split_furnace_does_not_consume_fuel_until_resident_chunk_activates() {

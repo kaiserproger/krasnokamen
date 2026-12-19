@@ -503,13 +503,15 @@ pub(in crate::tick) fn leave(
 pub(in crate::tick) fn confirm_teleport(
     state: &mut TickState,
     (connection, teleport_id): (&ConnectionId, &i32),
-) {
+) -> bool {
     if let Some(entity) = state.connections.entity_of(*connection)
         && let Some(player) = state.players.get_mut(&entity)
         && player.awaiting_teleport == Some(*teleport_id)
     {
         player.awaiting_teleport = None;
+        return true;
     }
+    false
 }
 
 pub(in crate::tick) fn respawn(

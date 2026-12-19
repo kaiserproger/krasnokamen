@@ -116,6 +116,25 @@ fn loads_component_report_fixture() {
                 "minecraft:piercing_weapon": {
                   "hit_sound": "minecraft:item.spear_wood.hit",
                   "sound": "minecraft:item.spear_wood.attack"
+                },
+                "minecraft:kinetic_weapon": {
+                  "delay_ticks": 15,
+                  "dismount_conditions": {
+                    "max_duration_ticks": 100,
+                    "min_speed": 14.0
+                  },
+                  "knockback_conditions": {
+                    "max_duration_ticks": 200,
+                    "min_speed": 5.1
+                  },
+                  "damage_conditions": {
+                    "max_duration_ticks": 300,
+                    "min_relative_speed": 4.6
+                  },
+                  "forward_movement": 0.38,
+                  "damage_multiplier": 0.7,
+                  "sound": "minecraft:item.spear_wood.use",
+                  "hit_sound": "minecraft:item.spear_wood.hit"
                 }
               }
             }"#,
@@ -202,6 +221,32 @@ fn loads_component_report_fixture() {
         spear.piercing_weapon,
         Some(PiercingWeaponFacts {
             deals_knockback: true
+        })
+    );
+    assert_eq!(
+        spear.kinetic_weapon,
+        Some(KineticWeaponFacts {
+            contact_cooldown_ticks: 10,
+            delay_ticks: 15,
+            dismount_conditions: Some(KineticWeaponConditionFacts {
+                max_duration_ticks: 100,
+                min_speed: 14.0,
+                min_relative_speed: 0.0,
+            }),
+            knockback_conditions: Some(KineticWeaponConditionFacts {
+                max_duration_ticks: 200,
+                min_speed: 5.1,
+                min_relative_speed: 0.0,
+            }),
+            damage_conditions: Some(KineticWeaponConditionFacts {
+                max_duration_ticks: 300,
+                min_speed: 0.0,
+                min_relative_speed: 4.6,
+            }),
+            forward_movement: 0.38,
+            damage_multiplier: 0.7,
+            sound: Some(Identifier::parse("minecraft:item.spear_wood.use").unwrap()),
+            hit_sound: Some(Identifier::parse("minecraft:item.spear_wood.hit").unwrap()),
         })
     );
     assert_eq!(spear.minimum_attack_charge, Some(1.0));
@@ -310,6 +355,17 @@ fn embedded_required_item_facts_cover_spear_attack_range() {
             }),
             "{id}"
         );
+        let kinetic = spear
+            .kinetic_weapon
+            .as_ref()
+            .unwrap_or_else(|| panic!("missing kinetic weapon for {id}"));
+        assert!(kinetic.contact_cooldown_ticks > 0, "{id}");
+        assert!(kinetic.damage_conditions.is_some(), "{id}");
+        assert!(kinetic.knockback_conditions.is_some(), "{id}");
+        assert!(kinetic.dismount_conditions.is_some(), "{id}");
+        assert!(kinetic.forward_movement > 0.0, "{id}");
+        assert!(kinetic.damage_multiplier > 0.0, "{id}");
+        assert_eq!(spear.weapon_damage_per_attack, Some(1), "{id}");
         assert_eq!(spear.minimum_attack_charge, Some(1.0), "{id}");
     }
 }

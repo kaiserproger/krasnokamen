@@ -74,7 +74,7 @@ fn summon(state: &mut TickState, kind: &str, nbt: &str) -> EntityId {
 
 #[test]
 fn horse_look_reaches_an_existing_client_as_independent_head_and_pitch() {
-    let (mut state, _, actor) = fixture();
+    let (mut state, actor) = fixture();
     let actor_slot = entity_slot(&state, actor);
     let horse = summon(&mut state, "horse", "{}");
     let horse_slot = entity_slot(&state, horse);
@@ -308,7 +308,6 @@ fn tame_generated_horse(
     let [x, y, z] = state.entities.pos(h);
     state.entities.set_pos(player, [x - 1.5, y, z]);
 
-    let mut decoder = super::DecodeState::default();
     let mut body = Vec::new();
     interact(horse, InteractionHand::MainHand, false)
         .encode(&mut body)
@@ -317,7 +316,7 @@ fn tame_generated_horse(
     for _ in 0..250 {
         let boarding = state.entities.row(h).appearance.passengers.is_empty();
         let inputs = if boarding {
-            decode_play_frame_for(CONNECTION, ServerboundInteract::ID, &body, &mut decoder).unwrap()
+            decode_play_frame_for(CONNECTION, ServerboundInteract::ID, &body).unwrap()
         } else {
             Vec::new()
         };
@@ -362,7 +361,6 @@ fn tame_generated_horse(
     for shift in [true, false] {
         packet(
             state,
-            &mut decoder,
             ServerboundPlayerInput {
                 input: mc_protocol::packets::play::PlayerInput {
                     shift,
@@ -372,21 +370,13 @@ fn tame_generated_horse(
         );
     }
     assert!(state.entities.row(h).appearance.passengers.is_empty());
-    packet(state, &mut decoder, ServerboundSetCarriedItem { slot: 1 });
-    let equipped = packet(
-        state,
-        &mut decoder,
-        interact(horse, InteractionHand::MainHand, false),
-    );
+    packet(state, ServerboundSetCarriedItem { slot: 1 });
+    let equipped = packet(state, interact(horse, InteractionHand::MainHand, false));
     let view = &equipped.snapshot.entities.get(horse).unwrap().appearance;
     assert_eq!(view.saddle.as_ref(), Some(&saddle));
     assert!(view.passengers.is_empty());
     assert!(state.players[&actor].inventory.slots[1].is_empty());
-    let ride = packet(
-        state,
-        &mut decoder,
-        interact(horse, InteractionHand::MainHand, false),
-    );
+    let ride = packet(state, interact(horse, InteractionHand::MainHand, false));
     let view = ride.snapshot.entities.get(horse).unwrap();
     assert_eq!(view.appearance.passengers, [actor]);
 
@@ -394,7 +384,6 @@ fn tame_generated_horse(
     // predicts from the paired attribute, not the generic horse default.
     packet(
         state,
-        &mut decoder,
         ServerboundPlayerCommand {
             entity_id: actor.0,
             action: PlayerCommandAction::StartRidingJump,
@@ -405,7 +394,6 @@ fn tame_generated_horse(
     let y = y + f64::from(jump);
     let airborne = packet(
         state,
-        &mut decoder,
         ServerboundMoveVehicle {
             x,
             y,
@@ -428,7 +416,7 @@ fn wolf_tail_receives_the_tamed_maximum_on_change_and_repairing() {
         EntityDataValue,
     };
 
-    let (mut state, _, actor) = fixture();
+    let (mut state, actor) = fixture();
     let cache = ChunkPacketCache::new();
     let viewer = || ViewerState::new(CONNECTION, actor, [8.5, 201.0, 8.5]);
     let mut paired = viewer();
@@ -503,7 +491,7 @@ fn horse_attribute_changes_reach_a_paired_viewer_without_flattening_modifiers() 
     use mc_protocol::packets::play::{
         AttributeModifierOperation, ClientboundUpdateEntityAttributes,
     };
-    let (mut state, _, actor) = fixture();
+    let (mut state, actor) = fixture();
     let horse = summon(&mut state, "horse", "{Tame:1b,NoAI:1b}");
     let cache = ChunkPacketCache::new();
     let mut viewer = ViewerState::new(CONNECTION, actor, [8.5, 201.0, 8.5]);
@@ -552,19 +540,17 @@ fn horse_attribute_changes_reach_a_paired_viewer_without_flattening_modifiers() 
 
 #[test]
 fn horse_look_leaves_a_saddled_horse_under_rider_control() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     let observer = join_observer(&mut state);
     let horse = summon(&mut state, "horse", "{Tame:1b}");
     let saddle = stack(&state, "minecraft:saddle", 1);
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = saddle;
     packet(
         &mut state,
-        &mut decoder,
         interact(horse, InteractionHand::MainHand, false),
     );
     let boarded = packet(
         &mut state,
-        &mut decoder,
         interact(horse, InteractionHand::MainHand, false),
     );
     let view = boarded.snapshot.entities.get(horse).unwrap();
@@ -576,7 +562,6 @@ fn horse_look_leaves_a_saddled_horse_under_rider_control() {
     let [x, y, z] = view.position;
     let moved = packet(
         &mut state,
-        &mut decoder,
         ServerboundMoveVehicle {
             x: x + 0.25,
             y,
@@ -599,7 +584,7 @@ fn horse_look_leaves_a_saddled_horse_under_rider_control() {
 
 #[test]
 fn both_boat_riders_receive_ordered_passenger_updates() {
-    let (mut state, mut driver_decoder, driver) = fixture();
+    let (mut state, driver) = fixture();
     let rear = join_observer(&mut state);
     let kind = state.registry.entity_type_id("minecraft:oak_boat").unwrap();
     let boat = state.spawn_mob(kind, [10.0, 201.0, 8.5], 4.0);
@@ -629,13 +614,11 @@ fn both_boat_riders_receive_ordered_passenger_updates() {
     board.location.y = 0.3;
     let mut body = Vec::new();
     board.encode(&mut body).unwrap();
-    let mut rear_decoder = super::DecodeState::default();
-    for (connection, decoder, expected) in [
-        (CONNECTION, &mut driver_decoder, &[driver.0][..]),
-        (OBSERVER, &mut rear_decoder, &[driver.0, rear.0][..]),
+    for (connection, expected) in [
+        (CONNECTION, &[driver.0][..]),
+        (OBSERVER, &[driver.0, rear.0][..]),
     ] {
-        let inputs =
-            decode_play_frame_for(connection, ServerboundInteract::ID, &body, decoder).unwrap();
+        let inputs = decode_play_frame_for(connection, ServerboundInteract::ID, &body).unwrap();
         publish(&run_tick(&mut state, &inputs).0, expected);
     }
     for (connection, expected) in [(CONNECTION, &[rear.0][..]), (OBSERVER, &[][..])] {
@@ -654,7 +637,7 @@ fn horse_and_pig_saddles_from_each_native_hand_reach_an_existing_observer() {
             (InteractionHand::MainHand, 0),
             (InteractionHand::OffHand, OFF_HAND),
         ] {
-            let (mut state, mut decoder, actor) = fixture();
+            let (mut state, actor) = fixture();
             let observer = join_observer(&mut state);
             let target = summon(&mut state, kind, nbt);
             let saddle = stack(&state, "minecraft:saddle", 1);
@@ -697,7 +680,6 @@ fn horse_and_pig_saddles_from_each_native_hand_reach_an_existing_observer() {
             if index == OFF_HAND {
                 let main = packet(
                     &mut state,
-                    &mut decoder,
                     interact(target, InteractionHand::MainHand, false),
                 );
                 let view = &main.snapshot.entities.get(target).unwrap().appearance;
@@ -706,7 +688,7 @@ fn horse_and_pig_saddles_from_each_native_hand_reach_an_existing_observer() {
                 assert_eq!(state.players[&actor].inventory.slots, inventory);
             }
 
-            let equipped = packet(&mut state, &mut decoder, interact(target, hand, false));
+            let equipped = packet(&mut state, interact(target, hand, false));
             inventory[index] = mc_data::ItemStack::EMPTY;
             assert_eq!(
                 state.players[&actor].inventory.slots, inventory,
@@ -742,7 +724,6 @@ fn horse_and_pig_saddles_from_each_native_hand_reach_an_existing_observer() {
             if riders.is_empty() {
                 let boarded = packet(
                     &mut state,
-                    &mut decoder,
                     interact(target, InteractionHand::MainHand, false),
                 );
                 let updates = plan_viewer(&boarded, &mut viewer, 1, &cache);
@@ -758,7 +739,7 @@ fn horse_and_pig_saddles_from_each_native_hand_reach_an_existing_observer() {
 
 #[test]
 fn sneak_use_opens_stock_horse_menu_and_shift_click_equips_its_saddle_slot() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     let horse = summon(&mut state, "horse", "{Tame:1b,NoAI:1b}");
     let saddle = stack(&state, "minecraft:saddle", 1);
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = saddle.clone();
@@ -766,8 +747,7 @@ fn sneak_use_opens_stock_horse_menu_and_shift_click_equips_its_saddle_slot() {
     interact(horse, InteractionHand::MainHand, true)
         .encode(&mut body)
         .unwrap();
-    let input =
-        decode_play_frame_for(CONNECTION, ServerboundInteract::ID, &body, &mut decoder).unwrap();
+    let input = decode_play_frame_for(CONNECTION, ServerboundInteract::ID, &body).unwrap();
     let (_, outbox, _) = run_tick(&mut state, &input);
     let mut viewer = ViewerState::new(CONNECTION, actor, [8.5, 201.0, 8.5]);
     let (_, changes) = outbox
@@ -789,7 +769,6 @@ fn sneak_use_opens_stock_horse_menu_and_shift_click_equips_its_saddle_slot() {
 
     let clicked = packet(
         &mut state,
-        &mut decoder,
         ServerboundContainerClick {
             container_id: opened.container_id,
             state_id: contents.state_id,

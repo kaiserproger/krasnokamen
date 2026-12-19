@@ -1,8 +1,7 @@
 //! Serverbound Play decode: pure packet-body -> [`PlayerInput`] mapping.
 //!
-//! Runs off-tick on I/O threads. [`DecodeState`] retains rotation for
-//! position-only frames; rotation/status-only frames leave coordinates
-//! absent so the core resolves them against its authoritative pose.
+//! Runs off-tick on I/O threads. Omitted movement fields stay absent: only
+//! the core knows the accepted pose when it reaches this frame.
 //!
 //! A malformed body of a known packet is `Err` (the caller drops the
 //! connection). Known packets without gameplay intent are validated and
@@ -35,40 +34,23 @@ use mc_protocol::packets::play::{
     ServerboundUseItemOn, unpack_block_pos,
 };
 
-/// Rotation of the last rotation-bearing movement frame, for position-only
-/// frames.
-#[derive(Debug, Clone, Default)]
-pub struct DecodeState {
-    pub last_yaw: f32,
-    pub last_pitch: f32,
-}
-
 /// Decode one serverbound Play frame, appending its inputs to `out`.
 pub fn decode_play_frame(
     conn: ConnectionId,
     id: i32,
     body: &[u8],
-    state: &mut DecodeState,
     out: &mut Vec<PlayerInput>,
 ) -> Result<(), String> {
     match id {
         ConfirmTeleportation::ID => {
             let p = read::<ConfirmTeleportation>(body)?;
-            out.push(PlayerInput::ConfirmTeleport {
+            // 26.3 accepts or rejects the confirmation and its pose together.
+            out.push(PlayerInput::ConfirmTeleportWithPose {
                 connection: conn,
                 teleport_id: p.teleport_id,
-            });
-            // 26.3 folds the post-teleport position echo into the accept
-            // packet (the 26.1.2 client sent a separate PosRot with
-            // onGround=false); vanilla handles it as that same movement.
-            state.last_yaw = p.yaw;
-            state.last_pitch = p.pitch;
-            out.push(PlayerInput::Move {
-                connection: conn,
                 position: p.position,
                 yaw: p.yaw,
                 pitch: p.pitch,
-                on_ground: false,
             });
         }
         ServerboundSelectBundleItem::ID => {
@@ -91,18 +73,14 @@ pub fn decode_play_frame(
         }
         ServerboundMovePlayerPos::ID => {
             let p = read::<ServerboundMovePlayerPos>(body)?;
-            out.push(PlayerInput::Move {
+            out.push(PlayerInput::MovePosition {
                 connection: conn,
                 position: [p.x, p.y, p.z],
-                yaw: state.last_yaw,
-                pitch: state.last_pitch,
                 on_ground: p.flags.on_ground,
             });
         }
         ServerboundMovePlayerPosRot::ID => {
             let p = read::<ServerboundMovePlayerPosRot>(body)?;
-            state.last_yaw = p.yaw;
-            state.last_pitch = p.pitch;
             out.push(PlayerInput::Move {
                 connection: conn,
                 position: [p.x, p.y, p.z],
@@ -113,8 +91,6 @@ pub fn decode_play_frame(
         }
         ServerboundMovePlayerRot::ID => {
             let p = read::<ServerboundMovePlayerRot>(body)?;
-            state.last_yaw = p.yaw;
-            state.last_pitch = p.pitch;
             out.push(PlayerInput::MoveRotation {
                 connection: conn,
                 yaw: p.yaw,
@@ -468,10 +444,9 @@ pub(crate) fn decode_play_frame_for(
     conn: ConnectionId,
     id: i32,
     body: &[u8],
-    state: &mut DecodeState,
 ) -> Result<Vec<PlayerInput>, String> {
     let mut out = Vec::new();
-    decode_play_frame(conn, id, body, state, &mut out)?;
+    decode_play_frame(conn, id, body, &mut out)?;
     Ok(out)
 }
 

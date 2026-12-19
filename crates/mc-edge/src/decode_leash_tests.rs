@@ -1,5 +1,5 @@
 //! Leash authority is exercised through native Interact decoding and viewer wire plans.
-use super::{CONNECTION, DecodeState, entity_slot, fixture, packet, stack};
+use super::{CONNECTION, entity_slot, fixture, packet, stack};
 use crate::plan::{ChunkPacketCache, PlannedPacket, ViewerState, plan_viewer};
 use mc_core::boundary::{PlayerInput, TickOutput};
 use mc_core::tick::{TickState, run_tick};
@@ -75,15 +75,8 @@ fn lead_drops(state: &TickState) -> i32 {
         .map(|item| item.count)
         .sum()
 }
-fn attached() -> (
-    TickState,
-    DecodeState,
-    EntityId,
-    EntityId,
-    ViewerState,
-    ChunkPacketCache,
-) {
-    let (mut state, mut decoder, actor) = fixture();
+fn attached() -> (TickState, EntityId, EntityId, ViewerState, ChunkPacketCache) {
+    let (mut state, actor) = fixture();
     let pig_type = state
         .registry
         .entity_types
@@ -101,11 +94,7 @@ fn attached() -> (
     let cache = ChunkPacketCache::new();
     let initial = run_tick(&mut state, &[]).0;
     plan_viewer(&initial, &mut viewer, 1, &cache);
-    let output = packet(
-        &mut state,
-        &mut decoder,
-        interact(pig, InteractionHand::MainHand, false),
-    );
+    let output = packet(&mut state, interact(pig, InteractionHand::MainHand, false));
     assert!(
         state
             .entities
@@ -128,7 +117,7 @@ fn attached() -> (
         links(&plan_viewer(&output, &mut viewer, 1, &cache), pig),
         [Some(actor.0)]
     );
-    (state, decoder, actor, pig, viewer, cache)
+    (state, actor, pig, viewer, cache)
 }
 fn assert_detached(
     state: &TickState,
@@ -148,24 +137,12 @@ fn assert_detached(
 
 #[test]
 fn leash_decode_normal_empty_hand_detaches_and_emits_empty_link_once() {
-    let (mut state, mut decoder, actor, pig, mut viewer, cache) = attached();
+    let (mut state, actor, pig, mut viewer, cache) = attached();
     state.players.get_mut(&actor).unwrap().inventory.slots[2] = ItemStack::EMPTY;
-    packet(
-        &mut state,
-        &mut decoder,
-        ServerboundSetCarriedItem { slot: 2 },
-    );
-    let output = packet(
-        &mut state,
-        &mut decoder,
-        interact(pig, InteractionHand::MainHand, false),
-    );
+    packet(&mut state, ServerboundSetCarriedItem { slot: 2 });
+    let output = packet(&mut state, interact(pig, InteractionHand::MainHand, false));
     assert_detached(&state, &output, actor, pig, &mut viewer, &cache);
-    let duplicate = packet(
-        &mut state,
-        &mut decoder,
-        interact(pig, InteractionHand::MainHand, false),
-    );
+    let duplicate = packet(&mut state, interact(pig, InteractionHand::MainHand, false));
     assert_eq!(
         lead_drops(&state),
         1,
@@ -176,20 +153,16 @@ fn leash_decode_normal_empty_hand_detaches_and_emits_empty_link_once() {
 
 #[test]
 fn leash_decode_empty_offhand_also_detaches_without_mainhand_debit() {
-    let (mut state, mut decoder, actor, pig, mut viewer, cache) = attached();
+    let (mut state, actor, pig, mut viewer, cache) = attached();
     state.players.get_mut(&actor).unwrap().inventory.slots[mc_inventory::OFF_HAND] =
         ItemStack::EMPTY;
-    let output = packet(
-        &mut state,
-        &mut decoder,
-        interact(pig, InteractionHand::OffHand, false),
-    );
+    let output = packet(&mut state, interact(pig, InteractionHand::OffHand, false));
     assert_detached(&state, &output, actor, pig, &mut viewer, &cache);
 }
 
 #[test]
 fn leash_decode_nonholder_empty_hand_does_not_detach_or_drop() {
-    let (mut state, _, actor, pig, mut viewer, cache) = attached();
+    let (mut state, actor, pig, mut viewer, cache) = attached();
     let other = ConnectionId(88);
     run_tick(
         &mut state,
@@ -209,13 +182,7 @@ fn leash_decode_nonholder_empty_hand_does_not_detach_or_drop() {
     interact(pig, InteractionHand::MainHand, false)
         .encode(&mut raw)
         .unwrap();
-    let inputs = super::decode_play_frame_for(
-        other,
-        ServerboundInteract::ID,
-        &raw,
-        &mut DecodeState::default(),
-    )
-    .unwrap();
+    let inputs = super::decode_play_frame_for(other, ServerboundInteract::ID, &raw).unwrap();
     let output = run_tick(&mut state, &inputs).0;
     assert!(
         state

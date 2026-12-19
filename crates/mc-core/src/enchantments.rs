@@ -134,6 +134,17 @@ fn sensitive(state: &crate::tick::TickState, target: mc_domain::EntityId, tag: &
     })
 }
 
+/// Java `EnchantmentHelper.modifyDamage` Sharpness bonus, independent of the
+/// weapon's attribute base.
+pub(crate) fn sharpness_bonus(stack: &ItemStack) -> f32 {
+    let level = level(stack, "sharpness");
+    if level == 0 {
+        0.0
+    } else {
+        1.0 + 0.5 * (level - 1) as f32
+    }
+}
+
 pub(crate) fn target_damage(
     state: &crate::tick::TickState,
     target: mc_domain::EntityId,

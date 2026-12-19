@@ -11,10 +11,10 @@ const PEER: ConnectionId = ConnectionId(78);
 const HERE: [f64; 3] = [8.5, 201.0, 8.5];
 const THERE: [f64; 3] = [10.5, 201.0, 8.5];
 
-fn frame<P: Packet>(conn: ConnectionId, decoder: &mut DecodeState, packet: P) -> Vec<PlayerInput> {
+fn frame<P: Packet>(conn: ConnectionId, packet: P) -> Vec<PlayerInput> {
     let mut bytes = Vec::new();
     packet.encode(&mut bytes).unwrap();
-    decode_play_frame_for(conn, P::ID, &bytes, decoder).unwrap()
+    decode_play_frame_for(conn, P::ID, &bytes).unwrap()
 }
 
 fn join_ack(position: [f64; 3]) -> ConfirmTeleportation {
@@ -67,15 +67,8 @@ fn only_sync(wire: &[PlannedPacket], expected: [f64; 3]) -> SynchronizePlayerPos
     sync
 }
 
-fn pair() -> (
-    TickState,
-    DecodeState,
-    DecodeState,
-    [ViewerState; 2],
-    TickOutput,
-) {
-    let (mut state, mut a, actor) = fixture();
-    let mut b = DecodeState::default();
+fn pair() -> (TickState, [ViewerState; 2], TickOutput) {
+    let (mut state, actor) = fixture();
     let (_, joins, _) = run_tick(
         &mut state,
         &[PlayerInput::Join {
@@ -95,16 +88,16 @@ fn pair() -> (
     for (conn, changes) in joins {
         plan_player_changes(&changes, &mut viewers[usize::from(conn == PEER)]);
     }
-    let mut inputs = frame(CONNECTION, &mut a, join_ack(HERE));
-    inputs.extend(frame(PEER, &mut b, join_ack(THERE)));
+    let mut inputs = frame(CONNECTION, join_ack(HERE));
+    inputs.extend(frame(PEER, join_ack(THERE)));
     let (initial, wire) = publish(&mut state, &mut viewers, &inputs);
     assert!(wire.is_empty());
-    (state, a, b, viewers, initial)
+    (state, viewers, initial)
 }
 
 #[test]
 fn peer_sees_the_clip_and_only_the_mover_gets_a_single_acknowledged_sync() {
-    let (mut state, mut a, mut b, mut viewers, initial) = pair();
+    let (mut state, mut viewers, initial) = pair();
     let actor = state.connections.entity_of(CONNECTION).unwrap();
     let other = state.connections.entity_of(PEER).unwrap();
     let cache = ChunkPacketCache::new();
@@ -114,8 +107,8 @@ fn peer_sees_the_clip_and_only_the_mover_gets_a_single_acknowledged_sync() {
         .unwrap();
     assert_eq!(spawned.x, HERE[0]);
 
-    let mut inputs = frame(CONNECTION, &mut a, walk(11.5, 8.5));
-    inputs.extend(frame(CONNECTION, &mut a, walk(12.0, 8.5)));
+    let mut inputs = frame(CONNECTION, walk(11.5, 8.5));
+    inputs.extend(frame(CONNECTION, walk(12.0, 8.5)));
     let (blocked, wire) = publish(&mut state, &mut viewers, &inputs);
     let stop = THERE[0] - f64::from(0.6_f32);
     let sync = only_sync(&wire, [stop, 201.0, 8.5]);
@@ -126,7 +119,7 @@ fn peer_sees_the_clip_and_only_the_mover_gets_a_single_acknowledged_sync() {
     // The peer's ordinary player tracking cadence is two ticks. Retain
     // every frame in that interval, including the stale confirm/pose echo.
     let mut updates = plan_viewer(&blocked, &mut viewers[1], 1, &cache);
-    let delayed = frame(CONNECTION, &mut a, join_ack(HERE));
+    let delayed = frame(CONNECTION, join_ack(HERE));
     let (held, wire) = publish(&mut state, &mut viewers, &delayed);
     assert!(wire.is_empty());
     assert_eq!(held.snapshot.entities.get(actor).unwrap().position[0], stop);
@@ -145,16 +138,16 @@ fn peer_sees_the_clip_and_only_the_mover_gets_a_single_acknowledged_sync() {
         "{seen:?}"
     );
 
-    let mut retry = frame(CONNECTION, &mut a, ConfirmTeleportation::accepting(&sync));
-    retry.extend(frame(CONNECTION, &mut a, walk(11.5, 8.5)));
+    let mut retry = frame(CONNECTION, ConfirmTeleportation::accepting(&sync));
+    retry.extend(frame(CONNECTION, walk(11.5, 8.5)));
     let (held, wire) = publish(&mut state, &mut viewers, &retry);
     assert!(
         wire.is_empty(),
         "acknowledgement echo or identical prediction looped"
     );
     assert_eq!(held.snapshot.entities.get(actor).unwrap().position[0], stop);
-    let mut release = frame(PEER, &mut b, walk(10.5, 10.5));
-    release.extend(frame(CONNECTION, &mut a, walk(11.5, 8.5)));
+    let mut release = frame(PEER, walk(10.5, 10.5));
+    release.extend(frame(CONNECTION, walk(11.5, 8.5)));
     let (free, wire) = publish(&mut state, &mut viewers, &release);
     assert!(wire.is_empty());
     assert_eq!(
@@ -168,7 +161,7 @@ fn fire_damage_reaches_victim_before_health_and_observer_once_per_fresh_hit() {
     use mc_protocol::packets::play::{
         ClientboundDamageEvent, ClientboundPlayerCombatKill, ClientboundSetHealth,
     };
-    let (mut state, mut decoder, _, mut viewers, initial) = pair();
+    let (mut state, mut viewers, initial) = pair();
     let actor = state.connections.entity_of(CONNECTION).unwrap();
     let cache = ChunkPacketCache::new();
     for viewer in &mut viewers {
@@ -190,7 +183,6 @@ fn fire_damage_reaches_victim_before_health_and_observer_once_per_fresh_hit() {
     for contact in 1..=11 {
         let input = frame(
             CONNECTION,
-            &mut decoder,
             walk(HERE[0], HERE[2] + 0.01 * f64::from(contact)),
         );
         let (output, drains, _) = run_tick(&mut state, &input);
@@ -264,28 +256,24 @@ fn fire_damage_reaches_victim_before_health_and_observer_once_per_fresh_hit() {
 
 #[test]
 fn cow_crossing_uses_live_width_and_ack_echo_does_not_recorrect() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     let mut viewers = [ViewerState::new(CONNECTION, actor, HERE)];
     let cow = state.spawn_mob(state.registry.cow_type_id, THERE, 10.0);
     let slot = entity_slot(&state, cow);
     state.entities.row_mut(slot).controls.no_ai = true;
     state.entities.set_ground(slot, true);
-    let mut inputs = frame(CONNECTION, &mut decoder, join_ack(HERE));
-    inputs.extend(frame(CONNECTION, &mut decoder, walk(12.5, 8.5)));
+    let mut inputs = frame(CONNECTION, join_ack(HERE));
+    inputs.extend(frame(CONNECTION, walk(12.5, 8.5)));
     let (hit, wire) = publish(&mut state, &mut viewers, &inputs);
     let gap = state.entities.body(slot).half_width + mc_blueprint::PLAYER_BODY.half_width();
     let stop = [THERE[0] - gap, 201.0, 8.5];
     let sync = only_sync(&wire, stop);
     assert_eq!(hit.snapshot.entities.get(cow).unwrap().position, THERE);
-    let ack = frame(
-        CONNECTION,
-        &mut decoder,
-        ConfirmTeleportation::accepting(&sync),
-    );
+    let ack = frame(CONNECTION, ConfirmTeleportation::accepting(&sync));
     let (held, wire) = publish(&mut state, &mut viewers, &ack);
     assert!(wire.is_empty());
     assert_eq!(held.snapshot.entities.get(actor).unwrap().position, stop);
-    let back = frame(CONNECTION, &mut decoder, walk(8.5, 8.5));
+    let back = frame(CONNECTION, walk(8.5, 8.5));
     let (free, wire) = publish(&mut state, &mut viewers, &back);
     assert!(wire.is_empty());
     assert_eq!(free.snapshot.entities.get(actor).unwrap().position, HERE);

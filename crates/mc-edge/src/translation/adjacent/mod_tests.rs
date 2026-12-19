@@ -398,18 +398,11 @@ fn legacy_creative_count_edit_preserves_canonical_player_inventory_item() {
     let mut echo = Vec::new();
     echo.write_i16(36);
     echo.extend_from_slice(&legacy[1..]);
-    let mut decode = crate::decode::DecodeState::default();
     let mut inputs = Vec::new();
     if let Some(frame) = reader.serverbound(frame(98, &echo)).unwrap() {
         let frame = frame.into_frame().unwrap();
-        crate::decode::decode_play_frame(
-            ConnectionId(1),
-            frame.id,
-            &frame.body,
-            &mut decode,
-            &mut inputs,
-        )
-        .unwrap();
+        crate::decode::decode_play_frame(ConnectionId(1), frame.id, &frame.body, &mut inputs)
+            .unwrap();
     }
     for input in inputs.drain(..) {
         if let PlayerInput::CreativeSlot { slot, stack, .. } = input {
@@ -428,14 +421,7 @@ fn legacy_creative_count_edit_preserves_canonical_player_inventory_item() {
         .unwrap()
         .into_frame()
         .unwrap();
-    crate::decode::decode_play_frame(
-        ConnectionId(1),
-        frame.id,
-        &frame.body,
-        &mut decode,
-        &mut inputs,
-    )
-    .unwrap();
+    crate::decode::decode_play_frame(ConnectionId(1), frame.id, &frame.body, &mut inputs).unwrap();
     for input in inputs {
         if let PlayerInput::CreativeSlot { slot, stack, .. } = input {
             player.creative_slot(&rules, slot, stack);

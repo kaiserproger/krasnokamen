@@ -120,6 +120,9 @@ fn run_dimension_tick_inner<'a>(
             .cloned()
             .unwrap_or(mc_data::ItemStack::EMPTY);
         player.attribute_snapshot_held = Some(held);
+        // ServerGamePacketListenerImpl.handleClientTickEnd clears the known
+        // client movement when no accepted position packet arrived this tick.
+        player.known_movement = [0.0; 3];
     }
     input_laps.lap("held_snapshot");
     mining::advance(state, |effect| changes.mining_effects.push(effect));

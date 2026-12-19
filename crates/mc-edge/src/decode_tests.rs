@@ -27,18 +27,14 @@ fn conn() -> ConnectionId {
     ConnectionId(7)
 }
 
-fn state() -> DecodeState {
-    DecodeState::default()
-}
-
 fn body<P: Packet>(packet: &P) -> Vec<u8> {
     let mut buf = Vec::new();
     packet.encode(&mut buf).expect("test packet encodes");
     buf
 }
 
-fn decode(id: i32, body: Vec<u8>, state: &mut DecodeState) -> Result<Vec<PlayerInput>, String> {
-    decode_play_frame_for(conn(), id, &body, state)
+fn decode(id: i32, body: Vec<u8>) -> Result<Vec<PlayerInput>, String> {
+    decode_play_frame_for(conn(), id, &body)
 }
 
 #[test]
@@ -54,14 +50,14 @@ fn illegal_characters_are_rejected_in_chat_and_commands() {
             last_seen_checksum: 0,
         };
         assert_eq!(
-            decode(ServerboundChat::ID, body(&chat), &mut state()).unwrap_err(),
+            decode(ServerboundChat::ID, body(&chat)).unwrap_err(),
             ILLEGAL_CHAT_CHARACTERS
         );
         let command = ServerboundChatCommand {
             command: format!("me {text}"),
         };
         assert_eq!(
-            decode(ServerboundChatCommand::ID, body(&command), &mut state()).unwrap_err(),
+            decode(ServerboundChatCommand::ID, body(&command)).unwrap_err(),
             ILLEGAL_CHAT_CHARACTERS
         );
         let mut signed = Vec::new();
@@ -72,15 +68,12 @@ fn illegal_characters_are_rejected_in_chat_and_commands() {
         signed.write_varint(0);
         signed.extend_from_slice(&[0; 3]);
         signed.write_i8(0);
-        assert_eq!(
-            decode(0x08, signed, &mut state()).unwrap_err(),
-            ILLEGAL_CHAT_CHARACTERS
-        );
+        assert_eq!(decode(0x08, signed).unwrap_err(), ILLEGAL_CHAT_CHARACTERS);
     }
     let command = ServerboundChatCommand {
         command: "me café \u{0085}".into(),
     };
-    assert!(decode(ServerboundChatCommand::ID, body(&command), &mut state()).is_ok());
+    assert!(decode(ServerboundChatCommand::ID, body(&command)).is_ok());
 }
 
 #[test]
@@ -89,7 +82,7 @@ fn edit_book_wire_reaches_native_input_and_rejects_trailing_bytes() {
     // slot VarInt, bounded page strings, optional title string.
     let bytes = vec![0, 1, 4, b'p', b'a', b'g', b'e', 1, 1, b'T'];
     assert_eq!(
-        decode(24, bytes.clone(), &mut state()).unwrap(),
+        decode(24, bytes.clone()).unwrap(),
         vec![PlayerInput::EditBook {
             connection: conn(),
             slot: 0,
@@ -99,7 +92,7 @@ fn edit_book_wire_reaches_native_input_and_rejects_trailing_bytes() {
     );
     let mut trailing = bytes;
     trailing.push(0);
-    assert!(decode(24, trailing, &mut state()).is_err());
+    assert!(decode(24, trailing).is_err());
 }
 
 #[test]
@@ -109,9 +102,9 @@ fn signed_command_metadata_is_bounded_before_allocation() {
     wire.write_i64(0);
     wire.write_i64(0);
     wire.write_varint(9);
-    assert!(decode(0x08, wire.clone(), &mut state()).is_err());
+    assert!(decode(0x08, wire.clone()).is_err());
     wire.extend_from_slice(&[0; 9 * 257 + 5]);
-    assert!(decode(0x08, wire, &mut state()).is_err());
+    assert!(decode(0x08, wire).is_err());
 }
 
 #[test]
@@ -124,19 +117,15 @@ fn chat_sessions_are_bounded_untrusted_transport_not_gameplay() {
         key_signature: vec![2; 4096],
     };
     assert!(
-        decode(
-            ServerboundChatSessionUpdate::ID,
-            body(&packet),
-            &mut state()
-        )
-        .unwrap()
-        .is_empty()
+        decode(ServerboundChatSessionUpdate::ID, body(&packet),)
+            .unwrap()
+            .is_empty()
     );
     let mut wire = Vec::new();
     wire.write_uuid(uuid::Uuid::nil());
     wire.write_i64(0);
     wire.write_varint(513);
-    assert!(decode(0x0a, wire, &mut state()).is_err());
+    assert!(decode(0x0a, wire).is_err());
 }
 
 #[test]
@@ -153,7 +142,7 @@ fn signed_message_commands_reach_the_same_authority_as_unsigned_commands() {
     wire.extend_from_slice(&[0; 3]);
     wire.write_i8(0);
     assert_eq!(
-        decode(0x08, wire.clone(), &mut state()).unwrap(),
+        decode(0x08, wire.clone()).unwrap(),
         vec![PlayerInput::Command {
             connection: conn(),
             command: "msg Bob hello".into(),
@@ -161,7 +150,7 @@ fn signed_message_commands_reach_the_same_authority_as_unsigned_commands() {
         }]
     );
     wire.push(0);
-    assert!(decode(0x08, wire, &mut state()).is_err());
+    assert!(decode(0x08, wire).is_err());
 }
 
 #[test]
@@ -181,7 +170,6 @@ fn decoded_private_and_team_messages_share_mute_admission() {
             body(&ServerboundChatCommand {
                 command: command.into(),
             }),
-            &mut state(),
         )
         .unwrap();
         assert_eq!(inputs.len(), 1);
@@ -195,7 +183,6 @@ fn decoded_private_and_team_messages_share_mute_admission() {
         body(&ServerboundChatCommand {
             command: "home base".into(),
         }),
-        &mut state(),
     )
     .unwrap();
     assert!(!inputs[0].is_communication());
@@ -209,7 +196,6 @@ fn legal_long_commands_are_not_subject_to_chat_length_limit() {
         body(&ServerboundChatCommand {
             command: command.clone(),
         }),
-        &mut state(),
     )
     .unwrap();
     assert!(
@@ -222,7 +208,7 @@ fn elytra_start_command_reaches_authoritative_core() {
     // Local 26.1.2 GameProtocols + ServerboundPlayerCommandPacket$Action:
     // packet 0x2A, entity 1, START_FALL_FLYING ordinal 6, data 0.
     // Do not encode with the enum under test: that hid its stale ordinal 8.
-    let inputs = decode(0x2A, vec![1, 6, 0], &mut state()).unwrap();
+    let inputs = decode(0x2A, vec![1, 6, 0]).unwrap();
     assert_eq!(
         inputs,
         vec![PlayerInput::StartFallFlying { connection: conn() }]
@@ -239,31 +225,25 @@ fn teleport_confirmation_reaches_the_core_and_rejects_malformed_bodies() {
         pitch: 10.0,
     };
     assert_eq!(
-        decode(ConfirmTeleportation::ID, body(&packet), &mut state()).unwrap(),
-        vec![
-            PlayerInput::ConfirmTeleport {
-                connection: conn(),
-                teleport_id: 37,
-            },
-            PlayerInput::Move {
-                connection: conn(),
-                position: [1.5, 70.0, -3.25],
-                yaw: 45.0,
-                pitch: 10.0,
-                on_ground: false,
-            },
-        ]
+        decode(ConfirmTeleportation::ID, body(&packet)).unwrap(),
+        vec![PlayerInput::ConfirmTeleportWithPose {
+            connection: conn(),
+            teleport_id: 37,
+            position: [1.5, 70.0, -3.25],
+            yaw: 45.0,
+            pitch: 10.0,
+        },]
     );
-    assert!(decode(ConfirmTeleportation::ID, Vec::new(), &mut state()).is_err());
+    assert!(decode(ConfirmTeleportation::ID, Vec::new()).is_err());
     let mut trailing = body(&packet);
     trailing.push(0);
-    assert!(decode(ConfirmTeleportation::ID, trailing, &mut state()).is_err());
+    assert!(decode(ConfirmTeleportation::ID, trailing).is_err());
 }
 
 #[test]
 fn crafter_slot_toggle_exact_wire_reaches_core_and_rejects_trailing_bytes() {
     assert_eq!(
-        decode(0x14, vec![8, 7, 0], &mut state()).unwrap(),
+        decode(0x14, vec![8, 7, 0]).unwrap(),
         vec![PlayerInput::ContainerSlotState {
             connection: conn(),
             window: 7,
@@ -272,7 +252,7 @@ fn crafter_slot_toggle_exact_wire_reaches_core_and_rejects_trailing_bytes() {
         }]
     );
     assert_eq!(
-        decode(0x14, vec![0, 7, 1], &mut state()).unwrap(),
+        decode(0x14, vec![0, 7, 1]).unwrap(),
         vec![PlayerInput::ContainerSlotState {
             connection: conn(),
             window: 7,
@@ -280,8 +260,8 @@ fn crafter_slot_toggle_exact_wire_reaches_core_and_rejects_trailing_bytes() {
             enabled: true
         }]
     );
-    assert!(decode(0x14, vec![8, 7, 1, 0], &mut state()).is_err());
-    assert!(decode(0x14, vec![8, 0x80, 0x02, 1], &mut state()).is_err());
+    assert!(decode(0x14, vec![8, 7, 1, 0]).is_err());
+    assert!(decode(0x14, vec![8, 0x80, 0x02, 1]).is_err());
 }
 
 #[test]
@@ -291,14 +271,14 @@ fn merchant_select_trade_matches_vanilla_varint_and_rejects_trailing_bytes() {
     use mc_protocol::packets::play::ServerboundSelectTrade;
     assert_eq!(ServerboundSelectTrade::ID, 0x34);
     assert_eq!(
-        decode(0x34, vec![0xac, 0x02], &mut state()).unwrap(),
+        decode(0x34, vec![0xac, 0x02]).unwrap(),
         vec![PlayerInput::SelectTrade {
             connection: conn(),
             offer: 300
         }]
     );
-    assert!(decode(0x34, vec![0x01, 0x00], &mut state()).is_err());
-    assert!(decode(0x34, vec![0xff, 0xff, 0xff, 0xff, 0x0f], &mut state()).is_err());
+    assert!(decode(0x34, vec![0x01, 0x00]).is_err());
+    assert!(decode(0x34, vec![0xff, 0xff, 0xff, 0xff, 0x0f]).is_err());
 }
 
 #[test]
@@ -309,7 +289,7 @@ fn beacon_set_effect_reaches_core_with_zero_based_ids() {
     use mc_protocol::packets::play::ServerboundSetBeacon;
     assert_eq!(ServerboundSetBeacon::ID, 0x35);
     assert_eq!(
-        decode(0x35, vec![1, 1, 1, 9], &mut state()).unwrap(),
+        decode(0x35, vec![1, 1, 1, 9]).unwrap(),
         vec![PlayerInput::SetBeacon {
             connection: conn(),
             primary: Some(1),
@@ -317,21 +297,20 @@ fn beacon_set_effect_reaches_core_with_zero_based_ids() {
         }]
     );
     assert_eq!(
-        decode(0x35, vec![0, 0], &mut state()).unwrap(),
+        decode(0x35, vec![0, 0]).unwrap(),
         vec![PlayerInput::SetBeacon {
             connection: conn(),
             primary: None,
             secondary: None,
         }]
     );
-    assert!(decode(0x35, vec![1, 1], &mut state()).is_err());
-    assert!(decode(0x35, vec![1, 1, 1, 9, 0], &mut state()).is_err());
+    assert!(decode(0x35, vec![1, 1]).is_err());
+    assert!(decode(0x35, vec![1, 1, 1, 9, 0]).is_err());
 }
 
 #[test]
 fn workstation_offer_and_anvil_name_reach_core() {
     use mc_protocol::packets::play::{ServerboundContainerButtonClick, ServerboundRenameItem};
-    let mut s = state();
     assert_eq!(
         decode(
             ServerboundContainerButtonClick::ID,
@@ -339,7 +318,6 @@ fn workstation_offer_and_anvil_name_reach_core() {
                 container_id: 7,
                 button_id: 2,
             }),
-            &mut s
         )
         .unwrap(),
         vec![PlayerInput::ContainerButton {
@@ -354,7 +332,6 @@ fn workstation_offer_and_anvil_name_reach_core() {
             body(&ServerboundRenameItem {
                 name: "Blade".into()
             }),
-            &mut s
         )
         .unwrap(),
         vec![PlayerInput::RenameItem {
@@ -369,17 +346,13 @@ fn workstation_offer_and_anvil_name_reach_core() {
                 container_id: 256,
                 button_id: 0,
             }),
-            &mut s
         )
         .is_err()
     );
 }
 
 #[test]
-fn move_pos_merges_with_last_rotation() {
-    let mut s = state();
-    s.last_yaw = 1.0;
-    s.last_pitch = 2.0;
+fn move_pos_preserves_absent_rotation() {
     let out = decode(
         ServerboundMovePlayerPos::ID,
         body(&ServerboundMovePlayerPos {
@@ -388,16 +361,13 @@ fn move_pos_merges_with_last_rotation() {
             z: -3.0,
             flags: MovePlayerFlags::new(true, false),
         }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
         out,
-        vec![PlayerInput::Move {
+        vec![PlayerInput::MovePosition {
             connection: conn(),
             position: [10.0, 65.0, -3.0],
-            yaw: 1.0,
-            pitch: 2.0,
             on_ground: true,
         }]
     );
@@ -405,7 +375,6 @@ fn move_pos_merges_with_last_rotation() {
 
 #[test]
 fn move_pos_rot_sets_all_axes() {
-    let mut s = state();
     let out = decode(
         ServerboundMovePlayerPosRot::ID,
         body(&ServerboundMovePlayerPosRot {
@@ -416,7 +385,6 @@ fn move_pos_rot_sets_all_axes() {
             pitch: -45.0,
             flags: MovePlayerFlags::new(false, false),
         }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -429,26 +397,10 @@ fn move_pos_rot_sets_all_axes() {
             on_ground: false,
         }]
     );
-    // A later Pos keeps the rotation.
-    let out = decode(
-        ServerboundMovePlayerPos::ID,
-        body(&ServerboundMovePlayerPos {
-            x: 4.0,
-            y: 5.0,
-            z: 6.0,
-            flags: MovePlayerFlags::new(true, false),
-        }),
-        &mut s,
-    )
-    .unwrap();
-    assert!(
-        matches!(out[0], PlayerInput::Move { yaw, pitch, .. } if yaw == 90.0 && pitch == -45.0)
-    );
 }
 
 #[test]
 fn move_rot_and_status_only_preserve_absent_coordinates() {
-    let mut s = state();
     let out = decode(
         ServerboundMovePlayerRot::ID,
         body(&ServerboundMovePlayerRot {
@@ -456,7 +408,6 @@ fn move_rot_and_status_only_preserve_absent_coordinates() {
             pitch: 10.0,
             flags: MovePlayerFlags::new(true, false),
         }),
-        &mut s,
     )
     .unwrap();
     assert!(matches!(out[0], PlayerInput::MoveRotation { yaw, .. } if yaw == 180.0));
@@ -465,7 +416,6 @@ fn move_rot_and_status_only_preserve_absent_coordinates() {
         body(&ServerboundMovePlayerStatusOnly {
             flags: MovePlayerFlags::new(false, false),
         }),
-        &mut s,
     )
     .unwrap();
     assert!(matches!(
@@ -479,7 +429,6 @@ fn move_rot_and_status_only_preserve_absent_coordinates() {
 
 #[test]
 fn player_action_maps_dig_drop_release_swap() {
-    let mut s = state();
     let mk = |action| {
         body(&ServerboundPlayerAction {
             action,
@@ -491,7 +440,6 @@ fn player_action_maps_dig_drop_release_swap() {
     let out = decode(
         ServerboundPlayerAction::ID,
         mk(PlayerActionKind::StartDestroyBlock),
-        &mut s,
     )
     .unwrap();
     assert!(matches!(
@@ -506,7 +454,6 @@ fn player_action_maps_dig_drop_release_swap() {
     let out = decode(
         ServerboundPlayerAction::ID,
         mk(PlayerActionKind::ChangeDestroyDirection),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -520,7 +467,6 @@ fn player_action_maps_dig_drop_release_swap() {
     let out = decode(
         ServerboundPlayerAction::ID,
         mk(PlayerActionKind::AbortDestroyBlock),
-        &mut s,
     )
     .unwrap();
     assert!(matches!(
@@ -533,7 +479,6 @@ fn player_action_maps_dig_drop_release_swap() {
     let out = decode(
         ServerboundPlayerAction::ID,
         mk(PlayerActionKind::StopDestroyBlock),
-        &mut s,
     )
     .unwrap();
     assert!(matches!(
@@ -546,7 +491,6 @@ fn player_action_maps_dig_drop_release_swap() {
     let out = decode(
         ServerboundPlayerAction::ID,
         mk(PlayerActionKind::DropAllItems),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -556,12 +500,7 @@ fn player_action_maps_dig_drop_release_swap() {
             whole_stack: true,
         }]
     );
-    let out = decode(
-        ServerboundPlayerAction::ID,
-        mk(PlayerActionKind::DropItem),
-        &mut s,
-    )
-    .unwrap();
+    let out = decode(ServerboundPlayerAction::ID, mk(PlayerActionKind::DropItem)).unwrap();
     assert_eq!(
         out,
         vec![PlayerInput::DropSelected {
@@ -572,7 +511,6 @@ fn player_action_maps_dig_drop_release_swap() {
     let out = decode(
         ServerboundPlayerAction::ID,
         mk(PlayerActionKind::ReleaseUseItem),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -582,23 +520,16 @@ fn player_action_maps_dig_drop_release_swap() {
     let out = decode(
         ServerboundPlayerAction::ID,
         mk(PlayerActionKind::SwapItemWithOffhand),
-        &mut s,
     )
     .unwrap();
     assert_eq!(out, vec![PlayerInput::SwapHands { connection: conn() }]);
     // A spear's attack: the core jabs along its attack range.
-    let out = decode(
-        ServerboundPlayerAction::ID,
-        mk(PlayerActionKind::Stab),
-        &mut s,
-    )
-    .unwrap();
+    let out = decode(ServerboundPlayerAction::ID, mk(PlayerActionKind::Stab)).unwrap();
     assert_eq!(out, vec![PlayerInput::Stab { connection: conn() }]);
 }
 
 #[test]
 fn use_item_on_decodes() {
-    let mut s = state();
     let out = decode(
         ServerboundUseItemOn::ID,
         body(&ServerboundUseItemOn {
@@ -612,7 +543,6 @@ fn use_item_on_decodes() {
             world_border_hit: false,
             sequence: 3,
         }),
-        &mut s,
     )
     .unwrap();
     assert!(matches!(
@@ -628,7 +558,6 @@ fn use_item_on_decodes() {
 
 #[test]
 fn use_item_decodes() {
-    let mut s = state();
     let out = decode(
         ServerboundUseItem::ID,
         body(&ServerboundUseItem {
@@ -637,7 +566,6 @@ fn use_item_decodes() {
             y_rot: 12.0,
             x_rot: -3.0,
         }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -655,7 +583,6 @@ fn use_item_decodes() {
 #[test]
 fn punch_before_or_after_attack_never_adds_a_second_attack_intent() {
     for punch_first in [true, false] {
-        let mut s = state();
         let attack = (
             ServerboundAttack::ID,
             body(&ServerboundAttack { entity_id: 159 }),
@@ -671,7 +598,7 @@ fn punch_before_or_after_attack_never_adds_a_second_attack_intent() {
         };
         let mut inputs = Vec::new();
         for (id, frame) in frames {
-            inputs.extend(decode(id, frame, &mut s).unwrap());
+            inputs.extend(decode(id, frame).unwrap());
         }
         let mut expected = [
             PlayerInput::Punch { connection: conn() },
@@ -689,11 +616,9 @@ fn punch_before_or_after_attack_never_adds_a_second_attack_intent() {
 
 #[test]
 fn attack_and_interact_decode() {
-    let mut s = state();
     let out = decode(
         ServerboundAttack::ID,
         body(&ServerboundAttack { entity_id: 42 }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -717,7 +642,7 @@ fn attack_and_interact_decode() {
         .unwrap()
         .location;
     assert!((location.y - 1.75).abs() < 0.0001, "LP vector quantization");
-    let out = decode(ServerboundInteract::ID, bytes, &mut s).unwrap();
+    let out = decode(ServerboundInteract::ID, bytes).unwrap();
     assert_eq!(
         out,
         vec![PlayerInput::InteractEntity {
@@ -731,11 +656,9 @@ fn attack_and_interact_decode() {
 
 #[test]
 fn select_slot_validates_range() {
-    let mut s = state();
     let out = decode(
         ServerboundSetCarriedItem::ID,
         body(&ServerboundSetCarriedItem { slot: 5 }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -749,7 +672,6 @@ fn select_slot_validates_range() {
         decode(
             ServerboundSetCarriedItem::ID,
             body(&ServerboundSetCarriedItem { slot: 9 }),
-            &mut s
         )
         .is_err()
     );
@@ -761,7 +683,7 @@ fn pick_item_from_block_and_entity_decode() {
     let mut block = pack_block_pos(3, -60, -7).to_be_bytes().to_vec();
     block.push(1);
     assert_eq!(
-        decode(36, block, &mut state()).unwrap(),
+        decode(36, block).unwrap(),
         vec![PlayerInput::PickItemFromBlock {
             connection: conn(),
             position: BlockPos {
@@ -772,18 +694,17 @@ fn pick_item_from_block_and_entity_decode() {
         }]
     );
     assert_eq!(
-        decode(37, vec![0xAC, 0x02, 0x00], &mut state()).unwrap(),
+        decode(37, vec![0xAC, 0x02, 0x00]).unwrap(),
         vec![PlayerInput::PickItemFromEntity {
             connection: conn(),
             target: EntityId(300),
         }]
     );
-    assert!(decode(37, vec![0xAC, 0x02], &mut state()).is_err());
+    assert!(decode(37, vec![0xAC, 0x02]).is_err());
 }
 
 #[test]
 fn chat_validates_length_and_controls() {
-    let mut s = state();
     let mk = |message: String| {
         let mut buf = Vec::new();
         buf.write_string(&message, 256).expect("test chat encodes");
@@ -795,7 +716,7 @@ fn chat_validates_length_and_controls() {
         buf.write_i8(0);
         buf
     };
-    let out = decode(ServerboundChat::ID, mk("hello".to_owned()), &mut s).unwrap();
+    let out = decode(ServerboundChat::ID, mk("hello".to_owned())).unwrap();
     assert_eq!(
         out,
         vec![PlayerInput::Chat {
@@ -803,7 +724,7 @@ fn chat_validates_length_and_controls() {
             message: "hello".to_owned(),
         }]
     );
-    assert!(decode(ServerboundChat::ID, mk("a\nb".to_owned()), &mut s).is_err());
+    assert!(decode(ServerboundChat::ID, mk("a\nb".to_owned())).is_err());
     // Overlong: hand-build the frame (write_string rejects at encode time,
     // but the wire can still carry it; decode must reject).
     let mut raw = vec![0xFF, 0x02];
@@ -811,12 +732,11 @@ fn chat_validates_length_and_controls() {
     raw.extend_from_slice(&[
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ]);
-    assert!(decode(ServerboundChat::ID, raw, &mut s).is_err());
+    assert!(decode(ServerboundChat::ID, raw).is_err());
 }
 
 #[test]
 fn chat_command_strips_slash_verbatim() {
-    let mut s = state();
     for (raw, want) in [
         ("kill", "kill"),
         ("/kill", "kill"),
@@ -830,7 +750,6 @@ fn chat_command_strips_slash_verbatim() {
             body(&ServerboundChatCommand {
                 command: raw.to_owned(),
             }),
-            &mut s,
         )
         .unwrap();
         assert_eq!(
@@ -852,7 +771,7 @@ fn chat_command_strips_slash_verbatim() {
     buf.write_varint(0);
     buf.extend_from_slice(&[0, 0, 0]);
     buf.write_i8(0);
-    let out = decode(ServerboundChat::ID, buf, &mut s).unwrap();
+    let out = decode(ServerboundChat::ID, buf).unwrap();
     assert_eq!(
         out,
         vec![PlayerInput::Chat {
@@ -864,7 +783,6 @@ fn chat_command_strips_slash_verbatim() {
 
 #[test]
 fn container_click_close_place_recipe_decode() {
-    let mut s = state();
     let out = decode(
         ServerboundContainerClick::ID,
         body(&ServerboundContainerClick {
@@ -876,7 +794,6 @@ fn container_click_close_place_recipe_decode() {
             changed_slots: Vec::new(),
             carried_item: mc_protocol::packets::play::HashedStack::Empty,
         }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -893,7 +810,6 @@ fn container_click_close_place_recipe_decode() {
     let out = decode(
         ServerboundContainerClose::ID,
         body(&ServerboundContainerClose { container_id: 1 }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -910,7 +826,6 @@ fn container_click_close_place_recipe_decode() {
             recipe_display_id: 7,
             use_max_items: true,
         }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -926,13 +841,11 @@ fn container_click_close_place_recipe_decode() {
 
 #[test]
 fn client_commands_decode_respawn_and_statistics() {
-    let mut s = state();
     let out = decode(
         0x0C,
         body(&ServerboundClientCommand {
             action: ClientCommandAction::PerformRespawn,
         }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(out, vec![PlayerInput::Respawn { connection: conn() }]);
@@ -941,7 +854,6 @@ fn client_commands_decode_respawn_and_statistics() {
         body(&ServerboundClientCommand {
             action: ClientCommandAction::RequestStats,
         }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(out, vec![PlayerInput::RequestStats { connection: conn() }]);
@@ -952,18 +864,17 @@ fn request_statistics_exact_javap_fixture_and_invalid_payloads() {
     // Local server-26.1.2.jar GameProtocols SB registration 12 and
     // ServerboundClientCommandPacket$Action REQUEST_STATS ordinal 1.
     assert_eq!(
-        decode(0x0c, vec![1], &mut state()).unwrap(),
+        decode(0x0c, vec![1]).unwrap(),
         vec![PlayerInput::RequestStats { connection: conn() }],
     );
-    assert!(decode(0x0c, vec![1, 0], &mut state()).is_err());
-    assert!(decode(0x0c, vec![3], &mut state()).is_err());
-    assert!(decode(0x0c, Vec::new(), &mut state()).is_err());
-    assert!(decode(0x0c, vec![2], &mut state()).unwrap().is_empty());
+    assert!(decode(0x0c, vec![1, 0]).is_err());
+    assert!(decode(0x0c, vec![3]).is_err());
+    assert!(decode(0x0c, Vec::new()).is_err());
+    assert!(decode(0x0c, vec![2]).unwrap().is_empty());
 }
 
 #[test]
 fn ignore_list_returns_empty() {
-    let mut s = state();
     let cases: Vec<(i32, Vec<u8>)> = vec![
         (
             ServerboundKeepAlive::ID,
@@ -1013,13 +924,12 @@ fn ignore_list_returns_empty() {
         ),
     ];
     for (id, bytes) in cases {
-        let out = decode(id, bytes, &mut s).unwrap();
+        let out = decode(id, bytes).unwrap();
         assert!(out.is_empty(), "id {id:#04x} should ignore");
     }
 }
 #[test]
 fn riding_jump_command_keeps_charge() {
-    let mut s = state();
     let input = decode(
         ServerboundPlayerCommand::ID,
         body(&ServerboundPlayerCommand {
@@ -1027,7 +937,6 @@ fn riding_jump_command_keeps_charge() {
             action: PlayerCommandAction::StartRidingJump,
             data: 67,
         }),
-        &mut s,
     )
     .unwrap();
     assert_eq!(
@@ -1041,23 +950,21 @@ fn riding_jump_command_keeps_charge() {
 
 #[test]
 fn abilities_request_cannot_set_other_ability_bits() {
-    let mut s = state();
     for (flags, flying) in [(0x02, true), (0x00, false), (0x0d, false), (0x0f, true)] {
         assert_eq!(
-            decode(ServerboundPlayerAbilities::ID, vec![flags], &mut s).unwrap(),
+            decode(ServerboundPlayerAbilities::ID, vec![flags]).unwrap(),
             vec![PlayerInput::SetCreativeFlight {
                 connection: conn(),
                 flying,
             }]
         );
     }
-    assert!(decode(ServerboundPlayerAbilities::ID, vec![], &mut s).is_err());
-    assert!(decode(ServerboundPlayerAbilities::ID, vec![0x02, 0], &mut s).is_err());
+    assert!(decode(ServerboundPlayerAbilities::ID, vec![]).is_err());
+    assert!(decode(ServerboundPlayerAbilities::ID, vec![0x02, 0]).is_err());
 }
 
 #[test]
 fn sprint_and_sign_updates_become_authoritative_inputs() {
-    let mut s = state();
     for (action, sprinting) in [
         (PlayerCommandAction::StartSprinting, true),
         (PlayerCommandAction::StopSprinting, false),
@@ -1070,7 +977,6 @@ fn sprint_and_sign_updates_become_authoritative_inputs() {
                     action,
                     data: 0,
                 }),
-                &mut s
             )
             .unwrap(),
             vec![PlayerInput::Sprint {
@@ -1089,7 +995,6 @@ fn sprint_and_sign_updates_become_authoritative_inputs() {
                         ..Default::default()
                     },
                 }),
-                &mut s,
             )
             .unwrap(),
             vec![
@@ -1122,7 +1027,6 @@ fn sprint_and_sign_updates_become_authoritative_inputs() {
                 lines: lines.clone(),
                 is_front_text: true,
             }),
-            &mut s
         )
         .unwrap(),
         vec![PlayerInput::SignUpdate {
@@ -1136,7 +1040,6 @@ fn sprint_and_sign_updates_become_authoritative_inputs() {
 
 #[test]
 fn sneak_and_creative_slot_become_inputs() {
-    let mut s = state();
     let input = mc_protocol::packets::play::PlayerInput {
         shift: true,
         ..Default::default()
@@ -1144,7 +1047,6 @@ fn sneak_and_creative_slot_become_inputs() {
     let out = decode(
         ServerboundPlayerInput::ID,
         body(&ServerboundPlayerInput { input }),
-        &mut s,
     )
     .unwrap();
     assert!(matches!(
@@ -1167,7 +1069,6 @@ fn sneak_and_creative_slot_become_inputs() {
                 item_stack: stack.clone(),
             },
         ),
-        &mut s,
     )
     .unwrap();
     assert!(matches!(
@@ -1178,7 +1079,6 @@ fn sneak_and_creative_slot_become_inputs() {
 
 #[test]
 fn stop_sleeping_becomes_leave_bed() {
-    let mut s = state();
     let out = decode(
         ServerboundPlayerCommand::ID,
         body(&ServerboundPlayerCommand {
@@ -1186,7 +1086,6 @@ fn stop_sleeping_becomes_leave_bed() {
             action: PlayerCommandAction::StopSleeping,
             data: 0,
         }),
-        &mut s,
     )
     .unwrap();
     assert!(matches!(out.as_slice(), [PlayerInput::LeaveBed { .. }]));
@@ -1194,7 +1093,7 @@ fn stop_sleeping_becomes_leave_bed() {
 
 #[test]
 fn mounted_inventory_command_reaches_native_owner() {
-    let inputs = decode(0x2A, vec![1, 5, 0], &mut state()).unwrap();
+    let inputs = decode(0x2A, vec![1, 5, 0]).unwrap();
     assert!(matches!(
         inputs.as_slice(),
         [PlayerInput::OpenMountInventory { .. }]
@@ -1203,10 +1102,9 @@ fn mounted_inventory_command_reaches_native_owner() {
 
 #[test]
 fn trailing_bytes_rejected() {
-    let mut s = state();
     let mut bytes = body(&ServerboundAttack { entity_id: 1 });
     bytes.push(0xFF);
-    assert!(decode(ServerboundAttack::ID, bytes, &mut s).is_err());
+    assert!(decode(ServerboundAttack::ID, bytes).is_err());
 }
 
 #[test]
@@ -1214,9 +1112,8 @@ fn unknown_id_ignored_not_dropped() {
     // Forward compatibility: version-dependent client packets with
     // well-formed framing are acknowledge-and-ignore. Only malformed
     // KNOWN bodies are Err.
-    let mut s = state();
-    assert_eq!(decode(0x77, vec![], &mut s).unwrap(), vec![]);
-    assert_eq!(decode(0x77, vec![1, 2, 3], &mut s).unwrap(), vec![]);
+    assert_eq!(decode(0x77, vec![]).unwrap(), vec![]);
+    assert_eq!(decode(0x77, vec![1, 2, 3]).unwrap(), vec![]);
 }
 
 fn sample_client_information() -> ClientInformation {
@@ -1244,7 +1141,7 @@ fn vehicle_move_and_secondary_interaction_preserve_authority_inputs() {
         on_ground: true,
     };
     assert_eq!(
-        decode(0x22, body(&packet), &mut state()).unwrap(),
+        decode(0x22, body(&packet)).unwrap(),
         vec![PlayerInput::MoveVehicle {
             connection: conn(),
             position: [1.0, 65.0, -3.0],
@@ -1264,7 +1161,7 @@ fn vehicle_move_and_secondary_interaction_preserve_authority_inputs() {
         using_secondary_action: true,
     };
     assert!(matches!(
-        decode(ServerboundInteract::ID, body(&packet), &mut state())
+        decode(ServerboundInteract::ID, body(&packet))
             .unwrap()
             .as_slice(),
         [PlayerInput::InteractEntitySecondary {

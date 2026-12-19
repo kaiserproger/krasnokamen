@@ -60,8 +60,8 @@ fn bow_hit(
     ChunkPacketCache,
     TickOutput,
 ) {
-    let (mut state, mut decoder, actor) = super::stream_tests::full_data_fixture();
-    equip(&mut state, &mut decoder, actor, "minecraft:bow");
+    let (mut state, actor) = super::stream_tests::full_data_fixture();
+    equip(&mut state, actor, "minecraft:bow");
     let kind = state
         .registry
         .entity_types
@@ -78,9 +78,9 @@ fn bow_hit(
         counts(&plan_viewer(&initial, &mut viewer, 1, &cache), target),
         [0]
     );
-    start(&mut state, &mut decoder, InteractionHand::MainHand);
+    start(&mut state, InteractionHand::MainHand);
     hold(&mut state, 30);
-    let mut output = release(&mut state, &mut decoder);
+    let mut output = release(&mut state);
     for _ in 0..3 {
         if state
             .entities
@@ -165,7 +165,7 @@ fn natural_skeleton_arrow_publishes_causal_damage_before_removal() {
     use mc_protocol::packets::play::{
         AddEntity, ClientboundDamageEvent, MoveEntityPos, MoveEntityPosRot, RemoveEntities,
     };
-    let (mut state, _, player) = super::stream_tests::full_data_fixture();
+    let (mut state, player) = super::stream_tests::full_data_fixture();
     state.day_time = 18_000;
     state.difficulty = mc_survival::Difficulty::Normal;
     state.players.get_mut(&player).unwrap().vitals.food = 17;

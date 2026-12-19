@@ -1,5 +1,5 @@
 //! Held-item use exercises native packet decoding and the complete core tick.
-use super::{DecodeState, decode_play_frame_for};
+use super::decode_play_frame_for;
 use mc_core::boundary::{PlayerInput, TickOutput};
 use mc_core::config::CoreConfig;
 use mc_core::effects::{ActiveEffect, EffectId};
@@ -39,7 +39,7 @@ impl ChunkGenerator for Arena {
     }
 }
 
-fn fixture() -> (TickState, DecodeState, EntityId) {
+fn fixture() -> (TickState, EntityId) {
     static REGISTRY: LazyLock<Arc<CoreRegistry>> = LazyLock::new(|| {
         let directory =
             std::env::temp_dir().join(format!("ranged-edge-registry-{}", uuid::Uuid::new_v4()));
@@ -59,7 +59,7 @@ fn fixture() -> (TickState, DecodeState, EntityId) {
     fixture_with_registry(Arc::clone(&REGISTRY))
 }
 
-fn fixture_with_registry(registry: Arc<CoreRegistry>) -> (TickState, DecodeState, EntityId) {
+fn fixture_with_registry(registry: Arc<CoreRegistry>) -> (TickState, EntityId) {
     let generator: Arc<dyn ChunkGenerator> = Arc::new(Arena {
         air: BlockStateId(registry.states.air),
         stone: BlockStateId(registry.states.stone),
@@ -88,7 +88,7 @@ fn fixture_with_registry(registry: Arc<CoreRegistry>) -> (TickState, DecodeState
     let slot = entity_slot(&state, actor);
     state.entities.set_pos(slot, [8.5, 201.0, 8.5]);
     state.entities.row_mut(slot).protected_until = 0;
-    (state, DecodeState::default(), actor)
+    (state, actor)
 }
 
 fn entity_slot(state: &TickState, entity: EntityId) -> mc_core::entities::EntitySlot {
@@ -110,10 +110,10 @@ fn stack(state: &TickState, name: &str, count: i32) -> ItemStack {
     )
 }
 
-fn packet<P: Packet>(state: &mut TickState, decoder: &mut DecodeState, packet: P) -> TickOutput {
+fn packet<P: Packet>(state: &mut TickState, packet: P) -> TickOutput {
     let mut body = Vec::new();
     packet.encode(&mut body).unwrap();
-    let inputs = decode_play_frame_for(CONNECTION, P::ID, &body, decoder).unwrap();
+    let inputs = decode_play_frame_for(CONNECTION, P::ID, &body).unwrap();
     assert!(
         !inputs.is_empty(),
         "native ranged packet must reach the core"
@@ -121,10 +121,9 @@ fn packet<P: Packet>(state: &mut TickState, decoder: &mut DecodeState, packet: P
     run_tick(state, &inputs).0
 }
 
-fn start(state: &mut TickState, decoder: &mut DecodeState, hand: InteractionHand) {
+fn start(state: &mut TickState, hand: InteractionHand) {
     packet(
         state,
-        decoder,
         ServerboundUseItem {
             hand,
             sequence: 1,
@@ -139,10 +138,9 @@ fn hold(state: &mut TickState, ticks: u64) {
         run_tick(state, &[]);
     }
 }
-fn release(state: &mut TickState, decoder: &mut DecodeState) -> TickOutput {
+fn release(state: &mut TickState) -> TickOutput {
     packet(
         state,
-        decoder,
         ServerboundPlayerAction {
             action: PlayerActionKind::ReleaseUseItem,
             position: pack_block_pos(0, 0, 0),
@@ -181,41 +179,41 @@ fn full_power_arrow(state: &TickState, arrow: EntityId) {
             .critical
     );
 }
-fn equip(state: &mut TickState, decoder: &mut DecodeState, actor: EntityId, weapon: &str) {
+fn equip(state: &mut TickState, actor: EntityId, weapon: &str) {
     let arrows = stack(state, "minecraft:arrow", 4);
     let weapon = stack(state, weapon, 1);
     let player = state.players.get_mut(&actor).unwrap();
     player.inventory.slots[0] = arrows;
     player.inventory.slots[1] = weapon;
-    packet(state, decoder, ServerboundSetCarriedItem { slot: 1 });
+    packet(state, ServerboundSetCarriedItem { slot: 1 });
     assert_eq!(state.players[&actor].inventory.selected, 1);
 }
 
 #[test]
 fn ranged_decode_bow_full_draw_emits_owned_arrow_and_debits_once() {
-    let (mut state, mut decoder, actor) = fixture();
-    equip(&mut state, &mut decoder, actor, "minecraft:bow");
-    start(&mut state, &mut decoder, InteractionHand::MainHand);
+    let (mut state, actor) = fixture();
+    equip(&mut state, actor, "minecraft:bow");
+    start(&mut state, InteractionHand::MainHand);
     hold(&mut state, 30);
-    let output = release(&mut state, &mut decoder);
+    let output = release(&mut state);
     let arrows = owned(&state, actor, ProjectileKind::Arrow);
     assert_eq!(arrows.len(), 1);
     full_power_arrow(&state, arrows[0]);
     assert!(output.changes.entities_spawned.contains(&arrows[0]));
     assert_eq!(state.players[&actor].inventory.slots[0].count, 3);
     assert_eq!(state.players[&actor].inventory.slots[1].damage, Some(1));
-    release(&mut state, &mut decoder);
+    release(&mut state);
     assert_eq!(owned(&state, actor, ProjectileKind::Arrow).len(), 1);
     assert_eq!(state.players[&actor].inventory.slots[0].count, 3);
 }
 
 #[test]
 fn ranged_decode_bow_short_draw_keeps_ammo_and_durability() {
-    let (mut state, mut decoder, actor) = fixture();
-    equip(&mut state, &mut decoder, actor, "minecraft:bow");
-    start(&mut state, &mut decoder, InteractionHand::MainHand);
+    let (mut state, actor) = fixture();
+    equip(&mut state, actor, "minecraft:bow");
+    start(&mut state, InteractionHand::MainHand);
     hold(&mut state, 2);
-    release(&mut state, &mut decoder);
+    release(&mut state);
     assert!(owned(&state, actor, ProjectileKind::Arrow).is_empty());
     assert_eq!(state.players[&actor].inventory.slots[0].count, 4);
     assert_eq!(
@@ -226,11 +224,11 @@ fn ranged_decode_bow_short_draw_keeps_ammo_and_durability() {
 
 #[test]
 fn ranged_decode_crossbow_charges_then_shoots_owned_arrow() {
-    let (mut state, mut decoder, actor) = fixture();
-    equip(&mut state, &mut decoder, actor, "minecraft:crossbow");
-    start(&mut state, &mut decoder, InteractionHand::MainHand);
+    let (mut state, actor) = fixture();
+    equip(&mut state, actor, "minecraft:crossbow");
+    start(&mut state, InteractionHand::MainHand);
     hold(&mut state, 25);
-    release(&mut state, &mut decoder);
+    release(&mut state);
     assert!(owned(&state, actor, ProjectileKind::Arrow).is_empty());
     assert_eq!(
         state.players[&actor].inventory.slots[1]
@@ -240,7 +238,7 @@ fn ranged_decode_crossbow_charges_then_shoots_owned_arrow() {
         1
     );
     assert_eq!(state.players[&actor].inventory.slots[0].count, 3);
-    start(&mut state, &mut decoder, InteractionHand::MainHand);
+    start(&mut state, InteractionHand::MainHand);
     assert_eq!(owned(&state, actor, ProjectileKind::Arrow).len(), 1);
     assert!(
         state.players[&actor].inventory.slots[1]
@@ -254,11 +252,11 @@ fn ranged_decode_crossbow_charges_then_shoots_owned_arrow() {
 
 #[test]
 fn ranged_decode_trident_throw_transfers_damaged_stack_to_owned_entity() {
-    let (mut state, mut decoder, actor) = fixture();
-    equip(&mut state, &mut decoder, actor, "minecraft:trident");
-    start(&mut state, &mut decoder, InteractionHand::MainHand);
+    let (mut state, actor) = fixture();
+    equip(&mut state, actor, "minecraft:trident");
+    start(&mut state, InteractionHand::MainHand);
     hold(&mut state, 10);
-    let output = release(&mut state, &mut decoder);
+    let output = release(&mut state);
     let tridents = owned(&state, actor, ProjectileKind::Trident);
     assert_eq!(tridents.len(), 1);
     assert!(output.changes.entities_spawned.contains(&tridents[0]));
@@ -280,13 +278,12 @@ fn ranged_decode_repeated_use_preserves_original_draw_for_all_weapons() {
         ("minecraft:crossbow", 24, ProjectileKind::Arrow),
         ("minecraft:trident", 10, ProjectileKind::Trident),
     ] {
-        let (mut state, mut decoder, actor) = fixture();
-        equip(&mut state, &mut decoder, actor, weapon);
-        start(&mut state, &mut decoder, InteractionHand::MainHand);
+        let (mut state, actor) = fixture();
+        equip(&mut state, actor, weapon);
+        start(&mut state, InteractionHand::MainHand);
         hold(&mut state, ticks);
         packet(
             &mut state,
-            &mut decoder,
             ServerboundUseItem {
                 hand: InteractionHand::MainHand,
                 sequence: 2,
@@ -294,7 +291,7 @@ fn ranged_decode_repeated_use_preserves_original_draw_for_all_weapons() {
                 x_rot: 0.0,
             },
         );
-        release(&mut state, &mut decoder);
+        release(&mut state);
         if weapon == "minecraft:crossbow" {
             assert_eq!(
                 state.players[&actor].inventory.slots[1]
@@ -316,13 +313,13 @@ fn ranged_decode_repeated_use_preserves_original_draw_for_all_weapons() {
 
 #[test]
 fn ranged_decode_bow_prefers_offhand_ammo_to_inventory_arrows() {
-    let (mut state, mut decoder, actor) = fixture();
-    equip(&mut state, &mut decoder, actor, "minecraft:bow");
+    let (mut state, actor) = fixture();
+    equip(&mut state, actor, "minecraft:bow");
     let offhand = stack(&state, "minecraft:arrow", 2);
     state.players.get_mut(&actor).unwrap().inventory.slots[mc_inventory::OFF_HAND] = offhand;
-    start(&mut state, &mut decoder, InteractionHand::MainHand);
+    start(&mut state, InteractionHand::MainHand);
     hold(&mut state, 25);
-    release(&mut state, &mut decoder);
+    release(&mut state);
     assert_eq!(owned(&state, actor, ProjectileKind::Arrow).len(), 1);
     assert_eq!(
         state.players[&actor].inventory.slots[mc_inventory::OFF_HAND].count,
@@ -334,7 +331,7 @@ fn ranged_decode_bow_prefers_offhand_ammo_to_inventory_arrows() {
 
 #[test]
 fn item_use_decode_repeated_golden_apple_use_completes_once_with_effects() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     let apples = stack(&state, "minecraft:golden_apple", 2);
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = apples;
     assert_eq!(state.players[&actor].vitals.food, 20);
@@ -354,7 +351,7 @@ fn item_use_decode_repeated_golden_apple_use_completes_once_with_effects() {
             .can_always_eat
     );
     for _ in 0..31 {
-        start(&mut state, &mut decoder, InteractionHand::MainHand);
+        start(&mut state, InteractionHand::MainHand);
     }
     assert_eq!(state.players[&actor].inventory.slots[0].count, 2);
     assert!(
@@ -362,7 +359,7 @@ fn item_use_decode_repeated_golden_apple_use_completes_once_with_effects() {
             .active_effects
             .has(EffectId::Absorption)
     );
-    start(&mut state, &mut decoder, InteractionHand::MainHand);
+    start(&mut state, InteractionHand::MainHand);
     assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
     assert!(
         state.players[&actor]
@@ -396,15 +393,15 @@ fn item_use_decode_repeated_golden_apple_use_completes_once_with_effects() {
 
 #[test]
 fn item_use_decode_repeated_potion_use_completes_with_effect_and_one_bottle() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     let mut potion = stack(&state, "minecraft:potion", 1);
     potion.extended_mut().potion = Some(Identifier::parse("minecraft:swiftness").unwrap());
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = potion;
     for _ in 0..31 {
-        start(&mut state, &mut decoder, InteractionHand::MainHand);
+        start(&mut state, InteractionHand::MainHand);
     }
     assert!(!state.players[&actor].active_effects.has(EffectId::Speed));
-    start(&mut state, &mut decoder, InteractionHand::MainHand);
+    start(&mut state, InteractionHand::MainHand);
     assert_eq!(
         state.players[&actor].inventory.slots[0],
         stack(&state, "minecraft:glass_bottle", 1)
@@ -419,7 +416,7 @@ fn item_use_decode_repeated_potion_use_completes_with_effect_and_one_bottle() {
 
 #[test]
 fn item_use_decode_repeated_milk_use_clears_effects_and_returns_one_bucket() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     let milk = stack(&state, "minecraft:milk_bucket", 1);
     let player = state.players.get_mut(&actor).unwrap();
     player.inventory.slots[0] = milk;
@@ -427,10 +424,10 @@ fn item_use_decode_repeated_milk_use_clears_effects_and_returns_one_bucket() {
         .active_effects
         .add(ActiveEffect::new(EffectId::Poison, 200, 0));
     for _ in 0..31 {
-        start(&mut state, &mut decoder, InteractionHand::MainHand);
+        start(&mut state, InteractionHand::MainHand);
     }
     assert!(state.players[&actor].active_effects.has(EffectId::Poison));
-    start(&mut state, &mut decoder, InteractionHand::MainHand);
+    start(&mut state, InteractionHand::MainHand);
     assert!(!state.players[&actor].active_effects.has(EffectId::Poison));
     assert_eq!(
         state.players[&actor].inventory.slots[0],
@@ -445,12 +442,12 @@ fn item_use_decode_repeated_milk_use_clears_effects_and_returns_one_bucket() {
 
 #[test]
 fn item_use_decode_full_hunger_refuses_bread() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     let bread = stack(&state, "minecraft:bread", 2);
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = bread.clone();
     assert_eq!(state.players[&actor].vitals.food, 20);
     for _ in 0..40 {
-        start(&mut state, &mut decoder, InteractionHand::MainHand);
+        start(&mut state, InteractionHand::MainHand);
     }
     assert_eq!(state.players[&actor].inventory.slots[0], bread);
     assert_eq!(state.players[&actor].vitals.food, 20);

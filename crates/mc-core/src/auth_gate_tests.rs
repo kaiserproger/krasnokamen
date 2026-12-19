@@ -759,15 +759,21 @@ fn auth_gate_locked_movement_corrects_once_and_never_ping_pongs() {
     );
     assert_eq!(corrections(&state), 1);
     let teleport_id = state.players[&entity].awaiting_teleport.unwrap();
+    let facing = state.entities.rot(slot);
     apply(
         &mut state,
-        &[PlayerInput::ConfirmTeleport {
+        &[PlayerInput::ConfirmTeleportWithPose {
             connection: SESSION,
             teleport_id,
+            position: [9.0, 81.0, 8.5],
+            yaw: 80.0,
+            pitch: -30.0,
         }],
     );
-    // The client echoes the corrected pose, rotation-only and status packets
-    // follow: nothing diverged, so nothing is sent back.
+    assert_eq!(state.players[&entity].awaiting_teleport, None);
+    assert_eq!(state.entities.pos(slot), home);
+    assert_eq!(state.entities.rot(slot), facing);
+    // A settled pose, rotation-only and status packets follow.
     apply(
         &mut state,
         &[
@@ -790,8 +796,15 @@ fn auth_gate_locked_movement_corrects_once_and_never_ping_pongs() {
         "settled client must not be re-teleported"
     );
     assert_eq!(state.entities.pos(slot), home);
-    // A later real divergence is fenced again.
-    apply(&mut state, &[moved([9.0, 81.0, 8.5])]);
+    // A later real divergence is fenced again, even without a look.
+    apply(
+        &mut state,
+        &[PlayerInput::MovePosition {
+            connection: SESSION,
+            position: [9.0, 81.0, 8.5],
+            on_ground: true,
+        }],
+    );
     assert_eq!(corrections(&state), 2);
 }
 

@@ -5,7 +5,7 @@ use mc_protocol::packets::play::ServerboundSetCreativeModeSlot;
 
 #[test]
 fn item_admission_decoded_unknown_creative_stack_produces_no_native_state_change() {
-    let (mut state, mut decoder, actor) = super::stream_tests::full_data_fixture();
+    let (mut state, actor) = super::stream_tests::full_data_fixture();
     state.players.get_mut(&actor).unwrap().game_mode = GameMode::Creative;
     let stone = stack(&state, "minecraft:stone", 3);
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = stone;
@@ -19,13 +19,7 @@ fn item_admission_decoded_unknown_creative_stack_produces_no_native_state_change
             body.write_varint(raw);
         }
         assert!(
-            decode_play_frame_for(
-                CONNECTION,
-                ServerboundSetCreativeModeSlot::ID,
-                &body,
-                &mut decoder
-            )
-            .is_err()
+            decode_play_frame_for(CONNECTION, ServerboundSetCreativeModeSlot::ID, &body,).is_err()
         );
         assert_eq!(state.players[&actor].inventory.slots, before);
         assert_eq!(state.entities.len(), count);

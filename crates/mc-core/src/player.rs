@@ -10,7 +10,7 @@ use mc_data::statistics::{CustomStat, StatType};
 
 use crate::boundary::PlayerChange;
 use crate::commands::{self, Command, GameMode};
-use mc_domain::{ConnectionId, Hand};
+use mc_domain::{ConnectionId, EntityId, Hand};
 use mc_inventory::ClickMode;
 use mc_inventory::{ClickOutcome, ItemRules, Menu, MenuKind, OFF_HAND, PlayerInventory, SlotRef};
 use mc_survival::Vitals;
@@ -94,6 +94,9 @@ pub struct PlayerState {
     pub sprinting: bool,
     /// Last accepted client displacement squared, in blocks/tick, for sweeps.
     pub(crate) known_horizontal_movement_squared: f64,
+    /// Last accepted client displacement, in blocks/tick (vanilla
+    /// `lastKnownClientMovement`); cleared when no move was accepted.
+    pub(crate) known_movement: [f64; 3],
     /// Last accepted vanilla movement ground flag, for jump/movement awards.
     /// Collision resolution alone loses support on zero-vertical walking moves.
     pub(crate) statistics_grounded: bool,
@@ -125,6 +128,8 @@ pub struct PlayerState {
     pub(crate) predicted_swing: Option<(u64, u64)>,
     using: Option<ItemUse>,
     shield_cooldown: u32,
+    /// Vanilla `recentKineticEnemies`: last kinetic contact tick per target.
+    recent_kinetic_enemies: std::collections::BTreeMap<EntityId, u64>,
     /// Vanilla item cooldowns are connection-local and reset on rejoin.
     pub(crate) item_cooldowns: std::collections::BTreeMap<u32, u32>,
     pub(crate) last_contact_position: Option<[f64; 3]>,
@@ -225,6 +230,40 @@ impl PlayerState {
         .then_some((using.hand, using.elapsed))
     }
 
+    /// The active kinetic weapon use (the item with `minecraft:kinetic_weapon`
+    /// being held), with vanilla `ticksUsing = 72000 - remaining`.
+    pub(crate) fn kinetic_use(&self, rules: &ItemRules<'_>) -> Option<(Hand, u32)> {
+        let using = self.using?;
+        let held = &self.inventory.slots[self.held_slot(using.hand)];
+        (!held.is_empty()
+            && held.item_id == using.item_id
+            && rules
+                .facts
+                .facts_for_stack(held, rules.items)
+                .and_then(|facts| facts.kinetic_weapon.as_ref())
+                .is_some())
+        .then_some((using.hand, using.elapsed))
+    }
+
+    /// Vanilla `LivingEntity.wasRecentlyStabbed`: a contact inside the kinetic
+    /// cooldown is skipped; reaching the exact cooldown tick allows contact.
+    pub(crate) fn was_recently_stabbed(
+        &self,
+        target: EntityId,
+        cooldown_ticks: u32,
+        tick: u64,
+    ) -> bool {
+        self.recent_kinetic_enemies
+            .get(&target)
+            .is_some_and(|&at| tick.saturating_sub(at) < u64::from(cooldown_ticks))
+    }
+
+    /// Vanilla `LivingEntity.rememberStabbedEntity`, recorded before condition
+    /// checks so failed speed/duration gates still consume the cooldown.
+    pub(crate) fn remember_stabbed_entity(&mut self, target: EntityId, tick: u64) {
+        self.recent_kinetic_enemies.insert(target, tick);
+    }
+
     #[must_use]
     pub fn new(connection: ConnectionId, game_mode: GameMode) -> Self {
         Self {
@@ -253,6 +292,7 @@ impl PlayerState {
             current_impulse_impact_pos: None,
             sprinting: false,
             known_horizontal_movement_squared: 0.0,
+            known_movement: [0.0; 3],
             travel: Default::default(),
             statistics_grounded: true,
             airtime_ticks: 0,
@@ -272,6 +312,7 @@ impl PlayerState {
             predicted_swing: None,
             using: None,
             shield_cooldown: 0,
+            recent_kinetic_enemies: std::collections::BTreeMap::new(),
             item_cooldowns: std::collections::BTreeMap::new(),
             last_contact_position: None,
             fire_contact_ticks: 0,
@@ -503,6 +544,15 @@ impl PlayerState {
             .iter()
             .find(|attribute| attribute.kind == kind)?;
         Some(Self::attribute_value(attribute, None))
+    }
+
+    /// Vanilla `getAttributeBaseValue`: the base without equipment, effect or
+    /// other attribute modifiers.
+    pub(crate) fn attribute_base(&self, kind: &str) -> Option<f64> {
+        self.sent_attributes
+            .iter()
+            .find(|attribute| attribute.kind == kind)
+            .map(|attribute| attribute.base)
     }
 
     /// A hotbar change can precede Start or Finish in the same input batch.
@@ -1277,6 +1327,16 @@ impl PlayerState {
             }
             return;
         }
+        if facts.kinetic_weapon.is_some() {
+            self.recent_kinetic_enemies.clear();
+            self.using = Some(ItemUse {
+                hand,
+                remaining: 72_000,
+                elapsed: 0,
+                item_id: held.item_id,
+            });
+            return;
+        }
         let drink = rules.items.name_of(held.item_id).is_some_and(|item| {
             matches!(
                 item.as_str(),
@@ -1305,6 +1365,7 @@ impl PlayerState {
     /// Releasing the use key stops eating or blocking.
     pub fn release_use_item(&mut self) {
         self.using = None;
+        self.recent_kinetic_enemies.clear();
     }
 
     pub(crate) fn finishing_consumable_event(
@@ -1344,6 +1405,7 @@ impl PlayerState {
         let held = &self.inventory.slots[slot];
         if held.is_empty() || held.item_id != item_use.item_id {
             self.using = None;
+            self.recent_kinetic_enemies.clear();
             return PlayerEffects::default();
         }
         if mc_inventory::bundle::is_bundle(rules, held) {
@@ -1381,8 +1443,19 @@ impl PlayerState {
         let facts = rules.facts.facts_for_stack(held, rules.items);
         let Some(facts) = facts else {
             self.using = None;
+            self.recent_kinetic_enemies.clear();
             return PlayerEffects::default();
         };
+        if facts.kinetic_weapon.is_some() {
+            item_use.remaining = item_use.remaining.saturating_sub(1);
+            if item_use.remaining > 0 {
+                self.using = Some(item_use);
+            } else {
+                self.using = None;
+                self.recent_kinetic_enemies.clear();
+            }
+            return PlayerEffects::default();
+        }
         item_use.remaining -= 1;
         if item_use.remaining > 0 {
             self.using = Some(item_use);

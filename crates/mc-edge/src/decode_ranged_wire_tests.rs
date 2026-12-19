@@ -131,25 +131,19 @@ fn checked_tick(
 
 fn decoded<P: Packet>(
     state: &mut TickState,
-    decoder: &mut DecodeState,
     actor: EntityId,
     packet: P,
 ) -> Vec<ClientboundContainerSetContent> {
     let mut body = Vec::new();
     packet.encode(&mut body).unwrap();
-    let inputs = decode_play_frame_for(CONNECTION, P::ID, &body, decoder).unwrap();
+    let inputs = decode_play_frame_for(CONNECTION, P::ID, &body).unwrap();
     assert!(!inputs.is_empty());
     checked_tick(state, actor, &inputs)
 }
 
-fn begin(
-    state: &mut TickState,
-    decoder: &mut DecodeState,
-    actor: EntityId,
-) -> Vec<ClientboundContainerSetContent> {
+fn begin(state: &mut TickState, actor: EntityId) -> Vec<ClientboundContainerSetContent> {
     decoded(
         state,
-        decoder,
         actor,
         ServerboundUseItem {
             hand: InteractionHand::MainHand,
@@ -160,14 +154,9 @@ fn begin(
     )
 }
 
-fn end(
-    state: &mut TickState,
-    decoder: &mut DecodeState,
-    actor: EntityId,
-) -> Vec<ClientboundContainerSetContent> {
+fn end(state: &mut TickState, actor: EntityId) -> Vec<ClientboundContainerSetContent> {
     decoded(
         state,
-        decoder,
         actor,
         ServerboundPlayerAction {
             action: PlayerActionKind::ReleaseUseItem,
@@ -195,7 +184,7 @@ fn give(state: &mut TickState, actor: EntityId, name: &str, count: i32, slot: us
 }
 
 fn crossbow(multishot: bool) {
-    let (mut state, mut decoder, actor) = super::stream_tests::full_data_fixture();
+    let (mut state, actor) = super::stream_tests::full_data_fixture();
     give(&mut state, actor, "minecraft:crossbow", 1, 0);
     give(&mut state, actor, "minecraft:arrow", 1, 1);
     if multishot {
@@ -205,11 +194,11 @@ fn crossbow(multishot: bool) {
     }
     let arrow_id = stack(&state, "minecraft:arrow", 1).item_id;
     assert_eq!(state.players[&actor].inventory.slots[1].item_id, arrow_id);
-    begin(&mut state, &mut decoder, actor);
+    begin(&mut state, actor);
     for _ in 1..25 {
         checked_tick(&mut state, actor, &[]);
     }
-    let images = end(&mut state, &mut decoder, actor);
+    let images = end(&mut state, actor);
     assert!(
         !images.is_empty(),
         "decoded crossbow release must publish packet 0x12"
@@ -231,7 +220,7 @@ fn crossbow(multishot: bool) {
     );
     assert!(state.players[&actor].inventory.slots[1].is_empty());
     assert!(owned(&state, actor, ProjectileKind::Arrow).is_empty());
-    begin(&mut state, &mut decoder, actor);
+    begin(&mut state, actor);
     assert_eq!(owned(&state, actor, ProjectileKind::Arrow).len(), count);
     assert!(
         state.players[&actor].inventory.slots[0]
@@ -257,14 +246,14 @@ fn ranged_wire_decoded_multishot_crossbow_has_three_count_one_templates() {
 
 #[test]
 fn ranged_wire_decoded_bow_draw_release_keeps_all_encoded_counts_legal() {
-    let (mut state, mut decoder, actor) = super::stream_tests::full_data_fixture();
+    let (mut state, actor) = super::stream_tests::full_data_fixture();
     give(&mut state, actor, "minecraft:bow", 1, 0);
     give(&mut state, actor, "minecraft:arrow", 4, 1);
-    begin(&mut state, &mut decoder, actor);
+    begin(&mut state, actor);
     for _ in 1..30 {
         checked_tick(&mut state, actor, &[]);
     }
-    assert!(!end(&mut state, &mut decoder, actor).is_empty());
+    assert!(!end(&mut state, actor).is_empty());
     let arrows = owned(&state, actor, ProjectileKind::Arrow);
     assert_eq!(arrows.len(), 1);
     full_power_arrow(&state, arrows[0]);
@@ -274,13 +263,13 @@ fn ranged_wire_decoded_bow_draw_release_keeps_all_encoded_counts_legal() {
 
 #[test]
 fn ranged_wire_decoded_trident_release_keeps_inventory_and_projectile_counts_legal() {
-    let (mut state, mut decoder, actor) = super::stream_tests::full_data_fixture();
+    let (mut state, actor) = super::stream_tests::full_data_fixture();
     give(&mut state, actor, "minecraft:trident", 1, 0);
-    begin(&mut state, &mut decoder, actor);
+    begin(&mut state, actor);
     for _ in 1..10 {
         checked_tick(&mut state, actor, &[]);
     }
-    assert!(!end(&mut state, &mut decoder, actor).is_empty());
+    assert!(!end(&mut state, actor).is_empty());
     let tridents = owned(&state, actor, ProjectileKind::Trident);
     assert_eq!(tridents.len(), 1);
     assert!(state.players[&actor].inventory.slots[0].is_empty());

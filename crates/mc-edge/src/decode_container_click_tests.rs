@@ -1,5 +1,5 @@
 //! Native click decoding, current-custody admission and full-image resync.
-use super::{DecodeState, decode_play_frame_for};
+use super::decode_play_frame_for;
 use crate::plan::{ViewerState, plan_player_changes};
 use mc_core::boundary::{BlockPos, PlayerChange, PlayerInput};
 use mc_core::commands::GameMode;
@@ -60,7 +60,6 @@ fn inventory_slot(kind: MenuKind, index: usize) -> i16 {
 }
 
 fn decoded_clicks(window: u8, state_id: i32, slots: [i16; 2]) -> Vec<PlayerInput> {
-    let mut decoder = DecodeState::default();
     let mut inputs = Vec::new();
     for slot in slots {
         let packet = ServerboundContainerClick {
@@ -74,13 +73,8 @@ fn decoded_clicks(window: u8, state_id: i32, slots: [i16; 2]) -> Vec<PlayerInput
         };
         let mut body = Vec::new();
         packet.encode(&mut body).unwrap();
-        let decoded = decode_play_frame_for(
-            CONNECTION,
-            ServerboundContainerClick::ID,
-            &body,
-            &mut decoder,
-        )
-        .unwrap();
+        let decoded =
+            decode_play_frame_for(CONNECTION, ServerboundContainerClick::ID, &body).unwrap();
         assert!(
             matches!(decoded.as_slice(), [PlayerInput::ContainerClick { state_id: revision, .. }] if *revision == state_id)
         );

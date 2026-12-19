@@ -102,6 +102,8 @@ impl PlayerState {
             current_impulse_impact_pos: None,
             sprinting: false,
             known_horizontal_movement_squared: 0.0,
+            known_movement: [0.0; 3],
+            recent_kinetic_enemies: self.recent_kinetic_enemies.clone(),
             travel: Default::default(),
             statistics_grounded: self.statistics_grounded,
             airtime_ticks: 0,
@@ -257,7 +259,19 @@ impl PlayerState {
         amount: i32,
         seed: i32,
     ) -> NativeToolWearPlan {
-        self.plan_native_wear(rules, self.held_slot(Hand::Main), amount, false, seed)
+        self.plan_tool_wear_from_seed(rules, Hand::Main, amount, seed)
+    }
+
+    /// Wear the weapon in `hand` while preserving preceding native scalar RNG
+    /// draws (Bane of Arthropods) from the same attack.
+    pub(crate) fn plan_tool_wear_from_seed(
+        &self,
+        rules: &ItemRules<'_>,
+        hand: Hand,
+        amount: i32,
+        seed: i32,
+    ) -> NativeToolWearPlan {
+        self.plan_native_wear(rules, self.held_slot(hand), amount, false, seed)
     }
 
     pub(crate) fn plan_shield_wear(

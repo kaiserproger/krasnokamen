@@ -163,7 +163,6 @@ fn hero_of_the_village_icon_emits_each_component_once() {
 #[test]
 fn seen_tab_decode_and_selected_tab_reply() {
     let (mut viewer, _) = fixture();
-    let mut state = crate::decode::DecodeState::default();
     for (packet, tab) in [
         (
             ServerboundSeenAdvancements::OpenedTab(
@@ -179,7 +178,6 @@ fn seen_tab_decode_and_selected_tab_reply() {
             ConnectionId(7),
             ServerboundSeenAdvancements::ID,
             &bytes,
-            &mut state,
         )
         .unwrap();
         assert!(
@@ -198,7 +196,6 @@ fn seen_tab_decode_and_selected_tab_reply() {
                 ConnectionId(7),
                 ServerboundSeenAdvancements::ID,
                 &bytes,
-                &mut state
             )
             .is_err()
         );

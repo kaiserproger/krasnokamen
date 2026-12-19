@@ -85,7 +85,7 @@ fn assert_walking_spawn_cell(state: &TickState, id: EntityId, expected: [f64; 3]
 
 #[test]
 fn spawn_egg_villager_on_stone_top_in_glass_pen_debits_survival_once() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     glass_pen(&mut state);
     equip(
         &mut state,
@@ -96,7 +96,6 @@ fn spawn_egg_villager_on_stone_top_in_glass_pen_debits_survival_once() {
     );
     let output = packet(
         &mut state,
-        &mut decoder,
         click([10, 200, 8], Direction::Up, InteractionHand::MainHand),
     );
     let villagers = mobs(&state, "minecraft:villager");
@@ -113,7 +112,6 @@ fn spawn_egg_villager_on_stone_top_in_glass_pen_debits_survival_once() {
     assert!(state.players[&actor].inventory.slots[0].is_empty());
     packet(
         &mut state,
-        &mut decoder,
         click([10, 200, 8], Direction::Up, InteractionHand::MainHand),
     );
     assert_eq!(
@@ -125,7 +123,7 @@ fn spawn_egg_villager_on_stone_top_in_glass_pen_debits_survival_once() {
 
 #[test]
 fn spawn_egg_villager_in_creative_preserves_egg() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     state.players.get_mut(&actor).unwrap().game_mode = GameMode::Creative;
     glass_pen(&mut state);
     equip(
@@ -138,7 +136,6 @@ fn spawn_egg_villager_in_creative_preserves_egg() {
     let before = state.players[&actor].inventory.slots[0].clone();
     packet(
         &mut state,
-        &mut decoder,
         click([10, 200, 8], Direction::Up, InteractionHand::MainHand),
     );
     let villagers = mobs(&state, "minecraft:villager");
@@ -149,7 +146,7 @@ fn spawn_egg_villager_in_creative_preserves_egg() {
 
 #[test]
 fn spawn_egg_cow_offhand_uses_same_admission() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     glass_pen(&mut state);
     equip(
         &mut state,
@@ -160,7 +157,6 @@ fn spawn_egg_cow_offhand_uses_same_admission() {
     );
     packet(
         &mut state,
-        &mut decoder,
         click([10, 200, 8], Direction::Up, InteractionHand::OffHand),
     );
     let cows = mobs(&state, "minecraft:cow");
@@ -174,7 +170,7 @@ fn spawn_egg_cow_offhand_uses_same_admission() {
 
 #[test]
 fn spawn_egg_collision_empty_clicked_block_is_not_offset_by_face() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     equip(
         &mut state,
         actor,
@@ -184,7 +180,6 @@ fn spawn_egg_collision_empty_clicked_block_is_not_offset_by_face() {
     );
     packet(
         &mut state,
-        &mut decoder,
         click([10, 201, 8], Direction::East, InteractionHand::MainHand),
     );
     let villagers = mobs(&state, "minecraft:villager");
@@ -194,7 +189,7 @@ fn spawn_egg_collision_empty_clicked_block_is_not_offset_by_face() {
 
 #[test]
 fn spawn_egg_solid_side_face_offsets_to_adjacent_cell() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     state
         .world
         .set_block(9, 201, 8, state.registry.states.stone);
@@ -207,7 +202,6 @@ fn spawn_egg_solid_side_face_offsets_to_adjacent_cell() {
     );
     packet(
         &mut state,
-        &mut decoder,
         click([9, 201, 8], Direction::East, InteractionHand::MainHand),
     );
     let cows = mobs(&state, "minecraft:cow");
@@ -217,7 +211,7 @@ fn spawn_egg_solid_side_face_offsets_to_adjacent_cell() {
 
 #[test]
 fn spawn_egg_obstructed_body_does_not_debit_or_spawn() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     state
         .world
         .set_block(10, 202, 8, state.registry.states.stone);
@@ -231,7 +225,6 @@ fn spawn_egg_obstructed_body_does_not_debit_or_spawn() {
     let before = state.players[&actor].inventory.slots[0].clone();
     packet(
         &mut state,
-        &mut decoder,
         click([10, 200, 8], Direction::Up, InteractionHand::MainHand),
     );
     assert!(mobs(&state, "minecraft:villager").is_empty());
@@ -268,12 +261,11 @@ fn entity_data_egg(state: &TickState, id: Option<&str>) -> ItemStack {
 
 #[test]
 fn spawn_egg_entity_data_override_selects_registered_cow_not_item_filename() {
-    let (mut state, mut decoder, actor) = fixture();
+    let (mut state, actor) = fixture();
     let egg = entity_data_egg(&state, Some("minecraft:cow"));
     state.players.get_mut(&actor).unwrap().inventory.slots[0] = egg;
     packet(
         &mut state,
-        &mut decoder,
         click([10, 200, 8], Direction::Up, InteractionHand::MainHand),
     );
     assert_eq!(mobs(&state, "minecraft:cow").len(), 1);
@@ -284,12 +276,11 @@ fn spawn_egg_entity_data_override_selects_registered_cow_not_item_filename() {
 #[test]
 fn spawn_egg_removed_or_unknown_entity_data_fails_closed_without_debit() {
     for id in [None, Some("minecraft:not_a_mob")] {
-        let (mut state, mut decoder, actor) = fixture();
+        let (mut state, actor) = fixture();
         let egg = entity_data_egg(&state, id);
         state.players.get_mut(&actor).unwrap().inventory.slots[0] = egg.clone();
         packet(
             &mut state,
-            &mut decoder,
             click([10, 200, 8], Direction::Up, InteractionHand::MainHand),
         );
         assert!(mobs(&state, "minecraft:villager").is_empty());
@@ -300,7 +291,7 @@ fn spawn_egg_removed_or_unknown_entity_data_fails_closed_without_debit() {
 #[test]
 fn spawn_egg_spectator_and_peaceful_monster_refuse_without_debit() {
     for spectator in [false, true] {
-        let (mut state, mut decoder, actor) = fixture();
+        let (mut state, actor) = fixture();
         let name = if spectator {
             "minecraft:villager_spawn_egg"
         } else {
@@ -315,7 +306,6 @@ fn spawn_egg_spectator_and_peaceful_monster_refuse_without_debit() {
         let before = state.players[&actor].inventory.slots[0].clone();
         let output = packet(
             &mut state,
-            &mut decoder,
             click([10, 200, 8], Direction::Up, InteractionHand::MainHand),
         );
         assert!(output.changes.entities_spawned.is_empty());

@@ -19,6 +19,7 @@ pub(super) fn refuse_input(state: &mut TickState, input: &PlayerInput) -> bool {
         | PlayerInput::SetLocale { .. }
         | PlayerInput::SetChatVisibility { .. }
         | PlayerInput::ConfirmTeleport { .. }
+        | PlayerInput::ConfirmTeleportWithPose { .. }
         | PlayerInput::BuildResync { .. }
         | PlayerInput::BuildPreviewFence { .. } => return false,
         PlayerInput::Command {
@@ -43,7 +44,9 @@ pub(super) fn refuse_input(state: &mut TickState, input: &PlayerInput) -> bool {
         // Fence only a real displacement, once per teleport. The client answers every
         // teleport with accept + its pose, so correcting each input (or an echoed
         // pose) is a ping-pong that floods the connection until a queue overflows.
-        PlayerInput::Move { position, .. } | PlayerInput::MoveVehicle { position, .. } => {
+        PlayerInput::Move { position, .. }
+        | PlayerInput::MovePosition { position, .. }
+        | PlayerInput::MoveVehicle { position, .. } => {
             if let Some(entity) = state.connections.entity_of(connection)
                 && state
                     .players

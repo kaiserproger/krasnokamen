@@ -698,7 +698,6 @@ async fn run_connection(
     // --- reads inputs, so a slow socket write never delays the client's
     // --- inputs/acks. Queue discipline: a full reliable queue disconnects
     // --- at route time; world packets are planned within free slots.
-    let mut decode_state = crate::decode::DecodeState::default();
     let mut inputs = Vec::new();
     let mut sheds = 0u32;
     let mut packet_limiter = PacketLimiter::new(&server.cfg.anti_cheat);
@@ -911,7 +910,6 @@ async fn run_connection(
                                 id,
                                 frame.id,
                                 &frame.body,
-                                &mut decode_state,
                                 &mut inputs,
                             )
                         {

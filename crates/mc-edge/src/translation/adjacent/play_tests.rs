@@ -728,13 +728,8 @@ fn old_client_stab_reaches_core_input_through_adjacent_translation() {
         assert_eq!(wire[0], 8);
         let connection = ConnectionId(7);
         assert_eq!(
-            crate::decode::decode_play_frame_for(
-                connection,
-                ServerboundPlayerAction::ID,
-                &wire,
-                &mut crate::decode::DecodeState::default(),
-            )
-            .unwrap(),
+            crate::decode::decode_play_frame_for(connection, ServerboundPlayerAction::ID, &wire,)
+                .unwrap(),
             vec![PlayerInput::Stab { connection }],
             "protocol {version}",
         );
@@ -786,6 +781,23 @@ fn serverbound_actions_signs_and_teleports_gain_26_3_fields() {
     let out = serverbound(&mut s, "minecraft:accept_teleportation", &[4])
         .unwrap()
         .unwrap();
+    use mc_protocol::Packet;
+    let connection = mc_domain::ConnectionId(7);
+    assert_eq!(
+        crate::decode::decode_play_frame_for(
+            connection,
+            mc_protocol::packets::play::ConfirmTeleportation::ID,
+            &out,
+        )
+        .unwrap(),
+        [mc_core::boundary::PlayerInput::ConfirmTeleportWithPose {
+            connection,
+            teleport_id: 4,
+            position: [1.5, 70.0, -2.5],
+            yaw: 90.0,
+            pitch: 10.0,
+        }]
+    );
     let mut r = &out[..];
     assert_eq!(r.read_varint().unwrap(), 4);
     assert_eq!(

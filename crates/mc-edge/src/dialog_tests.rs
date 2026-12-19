@@ -1,7 +1,7 @@
 //! Dialog edge path: core `ShowDialog`/`ClearDialog` -> packets, and serverbound
 //! `custom_click_action` -> `PlayerInput::DialogClick`, with a fake connection.
 use super::*;
-use crate::decode::{DecodeState, decode_play_frame_for};
+use crate::decode::decode_play_frame_for;
 use mc_core::boundary::PlayerInput;
 use mc_protocol::packets::play::{
     ClientboundClearDialog, ClientboundShowDialog, ServerboundCustomClickAction,
@@ -46,13 +46,8 @@ fn custom_click_action_becomes_a_dialog_click_input_for_its_connection() {
     };
     let mut body = Vec::new();
     packet.encode(&mut body).unwrap();
-    let inputs = decode_play_frame_for(
-        ConnectionId(7),
-        ServerboundCustomClickAction::ID,
-        &body,
-        &mut DecodeState::default(),
-    )
-    .unwrap();
+    let inputs =
+        decode_play_frame_for(ConnectionId(7), ServerboundCustomClickAction::ID, &body).unwrap();
     assert_eq!(
         inputs,
         vec![PlayerInput::DialogClick {
@@ -67,7 +62,6 @@ fn custom_click_action_becomes_a_dialog_click_input_for_its_connection() {
             ConnectionId(7),
             ServerboundCustomClickAction::ID,
             &body[..body.len() - 1],
-            &mut DecodeState::default()
         )
         .is_err()
     );

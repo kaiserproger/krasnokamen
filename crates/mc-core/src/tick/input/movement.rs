@@ -193,9 +193,9 @@ fn exceeds_air_time(
     slot: crate::entities::EntitySlot,
     old: [f64; 3],
     new: [f64; 3],
-    input: &PlayerInput,
+    has_position: bool,
 ) -> Option<[f64; 3]> {
-    if state.max_airtime_ticks == 0 || !matches!(input, PlayerInput::Move { .. }) {
+    if state.max_airtime_ticks == 0 || !has_position {
         return None;
     }
     let reset = state.entities.ground(slot)
@@ -222,12 +222,77 @@ fn exceeds_air_time(
     )
 }
 
+/// Java 26.3 wraps both axes before absSnapRotationTo clamps the pitch.
+pub(in crate::tick) fn checked_rotation(yaw: f32, pitch: f32) -> Option<(f32, f32)> {
+    fn wrap(angle: f32) -> f32 {
+        if (-180.0..180.0).contains(&angle) {
+            return angle;
+        }
+        let angle = angle % 360.0;
+        if angle >= 180.0 {
+            angle - 360.0
+        } else if angle < -180.0 {
+            angle + 360.0
+        } else {
+            angle
+        }
+    }
+    (yaw.is_finite() && pitch.is_finite()).then(|| (wrap(yaw), wrap(pitch).clamp(-90.0, 90.0)))
+}
+
 pub(in crate::tick) fn move_input(
     state: &mut TickState,
     connection: &ConnectionId,
     input: &PlayerInput,
     intents: &mut Vec<Intent>,
 ) {
+    let (position, look, on_ground) = match input {
+        PlayerInput::Move {
+            position,
+            yaw,
+            pitch,
+            on_ground,
+            ..
+        } => (Some(position), Some((*yaw, *pitch)), on_ground),
+        PlayerInput::MovePosition {
+            position,
+            on_ground,
+            ..
+        } => (Some(position), None, on_ground),
+        PlayerInput::MoveRotation {
+            yaw,
+            pitch,
+            on_ground,
+            ..
+        } => (None, Some((*yaw, *pitch)), on_ground),
+        PlayerInput::MoveStatus { on_ground, .. } => (None, None, on_ground),
+        PlayerInput::ConfirmTeleportWithPose {
+            position,
+            yaw,
+            pitch,
+            ..
+        } => (Some(position), Some((*yaw, *pitch)), &false),
+        _ => unreachable!(),
+    };
+    if position.is_some_and(|p| !p.iter().all(|value| value.is_finite())) {
+        return;
+    }
+    let look = if let Some((yaw, pitch)) = look {
+        let Some(rotation) = checked_rotation(yaw, pitch) else {
+            return;
+        };
+        Some(rotation)
+    } else {
+        None
+    };
+    // A stale/duplicate confirmation has no independent movement or look.
+    // Locked sessions may confirm the sync but may not apply the pose.
+    if let PlayerInput::ConfirmTeleportWithPose { teleport_id, .. } = input
+        && (!super::session::confirm_teleport(state, (connection, teleport_id))
+            || state.session_locked(*connection))
+    {
+        return;
+    }
     let Some(entity) = state.connections.by_connection.get(connection).copied() else {
         return;
     };
@@ -242,32 +307,20 @@ pub(in crate::tick) fn move_input(
         .get(&entity)
         .is_some_and(|player| player.awaiting_teleport.is_some())
     {
+        // Awaiting a sync fences displacement, not the look used by a
+        // subsequent action (notably ReleaseUseItem, which carries no angles).
+        if let Some((yaw, pitch)) = look {
+            state.entities.set_rot(slot, yaw, pitch);
+        }
         return;
     }
     let old = state.entities.pos(slot);
-    let [current_yaw, current_pitch, _] = state.entities.rot(slot);
-    let (position, yaw, pitch, on_ground) = match input {
-        PlayerInput::Move {
-            position,
-            yaw,
-            pitch,
-            on_ground,
-            ..
-        } => (position, yaw, pitch, on_ground),
-        PlayerInput::MoveRotation {
-            yaw,
-            pitch,
-            on_ground,
-            ..
-        } => (&old, yaw, pitch, on_ground),
-        PlayerInput::MoveStatus { on_ground, .. } => {
-            (&old, &current_yaw, &current_pitch, on_ground)
-        }
-        _ => unreachable!(),
-    };
-    if !position.iter().all(|value| value.is_finite()) || !yaw.is_finite() || !pitch.is_finite() {
-        return;
-    }
+    let has_position = position.is_some();
+    let position = position.unwrap_or(&old);
+    let (yaw, pitch) = &look.unwrap_or_else(|| {
+        let [yaw, pitch, _] = state.entities.rot(slot);
+        (yaw, pitch)
+    });
     if crate::mounts::vehicle(state, entity).is_some() {
         state.entities.set_rot(slot, *yaw, *pitch);
         return;
@@ -400,7 +453,8 @@ pub(in crate::tick) fn move_input(
         return;
     };
     if !(contact.entry.is_some() && old == new_pos)
-        && let Some(safe_position) = exceeds_air_time(state, entity, slot, old, new_pos, input)
+        && let Some(safe_position) =
+            exceeds_air_time(state, entity, slot, old, new_pos, has_position)
     {
         state.entities.set_pos(slot, safe_position);
         state.entities.set_ground(slot, false);
@@ -429,7 +483,7 @@ pub(in crate::tick) fn move_input(
     }
     if let Some(player) = state.players.get_mut(&entity) {
         if new_pos != old
-            || (matches!(input, PlayerInput::Move { .. })
+            || (has_position
                 && *position == old
                 && player.contact_prediction == Some(ContactPrediction::Deferred))
         {
@@ -437,6 +491,11 @@ pub(in crate::tick) fn move_input(
         }
         player.known_horizontal_movement_squared =
             (new_pos[0] - old[0]).powi(2) + (new_pos[2] - old[2]).powi(2);
+        player.known_movement = [
+            new_pos[0] - old[0],
+            new_pos[1] - old[1],
+            new_pos[2] - old[2],
+        ];
     }
     let sneaking = state.entities.row(slot).appearance.shared_flags & SNEAKING_FLAG != 0;
     let swept_height = state.entities.body(slot).height;
@@ -547,7 +606,7 @@ pub(in crate::tick) fn move_input(
     };
     let damage = state.players.get_mut(&entity).map_or(0.0, |player| {
         let dy = new_pos[1] - old[1];
-        if fall_flying && matches!(input, PlayerInput::Move { .. }) && dy > -0.5 {
+        if fall_flying && has_position && dy > -0.5 {
             player.fall_distance = 0.0;
         }
         player.fall_with_stalagmite(dy, grounded, cushioned, stalagmite, landing_factors)

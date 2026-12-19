@@ -439,8 +439,12 @@ pub(super) fn apply_inputs<'a>(
             PlayerInput::ConfirmTeleport {
                 connection,
                 teleport_id,
-            } => input::session::confirm_teleport(state, (connection, teleport_id)),
-            PlayerInput::Move { connection, .. }
+            } => {
+                input::session::confirm_teleport(state, (connection, teleport_id));
+            }
+            PlayerInput::ConfirmTeleportWithPose { connection, .. }
+            | PlayerInput::Move { connection, .. }
+            | PlayerInput::MovePosition { connection, .. }
             | PlayerInput::MoveRotation { connection, .. }
             | PlayerInput::MoveStatus { connection, .. } => {
                 input::movement::move_input(state, connection, input, intents)
@@ -632,12 +636,15 @@ pub(super) fn apply_inputs<'a>(
                 let Some(entity) = state.connections.entity_of(*connection) else {
                     continue;
                 };
+                let Some((yaw, pitch)) = input::movement::checked_rotation(*yaw, *pitch) else {
+                    continue;
+                };
                 let first = intents.len();
                 if !placements.paired_cauldron(entity, *hand, *sequence) {
                     input::interact::use_item(
                         state,
                         entity,
-                        (connection, hand, yaw, pitch),
+                        (connection, hand, &yaw, &pitch),
                         intents,
                         changes,
                     );
@@ -924,6 +931,24 @@ pub(super) fn tick_players(
         }
         elytra::tick(state, entity);
         update_player_swimming(state, entity, slot);
+        // Vanilla LivingEntity.tick calls updateUsingItem after movement and
+        // before item-use countdown; the kinetic contact snapshot sees the
+        // pre-decrement remaining ticks.
+        let kinetic_use = state
+            .players
+            .get(&entity)
+            .and_then(|player| player.kinetic_use(&state.registry.item_rules()));
+        if let Some((hand, ticks_using)) = kinetic_use {
+            crate::tick::kinetic::damage_entities(
+                state,
+                connection,
+                entity,
+                hand,
+                ticks_using,
+                changes,
+                intents,
+            );
+        }
         let bundle_in_use = state
             .players
             .get(&entity)

@@ -278,6 +278,9 @@ pub struct ItemFacts {
     /// `minecraft:piercing_weapon`: an attack with it is a jab along the
     /// attack range (the client's STAB action), not an entity attack.
     pub piercing_weapon: Option<PiercingWeaponFacts>,
+    /// `minecraft:kinetic_weapon`: holding Use drives contact damage along
+    /// the attack range while the user moves (the SPEAR use action).
+    pub kinetic_weapon: Option<KineticWeaponFacts>,
     /// `minecraft:minimum_attack_charge`: the attack charge an attack with it needs.
     pub minimum_attack_charge: Option<f32>,
     pub armor: Option<ItemArmorFacts>,
@@ -326,6 +329,43 @@ pub struct AttackRangeFacts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PiercingWeaponFacts {
     pub deals_knockback: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KineticWeaponConditionFacts {
+    pub max_duration_ticks: u32,
+    pub min_speed: f32,
+    pub min_relative_speed: f32,
+}
+
+impl KineticWeaponConditionFacts {
+    /// Vanilla `KineticWeapon.Condition.test`: duration since the use delay,
+    /// user and relative speeds are compared after the entity speed scale.
+    #[must_use]
+    pub fn test(
+        &self,
+        ticks: u32,
+        forward_speed: f64,
+        relative_speed: f64,
+        speed_scale: f64,
+    ) -> bool {
+        ticks <= self.max_duration_ticks
+            && forward_speed >= f64::from(self.min_speed) * speed_scale
+            && relative_speed >= f64::from(self.min_relative_speed) * speed_scale
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct KineticWeaponFacts {
+    pub contact_cooldown_ticks: u32,
+    pub delay_ticks: u32,
+    pub dismount_conditions: Option<KineticWeaponConditionFacts>,
+    pub knockback_conditions: Option<KineticWeaponConditionFacts>,
+    pub damage_conditions: Option<KineticWeaponConditionFacts>,
+    pub forward_movement: f32,
+    pub damage_multiplier: f32,
+    pub sound: Option<Identifier>,
+    pub hit_sound: Option<Identifier>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -461,6 +501,8 @@ struct RawComponents {
     attack_range: Option<RawAttackRange>,
     #[serde(rename = "minecraft:piercing_weapon")]
     piercing_weapon: Option<RawPiercingWeapon>,
+    #[serde(rename = "minecraft:kinetic_weapon")]
+    kinetic_weapon: Option<RawKineticWeapon>,
     #[serde(rename = "minecraft:minimum_attack_charge")]
     minimum_attack_charge: Option<f32>,
     #[serde(default, rename = "minecraft:attribute_modifiers")]
@@ -484,6 +526,7 @@ impl RawItemComponents {
             attack_animation,
             attack_range,
             piercing_weapon,
+            kinetic_weapon,
             minimum_attack_charge,
             attribute_modifiers,
         } = self.components;
@@ -554,6 +597,7 @@ impl RawItemComponents {
             attack_animation,
             attack_range: attack_range.map(RawAttackRange::into_facts),
             piercing_weapon: piercing_weapon.map(RawPiercingWeapon::into_facts),
+            kinetic_weapon: kinetic_weapon.map(RawKineticWeapon::into_facts),
             minimum_attack_charge,
             armor,
             physical_profile: None,
@@ -606,6 +650,7 @@ struct RawEmbeddedItemFacts {
     attack_animation: Option<AttackAnimationFacts>,
     attack_range: Option<RawAttackRange>,
     piercing_weapon: Option<RawPiercingWeapon>,
+    kinetic_weapon: Option<RawKineticWeapon>,
     minimum_attack_charge: Option<f32>,
     tool: Option<RawTool>,
     equippable_slot: Option<String>,
@@ -636,6 +681,7 @@ impl RawEmbeddedItemFacts {
             })
             .collect();
         }
+        let weapon = self.weapon.unwrap_or(false);
         let armor = self.equippable_slot.as_ref().and_then(|slot| {
             Some(ItemArmorFacts {
                 slot: slot.clone(),
@@ -665,8 +711,12 @@ impl RawEmbeddedItemFacts {
                 .equippable_allowed_entities
                 .map(RawToolBlocks::into_vec),
             equippable_slot: self.equippable_slot,
-            weapon: self.weapon.unwrap_or(false),
-            weapon_damage_per_attack: self.weapon_damage_per_attack,
+            weapon,
+            weapon_damage_per_attack: if weapon {
+                Some(self.weapon_damage_per_attack.unwrap_or(1))
+            } else {
+                self.weapon_damage_per_attack
+            },
             weapon_disable_blocking_seconds: self.weapon_disable_blocking_seconds,
             blocks_attacks_disable_cooldown_scale: self.blocks_attacks_disable_cooldown_scale,
             attack_damage_modifier: self.attack_damage_modifier,
@@ -675,6 +725,7 @@ impl RawEmbeddedItemFacts {
             attack_animation: self.attack_animation,
             attack_range: self.attack_range.map(RawAttackRange::into_facts),
             piercing_weapon: self.piercing_weapon.map(RawPiercingWeapon::into_facts),
+            kinetic_weapon: self.kinetic_weapon.map(RawKineticWeapon::into_facts),
             minimum_attack_charge: self.minimum_attack_charge,
             armor,
             physical_profile: None,
@@ -817,6 +868,72 @@ impl RawPiercingWeapon {
             deals_knockback: self.deals_knockback,
         }
     }
+}
+
+#[derive(Deserialize)]
+struct RawKineticWeapon {
+    #[serde(default = "default_kinetic_contact_cooldown_ticks")]
+    contact_cooldown_ticks: u32,
+    #[serde(default)]
+    delay_ticks: u32,
+    dismount_conditions: Option<RawKineticWeaponCondition>,
+    knockback_conditions: Option<RawKineticWeaponCondition>,
+    damage_conditions: Option<RawKineticWeaponCondition>,
+    #[serde(default)]
+    forward_movement: f32,
+    #[serde(default = "default_kinetic_damage_multiplier")]
+    damage_multiplier: f32,
+    sound: Option<Identifier>,
+    hit_sound: Option<Identifier>,
+}
+
+#[derive(Deserialize)]
+struct RawKineticWeaponCondition {
+    max_duration_ticks: u32,
+    #[serde(default)]
+    min_speed: f32,
+    #[serde(default)]
+    min_relative_speed: f32,
+}
+
+impl RawKineticWeapon {
+    fn into_facts(self) -> KineticWeaponFacts {
+        KineticWeaponFacts {
+            contact_cooldown_ticks: self.contact_cooldown_ticks,
+            delay_ticks: self.delay_ticks,
+            dismount_conditions: self
+                .dismount_conditions
+                .map(RawKineticWeaponCondition::into_facts),
+            knockback_conditions: self
+                .knockback_conditions
+                .map(RawKineticWeaponCondition::into_facts),
+            damage_conditions: self
+                .damage_conditions
+                .map(RawKineticWeaponCondition::into_facts),
+            forward_movement: self.forward_movement,
+            damage_multiplier: self.damage_multiplier,
+            sound: self.sound,
+            hit_sound: self.hit_sound,
+        }
+    }
+}
+
+impl RawKineticWeaponCondition {
+    fn into_facts(self) -> KineticWeaponConditionFacts {
+        KineticWeaponConditionFacts {
+            max_duration_ticks: self.max_duration_ticks,
+            min_speed: self.min_speed,
+            min_relative_speed: self.min_relative_speed,
+        }
+    }
+}
+
+const fn default_kinetic_contact_cooldown_ticks() -> u32 {
+    10
+}
+
+const fn default_kinetic_damage_multiplier() -> f32 {
+    1.0
 }
 
 const fn default_deals_knockback() -> bool {

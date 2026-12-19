@@ -102,6 +102,13 @@ pub enum PlayerInput {
         pitch: f32,
         on_ground: bool,
     },
+    /// Position only. The look at this point in the input stream can come
+    /// from a use packet or server teleport, not just the last movement.
+    MovePosition {
+        connection: ConnectionId,
+        position: [f64; 3],
+        on_ground: bool,
+    },
     /// Rotation-only movement; absent coordinates resolve against core state,
     /// not an older client pose cached before a server teleport.
     MoveRotation {
@@ -117,6 +124,14 @@ pub enum PlayerInput {
     ConfirmTeleport {
         connection: ConnectionId,
         teleport_id: i32,
+    },
+    /// The 26.3 pose echo belongs to the confirmation, never a separate move.
+    ConfirmTeleportWithPose {
+        connection: ConnectionId,
+        teleport_id: i32,
+        position: [f64; 3],
+        yaw: f32,
+        pitch: f32,
     },
     /// Block dig action with the client's sequence number for acknowledgement.
     Dig {
@@ -421,9 +436,11 @@ impl PlayerInput {
             | Self::SetChatVisibility { connection, .. }
             | Self::Leave { connection }
             | Self::Move { connection, .. }
+            | Self::MovePosition { connection, .. }
             | Self::MoveRotation { connection, .. }
             | Self::MoveStatus { connection, .. }
             | Self::ConfirmTeleport { connection, .. }
+            | Self::ConfirmTeleportWithPose { connection, .. }
             | Self::Dig { connection, .. }
             | Self::ChangeDigFace { connection, .. }
             | Self::UseItemOn { connection, .. }
