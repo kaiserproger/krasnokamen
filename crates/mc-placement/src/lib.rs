@@ -713,13 +713,13 @@ impl BlockTagCache {
             }
             (start, ids.len())
         };
-        let wall_signs = push("minecraft:wall_signs");
-        let rails = push("minecraft:rails");
-        let wool_carpets = push("minecraft:wool_carpets");
-        let pressure_plates = push("minecraft:pressure_plates");
-        let standing_signs = push("minecraft:standing_signs");
-        let banners = push("minecraft:banners");
-        let small_flowers = push("minecraft:small_flowers");
+        let wall_signs = push(mc_data::tags::WALL_SIGNS);
+        let rails = push(mc_data::tags::RAILS);
+        let wool_carpets = push(mc_data::tags::WOOL_CARPETS);
+        let pressure_plates = push(mc_data::tags::PRESSURE_PLATES);
+        let standing_signs = push(mc_data::tags::STANDING_SIGNS);
+        let banners = push(mc_data::tags::BANNERS);
+        let small_flowers = push(mc_data::tags::SMALL_FLOWERS);
         Self {
             ids,
             wall_signs,
@@ -734,13 +734,13 @@ impl BlockTagCache {
 
     fn contains(&self, tag: &str, raw_id: i32) -> bool {
         let (start, end) = match tag {
-            "minecraft:wall_signs" => self.wall_signs,
-            "minecraft:rails" => self.rails,
-            "minecraft:wool_carpets" => self.wool_carpets,
-            "minecraft:pressure_plates" => self.pressure_plates,
-            "minecraft:standing_signs" => self.standing_signs,
-            "minecraft:banners" => self.banners,
-            "minecraft:small_flowers" => self.small_flowers,
+            mc_data::tags::WALL_SIGNS => self.wall_signs,
+            mc_data::tags::RAILS => self.rails,
+            mc_data::tags::WOOL_CARPETS => self.wool_carpets,
+            mc_data::tags::PRESSURE_PLATES => self.pressure_plates,
+            mc_data::tags::STANDING_SIGNS => self.standing_signs,
+            mc_data::tags::BANNERS => self.banners,
+            mc_data::tags::SMALL_FLOWERS => self.small_flowers,
             _ => return false,
         };
         self.ids[start..end].contains(&raw_id)
@@ -824,7 +824,7 @@ fn support_with<F: Fn(&str, i32) -> bool + ?Sized>(
     if path.ends_with("wall_torch")
         || path.ends_with("_wall_banner")
         || path == "ladder"
-        || contains_tag("minecraft:wall_signs")
+        || contains_tag(mc_data::tags::WALL_SIGNS)
     {
         return Some(at(face(prop("facing")?)?.opposite()));
     }
@@ -845,12 +845,12 @@ fn support_with<F: Fn(&str, i32) -> bool + ?Sized>(
         || torch::is_standing(path)
         || matches!(path, "snow" | "redstone_wire" | "repeater" | "comparator")
         || [
-            "minecraft:rails",
-            "minecraft:wool_carpets",
-            "minecraft:pressure_plates",
-            "minecraft:standing_signs",
-            "minecraft:banners",
-            "minecraft:small_flowers",
+            mc_data::tags::RAILS,
+            mc_data::tags::WOOL_CARPETS,
+            mc_data::tags::PRESSURE_PLATES,
+            mc_data::tags::STANDING_SIGNS,
+            mc_data::tags::BANNERS,
+            mc_data::tags::SMALL_FLOWERS,
         ]
         .into_iter()
         .any(contains_tag);
@@ -1104,7 +1104,7 @@ fn supported_with<F: Fn(&str, i32) -> bool + ?Sized>(
     }
     // CarpetBlock.canSurvive needs a non-air block, not a sturdy top face.
     // This also applies when a path or slab replaces an existing support.
-    if at.y < pos.y && tagged("minecraft:wool_carpets", placed.block.raw_id) {
+    if at.y < pos.y && tagged(mc_data::tags::WOOL_CARPETS, placed.block.raw_id) {
         return !matches!(block.block.id.path(), "air" | "cave_air" | "void_air");
     }
     if at.y < pos.y

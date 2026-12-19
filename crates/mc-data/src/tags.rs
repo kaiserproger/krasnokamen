@@ -57,6 +57,15 @@ pub const TURNS_INTO_DIRT_PATH: &str = "minecraft:turns_into_dirt_path";
 /// Air blocks accepted above block transformations.
 pub const AIR: &str = "minecraft:air";
 
+/// Placement support tags resolved once by `mc-placement`.
+pub const WALL_SIGNS: &str = "minecraft:wall_signs";
+pub const RAILS: &str = "minecraft:rails";
+pub const WOOL_CARPETS: &str = "minecraft:wool_carpets";
+pub const PRESSURE_PLATES: &str = "minecraft:pressure_plates";
+pub const STANDING_SIGNS: &str = "minecraft:standing_signs";
+pub const BANNERS: &str = "minecraft:banners";
+pub const SMALL_FLOWERS: &str = "minecraft:small_flowers";
+
 /// Entity types whose block hits may break blocks (`Projectile.mayBreak`).
 pub const IMPACT_PROJECTILES: &str = "minecraft:impact_projectiles";
 
