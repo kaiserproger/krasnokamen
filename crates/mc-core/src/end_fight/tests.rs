@@ -235,7 +235,15 @@ fn multipart_damage_routes_head_and_reduces_body_and_reserves_ids() {
             target: EntityId(id.0 + 3),
             amount: 20.0,
             kind: mc_survival::DamageKind::Melee,
-            source: None,
+            source: Some(crate::intent::DamageSource::Melee {
+                attacker: actor,
+                position: [0.0; 3],
+                yaw: 0.0,
+                bonus_knockback: 0.0,
+                sweep: false,
+                fire_ticks: 0,
+                bane_ticks: 0,
+            }),
         },
         footprint: Footprint {
             entity_writes: vec![EntityId(id.0 + 3)],
@@ -755,13 +763,22 @@ fn restored_ritual_crystal_loss_aborts_and_reactivates_exit_portal() {
 fn perched_projectiles_are_immune_and_only_committed_damage_triggers_takeoff() {
     let mut s = running();
     let slot = dragon_slot(&s).unwrap();
+    let player = s.connections.entity_of(ConnectionId(1)).unwrap();
     s.end_fight.phase = Phase::PerchingFlaming;
     let mut piece = crate::tick::DamagePiece {
         physical: None,
         custom_armor: false,
         amount: 20.0,
         kind: mc_survival::DamageKind::Projectile,
-        source: None,
+        source: Some(crate::intent::DamageSource::Melee {
+            attacker: player,
+            position: [0.0; 3],
+            yaw: 0.0,
+            bonus_knockback: 0.0,
+            sweep: false,
+            fire_ticks: 0,
+            bane_ticks: 0,
+        }),
     };
     assert!(!damage_allowed(&mut s, slot, &mut piece));
     assert_eq!(s.end_fight.perched_damage, 0.0);
@@ -841,6 +858,97 @@ fn a_perched_dragon_takes_an_unowned_firework_blast_but_not_a_player_arrow() {
         193.0,
         "an unowned one-star firework blast deals seven damage"
     );
+}
+
+#[test]
+fn an_arrow_through_the_neck_takes_the_same_health_as_a_head_hit() {
+    let mut s = running();
+    let actor = s.connections.entity_of(ConnectionId(1)).unwrap();
+    let owner = s.entities.row(s.entities.slot_of(actor).unwrap()).uuid;
+    assert_eq!(
+        neck_shot(&mut s, Some(owner)),
+        190.0,
+        "neck must receive the full ten points from a speed-five arrow"
+    );
+}
+
+#[test]
+fn a_skeleton_arrow_intersects_the_neck_without_dragon_damage() {
+    let mut s = running();
+    let archer = s.spawn_mob(type_id(&s, "minecraft:skeleton"), [17.0, 90.0, 0.0], 20.0);
+    let uuid = s.entities.row(s.entities.slot_of(archer).unwrap()).uuid;
+    assert_eq!(
+        neck_shot(&mut s, Some(uuid)),
+        200.0,
+        "a skeleton is not a player source"
+    );
+}
+
+#[test]
+fn an_ownerless_arrow_intersects_the_neck_without_dragon_damage() {
+    let mut s = running();
+    assert_eq!(
+        neck_shot(&mut s, None),
+        200.0,
+        "no player owns the projectile"
+    );
+}
+
+fn neck_shot(s: &mut TickState, owner: Option<Uuid>) -> f32 {
+    let slot = dragon_slot(s).unwrap();
+    let boss = s.entities.body(slot).id;
+    // A horizontal shot two blocks above the neck base clears the head;
+    // the body and wings are outside its Z plane.
+    let (lo, hi) = part_bounds(s, EntityId(boss.0 + 2)).unwrap();
+    let target = [(lo[0] + hi[0]) * 0.5, lo[1] + 2.0, (lo[2] + hi[2]) * 0.5];
+    for part in [1, 3, 4, 5, 6, 7, 8] {
+        let (a, b) = part_bounds(s, EntityId(boss.0 + part)).unwrap();
+        assert!(
+            target[1] > b[1] + 0.3
+                || target[1] < a[1] - 0.3
+                || target[2] > b[2] + 0.3
+                || target[2] < a[2] - 0.3,
+            "part {part} reaches the shot plane"
+        );
+    }
+    let arrow = crate::projectiles::ProjectileState::new(
+        crate::projectiles::ProjectileKind::Arrow,
+        owner,
+        mc_data::ItemStack::EMPTY,
+    );
+    let shot = crate::projectiles::launch(
+        s,
+        arrow,
+        [target[0] + 5.0, target[1], target[2]],
+        [-5.0, 0.0, 0.0],
+    )
+    .unwrap();
+    run_tick(s, &[]);
+    assert!(
+        s.entities.slot_of(shot).is_none(),
+        "arrow still flying after crossing the neck"
+    );
+    let slot = s.entities.slot_of(boss).unwrap();
+    s.entities.row(slot).health
+}
+
+#[test]
+fn an_unattributed_explosion_still_damages_the_dragon() {
+    let mut s = running();
+    let slot = dragon_slot(&s).unwrap();
+    s.merge_damage.push((
+        slot,
+        crate::tick::DamagePiece {
+            physical: None,
+            custom_armor: false,
+            amount: 7.0,
+            kind: mc_survival::DamageKind::Explosion,
+            source: None,
+        },
+    ));
+    let (deaths, _, _, _) = s.commit_merge_effects();
+    assert!(deaths.is_empty());
+    assert_eq!(s.entities.row(slot).health, 193.0);
 }
 
 #[test]

@@ -718,6 +718,14 @@ pub(crate) fn damage_allowed(
     ) {
         return false;
     }
+    // EnderDragon.hurt delegates to reallyHurt only for a causing player or
+    // #minecraft:always_hurts_ender_dragons (#minecraft:is_explosion).
+    if piece.kind != mc_survival::DamageKind::Explosion
+        && !crate::plugin::damage_attacker(piece.source)
+            .is_some_and(|attacker| state.players.contains_key(&attacker))
+    {
+        return false;
+    }
     if matches!(
         state.end_fight.phase,
         Phase::PerchingScanning | Phase::PerchingAttacking | Phase::PerchingFlaming

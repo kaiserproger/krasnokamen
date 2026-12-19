@@ -276,7 +276,8 @@ pub(crate) fn attack_target(state: &TickState, target: EntityId) -> (EntityId, b
     let id = state.entities.body(slot).id;
     let offset = target.0 - id.0;
     if (1..=8).contains(&offset) {
-        (id, offset != 1)
+        // Vanilla EnderDragon.hurt keeps full damage on the head and neck.
+        (id, offset > 2)
     } else {
         (target, false)
     }
