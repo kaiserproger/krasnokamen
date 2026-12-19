@@ -1602,6 +1602,40 @@ fn battle_rider_without_target_holds_yaw_pitch_and_head() {
     assert_ne!(old[1], rotation[1], "the old look pitches the rider");
 }
 
+/// Vanilla `LookControl.resetXRotOnTick` (26.3 default true): a mob with no
+/// look target levels its pitch while airborne and after landing. A stale
+/// skyward pitch must not rest or be stranded by the non-decision shortcut,
+/// and a vertical hop with nothing to look at must not pitch upward.
+#[test]
+fn mob_without_a_target_levels_pitch_on_a_hop_and_at_rest() {
+    let (mut state, slot) = resting_mob("minecraft:zombie");
+    state.entities.set_rot(slot, 30.0, -72.0);
+    assert_eq!(state.entities.rot(slot), [30.0, -72.0, 30.0]);
+    assert!(
+        !can_early_rest(&mut state, slot),
+        "a skyward pitch cannot rest without a step"
+    );
+    let (step_write, _) = full_step_with_period(&state, slot, MOB_FAR_PERIOD as u8);
+    assert_eq!(step_write.pos, state.entities.pos(slot));
+    assert_eq!(step_write.rotation[0], 30.0);
+    assert_eq!(step_write.rotation[1], 0.0, "rest shortcut kept the pitch");
+    assert_eq!(step_write.rotation[2], 30.0);
+    let _ = run_entity_phase(&mut state, true);
+    assert_eq!(state.entities.rot(slot)[1], 0.0, "persisted skyward pitch");
+
+    let (mut state, slot) = resting_mob("minecraft:zombie");
+    state.entities.set_ground(slot, false);
+    state.entities.set_vel(slot, [0.0, 8.0, 0.0]);
+    let before = state.entities.pos(slot)[1];
+    let _ = run_entity_phase(&mut state, true);
+    assert!(state.entities.pos(slot)[1] > before, "the mob rose");
+    assert_eq!(
+        state.entities.rot(slot)[1],
+        0.0,
+        "rising without a target must not look up"
+    );
+}
+
 #[test]
 fn idle_wander_decision_rest_matches_full_step_for_two_episodes() {
     for (species, creative) in [

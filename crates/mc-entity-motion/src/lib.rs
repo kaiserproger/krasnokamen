@@ -50,6 +50,9 @@ pub struct MotionInput {
     /// battle rows such as a NoAI mob), which turned this way before the
     /// motion split and must keep doing so.
     pub legacy_facing: bool,
+    /// Vanilla `Mob.isEffectiveAi` is false with NoAI, so `serverAiStep` and
+    /// its `LookControl` do not tick: the authored pitch is kept.
+    pub no_ai: bool,
     /// Heading chosen by the occupied battle mount's steering, when special.
     pub mount_yaw: Option<MountYaw>,
     /// The mob's own body controller keeps the head on the body
@@ -408,7 +411,7 @@ fn drive_yaw(current: f32, wanted: Vec3) -> Option<f32> {
 }
 
 /// Pitch toward `direction`, at 40 deg/tick. `look`'s pitch axis, shared with
-/// [`move_look`] so both feed the same presentation.
+/// [`Gaze`] so both feed the same presentation.
 fn pitch_toward(current: f32, direction: Vec3) -> f32 {
     let horizontal = mth::length2(direction.x, direction.z);
     if horizontal <= EPSILON && direction.y.abs() <= EPSILON {
@@ -492,22 +495,18 @@ pub fn look(
 /// The facing of a mob with nothing to look at. Approximation of vanilla's three
 /// controls, not parity: the body yaw follows `wanted` — the direction this
 /// tick's AI asked to travel, never a knockback — at 90 deg/tick and holds under
-/// [`MIN_WANTED_STEP`]; `resolved` still sets the pitch, so a vertical hop or a
-/// fall keeps updating it; the head follows the body at [`HEAD_TURN`] inside the
-/// [`MAX_HEAD_YAW`] cone.
-fn move_look(
-    rotation: [f32; 3],
-    wanted: Vec3,
-    resolved: Vec3,
-    head_follows_body: bool,
-) -> [f32; 3] {
+/// [`MIN_WANTED_STEP`]; vanilla `LookControl.resetXRotOnTick` (default true)
+/// levels the pitch when no look request is active, so a hop, fall, float or
+/// knockback cannot tilt the gaze and a stale upward pitch is released; the head
+/// follows the body at [`HEAD_TURN`] inside the [`MAX_HEAD_YAW`] cone.
+fn move_look(rotation: [f32; 3], wanted: Vec3, head_follows_body: bool) -> [f32; 3] {
     let yaw = drive_yaw(rotation[0], wanted).unwrap_or(rotation[0]);
     let head = if head_follows_body {
         yaw
     } else {
         follow_head(rotation[2], yaw)
     };
-    [yaw, pitch_toward(rotation[1], resolved), head]
+    [yaw, 0.0, head]
 }
 
 pub fn step<S: BlockSampler>(
@@ -558,12 +557,15 @@ pub fn step<S: BlockSampler>(
         } else if input.look_target.is_some() {
             look(input.rotation, body.position, Vec3::ZERO, input.look_target)
         } else {
-            move_look(
-                input.rotation,
-                Vec3::ZERO,
-                Vec3::ZERO,
-                input.head_follows_body,
-            )
+            // Stationary bodies (armor stands, shulkers, evoker fangs) keep
+            // their authored pitch; there is no travel to derive a look from.
+            let yaw = input.rotation[0];
+            let head = if input.head_follows_body {
+                yaw
+            } else {
+                follow_head(input.rotation[2], yaw)
+            };
+            [yaw, input.rotation[1], head]
         };
         return MotionResult {
             body,
@@ -788,7 +790,7 @@ pub fn step<S: BlockSampler>(
         .and_then(|yaw| yaw.direction(wanted, resolved.horizontal_collision))
     {
         let yaw = yaw_toward(input.rotation[0], heading, 90.0);
-        let pitch = pitch_toward(input.rotation[1], body.velocity);
+        let pitch = if input.no_ai { input.rotation[1] } else { 0.0 };
         recentred(input.rotation, [yaw, pitch, yaw])
     } else if input.legacy_facing {
         let turned = look(
@@ -799,18 +801,20 @@ pub fn step<S: BlockSampler>(
         );
         if input.look_target.is_some() {
             turned
-        } else {
+        } else if input.no_ai {
             recentred(input.rotation, turned)
+        } else {
+            recentred(input.rotation, [turned[0], 0.0, turned[2]])
         }
     } else if input.look_target.is_some() {
         look(input.rotation, body.position, Vec3::ZERO, input.look_target)
     } else {
-        move_look(
-            input.rotation,
-            wanted,
-            body.velocity,
-            input.head_follows_body,
-        )
+        let moved = move_look(input.rotation, wanted, input.head_follows_body);
+        if input.no_ai {
+            [moved[0], input.rotation[1], moved[2]]
+        } else {
+            moved
+        }
     };
     MotionResult {
         body,

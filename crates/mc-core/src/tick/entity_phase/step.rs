@@ -134,9 +134,10 @@ pub(in crate::tick) fn step_entity(
     // tick either way.
     let think = row.think;
     let animal = livestock::autonomous(row, ctx);
+    let no_ai = ctx.entities.row(row.slot).controls.no_ai;
     if row.standing
         && let Some(kind) = animal
-        && ctx.entities.row(row.slot).controls.no_ai
+        && no_ai
     {
         let (write, drowning) = livestock::without_travel(kind, row, ctx);
         if drowning {
@@ -300,6 +301,7 @@ pub(in crate::tick) fn step_entity(
             && row.vel == [0.0; 3]
             && row.levitation <= 0.0
             && row.horizontal_impulse == [0.0; 2]
+            && (row.rotation[1] == 0.0 || no_ai)
             && !(animal.is_some() && livestock::awake(row.id, tick, row.rotation))
             && !(row.floats_in_fluid
                 && mc_physics::fluid_reaches_swim_threshold(
@@ -776,6 +778,7 @@ pub(in crate::tick) fn step_entity(
             facing,
             battle_facing: battle_motion,
             legacy_facing: row.battle,
+            no_ai,
             mount_yaw: if battle_motion && look_target.is_none() {
                 let columns = &ctx.battle.columns;
                 columns

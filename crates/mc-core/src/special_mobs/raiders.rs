@@ -296,6 +296,7 @@ pub(crate) fn run(state: &mut TickState, intents: &mut Vec<Intent>) {
                 facing: None,
                 battle_facing: false,
                 legacy_facing: false,
+                no_ai: row.controls.no_ai,
                 mount_yaw: None,
                 head_follows_body: false,
                 hops: false,

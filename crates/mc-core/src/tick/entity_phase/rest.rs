@@ -72,15 +72,13 @@ pub(in crate::tick) fn early_entity_rest(
     let animal = !battle
         && matches!(body.kind, EntityKind::Mob { type_id } if livestock::animal(type_id).is_some());
     let rotation = view.rotations[slot.0 as usize];
-    if !view
-        .hostile
-        .battle
-        .facing
-        .of(slot)
-        .map_or(animal || rotation[2] == rotation[0], |facing| {
-            facing.rests(rotation)
-        })
-    {
+    // A non-battle body without a projection also needs a level pitch: its
+    // skipped step would reset it to zero (vanilla LookControl). Battle rows
+    // keep their authored pitch, as before.
+    if !view.hostile.battle.facing.of(slot).map_or(
+        animal || (rotation[2] == rotation[0] && (battle || rotation[1] == 0.0)),
+        |facing| facing.rests(rotation),
+    ) {
         return false;
     }
     let think = motion_thinks(view.tick, flags, period)
@@ -359,6 +357,7 @@ fn idle_wander_motion_unchanged(view: &PrepView, slot: EntitySlot, animal: bool)
             }),
             battle_facing: false,
             legacy_facing: false,
+            no_ai: row.controls.no_ai,
             mount_yaw: None,
             head_follows_body: capabilities.head_follows_body,
             hops: false,

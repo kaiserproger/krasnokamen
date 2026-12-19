@@ -31,6 +31,7 @@ fn input(movement: MovementClass, position: Vec3) -> MotionInput {
         facing: None,
         battle_facing: false,
         legacy_facing: false,
+        no_ai: false,
         mount_yaw: None,
         head_follows_body: false,
         hops: false,
@@ -581,7 +582,10 @@ fn flying_moves_vertically_without_gravity_and_clips_ceiling() {
     let result = step(state, &air, |_, _| true);
     assert_eq!(result.body.velocity, Vec3::new(2.0, 3.0, 0.0));
     assert_eq!(result.body.position, Vec3::new(0.1, 1.15, 0.0));
-    assert!(result.rotation[1] < 0.0);
+    assert_eq!(
+        result.rotation[1], 0.0,
+        "no look target: vertical flight leaves pitch level"
+    );
     let ceiling = Habitat(|_, y, _| {
         if y >= 2 {
             BlockMaterial::Solid
@@ -873,23 +877,64 @@ fn unloaded_column_settles_the_head_on_the_body() {
     assert_eq!(unloaded.body.velocity, Vec3::ZERO);
 }
 
-/// The yaw dead zone never freezes the pitch: a fall with nothing to walk to
-/// still tips the head down.
+/// Vanilla `LookControl.resetXRotOnTick` (26.3 default true) levels pitch
+/// whenever no look request is active: a fall, a hop or a stale skyward look
+/// cannot tilt or hold the gaze, while an elevated target still looks up.
+/// Reverting the pitch reset in `move_look` fails this.
 #[test]
-fn move_facing_holds_yaw_but_still_pitches_a_fall() {
-    let air = Habitat(|_, _, _| BlockMaterial::Air);
-    let mut state = input(MovementClass::Walker, Vec3::new(0.5, 5.0, 0.5));
-    state.body.on_ground = false;
-    let falling = step(state, &air, |_, _| true);
-    assert_eq!(falling.rotation[0], 0.0, "no wanted horizontal travel");
-    assert!(
-        falling.rotation[1] > 10.0,
-        "the fall pitches the body down (positive xRot is down)"
+fn move_facing_levels_pitch_without_a_look_target() {
+    let flat = Habitat(|_, y, _| {
+        if y < 0 {
+            BlockMaterial::Solid
+        } else {
+            BlockMaterial::Air
+        }
+    });
+    let mut falling = input(MovementClass::Walker, Vec3::new(0.5, 5.0, 0.5));
+    falling.body.on_ground = false;
+    falling.body.velocity = Vec3::new(0.0, -6.0, 0.0);
+    let fall = step(falling, &flat, |_, _| true);
+    assert_eq!(fall.rotation[0], 0.0, "no wanted horizontal travel");
+    assert_eq!(fall.rotation[1], 0.0, "a fall does not tilt the gaze");
+    let mut rising = input(MovementClass::Walker, Vec3::new(0.5, 2.0, 0.5));
+    rising.body.on_ground = false;
+    rising.body.velocity = Vec3::new(0.0, 2.0, 0.0);
+    let rise = step(rising, &flat, |_, _| true);
+    assert_eq!(rise.rotation[1], 0.0, "an upward hop does not look up");
+    let mut stale = input(MovementClass::Walker, Vec3::new(0.5, 0.0, 0.5));
+    stale.rotation = [30.0, -60.0, 30.0];
+    let levelled = step(stale, &flat, |_, _| true);
+    assert_eq!(levelled.rotation[0], 30.0);
+    assert_eq!(levelled.rotation[1], 0.0, "a stale skyward pitch releases");
+    let mut aimed = input(MovementClass::Walker, Vec3::new(0.5, 0.0, 0.5));
+    aimed.look_target = Some([0.5, 4.0, 0.5]);
+    let looked_up = step(aimed, &flat, |_, _| true);
+    assert_eq!(
+        looked_up.rotation[1], -40.0,
+        "an elevated target still aims"
     );
 }
 
-/// An open-ground walk keeps the previous yaw and pitch bit for bit: only a
-/// clipped or reversed step changes the facing.
+/// Vanilla `Mob.isEffectiveAi` is false with NoAI, so `serverAiStep` and its
+/// `LookControl` do not tick: the authored pitch stays.
+#[test]
+fn move_facing_keeps_the_no_ai_authored_pitch() {
+    let flat = Habitat(|_, y, _| {
+        if y < 0 {
+            BlockMaterial::Solid
+        } else {
+            BlockMaterial::Air
+        }
+    });
+    let mut state = input(MovementClass::Walker, Vec3::new(0.5, 0.0, 0.5));
+    state.no_ai = true;
+    state.rotation = [30.0, -63.0, 30.0];
+    let still = step(state, &flat, |_, _| true);
+    assert_eq!(still.rotation, [30.0, -63.0, 30.0]);
+}
+
+/// An open-ground walk keeps the previous yaw and the pitch the old look
+/// wrote: only a clipped or reversed step changes the facing.
 #[test]
 fn move_facing_steady_walk_keeps_the_old_yaw_and_pitch() {
     let flat = Habitat(|_, y, _| {
@@ -1227,6 +1272,7 @@ fn standing_battle_row_keeps_the_legacy_facing_on_an_impulse() {
     let mut state = input(MovementClass::Walker, Vec3::new(0.5, 0.0, 0.5));
     state.battle_facing = false;
     state.legacy_facing = true;
+    state.no_ai = false;
     state.impulse = [8.0, 0.0];
     let moved = step(state, &flat, |_, _| true);
     let legacy = look([0.0; 3], moved.body.position, moved.body.velocity, None);
@@ -1272,7 +1318,8 @@ fn battle_facing_against_a_wall_follows_the_resolved_velocity() {
 
 /// The battle policy is `look` of the resolved body plus the hold: on every grid
 /// case the motion is identical, and the rotation is either the held input
-/// rotation or exactly `look` of the resolved velocity.
+/// rotation or `look` of the resolved velocity with pitch levelled when no
+/// target is requested (vanilla `LookControl.resetXRotOnTick`).
 #[test]
 fn battle_facing_is_the_previous_look_or_the_hold() {
     let per_tick = [0.0, 0.003, 0.0049, 0.0051, 0.02, 0.07, 0.3];
@@ -1311,7 +1358,13 @@ fn battle_facing_is_the_previous_look_or_the_hold() {
                                     rotation
                                 } else {
                                     followed += 1;
-                                    look(rotation, on.body.position, on.body.velocity, target)
+                                    let aimed =
+                                        look(rotation, on.body.position, on.body.velocity, target);
+                                    if target.is_some() {
+                                        aimed
+                                    } else {
+                                        [aimed[0], 0.0, aimed[0]]
+                                    }
                                 };
                                 assert_eq!(bits(on.rotation), bits(expected));
                             }
