@@ -687,12 +687,102 @@ pub fn use_block(
     None
 }
 
+/// Owned block tag ids resolved once for a batch of support queries.
+///
+/// `TagsData` lookups walk two `BTreeMap`s. Copy the small tag slices once per
+/// neighbor scan so later support checks avoid repeating those map lookups.
+pub struct BlockTagCache {
+    ids: Vec<i32>,
+    wall_signs: (usize, usize),
+    rails: (usize, usize),
+    wool_carpets: (usize, usize),
+    pressure_plates: (usize, usize),
+    standing_signs: (usize, usize),
+    banners: (usize, usize),
+    small_flowers: (usize, usize),
+}
+
+impl BlockTagCache {
+    #[must_use]
+    pub fn new(tags: &mc_data::tags::TagsData) -> Self {
+        let mut ids = Vec::new();
+        let mut push = |tag: &str| {
+            let start = ids.len();
+            if let Some(entries) = tags.raw_ids(mc_data::tags::BLOCK_REGISTRY, tag) {
+                ids.extend_from_slice(entries);
+            }
+            (start, ids.len())
+        };
+        let wall_signs = push("minecraft:wall_signs");
+        let rails = push("minecraft:rails");
+        let wool_carpets = push("minecraft:wool_carpets");
+        let pressure_plates = push("minecraft:pressure_plates");
+        let standing_signs = push("minecraft:standing_signs");
+        let banners = push("minecraft:banners");
+        let small_flowers = push("minecraft:small_flowers");
+        Self {
+            ids,
+            wall_signs,
+            rails,
+            wool_carpets,
+            pressure_plates,
+            standing_signs,
+            banners,
+            small_flowers,
+        }
+    }
+
+    fn contains(&self, tag: &str, raw_id: i32) -> bool {
+        let (start, end) = match tag {
+            "minecraft:wall_signs" => self.wall_signs,
+            "minecraft:rails" => self.rails,
+            "minecraft:wool_carpets" => self.wool_carpets,
+            "minecraft:pressure_plates" => self.pressure_plates,
+            "minecraft:standing_signs" => self.standing_signs,
+            "minecraft:banners" => self.banners,
+            "minecraft:small_flowers" => self.small_flowers,
+            _ => return false,
+        };
+        self.ids[start..end].contains(&raw_id)
+    }
+}
+
 /// Where a block hangs from: vanilla `canSurvive` for the common attached
 /// blocks. `None` for free-standing blocks.
 #[must_use]
 pub fn support(
     blocks: &BlockRegistry,
     tags: &mc_data::tags::TagsData,
+    pos: BlockPos,
+    state: u32,
+) -> Option<BlockPos> {
+    support_with(
+        blocks,
+        &|tag, raw_id| tags.contains_raw_id(mc_data::tags::BLOCK_REGISTRY, tag, raw_id),
+        pos,
+        state,
+    )
+}
+
+/// [`support`] using tag slices resolved once for the whole scan.
+#[must_use]
+pub fn support_cached(
+    blocks: &BlockRegistry,
+    tags: &BlockTagCache,
+    pos: BlockPos,
+    state: u32,
+) -> Option<BlockPos> {
+    support_with(
+        blocks,
+        &|tag, raw_id| tags.contains(tag, raw_id),
+        pos,
+        state,
+    )
+}
+
+fn support_with<F: Fn(&str, i32) -> bool + ?Sized>(
+    blocks: &BlockRegistry,
+    tagged: &F,
     pos: BlockPos,
     state: u32,
 ) -> Option<BlockPos> {
@@ -712,7 +802,7 @@ pub fn support(
         "east" => Some(Face::East),
         _ => None,
     };
-    let tagged = |tag: &str| tags.contains_raw_id("minecraft:block", tag, state.block.raw_id);
+    let contains_tag = |tag: &str| tagged(tag, state.block.raw_id);
     let at = |face: Face| {
         let step = face.offset();
         BlockPos {
@@ -734,7 +824,7 @@ pub fn support(
     if path.ends_with("wall_torch")
         || path.ends_with("_wall_banner")
         || path == "ladder"
-        || tagged("minecraft:wall_signs")
+        || contains_tag("minecraft:wall_signs")
     {
         return Some(at(face(prop("facing")?)?.opposite()));
     }
@@ -763,7 +853,7 @@ pub fn support(
             "minecraft:small_flowers",
         ]
         .into_iter()
-        .any(tagged);
+        .any(|tag| contains_tag(tag));
     floor.then(|| at(Face::Down))
 }
 
@@ -843,7 +933,40 @@ pub fn support_changed(
     state: u32,
     changed: BlockPos,
 ) -> bool {
-    let Some(at) = support(blocks, tags, pos, state) else {
+    support_changed_with(
+        blocks,
+        &|tag, raw_id| tags.contains_raw_id(mc_data::tags::BLOCK_REGISTRY, tag, raw_id),
+        pos,
+        state,
+        changed,
+    )
+}
+
+/// [`support_changed`] using cached block tag slices.
+pub fn support_changed_cached(
+    blocks: &BlockRegistry,
+    tags: &BlockTagCache,
+    pos: BlockPos,
+    state: u32,
+    changed: BlockPos,
+) -> bool {
+    support_changed_with(
+        blocks,
+        &|tag, raw_id| tags.contains(tag, raw_id),
+        pos,
+        state,
+        changed,
+    )
+}
+
+fn support_changed_with<F: Fn(&str, i32) -> bool + ?Sized>(
+    blocks: &BlockRegistry,
+    tagged: &F,
+    pos: BlockPos,
+    state: u32,
+    changed: BlockPos,
+) -> bool {
+    let Some(at) = support_with(blocks, tagged, pos, state) else {
         return false;
     };
     at == changed
@@ -922,11 +1045,44 @@ pub fn supported(
     state: u32,
     read: &dyn Fn(BlockPos) -> Option<u32>,
 ) -> bool {
+    supported_with(
+        blocks,
+        &|tag, raw_id| tags.contains_raw_id(mc_data::tags::BLOCK_REGISTRY, tag, raw_id),
+        pos,
+        state,
+        read,
+    )
+}
+
+/// [`supported`] using cached block tag slices.
+pub fn supported_cached(
+    blocks: &BlockRegistry,
+    tags: &BlockTagCache,
+    pos: BlockPos,
+    state: u32,
+    read: &dyn Fn(BlockPos) -> Option<u32>,
+) -> bool {
+    supported_with(
+        blocks,
+        &|tag, raw_id| tags.contains(tag, raw_id),
+        pos,
+        state,
+        read,
+    )
+}
+
+fn supported_with<F: Fn(&str, i32) -> bool + ?Sized>(
+    blocks: &BlockRegistry,
+    tagged: &F,
+    pos: BlockPos,
+    state: u32,
+    read: &dyn Fn(BlockPos) -> Option<u32>,
+) -> bool {
     use mc_data::block_facts::{SturdyFace, has_full_sturdy_face};
     if let Some(survives) = hanging_supported(blocks, pos, state, read) {
         return survives;
     }
-    let Some(at) = support(blocks, tags, pos, state) else {
+    let Some(at) = support_with(blocks, tagged, pos, state) else {
         return true;
     };
     let Some(id) = read(at) else {
@@ -935,37 +1091,25 @@ pub fn supported(
     let Some(block) = blocks.by_id(BlockStateId(id)) else {
         return false;
     };
-    if let Some(tip) = blocks
-        .by_id(BlockStateId(state))
-        .and_then(dripstone::direction)
-    {
+    let Some(placed) = blocks.by_id(BlockStateId(state)) else {
+        return true;
+    };
+    if let Some(tip) = dripstone::direction(placed) {
         return dripstone::supported_by(block, tip);
     }
     if matches!(block.block.id.path(), "kelp" | "kelp_plant")
-        && blocks
-            .by_id(BlockStateId(state))
-            .is_some_and(|entry| matches!(entry.block.id.path(), "kelp" | "kelp_plant"))
+        && matches!(placed.block.id.path(), "kelp" | "kelp_plant")
     {
         return true;
     }
     // CarpetBlock.canSurvive needs a non-air block, not a sturdy top face.
     // This also applies when a path or slab replaces an existing support.
-    if at.y < pos.y
-        && blocks.by_id(BlockStateId(state)).is_some_and(|placed| {
-            tags.contains_raw_id(
-                mc_data::tags::BLOCK_REGISTRY,
-                "minecraft:wool_carpets",
-                placed.block.raw_id,
-            )
-        })
-    {
+    if at.y < pos.y && tagged("minecraft:wool_carpets", placed.block.raw_id) {
         return !matches!(block.block.id.path(), "air" | "cave_air" | "void_air");
     }
     if at.y < pos.y
         && block.block.id.path() == "hopper"
-        && blocks
-            .by_id(BlockStateId(state))
-            .is_some_and(|placed| placed.block.id.path() == "redstone_wire")
+        && placed.block.id.path() == "redstone_wire"
     {
         return true;
     }
@@ -982,11 +1126,7 @@ pub fn supported(
     } else {
         SturdyFace::North
     };
-    if at.y < pos.y
-        && blocks
-            .by_id(BlockStateId(state))
-            .is_some_and(|placed| torch::is_standing(placed.block.id.path()))
-    {
+    if at.y < pos.y && torch::is_standing(placed.block.id.path()) {
         return torch::floor_supported(block);
     }
     has_full_sturdy_face(id, &block.block.id, &block.properties, face)

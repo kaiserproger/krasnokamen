@@ -43,7 +43,11 @@ pub(crate) fn pop_unsupported(
     writes: &mut Vec<(BlockPos, u32)>,
     spawned: &mut Vec<EntityId>,
 ) {
+    if writes.is_empty() {
+        return;
+    }
     let air = state.registry.states.air;
+    let block_tags = mc_placement::BlockTagCache::new(&state.registry.tags);
     let mut frontier: Vec<BlockPos> = writes.iter().map(|(pos, _)| *pos).collect();
     while let Some(changed) = frontier.pop() {
         let neighbours = [
@@ -66,15 +70,15 @@ pub(crate) fn pop_unsupported(
             if current == air {
                 continue;
             }
-            if !mc_placement::support_changed(
+            if !mc_placement::support_changed_cached(
                 &state.registry.blocks,
-                &state.registry.tags,
+                &block_tags,
                 pos,
                 current,
                 changed,
-            ) || mc_placement::supported(
+            ) || mc_placement::supported_cached(
                 &state.registry.blocks,
-                &state.registry.tags,
+                &block_tags,
                 pos,
                 current,
                 &|pos| state.world.block_at(pos.x, pos.y, pos.z),

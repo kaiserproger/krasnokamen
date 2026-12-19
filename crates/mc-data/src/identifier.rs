@@ -72,16 +72,19 @@ impl Identifier {
         checked_colon(input).is_ok()
     }
 
+    #[inline]
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.full
     }
 
+    #[inline]
     #[must_use]
     pub fn namespace(&self) -> &str {
         &self.full[..self.colon]
     }
 
+    #[inline]
     #[must_use]
     pub fn path(&self) -> &str {
         &self.full[self.colon + 1..]
