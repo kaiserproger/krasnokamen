@@ -9,7 +9,7 @@
 //! Free volume moves by gravity and bounded exchange between open faces.
 //! One source is one bucket, not a permanent boundary condition.
 
-use crate::boundary::BlockPos;
+use crate::boundary::{BlockPos, ChunkPos};
 use crate::registry::{CoreRegistry, ResolvedStates};
 use crate::tick::TickState;
 use mc_data::{Identifier, block_facts::FluidKind};
@@ -437,10 +437,22 @@ fn schedule_cell(state: &mut TickState, cell: BlockPos, frame: u64) {
     let Some((fluid, level)) = scheduled_fluid(state, cell) else {
         return;
     };
-    // The first schedule claims the whole column. Preserve the old
-    // deadlines without starting the runoff scan or consuming admission.
-    if let Some(chunk) = state.world.pending_fluid_chunk(cell) {
-        state.fluid_ticks.hydrate_scheduled(chunk, frame);
+    let key = [cell.x.div_euclid(16), cell.z.div_euclid(16)];
+    if !state.fluid_ticks.covers(&key) {
+        // The first schedule claims the whole column. Preserve its local
+        // native deadlines without starting the runoff scan or consuming
+        // admission; cold columns are read without materializing them.
+        if let Some(chunk) = state.world.pending_fluid_chunk(cell) {
+            state.fluid_ticks.hydrate_scheduled(chunk, frame);
+        } else {
+            let ticks = state.world.cold_scheduled_fluid_ticks(ChunkPos {
+                x: key[0],
+                z: key[1],
+            });
+            state
+                .fluid_ticks
+                .hydrate_scheduled_ticks(key, &ticks, frame);
+        }
     }
     state.fluid_ticks.schedule_resolved(
         cell,

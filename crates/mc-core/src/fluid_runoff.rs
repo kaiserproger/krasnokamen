@@ -160,6 +160,11 @@ impl Runoff {
         self.admissions.evict(chunks, inlets);
     }
 
+    #[cfg(test)]
+    pub(super) fn has_pending_admissions(&self) -> bool {
+        self.admissions.has_pending()
+    }
+
     // The row passed the initial filter, but a subsequent wash withdrew
     // its column. Already spent endpoints never regain an old deadline.
     fn withdrawn(&self, s: &TickState, [x, y, z]: [i32; 3]) -> bool {

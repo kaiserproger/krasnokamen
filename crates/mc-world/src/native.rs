@@ -44,7 +44,7 @@ use redb::{
 use thiserror::Error;
 
 use crate::anvil::chunk_nbt::chunk_from_nbt_with_items_at_position_at_tick;
-use crate::{BlockRegistry, Chunk, ChunkPos};
+use crate::{BlockRegistry, Chunk, ChunkPos, ScheduledFluidTick};
 
 const HEADER: TableDefinition<&str, &[u8]> = TableDefinition::new("world");
 const IMPORTED: TableDefinition<&[u8], &[u8]> = TableDefinition::new("imported_chunks");
@@ -790,6 +790,36 @@ impl NativeStore {
             chest_loot,
             procedural,
         )
+    }
+
+    /// Read local scheduled fluid delays from a cold column's effective
+    /// metadata image without decoding block sections.
+    pub fn read_scheduled_fluid_ticks(
+        &self,
+        dimension: u32,
+        position: ChunkPos,
+        blocks: &BlockRegistry,
+    ) -> Result<Option<Vec<ScheduledFluidTick>>, NativeError> {
+        let transaction = db(self.database.begin_read())?;
+        let geometry = checkpoint::read_geometry(&transaction, dimension)?;
+        let key = chunk_key(dimension, position);
+        let imported = db(transaction.open_table(IMPORTED))?;
+        let has_imported = db(imported.get(key.as_slice()))?.is_some();
+        if !has_imported {
+            if read_chunk_covered(&transaction, &key)? {
+                return Err(missing_baseline(dimension, position));
+            }
+            return Ok(None);
+        }
+        let metadata = db(transaction.open_table(METADATA))?;
+        let root = if let Some(record) = db(metadata.get(key.as_slice()))? {
+            codec::decode(record.value())?
+        } else {
+            let record = db(imported.get(key.as_slice()))?
+                .ok_or_else(|| missing_baseline(dimension, position))?;
+            codec::decode(record.value())?
+        };
+        ticks::decode_fluid(&root, position, geometry, blocks).map(Some)
     }
 
     /// Atomically applies already-journal-durable after-images. Does not clear

@@ -74,6 +74,11 @@ pub(super) struct Admissions {
 }
 
 impl Admissions {
+    #[cfg(test)]
+    pub(super) fn has_pending(&self) -> bool {
+        !self.ready.is_empty() || !self.scans.is_empty()
+    }
+
     pub(super) fn request(&mut self, pos: ChunkPos, discover: bool) {
         let cursor = self.scans.entry(pos).or_insert_with(|| {
             self.turn += 1;

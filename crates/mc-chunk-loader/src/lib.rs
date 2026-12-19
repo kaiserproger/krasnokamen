@@ -143,6 +143,20 @@ impl ChunkSource {
             .map_err(|error| self.load_error(pos, error))
     }
 
+    /// Read local scheduled fluid delays from a cold column's native metadata
+    /// without generating an absent chunk or decoding block sections.
+    pub fn load_scheduled_fluid_ticks(
+        &self,
+        pos: ChunkPos,
+    ) -> Result<Option<Vec<mc_world::ScheduledFluidTick>>, ChunkLoadError> {
+        let Some(store) = &self.native else {
+            return Ok(None);
+        };
+        store
+            .read_scheduled_fluid_ticks(self.dimension, pos, &self.blocks)
+            .map_err(|error| self.load_error(pos, error))
+    }
+
     /// Resolve the immutable baseline, never the composed gameplay image.
     /// Checkpoints persist new bases, so later captures do not regenerate them.
     pub fn resolve_base(&self, pos: ChunkPos) -> Result<Chunk, ChunkLoadError> {

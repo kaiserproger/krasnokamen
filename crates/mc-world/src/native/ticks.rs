@@ -1,6 +1,8 @@
 //! Native scheduled work uses absolute u64 deadlines, not Anvil i32 delays.
 use super::{NativeError, codec};
-use crate::{BlockPos, BlockRegistry, Chunk, ScheduledBlockTick, ScheduledFluidTick};
+use crate::{
+    BlockPos, BlockRegistry, Chunk, ChunkGeometry, ChunkPos, ScheduledBlockTick, ScheduledFluidTick,
+};
 use mc_data::Identifier;
 use mc_nbt::{ListTag, Tag, tag_type};
 
@@ -73,6 +75,33 @@ fn decode<T>(
     blocks: &BlockRegistry,
     make: impl Fn(BlockPos, Identifier, u64, i32, u64) -> T,
 ) -> Result<Vec<T>, NativeError> {
+    decode_at(root, key, chunk.pos, chunk.geometry(), blocks, make)
+}
+
+pub(super) fn decode_fluid(
+    root: &Tag,
+    position: ChunkPos,
+    geometry: ChunkGeometry,
+    blocks: &BlockRegistry,
+) -> Result<Vec<ScheduledFluidTick>, NativeError> {
+    decode_at(
+        root,
+        FLUID,
+        position,
+        geometry,
+        blocks,
+        ScheduledFluidTick::from_storage,
+    )
+}
+
+fn decode_at<T>(
+    root: &Tag,
+    key: &str,
+    position: ChunkPos,
+    geometry: ChunkGeometry,
+    blocks: &BlockRegistry,
+    make: impl Fn(BlockPos, Identifier, u64, i32, u64) -> T,
+) -> Result<Vec<T>, NativeError> {
     let Tag::Compound(root) = root else {
         return Err(NativeError::Invalid("native tick root must be compound"));
     };
@@ -119,9 +148,9 @@ fn decode<T>(
                 y: int("y")?,
                 z: int("z")?,
             };
-            if pos.x.div_euclid(16) != chunk.pos.x
-                || pos.z.div_euclid(16) != chunk.pos.z
-                || !(chunk.geometry().min_y()..chunk.geometry().max_y()).contains(&pos.y)
+            if pos.x.div_euclid(16) != position.x
+                || pos.z.div_euclid(16) != position.z
+                || !(geometry.min_y()..geometry.max_y()).contains(&pos.y)
             {
                 return Err(NativeError::Invalid("native tick outside owning chunk"));
             }

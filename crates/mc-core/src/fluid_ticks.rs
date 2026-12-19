@@ -502,13 +502,22 @@ impl FluidTicks {
         self.hydrate_scheduled(chunk, now);
     }
 
-    pub(crate) fn hydrate_scheduled(&mut self, chunk: &mc_world::Chunk, now: u64) {
-        if !self.cover([chunk.pos.x, chunk.pos.z]) {
+    #[cfg(test)]
+    pub(crate) fn has_pending_runoff_admissions(&self) -> bool {
+        self.runoff.has_pending_admissions()
+    }
+
+    pub(crate) fn hydrate_scheduled_ticks(
+        &mut self,
+        key: [i32; 2],
+        ticks: &[mc_world::ScheduledFluidTick],
+        now: u64,
+    ) {
+        if !self.cover(key) {
             return;
         }
-        self.checkpoint_dirty
-            .insert([chunk.pos.x, chunk.pos.z], self.drain_epoch);
-        for tick in chunk.scheduled_fluid_ticks() {
+        self.checkpoint_dirty.insert(key, self.drain_epoch);
+        for tick in ticks {
             self.schedule(
                 tick.pos,
                 &tick.fluid,
@@ -516,6 +525,14 @@ impl FluidTicks {
                 tick.priority,
             );
         }
+    }
+
+    pub(crate) fn hydrate_scheduled(&mut self, chunk: &mc_world::Chunk, now: u64) {
+        self.hydrate_scheduled_ticks(
+            [chunk.pos.x, chunk.pos.z],
+            chunk.scheduled_fluid_ticks(),
+            now,
+        );
     }
 
     fn refresh_heads(&mut self, world: &crate::world::ChunkWorld) {

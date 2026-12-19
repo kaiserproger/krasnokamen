@@ -102,6 +102,22 @@ impl ChunkWorld {
         }
     }
 
+    /// Read local native delays from a cold column before the fluid queue
+    /// first claims it. Metadata only: never generates, materializes or
+    /// admits the column and never starts runoff.
+    pub(crate) fn cold_scheduled_fluid_ticks(
+        &mut self,
+        pos: ChunkPos,
+    ) -> Vec<mc_world::ScheduledFluidTick> {
+        match self.source.load_scheduled_fluid_ticks(pos) {
+            Ok(ticks) => ticks.unwrap_or_default(),
+            Err(error) => {
+                self.record_load_error(error);
+                Vec::new()
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn wait_for_ready_for_test(&mut self, pos: ChunkPos) {
         while !self.ready.iter().any(|entry| entry.0 == pos) {

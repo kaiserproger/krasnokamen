@@ -584,6 +584,145 @@ fn cold_nether_first_schedule_before_ack_keeps_imported_deadline_on_replay() {
 }
 
 #[test]
+fn cold_nether_overlay_lava_cannot_retire_unseen_native_deadlines() {
+    use mc_world::{BlockStateId, Chunk, ChunkSection, ScheduledFluidTick};
+    let dir = tempfile::tempdir().unwrap();
+    let config = CoreConfig::new(dir.path().to_owned(), 42);
+    let mut drill = Drill::open(config.clone());
+    let dimension = Dimension::Nether;
+    let dim = crate::native_checkpoint::dimension_id(dimension);
+    let registry = Arc::clone(&drill.state.registry);
+    let rock = BlockStateId(crate::crafter::tests::block(
+        &drill.state,
+        "netherrack",
+        &[],
+    ));
+    let lava = BlockStateId(crate::crafter::tests::block(&drill.state, "lava", &[]));
+    let air = BlockStateId(registry.states.air);
+    let local = BlockPos {
+        x: 44,
+        y: 80,
+        z: 44,
+    };
+    let mut chunk = Chunk::empty_with_geometry(
+        CHUNK,
+        air,
+        mc_data::Identifier::parse("minecraft:nether_wastes").unwrap(),
+        dimension.geometry(),
+    );
+    chunk.sections.fill(ChunkSection::filled(rock, air));
+    chunk.set_block(12, 80, 12, lava);
+    chunk.set_baked_light(&mc_world::light::ChunkLight::filled_for_geometry(
+        0,
+        0,
+        dimension.geometry(),
+    ));
+    chunk.load_scheduled_fluid_ticks(vec![ScheduledFluidTick::new(
+        local,
+        mc_data::Identifier::parse("minecraft:lava").unwrap(),
+        123,
+        -2,
+    )]);
+    fixture_store(&config)
+        .unwrap()
+        .import_chunk(dim, &chunk, &registry.blocks, &registry.items)
+        .unwrap();
+    let edit = BlockPos {
+        x: 35,
+        y: 80,
+        z: 40,
+    };
+    {
+        let child = drill.state.other_dimensions.get_mut(&dimension).unwrap();
+        assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+        child.write_block(edit, lava.0);
+    }
+    drill.run(&[]).unwrap();
+    let tick = drill.state.tick;
+    assert_eq!(tick, 1);
+    let mut expected = vec![
+        ([edit.x, edit.y, edit.z], tick + 10, 0),
+        ([local.x, local.y, local.z], tick + 123, -2),
+    ];
+    expected.sort_unstable();
+    let rows = |state: &crate::tick::TickState| {
+        let mut rows: Vec<_> = state.other_dimensions[&dimension]
+            .fluid_ticks
+            .image()
+            .due
+            .into_iter()
+            .map(|row| (row.pos, row.deadline, row.priority))
+            .collect();
+        rows.sort_unstable();
+        rows
+    };
+    assert_eq!(rows(&drill.state), expected);
+    {
+        let child = &drill.state.other_dimensions[&dimension];
+        assert!(!child.world.has_chunk(CHUNK.x, CHUNK.z));
+        assert!(
+            child
+                .fluid_ticks
+                .image()
+                .covered
+                .contains(&[CHUNK.x, CHUNK.z])
+        );
+        assert!(!child.fluid_ticks.has_pending_runoff_admissions());
+        let saved = child
+            .world
+            .chunk_source()
+            .load_native(CHUNK)
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.scheduled_fluid_ticks()[0].trigger_tick, 123);
+    }
+    drop(drill);
+    let mut replay = Drill::open(config.clone());
+    assert_eq!(rows(&replay.state), expected);
+    {
+        let child = replay.state.other_dimensions.get_mut(&dimension).unwrap();
+        child.tickets.insert("demand".into(), (CHUNK, 0));
+    }
+    for _ in 0..2 {
+        replay.run(&[]).unwrap();
+        assert_eq!(rows(&replay.state), expected);
+        let child = &replay.state.other_dimensions[&dimension];
+        assert!(child.world.has_chunk(CHUNK.x, CHUNK.z));
+        assert_eq!(
+            child.world.chunk(CHUNK).unwrap().scheduled_fluid_ticks()[0].trigger_tick,
+            123
+        );
+    }
+    replay.checkpoint();
+    drop(replay);
+    let mut restored = Drill::open(config);
+    assert_eq!(rows(&restored.state), expected);
+    assert!(
+        !restored.state.other_dimensions[&dimension]
+            .world
+            .has_chunk(CHUNK.x, CHUNK.z)
+    );
+    let saved = restored.state.other_dimensions[&dimension]
+        .world
+        .chunk_source()
+        .load_native(CHUNK)
+        .unwrap()
+        .unwrap();
+    assert!(saved.scheduled_fluid_ticks().is_empty());
+    restored
+        .state
+        .other_dimensions
+        .get_mut(&dimension)
+        .unwrap()
+        .tickets
+        .insert("return".into(), (CHUNK, 0));
+    for _ in 0..2 {
+        restored.run(&[]).unwrap();
+        assert_eq!(rows(&restored.state), expected);
+    }
+}
+
+#[test]
 fn replay_of_a_dry_edit_does_not_start_a_cold_native_clock_or_claim() {
     let dir = tempfile::tempdir().unwrap();
     let mut drill = cold_admission_owner(dir.path());
