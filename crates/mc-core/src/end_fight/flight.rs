@@ -475,7 +475,8 @@ fn normalized(v: [f64; 3]) -> [f64; 3] {
         v.map(|v| v / length)
     }
 }
-/// Port of the OLD 26.1.2 air kernel; row velocity uses blocks/second.
+/// Port of the Java 26.3 EnderDragon.aiStep air kernel; row velocity uses
+/// blocks/second.
 fn steer(state: &mut TickState, slot: EntitySlot, phase: Phase) {
     let at = state.entities.pos(slot);
     let target = state.end_fight.fly_target;
@@ -488,16 +489,17 @@ fn steer(state: &mut TickState, slot: EntitySlot, phase: Phase) {
     let velocity = state.entities.vel(slot).map(|v| v / 20.0);
     let mut next = velocity;
     let speed = match phase {
-        Phase::Charging => 3.0,
-        Phase::Landing => 1.5,
-        _ => 0.6,
+        Phase::Charging => 3.0_f32,
+        Phase::Landing => 1.5_f32,
+        _ => 0.6_f32,
     };
     let horizontal = mth::length2(delta[0], delta[2]);
-    next[1] += if horizontal > 0.0 {
-        (delta[1] / horizontal).clamp(-speed, speed)
+    let slope = if horizontal > 0.0 {
+        (delta[1] / horizontal).clamp(-f64::from(speed), f64::from(speed))
     } else {
         delta[1]
-    } * 0.01;
+    };
+    next[1] += 0.01 * slope;
     let mut yaw = wrap(state.entities.rot(slot)[0]);
     let yaw_rad = f64::from(yaw * mth::DEG_TO_RAD);
     let aim = normalized(delta);
@@ -506,33 +508,37 @@ fn steer(state: &mut TickState, slot: EntitySlot, phase: Phase) {
         next[1],
         -f64::from(mth::cos(yaw_rad)),
     ]);
-    let alignment = ((dot(direction, aim) + 0.5) / 1.5).max(0.0);
+    let alignment = ((dot(direction, aim) as f32 + 0.5_f32) / 1.5_f32).max(0.0_f32);
     if delta[0].abs() > 1.0e-5 || delta[2].abs() > 1.0e-5 {
         let change = wrap(180.0 - mth::atan2(delta[0], delta[2]) as f32 * mth::RAD_TO_DEG - yaw)
             .clamp(-50.0, 50.0);
-        let adjusted = mth::length2(velocity[0], velocity[2]) + 1.0;
+        let adjusted = mth::length2(next[0], next[2]) as f32 + 1.0_f32;
         // DragonLandingPhase overrides the default turn coefficient.
         let turn = if phase == Phase::Landing {
-            let adjusted = adjusted as f32;
-            adjusted.min(40.0) / adjusted
+            adjusted.min(40.0_f32) / adjusted
         } else {
-            (0.7 / adjusted.min(40.0) / adjusted) as f32
+            (0.7_f32 / adjusted.min(40.0_f32)) / adjusted
         };
-        state.end_fight.yaw_accel = state.end_fight.yaw_accel * 0.8 + change * turn;
-        yaw = wrap(yaw + state.end_fight.yaw_accel * 0.1);
+        state.end_fight.yaw_accel = state.end_fight.yaw_accel * 0.8_f32 + change * turn;
+        yaw = wrap(yaw + state.end_fight.yaw_accel * 0.1_f32);
     }
-    let span = 2.0 / (distance_sq + 1.0);
-    let thrust = 0.06 * (alignment * span + (1.0 - span));
+    let span = (2.0 / (distance_sq + 1.0)) as f32;
+    let thrust = 0.06_f32 * (alignment * span + (1.0_f32 - span));
     let yaw_rad = f64::from(yaw * mth::DEG_TO_RAD);
-    next[0] += f64::from(mth::sin(yaw_rad)) * thrust;
-    next[2] -= f64::from(mth::cos(yaw_rad)) * thrust;
-    let slide = 0.8 + 0.15 * (dot(normalized(next), direction) + 1.0) / 2.0;
-    next[0] *= slide;
-    next[1] *= 0.91;
-    next[2] *= slide;
+    next[0] += f64::from(mth::sin(yaw_rad)) * f64::from(thrust);
+    next[2] -= f64::from(mth::cos(yaw_rad)) * f64::from(thrust);
+    // Java 26.3 moves with the pre-drag velocity, then stores the dragged
+    // velocity for the next tick; the previous impulse is carried forward.
+    let moved = next;
+    let slide = 0.8 + 0.15 * (dot(normalized(moved), direction) + 1.0) / 2.0;
+    let retained = [
+        moved[0] * slide,
+        moved[1] * f64::from(0.91_f32),
+        moved[2] * slide,
+    ];
     state
         .entities
-        .set_pos(slot, std::array::from_fn(|i| at[i] + next[i]));
-    state.entities.set_vel(slot, next.map(|v| v * 20.0));
+        .set_pos(slot, std::array::from_fn(|i| at[i] + moved[i]));
+    state.entities.set_vel(slot, retained.map(|v| v * 20.0));
     state.entities.set_rot(slot, yaw, 0.0);
 }

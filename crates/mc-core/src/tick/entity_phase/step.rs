@@ -109,6 +109,27 @@ pub(in crate::tick) fn step_entity(
             intents,
         );
     }
+    if crate::end_fight::dragon_type(row.type_id) {
+        // EnderDragon.aiStep owns flight and integrates its own deltaMovement;
+        // the generic stationary kernel would zero the carried velocity.
+        return (
+            MoveWrite {
+                chase_target: None,
+                slot: row.slot,
+                pos: row.pos,
+                vel: row.vel,
+                ground: row.ground,
+                wall_climbing: false,
+                snapped: false,
+                horizontal_impulse: [0.0; 2],
+                spider_leap: None,
+                land_step: None,
+                rotation: row.rotation,
+                air_supply: row.air_supply,
+            },
+            intents,
+        );
+    }
     if row.player {
         return (
             MoveWrite {

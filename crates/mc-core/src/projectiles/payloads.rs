@@ -1239,7 +1239,7 @@ fn firework_damage(
             id,
             target,
             amount,
-            DamageKind::Projectile,
+            DamageKind::Explosion,
             owner,
             [0.0; 3],
         );

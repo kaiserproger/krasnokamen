@@ -1359,7 +1359,9 @@ fn scan_row(state: &mut TickState, scratch: &mut Scratch, intents: &mut Vec<Inte
         scratch.negative[index] = None;
         return;
     }
-    if suffocates {
+    // A dragon has noPhysics: inWall slows its flight, but its eye box
+    // never deals damage. Keep the raw wall hit out of the absence cache.
+    if suffocates && !crate::end_fight::is_dragon(state, slot) {
         damage(state, entity, DamageKind::Suffocation, 1.0, intents)
     }
     if cactus {

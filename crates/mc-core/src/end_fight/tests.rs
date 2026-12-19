@@ -775,6 +775,75 @@ fn perched_projectiles_are_immune_and_only_committed_damage_triggers_takeoff() {
 }
 
 #[test]
+fn a_perched_dragon_takes_an_unowned_firework_blast_but_not_a_player_arrow() {
+    let mut s = running();
+    let slot = dragon_slot(&s).unwrap();
+    s.end_fight.phase = Phase::PerchingFlaming;
+    s.entities.set_pos(slot, [0.0, 150.0, 0.0]);
+    s.entities.set_rot(slot, 0.0, 0.0);
+    s.entities.row_mut(slot).controls.no_ai = true;
+    s.end_fight.flight_history = [[150.0, 0.0]; 17];
+    s.end_fight.yaw_accel = 0.0;
+    let player = s.connections.entity_of(ConnectionId(1)).unwrap();
+    let owner = s.entities.row(s.entities.slot_of(player).unwrap()).uuid;
+    let arrow = crate::projectiles::ProjectileState::new(
+        crate::projectiles::ProjectileKind::Arrow,
+        Some(owner),
+        mc_data::ItemStack::EMPTY,
+    );
+    crate::projectiles::launch(&mut s, arrow, [0.0, 150.5, -10.0], [0.0, 0.0, 5.0]).unwrap();
+    run_tick(&mut s, &[]);
+    let slot = dragon_slot(&s).unwrap();
+    assert_eq!(
+        s.entities.row(slot).health,
+        200.0,
+        "a player's arrow must not damage the perched dragon"
+    );
+
+    s.entities.set_pos(slot, [0.0, 150.0, 0.0]);
+    s.end_fight.flight_history = [[150.0, 0.0]; 17];
+    let rocket_item = mc_data::ItemStack {
+        components: Some(Box::new(mc_data::item_stack::ExtendedItemComponents {
+            fireworks: Some(mc_data::item_stack::Fireworks {
+                flight_duration: 1,
+                explosions: vec![mc_data::item_stack::FireworkExplosion {
+                    shape: 0,
+                    colors: Vec::new(),
+                    fade_colors: Vec::new(),
+                    has_trail: false,
+                    has_twinkle: false,
+                }],
+            }),
+            ..mc_data::item_stack::ExtendedItemComponents::EMPTY
+        })),
+        ..mc_data::ItemStack::new(
+            s.registry
+                .items
+                .id_of(&mc_data::Identifier::parse("minecraft:firework_rocket").unwrap())
+                .unwrap(),
+            1,
+        )
+    };
+    let mut rocket = crate::projectiles::ProjectileState::new(
+        crate::projectiles::ProjectileKind::Firework,
+        None,
+        rocket_item,
+    );
+    rocket.data =
+        crate::projectiles::ProjectileData::Firework(crate::projectiles::payloads::FireworkState {
+            lifetime: 0,
+        });
+    crate::projectiles::launch(&mut s, rocket, [0.0, 150.0, 0.0], [0.0; 3]).unwrap();
+    run_tick(&mut s, &[]);
+    let slot = dragon_slot(&s).unwrap();
+    assert_eq!(
+        s.entities.row(slot).health,
+        193.0,
+        "an unowned one-star firework blast deals seven damage"
+    );
+}
+
+#[test]
 fn strafe_emits_owned_fireball_and_perch_cycle_emits_retained_dragon_cloud() {
     let mut s = running();
     let slot = dragon_slot(&s).unwrap();
@@ -906,6 +975,305 @@ fn crystal_hit_is_lethal_and_chained_explosion_does_not_emit_second_blast() {
     let (deaths, _, _, _) = s.commit_merge_effects();
     assert!(deaths.contains(&first));
     assert!(deaths.contains(&second));
+}
+
+#[test]
+fn an_orbit_gains_speed_across_full_ticks() {
+    let mut s = running();
+    let uuid = s.end_fight.dragon_uuid.unwrap();
+    let slot = dragon_slot(&s).unwrap();
+    let [x, y, z] = s.entities.pos(slot);
+    for _ in 0..20 {
+        run_tick(&mut s, &[]);
+    }
+    let slot = s.entities.slot_of_uuid(uuid).unwrap();
+    let pos = s.entities.pos(slot);
+    let travel = mc_physics::mth::length2(pos[0] - x, pos[2] - z);
+    assert!(
+        travel > 3.0 && y - pos[1] > 0.3,
+        "opening flight did not accelerate: start={:?}, end={pos:?}, distance={travel}, motion={:?}",
+        [x, y, z],
+        s.entities.vel(slot),
+    );
+    // Arrival within 10 blocks advances the orbit cycle even before the
+    // perching/strafe timers can redirect the untouched Circling phase.
+    for _ in 0..1200 {
+        if s.end_fight.cycle > 1 {
+            break;
+        }
+        run_tick(&mut s, &[]);
+    }
+    assert!(
+        s.end_fight.cycle > 1,
+        "dragon never reached its first waypoint {:?}: at={:?}, cycle={}",
+        s.end_fight.fly_target,
+        s.entities.pos(dragon_slot(&s).unwrap()),
+        s.end_fight.cycle,
+    );
+}
+
+#[test]
+fn descending_flight_moves_before_drag_and_carries_the_previous_impulse() {
+    let mut s = running();
+    let slot = dragon_slot(&s).unwrap();
+    let [x, y, z] = s.entities.pos(slot);
+    s.entities.set_vel(slot, [0.0; 3]);
+    s.end_fight.fly_target = [x, y - 48.0, z - 32.0];
+    s.end_fight.phase_ticks = 10;
+    // Java 26.3 EnderDragon.aiStep, unobstructed descent at the vertical
+    // steering limit. These are successive displacements, not stored speeds.
+    let mut drops = [0.0; 3];
+    let mut previous = y;
+    for dy in &mut drops {
+        run_tick(&mut s, &[]);
+        let next = s.entities.pos(dragon_slot(&s).unwrap())[1];
+        *dy = next - previous;
+        previous = next;
+    }
+    let expected = [-0.006000000238, -0.011460000613, -0.016428601097];
+    assert!(
+        drops
+            .into_iter()
+            .zip(expected)
+            .all(|(a, b)| (a - b).abs() < 1.0e-9),
+        "descending flight: {drops:?}"
+    );
+}
+
+#[test]
+fn observe_motion_before_specialized_flight() {
+    let mut s = running();
+    let slot = dragon_slot(&s).unwrap();
+    let before = (s.entities.pos(slot), s.entities.vel(slot));
+    assert!(before.1[1] < 0.0);
+    crate::tick::test_item_motion_phase(&mut s);
+    let after = (s.entities.pos(slot), s.entities.vel(slot));
+    assert_eq!(
+        after,
+        before,
+        "generic motion changed the fight-owned actor; movement={:?}",
+        s.entities.body(slot).movement
+    );
+}
+
+#[test]
+fn dragon_flight_keeps_momentum_across_freeze_and_resume() {
+    let mut s = running();
+    let mut control = running();
+    for _ in 0..4 {
+        run_tick(&mut s, &[]);
+        run_tick(&mut control, &[]);
+    }
+    let uuid = s.end_fight.dragon_uuid.unwrap();
+    let slot = s.entities.slot_of_uuid(uuid).unwrap();
+    let before = (s.entities.pos(slot), s.entities.vel(slot));
+    assert!(
+        before.1.iter().any(|v| *v != 0.0),
+        "dragon has no flight momentum before freeze"
+    );
+    s.tick_control.set_frozen(true);
+    for _ in 0..3 {
+        run_tick(&mut s, &[]);
+    }
+    let slot = s.entities.slot_of_uuid(uuid).unwrap();
+    assert_eq!(s.entities.pos(slot), before.0, "frozen dragon moved");
+    assert_eq!(
+        s.entities.vel(slot),
+        before.1,
+        "frozen dragon lost velocity"
+    );
+    s.tick_control.set_frozen(false);
+    run_tick(&mut s, &[]);
+    run_tick(&mut control, &[]);
+    let slot = s.entities.slot_of_uuid(uuid).unwrap();
+    let control_slot = control.entities.slot_of_uuid(uuid).unwrap();
+    assert_ne!(s.entities.pos(slot), before.0, "dragon did not resume");
+    assert_eq!(control.entities.pos(control_slot), s.entities.pos(slot));
+    assert_eq!(control.entities.vel(control_slot), s.entities.vel(slot));
+}
+
+#[test]
+fn second_dragon_keeps_its_flight_velocity_and_fight_ownership() {
+    let mut s = running();
+    let first_uuid = s.end_fight.dragon_uuid.unwrap();
+    let first = s.entities.slot_of_uuid(first_uuid).unwrap();
+    let second_id = s.spawn_mob(
+        type_id(&s, "minecraft:ender_dragon"),
+        [2.0, 128.0, 2.0],
+        200.0,
+    );
+    let second = s.entities.slot_of(second_id).unwrap();
+    s.entities.set_vel(first, [0.5, -0.2, -0.5]);
+    s.entities.set_vel(second, [0.0, -0.25, 0.3]);
+    let before = [
+        (s.entities.pos(first), s.entities.vel(first)),
+        (s.entities.pos(second), s.entities.vel(second)),
+    ];
+    crate::tick::test_item_motion_phase(&mut s);
+    let after = [
+        (s.entities.pos(first), s.entities.vel(first)),
+        (s.entities.pos(second), s.entities.vel(second)),
+    ];
+    assert_eq!(after, before, "generic motion changed a dragon");
+    assert_eq!(s.end_fight.dragon_uuid, Some(first_uuid));
+}
+
+#[test]
+fn dragon_flight_momentum_survives_checkpoint_restore() {
+    let mut s = running();
+    for _ in 0..4 {
+        run_tick(&mut s, &[]);
+    }
+    let uuid = s.end_fight.dragon_uuid.unwrap();
+    let slot = s.entities.slot_of_uuid(uuid).unwrap();
+    let before = (s.entities.pos(slot), s.entities.vel(slot));
+    assert!(before.1.iter().any(|v| *v != 0.0));
+    let mut restored = full_restore(&s);
+    let restored_slot = restored.entities.slot_of_uuid(uuid).unwrap();
+    assert_eq!(restored.entities.pos(restored_slot), before.0);
+    assert_eq!(restored.entities.vel(restored_slot), before.1);
+    // full_restore restores the entity rows, not the player table; join the
+    // restored fight and advance both sides one tick from the same flight state.
+    join(&mut restored);
+    run_tick(&mut s, &[]);
+    let slot = s.entities.slot_of_uuid(uuid).unwrap();
+    let restored_slot = restored.entities.slot_of_uuid(uuid).unwrap();
+    assert_ne!(restored.entities.pos(restored_slot), before.0);
+    assert_eq!(
+        restored.entities.pos(restored_slot),
+        s.entities.pos(slot),
+        "restored flight diverged"
+    );
+    assert_eq!(
+        restored.entities.vel(restored_slot),
+        s.entities.vel(slot),
+        "restored velocity diverged"
+    );
+}
+
+#[test]
+fn obsidian_eye_contact_suffocates_a_cow_but_not_the_end_dragon() {
+    let mut s = state();
+    let obsidian = crate::portals::state_id(&s, "obsidian", &[]);
+    let air = s.registry.states.air;
+    for x in -36..=-31 {
+        for z in -7..=9 {
+            assert_eq!(s.world.block_at(x, 76, z), Some(air));
+            assert_eq!(s.world.block_at(x, 77, z), Some(air));
+            s.world.set_block(x, 75, z, obsidian);
+        }
+    }
+    let pads = [[-31.5, 76.0, 5.5], [-31.5, 76.0, -1.5]];
+    let connections = [ConnectionId(2), ConnectionId(3)];
+    let uuids = [
+        Uuid::parse_str("da2dbfa5-d6c4-36cb-b3a1-451050847359").unwrap(),
+        Uuid::parse_str("0553558d-02cb-3bd1-bc66-160397b7f9c3").unwrap(),
+    ];
+    let actors = std::array::from_fn::<_, 2, _>(|i| PlayerInput::Join {
+        connection: connections[i],
+        uuid: uuids[i],
+        name: format!("JMatrix0{i}"),
+        permission_level: 4,
+    });
+    run_tick(&mut s, &actors);
+    let start = s.tick;
+    let boss = s.end_fight.dragon_uuid.unwrap();
+    let player = connections.map(|c| s.connections.entity_of(c).unwrap());
+    let mut inputs = Vec::new();
+    for i in 0..2 {
+        let slot = s.entities.slot_of(player[i]).unwrap();
+        s.entities.set_pos(slot, pads[i]);
+        inputs.push(PlayerInput::ConfirmTeleport {
+            connection: connections[i],
+            teleport_id: s.players[&player[i]].awaiting_teleport.unwrap(),
+        });
+        inputs.push(PlayerInput::Move {
+            connection: connections[i],
+            position: pads[i],
+            yaw: -90.0,
+            pitch: -10.0,
+            on_ground: true,
+        });
+    }
+    run_tick(&mut s, &inputs);
+    let verify = |s: &TickState| {
+        for i in 0..2 {
+            let actor = &s.players[&player[i]];
+            let slot = s.entities.slot_of(player[i]).unwrap();
+            assert_eq!(actor.game_mode, crate::commands::GameMode::Survival);
+            assert!(!s.session_locked(connections[i]));
+            assert_eq!(actor.awaiting_teleport, None);
+            assert_eq!(actor.vitals.health, 20.0);
+            assert_eq!(s.entities.pos(slot), pads[i]);
+            assert!(s.entities.ground(slot));
+            assert_eq!(
+                s.world.block_at(-32, 75, pads[i][2].floor() as i32),
+                Some(obsidian)
+            );
+        }
+    };
+    verify(&s);
+    let command = |text: &str| PlayerInput::Command {
+        connection: connections[0],
+        command: text.into(),
+        permission_level: 4,
+    };
+    for _ in 1..77 {
+        run_tick(&mut s, &[]);
+    }
+    assert_eq!(s.end_fight.crystals.len(), 10);
+    run_tick(
+        &mut s,
+        &[command(
+            "execute positioned 0 64 0 as @e[type=minecraft:end_crystal,distance=..192] run damage @s 1 minecraft:explosion",
+        )],
+    );
+    for _ in 78..88 {
+        run_tick(&mut s, &[]);
+    }
+    assert!(s.end_fight.crystals.is_empty());
+    assert!(s.entities.slots().all(|slot| !is_crystal(&s, slot)));
+    run_tick(
+        &mut s,
+        &[command(
+            "execute positioned 0 64 0 unless entity @e[type=minecraft:end_crystal,distance=..192] run data merge entity @e[type=minecraft:ender_dragon,distance=..192,limit=1] {Health:1.0f}",
+        )],
+    );
+    assert_eq!(s.tick - start, 89);
+    verify(&s);
+    let slot = s.entities.slot_of_uuid(boss).unwrap();
+    // The observed seed-42 LandingApproach position: the eye box reaches the
+    // generated obsidian pillar at [46, 98, -1]. A cow inside the same pillar
+    // keeps the vanilla eye suffocation as the control.
+    let contact = [48.319068949056685, 91.60628950533136, -1.0459020595612936];
+    assert_eq!(s.world.block_at(46, 98, -1), Some(obsidian));
+    s.entities.set_pos(slot, contact);
+    s.end_fight.phase = Phase::LandingApproach;
+    s.end_fight.phase_ticks = 0;
+    s.end_fight.fly_target = [40.0, 85.0, 0.0];
+    let cow = s.spawn_mob(s.registry.cow_type_id, [42.5, 97.0, 0.5], 10.0);
+    let cow_slot = s.entities.slot_of(cow).unwrap();
+    assert_eq!(s.world.block_at(42, 98, 0), Some(obsidian));
+    run_tick(&mut s, &[]);
+    let slot = s.entities.slot_of_uuid(boss).unwrap();
+    assert_eq!(s.entities.row(slot).health, 1.0);
+    assert!(s.entities.body(slot).alive);
+    assert_ne!(s.end_fight.phase, Phase::Dying);
+    assert!(
+        matches!(s.end_fight.phase, Phase::LandingApproach | Phase::Landing),
+        "phase={:?}",
+        s.end_fight.phase
+    );
+    assert!(
+        s.contact_hazards_scratch.body_stamp(slot).is_none(),
+        "the raw obsidian eye hit must not be banked as a quiet body proof"
+    );
+    assert_eq!(
+        s.entities.row(cow_slot).health,
+        9.0,
+        "a normal living mob in the same obsidian pillar still takes eye suffocation"
+    );
+    verify(&s);
 }
 
 #[test]
