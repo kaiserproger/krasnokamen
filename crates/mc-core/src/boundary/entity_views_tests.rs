@@ -471,6 +471,11 @@ fn project_case(&(id, x): &(i32, i32)) -> EntityView {
     view(id, f64::from(x), 0.0, shared_appearance())
 }
 
+fn project_changed(src: (i32, i32), current: Option<&EntityView>) -> Option<EntityView> {
+    let next = project_case(&src);
+    (!current.is_some_and(|current| view_eq(current, &next))).then_some(next)
+}
+
 /// Random page + candidate groups: equal, moved, cleared, cleared-then-reused
 /// and appended cells, in stable slot order like `publish` builds them.
 fn page_case(next: &mut impl FnMut() -> u64, appearance: &Arc<EntityAppearance>) -> PageCase {
@@ -573,7 +578,13 @@ fn streaming_build_page_matches_reference() {
         let case = page_case(&mut next, &appearance);
         let old = case.old.as_deref();
         let project = |src: (i32, i32)| project_case(&src);
-        let a = build_page(old, case.page, &case.entries, &case.resolved, &project);
+        let a = build_page(
+            old,
+            case.page,
+            &case.entries,
+            &case.resolved,
+            &project_changed,
+        );
         let b = build_page_reference(old, case.page, &case.entries, &case.resolved, &project);
         assert_eq!(a.page, b.page);
         assert_eq!(a.next.as_deref(), b.next.as_deref());
@@ -637,7 +648,13 @@ fn streaming_build_page_micro() {
             for case in &cases {
                 let old = case.old.as_deref();
                 let out = if streaming {
-                    build_page(old, case.page, &case.entries, &case.resolved, &project)
+                    build_page(
+                        old,
+                        case.page,
+                        &case.entries,
+                        &case.resolved,
+                        &project_changed,
+                    )
                 } else {
                     build_page_reference(old, case.page, &case.entries, &case.resolved, &project)
                 };

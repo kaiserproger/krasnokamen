@@ -259,6 +259,9 @@ pub struct EntityStore {
     /// Dense, mark-time-deduplicated queue with validated source-slot hints.
     wire_pending: Vec<(EntityId, EntitySlot)>,
     wire_views: crate::boundary::EntityViews,
+    /// Test-only: owning appearance clones made while projecting changed rows.
+    #[cfg(test)]
+    projected_appearance_clones: std::sync::atomic::AtomicUsize,
     /// Outgoing-only labels; never stored in native rows, WAL, or checkpoints.
     nameplates: rustc_hash::FxHashMap<EntityId, crate::villager::nameplates::Nameplate>,
     #[cfg(test)]
@@ -1240,7 +1243,7 @@ impl EntityStore {
         });
         let probe_before = probe_start.map(|start| start.elapsed());
         let mut views = std::mem::take(&mut self.wire_views);
-        views.publish(
+        views.publish_projected(
             &pending,
             |&(id, hint)| {
                 // Compaction, transfer, or rebirth can invalidate a mark-time slot.
@@ -1256,7 +1259,7 @@ impl EntityStore {
                 };
                 (id, slot)
             },
-            |slot| self.wire_view(slot),
+            |slot, current| self.wire_view_if_changed(slot, current),
         );
         self.wire_views = views;
         if let Some((items_pending, item_type)) = item_census {
@@ -1283,21 +1286,65 @@ impl EntityStore {
         self.wire_views.clone()
     }
 
+    #[cfg(test)]
     fn wire_view(&self, slot: EntitySlot) -> EntityView {
+        self.wire_view_if_changed(slot, None)
+            .expect("unconditional wire projection")
+    }
+
+    /// Project one row unless it reproduces `current`. The comparison keeps
+    /// the same field equality and appearance pointer fast path as
+    /// `EntityViews::publish`, so a dirty row whose wire image is unchanged
+    /// costs no appearance `Arc` clone/retain.
+    fn wire_view_if_changed(
+        &self,
+        slot: EntitySlot,
+        current: Option<&EntityView>,
+    ) -> Option<EntityView> {
         let slot = slot.0 as usize;
         let body = &self.bodies[slot];
         let row = &self.cold[slot];
         let rot = self.rot[slot];
-        EntityView {
+        let type_id = match body.kind {
+            EntityKind::Player { .. } => player_type_id(),
+            EntityKind::Mob { type_id } => mc_blueprint::wire_type_id(type_id),
+            EntityKind::Item { type_id } | EntityKind::ExperienceOrb { type_id } => type_id,
+        };
+        let appearance = if row.villager.is_some() {
+            &self
+                .nameplates
+                .get(&body.id)
+                .expect("projected villager nameplate")
+                .appearance
+        } else {
+            &row.appearance
+        };
+        if let Some(current) = current {
+            let same = current.id == body.id
+                && current.uuid == row.uuid
+                && current.type_id == type_id
+                && current.position == self.pos[slot]
+                && current.velocity == self.vel[slot]
+                && current.yaw == rot[0]
+                && current.pitch == rot[1]
+                && current.head_yaw == rot[2]
+                && current.on_ground == self.ground[slot]
+                && current.faction == body.faction
+                && (Arc::ptr_eq(&current.appearance, appearance)
+                    || *current.appearance == **appearance);
+            if same {
+                return None;
+            }
+        }
+        #[cfg(test)]
+        self.projected_appearance_clones
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some(EntityView {
             id: body.id,
             uuid: row.uuid,
             // Clients only know vanilla types: data-defined blueprints
             // present as theirs (ADR 0016).
-            type_id: match body.kind {
-                EntityKind::Player { .. } => player_type_id(),
-                EntityKind::Mob { type_id } => mc_blueprint::wire_type_id(type_id),
-                EntityKind::Item { type_id } | EntityKind::ExperienceOrb { type_id } => type_id,
-            },
+            type_id,
             position: self.pos[slot],
             velocity: self.vel[slot],
             yaw: rot[0],
@@ -1305,18 +1352,8 @@ impl EntityStore {
             head_yaw: rot[2],
             on_ground: self.ground[slot],
             faction: body.faction,
-            appearance: if row.villager.is_some() {
-                Arc::clone(
-                    &self
-                        .nameplates
-                        .get(&body.id)
-                        .expect("projected villager nameplate")
-                        .appearance,
-                )
-            } else {
-                Arc::clone(&row.appearance)
-            },
-        }
+            appearance: Arc::clone(appearance),
+        })
     }
 
     /// Number of entities in the store.

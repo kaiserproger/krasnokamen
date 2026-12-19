@@ -52,6 +52,89 @@ fn views_preserve_signed_chunk_identity_order_and_appearance_sharing() {
     }
 }
 
+#[test]
+fn dirty_wire_unchanged_rows_do_not_clone_their_appearance_arc() {
+    let mut store = EntityStore::default();
+    let id = EntityId(1);
+    let slot = store.spawn(
+        id,
+        Uuid::from_u128(1),
+        EntityKind::Mob { type_id: 30 },
+        wire_fields([0.25, 64.0, 0.25]),
+    );
+    let initial = store.views();
+    assert_eq!(
+        store
+            .projected_appearance_clones
+            .swap(0, std::sync::atomic::Ordering::Relaxed),
+        1,
+        "spawn retains one owning appearance reference in the new page"
+    );
+    let initial_revision = initial.revision();
+    let before = initial.get(id).expect("spawned view").clone();
+    let old_health = before.appearance.health;
+
+    // Both a conservative borrow and a cold write outside the wire image dirty
+    // the row; neither may clone and drop the appearance Arc.
+    store.row_mut(slot).attack_reach = 4.0;
+    let same = store.views();
+    assert_eq!(
+        store
+            .projected_appearance_clones
+            .swap(0, std::sync::atomic::Ordering::Relaxed),
+        0
+    );
+    assert_eq!(same.revision(), initial_revision);
+    let same_view = same.get(id).expect("unchanged view");
+    assert!(Arc::ptr_eq(&same_view.appearance, &before.appearance));
+    assert!(Arc::ptr_eq(
+        &same_view.appearance,
+        &store.row(slot).appearance
+    ));
+
+    // Motion changes the wire image and retains one owning reference, still
+    // sharing the same appearance allocation with the retained snapshot.
+    store.set_pos(slot, [1.5, 64.0, 0.25]);
+    let moved = store.views();
+    assert_eq!(
+        store
+            .projected_appearance_clones
+            .swap(0, std::sync::atomic::Ordering::Relaxed),
+        1
+    );
+    assert_eq!(moved.base_revision(), initial_revision);
+    assert_eq!(moved.changed(), &[id]);
+    let moved_view = moved.get(id).expect("moved view");
+    assert!(Arc::ptr_eq(&moved_view.appearance, &before.appearance));
+    assert!(Arc::ptr_eq(
+        &moved_view.appearance,
+        &store.row(slot).appearance
+    ));
+
+    // Metadata materializes a new allocation; the new snapshot retains its
+    // pointer while the old snapshot keeps the old allocation and value.
+    let new_health = old_health + 1.0;
+    Arc::make_mut(&mut store.row_mut(slot).appearance).health = new_health;
+    let changed = store.views();
+    assert_eq!(
+        store
+            .projected_appearance_clones
+            .swap(0, std::sync::atomic::Ordering::Relaxed),
+        1
+    );
+    let changed_view = changed.get(id).expect("appearance view");
+    assert!(!Arc::ptr_eq(
+        &changed_view.appearance,
+        &moved_view.appearance
+    ));
+    assert!(Arc::ptr_eq(
+        &changed_view.appearance,
+        &store.row(slot).appearance
+    ));
+    assert_eq!(moved_view.appearance.health, old_health);
+    assert_eq!(changed_view.appearance.health, new_health);
+}
+
 fn wire_fields(position: [f64; 3]) -> ColdFields {
     ColdFields {
         pos: position,

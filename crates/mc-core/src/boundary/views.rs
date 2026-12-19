@@ -98,6 +98,25 @@ impl EntityViews {
         C: Sync,
         S: Copy + Send + Sync,
     {
+        self.publish_projected(candidates, resolve, |src, current| {
+            let next = project(src);
+            (!current.is_some_and(|current| view_eq(current, &next))).then_some(next)
+        });
+    }
+
+    /// Like [`Self::publish`], but `project` sees the previous image of the
+    /// candidate's slot so it can compare borrowed source fields before taking
+    /// ownership of the projected appearance. `None` means the candidate
+    /// reproduces `current` and is only valid when `current` is `Some`.
+    pub(crate) fn publish_projected<'c, C, S>(
+        &mut self,
+        candidates: &'c [C],
+        resolve: impl Fn(&'c C) -> (EntityId, Option<S>) + Sync,
+        project: impl Fn(S, Option<&EntityView>) -> Option<EntityView> + Sync,
+    ) where
+        C: Sync,
+        S: Copy + Send + Sync,
+    {
         if candidates.is_empty() {
             return;
         }
@@ -275,7 +294,7 @@ fn build_page<S: Copy>(
     page: usize,
     group: &[Entry],
     resolved: &[Resolved<S>],
-    project: &impl Fn(S) -> EntityView,
+    project: &impl Fn(S, Option<&EntityView>) -> Option<EntityView>,
 ) -> PageOut {
     let base = page * ROWS_PER_PAGE;
     let old_len = old.map_or(0, <[_]>::len);
@@ -315,10 +334,13 @@ fn build_page<S: Copy>(
                     });
                 }
             } else {
-                let next = project(row.src.expect("set entry has a source"));
-                if current.is_some_and(|current| view_eq(current, &next)) {
+                let Some(next) = project(row.src.expect("set entry has a source"), current) else {
+                    debug_assert!(
+                        current.is_some(),
+                        "project may only decline an existing image"
+                    );
                     continue;
-                }
+                };
                 let before = current.map(|view| chunk(view.position));
                 let after = chunk(next.position);
                 staged = Some(Some(next));
