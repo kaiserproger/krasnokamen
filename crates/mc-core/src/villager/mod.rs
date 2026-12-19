@@ -309,6 +309,16 @@ impl VillagerState {
             .each_ref()
             .map(|stack| stack.clone().unwrap_or(ItemStack::EMPTY))
     }
+
+    /// A stroll that reached its destination releases the goal so the next
+    /// decision can choose a fresh one immediately. Blocked strolls keep their
+    /// target and forty-tick retry.
+    pub(crate) fn completed_stroll(&mut self) {
+        if self.route_owner == RouteOwner::Stroll && self.navigation_path.is_empty() {
+            self.navigation_target = None;
+            self.navigation_chunks.clear();
+        }
+    }
 }
 impl Default for VillagerState {
     fn default() -> Self {

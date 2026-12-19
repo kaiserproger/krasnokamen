@@ -804,13 +804,23 @@ fn wander_to(
                     cell = next;
                 }
             }
+            let already_there = start.x == target.x && start.z == target.z;
             v.navigation_path.reverse();
             v.navigation_target = Some(target);
             if new_target || due {
-                v.navigation_repath_at = state.tick + 40;
+                // A stroll that needs no step is complete immediately. The
+                // forty-tick retry belongs only to a blocked route.
+                v.navigation_repath_at = if already_there && v.navigation_path.is_empty() {
+                    state.tick
+                } else {
+                    state.tick + 40
+                };
             }
             capture_route(state, v, pos, true);
             v.route_owner = RouteOwner::Stroll;
+            if already_there && v.navigation_path.is_empty() {
+                v.completed_stroll();
+            }
             v.navigation_search_failed = false;
             unchanged = !route_changed(state, v);
         }
@@ -1590,8 +1600,10 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                             || state.tick >= v.navigation_repath_at
                             || v.navigation_target.is_none()
                         {
+                            // A fresh decision follows every completed stroll,
+                            // not only the forty-tick retry boundary.
                             let mut seed =
-                                (state.tick / 40) ^ (id.0 as u64).wrapping_mul(0x9E3779B97F4A7C15);
+                                state.tick ^ (id.0 as u64).wrapping_mul(0x9E3779B97F4A7C15);
                             // Vary both axes each attempt, including before the
                             // low tick counter reaches the upper 16 bits.
                             seed ^= seed >> 30;
@@ -1618,6 +1630,25 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                             if let Some(job) = job_site.filter(|_| v.activity == Activity::Work) {
                                 stroll.x = stroll.x.clamp(job.x - radius, job.x + radius);
                                 stroll.z = stroll.z.clamp(job.z - radius, job.z + radius);
+                            }
+                            // A zero-offset target is already reached and would
+                            // leave the resident unprotected for a whole far
+                            // cadence period before its next decision. Step
+                            // back toward the workstation, or pick a neighbor.
+                            if stroll.x == origin.x && stroll.z == origin.z {
+                                if dx != 0 {
+                                    stroll.x -= dx.signum();
+                                } else if let Some(job) = job_site {
+                                    let bx = (job.x - origin.x).signum();
+                                    let bz = (job.z - origin.z).signum();
+                                    if bx != 0 {
+                                        stroll.x += bx;
+                                    } else {
+                                        stroll.z += if bz != 0 { bz } else { 1 };
+                                    }
+                                } else {
+                                    stroll.x += 1;
+                                }
                             }
                             if let Some(doorway) = doorway {
                                 let (goal, route_out) =

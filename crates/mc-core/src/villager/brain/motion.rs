@@ -576,6 +576,7 @@ fn follow_route(
     let (width, height) = (body.half_width, body.height);
     let mut geometry = std::mem::take(&mut v.motion_geometry);
     geometry.begin_route(state, v, width, height, unchanged);
+    let mut reached = false;
     let next = loop {
         let Some(&cell) = v.navigation_path.last() else {
             break None;
@@ -583,6 +584,7 @@ fn follow_route(
         let standing = geometry.standing(state, v, cell, unchanged);
         if waypoint_reached(state, slot, pos, cell, standing, v.route_owner) {
             v.navigation_path.pop();
+            reached = true;
             if v.route_owner == RouteOwner::Meeting && v.navigation_path.is_empty() {
                 meeting::stop(v);
             }
@@ -590,6 +592,9 @@ fn follow_route(
             break standing;
         }
     };
+    if reached {
+        v.completed_stroll();
+    }
     let motion = resolve_body_motion(
         state,
         slot,

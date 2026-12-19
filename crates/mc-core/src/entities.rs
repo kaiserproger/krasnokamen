@@ -769,6 +769,9 @@ impl EntityStore {
         if let Some(v) = self.cold[slot.0 as usize].villager.as_mut() {
             v.navigation_path
                 .truncate(v.navigation_path.len().saturating_sub(reached));
+            if reached != 0 && v.navigation_path.is_empty() {
+                v.completed_stroll();
+            }
         }
     }
 

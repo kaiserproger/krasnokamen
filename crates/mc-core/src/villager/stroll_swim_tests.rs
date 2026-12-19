@@ -132,6 +132,43 @@ fn idle_resident_outside_the_village_strolls_back_toward_it() {
 }
 
 #[test]
+fn idle_resident_starts_the_next_short_walk_without_a_retry_deadline_stop() {
+    let (mut state, meeting) = village_state();
+    state.day_time = 11_500;
+    let start = [10.5, 201.0, 8.5];
+    let slot = villager(&mut state, start);
+    state
+        .entities
+        .row_mut(slot)
+        .villager
+        .as_mut()
+        .unwrap()
+        .meeting_point = Some(meeting);
+    let mut previous = start;
+    let mut still_run = 0u64;
+    let mut longest_still = 0u64;
+    let mut longest_at = 0u64;
+    for tick in 0..600 {
+        step(&mut state);
+        let pos = state.entities.pos(slot);
+        if distance(previous, pos) > 1e-9 {
+            still_run = 0;
+        } else {
+            still_run += 1;
+            if still_run > longest_still {
+                longest_still = still_run;
+                longest_at = tick;
+            }
+        }
+        previous = pos;
+    }
+    assert!(
+        longest_still <= 3,
+        "resident stood for {longest_still} ticks at tick {longest_at} between short walks"
+    );
+}
+
+#[test]
 fn resident_in_deep_water_swims_up_to_the_surface() {
     let mut state = test_state();
     state.day_time = 11_500;
