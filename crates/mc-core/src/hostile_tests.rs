@@ -2033,3 +2033,93 @@ fn staged_damage_follows_a_slot_moved_by_the_exploding_creeper_removal() {
     assert!(state.entities.row(slot).health < 4_000.0, "rain hurt it");
     assert!(state.players.contains_key(&player));
 }
+
+fn horizontal_angle_deg(ax: f64, az: f64, bx: f64, bz: f64) -> f64 {
+    let dot = ax * bx + az * bz;
+    let cross = ax * bz - az * bx;
+    mc_physics::mth::atan2(cross, dot).to_degrees().abs()
+}
+
+fn facing_vector(yaw: f32) -> (f64, f64) {
+    let radians = f64::from(yaw).to_radians();
+    (
+        -f64::from(mc_physics::mth::sin(radians)),
+        f64::from(mc_physics::mth::cos(radians)),
+    )
+}
+
+#[test]
+fn skeleton_faces_live_target_under_cover_and_launches_toward_it() {
+    let (mut state, player, centre) = setup(8.0);
+    state.day_time = 14_000;
+    state.difficulty = mc_survival::Difficulty::Normal;
+    state.players.get_mut(&player).unwrap().vitals.food = 17;
+    state.players.get_mut(&player).unwrap().vitals.saturation = 0.0;
+    let skeleton = state.spawn_mob(type_id(&state, "minecraft:skeleton"), centre, 20.0);
+    let arrow = type_id(&state, "minecraft:arrow");
+    // Draw toward the player west of the skeleton for 15 of the 20 ticks.
+    for _ in 0..15 {
+        run_tick(&mut state, &[]);
+    }
+    let stone = state.registry.states.stone;
+    let cx = centre[0].floor() as i32;
+    let cz = centre[2].floor() as i32;
+    let ey = centre[1].floor() as i32;
+    for x in cx - 2..=cx + 2 {
+        for z in cz - 2..=cz + 2 {
+            if x == cx && z == cz {
+                continue;
+            }
+            for y in ey..=ey + 4 {
+                state.world.set_block(x, y, z, stone);
+            }
+        }
+    }
+    state.world.fold_overlay();
+    // Hide the skeleton while the target appears on the opposite side.
+    let opposite = [centre[0] + 8.0, centre[1], centre[2]];
+    move_player(&mut state, player, opposite);
+    for _ in 0..15 {
+        run_tick(&mut state, &[]);
+    }
+    let slot = state.entities.slot_of(skeleton).expect("skeleton alive");
+    let pos = state.entities.pos(slot);
+    let (fx, fz) = facing_vector(state.entities.rot(slot)[0]);
+    let covered_error = horizontal_angle_deg(fx, fz, opposite[0] - pos[0], opposite[2] - pos[2]);
+    assert!(
+        covered_error < 2.0,
+        "covered skeleton must keep facing its live target, off by {covered_error:.1} deg"
+    );
+    for x in cx - 2..=cx + 2 {
+        for z in cz - 2..=cz + 2 {
+            if x == cx && z == cz {
+                continue;
+            }
+            for y in ey..=ey + 4 {
+                state.world.set_block(x, y, z, state.registry.states.air);
+            }
+        }
+    }
+    state.world.fold_overlay();
+    let mut launch = None;
+    for _ in 0..10 {
+        let (output, _, _) = run_tick(&mut state, &[]);
+        let shooter = output.snapshot.entities.get(skeleton).expect("snapshot");
+        for entity in output.snapshot.entities.iter() {
+            if entity.type_id == arrow {
+                let (fx, fz) = facing_vector(shooter.yaw);
+                let [vx, _, vz] = entity.velocity;
+                launch = Some(horizontal_angle_deg(fx, fz, vx, vz));
+                break;
+            }
+        }
+        if launch.is_some() {
+            break;
+        }
+    }
+    let error = launch.expect("skeleton releases as soon as cover clears");
+    assert!(
+        error < 12.0,
+        "arrow launch must match visible facing, off by {error:.1} deg"
+    );
+}

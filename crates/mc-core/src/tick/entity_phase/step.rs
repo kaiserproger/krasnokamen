@@ -500,7 +500,17 @@ pub(in crate::tick) fn step_entity(
         } else if let Some(((target, target_pos), dist)) = nearest
             && target_admitted
         {
-            look_target = Some(target_pos);
+            // Java keeps the live entity through the unseen window, and the
+            // bow goal calls lookAt(target) every tick. Only the route holds
+            // the last sighting; facing follows the target behind cover.
+            let facing = if !visible && row.special == Some(crate::hostile::Special::Ranged) {
+                ctx.entities
+                    .slot_of(target)
+                    .map_or(target_pos, |slot| ctx.entities.pos(slot))
+            } else {
+                target_pos
+            };
+            look_target = Some(facing);
             let unarmed_archer = row.special == Some(crate::hostile::Special::Ranged)
                 && crate::hostile::bow_hand(ctx.registry, ctx.entities.row(row.slot)).is_none();
             let wolf_pursuit = retained
