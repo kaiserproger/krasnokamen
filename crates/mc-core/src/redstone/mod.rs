@@ -394,13 +394,52 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
             let Some(cell) = offset(*pos, d) else {
                 continue;
             };
-            crate::fire::changed(state, cell);
-            crate::eggs::changed(state, cell);
-            crate::tnt::changed(state, cell);
-            big_dripleaf::changed(state, cell);
-            crate::command_blocks::changed(state, cell);
-            crate::enchantment_locations::changed(state, cell);
-            let Some(block) = at(state, cell) else {
+            let Some(mut state_id) = state.world.block_at(cell.x, cell.y, cell.z) else {
+                continue;
+            };
+            let (fire, egg, tnt, drip) = {
+                let Some(block) = state.registry.blocks.by_id(BlockStateId(state_id)) else {
+                    continue;
+                };
+                (
+                    matches!(block.block.id.path(), "fire" | "soul_fire"),
+                    matches!(block.block.id.path(), "sniffer_egg" | "frogspawn"),
+                    block.block.id.as_str() == "minecraft:tnt",
+                    block.block.id.as_str() == mc_data::blocks::BIG_DRIPLEAF,
+                )
+            };
+            if fire {
+                crate::fire::changed_with_id(state, cell, state_id);
+            }
+            if egg {
+                crate::eggs::changed_with_id(state, cell, state_id);
+            }
+            if tnt {
+                crate::tnt::changed(state, cell);
+                let Some(current) = state.world.block_at(cell.x, cell.y, cell.z) else {
+                    continue;
+                };
+                state_id = current;
+            }
+            if drip {
+                big_dripleaf::changed(state, cell);
+                let Some(current) = state.world.block_at(cell.x, cell.y, cell.z) else {
+                    continue;
+                };
+                state_id = current;
+            }
+            if state.enable_command_block {
+                crate::command_blocks::changed(state, cell);
+            }
+            if state
+                .registry
+                .blocks
+                .by_id(BlockStateId(state_id))
+                .is_some_and(|block| block.block.id.path() == "frosted_ice")
+            {
+                crate::enchantment_locations::changed_with_id(state, cell, state_id);
+            }
+            let Some(block) = state.registry.blocks.by_id(BlockStateId(state_id)) else {
                 continue;
             };
             if state.registry.carrier_blocks.redstone_conductor(block.id.0) {

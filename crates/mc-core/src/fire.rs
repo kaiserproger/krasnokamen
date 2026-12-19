@@ -209,7 +209,14 @@ fn seed(state: &TickState, pos: BlockPos) -> u64 {
 }
 
 fn schedule(state: &mut TickState, pos: BlockPos) {
-    let Some(block) = at(state, pos) else {
+    let Some(id) = at(state, pos).map(|block| block.id.0) else {
+        return;
+    };
+    changed_with_id(state, pos, id);
+}
+
+pub(crate) fn changed_with_id(state: &mut TickState, pos: BlockPos, id: u32) {
+    let Some(block) = state.registry.blocks.by_id(BlockStateId(id)) else {
         return;
     };
     if !matches!(block.block.id.path(), "fire" | "soul_fire") {
@@ -264,11 +271,6 @@ pub(crate) fn ignite_block(state: &mut TickState, pos: BlockPos) -> bool {
     state.world.set_block(pos.x, pos.y, pos.z, next);
     schedule(state, pos);
     true
-}
-
-/// Written cells and their neighbours wake existing fire, never absent chunks.
-pub(crate) fn changed(state: &mut TickState, pos: BlockPos) {
-    schedule(state, pos);
 }
 
 /// A random tick samples the liquid, not the fire or fluid deadline queue.

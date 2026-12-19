@@ -150,10 +150,16 @@ fn freeze(
 }
 
 pub(crate) fn changed(state: &mut TickState, pos: BlockPos) {
+    if let Some(id) = state.world.block_at(pos.x, pos.y, pos.z) {
+        changed_with_id(state, pos, id);
+    }
+}
+
+pub(crate) fn changed_with_id(state: &mut TickState, pos: BlockPos, id: u32) {
     let frosted = state
-        .world
-        .block_at(pos.x, pos.y, pos.z)
-        .and_then(|id| state.registry.blocks.by_id(mc_world::BlockStateId(id)))
+        .registry
+        .blocks
+        .by_id(mc_world::BlockStateId(id))
         .is_some_and(|block| block.block.id.path() == "frosted_ice");
     static ID: std::sync::LazyLock<mc_data::Identifier> = std::sync::LazyLock::new(|| {
         mc_data::Identifier::parse("minecraft:frosted_ice").expect("vanilla id")

@@ -58,16 +58,26 @@ fn schedule(state: &mut TickState, pos: BlockPos, id: &Identifier, delay: u64) {
 /// Queue the egg's next clock edge after any placement-like write.
 /// Turtle eggs ride the night random tick (no scheduled clock); sniffer
 /// eggs and frogspawn schedule their hatch thirds/delay on placement.
+#[cfg(test)]
 pub(crate) fn changed(state: &mut TickState, pos: BlockPos) {
     let Some(id) = at(state, pos) else {
         return;
     };
+    changed_with_id(state, pos, id);
+}
+
+pub(crate) fn changed_with_id(state: &mut TickState, pos: BlockPos, id: u32) {
     let Some(block) = state.registry.blocks.by_id(BlockStateId(id)) else {
         return;
     };
+    let kind = match block.block.id.path() {
+        "sniffer_egg" => 1,
+        "frogspawn" => 2,
+        _ => return,
+    };
     let name = block.block.id.clone();
-    match name.path() {
-        "sniffer_egg" => {
+    match kind {
+        1 => {
             let boost = at(
                 state,
                 BlockPos {
@@ -84,11 +94,11 @@ pub(crate) fn changed(state: &mut TickState, pos: BlockPos) {
             };
             schedule(state, pos, &name, full / 3);
         }
-        "frogspawn" => {
+        2 => {
             let delay = FROG_MIN + state.tick % (FROG_SPAN + 1);
             schedule(state, pos, &name, delay);
         }
-        _ => {}
+        _ => unreachable!(),
     }
 }
 
