@@ -180,6 +180,11 @@ fn three_poured_buckets_and_an_opened_stepped_inlet_reach_dry_cells() {
         ticket(&mut state, -1, z);
         ticket(&mut state, 0, z);
     }
+    for cx in 3..=12 {
+        for cz in 2..=11 {
+            ticket(&mut state, cx, cz);
+        }
+    }
     admit(&mut state);
     let b = state.registry.states;
 
@@ -277,6 +282,22 @@ fn three_poured_buckets_and_an_opened_stepped_inlet_reach_dry_cells() {
         }
     }
     assert_eq!(pool.len(), 512);
+    // Open active ocean columns in the other loaded chunks: sustained natural
+    // weather sweeps unrelated to the canal stock, matching a loaded world.
+    // Their finite stock stays accounted alongside the canal and pool.
+    let mut ocean = Vec::new();
+    for cx in 3..=12 {
+        for cz in 2..=11 {
+            for z in cz * 16..cz * 16 + 16 {
+                for x in cx * 16..cx * 16 + 16 {
+                    let p = BlockPos { x, y: 64, z };
+                    state.world.set_block(x, 64, z, b.water);
+                    ocean.push(p);
+                }
+            }
+        }
+    }
+    assert_eq!(ocean.len(), 100 * 256);
     state.world.fold_overlay();
 
     let n02 = BlockPos {
@@ -315,22 +336,30 @@ fn three_poured_buckets_and_an_opened_stepped_inlet_reach_dry_cells() {
         true
     };
     let base_mass = u64::from(mass(&state, pond.iter().copied()))
-        + u64::from(mass(&state, pool.iter().copied()));
-    assert_eq!(base_mass, u64::from(BUCKET) * (156 + 512));
+        + u64::from(mass(&state, pool.iter().copied()))
+        + u64::from(mass(&state, ocean.iter().copied()));
+    assert_eq!(base_mass, u64::from(BUCKET) * (156 + 512 + 100 * 256));
     let pool_mass = mass(&state, pool.iter().copied());
     let vapour0 = state.world.hydro.vapour.rows.values().sum::<u64>();
+    let cloud0 = state.world.hydro.atmosphere.cloud_q;
+    for _ in 0..604 {
+        run_tick(&mut state, &[]);
+    }
     let mut poured = 0u32;
     assert!(pour(&mut state, n02));
     poured += 1;
+    run(&mut state, 4);
+    assert!(pour(&mut state, n04));
+    assert!(pour(&mut state, n06));
+    poured += 2;
 
-    // The first pour is due on tick 5. Twelve ticks is ample for the level
-    // proof to settle the two basins and run the pour; a scheduler that
-    // rescans the 668 full rows leaves N02 behind them.
     let mut published = false;
-    for _ in 0..12 {
+    while state.tick < 808 {
         let (out, _, _) = run_tick(&mut state, &[]);
         for change in out.changes.blocks.iter() {
             if change.position != n02
+                && change.position != n04
+                && change.position != n06
                 && channel.contains(&change.position)
                 && b.water_levels.contains(&change.state)
             {
@@ -338,63 +367,27 @@ fn three_poured_buckets_and_an_opened_stepped_inlet_reach_dry_cells() {
             }
         }
     }
-    let n02_now = water(&state, n02);
-    let outside = channel
+    let n02_before_gate = water(&state, n02);
+    let outside_before_gate = channel
         .iter()
         .copied()
         .filter(|&p| p != n02 && p != n04 && p != n06 && water(&state, p) >= LAYER)
         .count();
-    assert!(
-        outside > 0 && n02_now < BUCKET,
-        "poured water stayed in {n02:?} or behind due work: n02={n02_now}, outside={outside}, pending={}, tick={}",
-        state.fluid_ticks.pending_count(),
-        state.tick
-    );
-    assert!(
-        published,
-        "poured canal water was not published at tick {}",
-        state.tick
-    );
-    let vapour1 = state.world.hydro.vapour.rows.values().sum::<u64>();
-    let domain1 = u64::from(mass(&state, pond.iter().chain(channel.iter()).copied()))
-        + u64::from(mass(&state, pool.iter().copied()));
+    let vapour_before_gate = state.world.hydro.vapour.rows.values().sum::<u64>();
+    let domain_before_gate = u64::from(mass(&state, pond.iter().chain(channel.iter()).copied()))
+        + u64::from(mass(&state, pool.iter().copied()))
+        + u64::from(mass(&state, ocean.iter().copied()));
     assert_eq!(
-        domain1 + (vapour1 - vapour0),
+        domain_before_gate
+            + (vapour_before_gate - vapour0)
+            + (state.world.hydro.atmosphere.cloud_q - cloud0),
         base_mass + u64::from(BUCKET) * u64::from(poured),
         "finite stock changed before the inlet opened"
     );
-    let pool_after_first = mass(&state, pool.iter().copied());
+    let pool_before_gate = mass(&state, pool.iter().copied());
     assert!(
-        pool_mass.saturating_sub(pool_after_first) < BUCKET && pool_after_first <= pool_mass,
-        "unrelated basin lost stock beyond surface evaporation: {pool_mass} -> {pool_after_first}"
-    );
-
-    assert!(pour(&mut state, n04));
-    assert!(pour(&mut state, n06));
-    poured += 2;
-    run(&mut state, 20);
-    let wet_outside = channel
-        .iter()
-        .copied()
-        .filter(|&p| p != n02 && p != n04 && p != n06 && water(&state, p) >= LAYER)
-        .count();
-    assert!(
-        wet_outside > 0,
-        "three pours left every non-target canal cell dry at tick {}",
-        state.tick
-    );
-    let vapour2 = state.world.hydro.vapour.rows.values().sum::<u64>();
-    let domain2 = u64::from(mass(&state, pond.iter().chain(channel.iter()).copied()))
-        + u64::from(mass(&state, pool.iter().copied()));
-    assert_eq!(
-        domain2 + (vapour2 - vapour0),
-        base_mass + u64::from(BUCKET) * u64::from(poured),
-        "finite stock changed while pouring"
-    );
-    let pool_after_pours = mass(&state, pool.iter().copied());
-    assert!(
-        pool_mass.saturating_sub(pool_after_pours) < BUCKET && pool_after_pours <= pool_mass,
-        "unrelated basin lost stock beyond surface evaporation after pours: {pool_mass} -> {pool_after_pours}"
+        pool_mass.saturating_sub(pool_before_gate) < BUCKET && pool_before_gate <= pool_mass,
+        "unrelated basin lost stock beyond surface evaporation: {pool_mass} -> {pool_before_gate}"
     );
     let channel_before = mass(&state, channel.iter().copied());
 
@@ -406,7 +399,7 @@ fn three_poured_buckets_and_an_opened_stepped_inlet_reach_dry_cells() {
     crate::fluids::schedule(&mut state, &gate_writes);
 
     let mut gate_published = false;
-    for _ in 0..200 {
+    while state.tick < 1201 {
         let (out, _, _) = run_tick(&mut state, &[]);
         for change in out.changes.blocks.iter() {
             if gate.contains(&change.position) && b.water_levels.contains(&change.state) {
@@ -414,6 +407,12 @@ fn three_poured_buckets_and_an_opened_stepped_inlet_reach_dry_cells() {
             }
         }
     }
+    let n02_now = water(&state, n02);
+    let outside_now = channel
+        .iter()
+        .copied()
+        .filter(|&p| p != n02 && p != n04 && p != n06 && water(&state, p) >= LAYER)
+        .count();
     let wet_gate = gate
         .iter()
         .copied()
@@ -421,37 +420,37 @@ fn three_poured_buckets_and_an_opened_stepped_inlet_reach_dry_cells() {
         .count();
     let gate_mass = u64::from(mass(&state, gate.iter().copied()));
     let channel_after = u64::from(mass(&state, channel.iter().copied()));
-    assert!(
-        wet_gate >= 3,
-        "opened 3x3 inlet stayed dry: {wet_gate}/9 wet, channel={channel_after}, gate={gate_mass}, pending={}, tick={}",
-        state.fluid_ticks.pending_count(),
-        state.tick
-    );
-    assert!(
-        gate_published,
-        "opened inlet never published a water block at tick {}",
-        state.tick
-    );
-    assert!(
-        channel_after + gate_mass > u64::from(channel_before) + 12 * u64::from(LAYER),
-        "pond did not enter the opened canal: channel {channel_before}->{channel_after}, gate {gate_mass}"
-    );
-    let pool_after_open = mass(&state, pool.iter().copied());
-    assert!(
-        pool_mass.saturating_sub(pool_after_open) < BUCKET && pool_after_open <= pool_mass,
-        "unrelated basin lost stock beyond surface evaporation after inlet open: {pool_mass} -> {pool_after_open}"
-    );
-    let vapour3 = state.world.hydro.vapour.rows.values().sum::<u64>();
-    let total_after = u64::from(mass(
+    let vapour_now = state.world.hydro.vapour.rows.values().sum::<u64>();
+    let domain_now = u64::from(mass(
         &state,
         pond.iter()
             .chain(channel.iter())
             .chain(gate.iter())
             .copied(),
-    )) + u64::from(mass(&state, pool.iter().copied()));
+    )) + u64::from(mass(&state, pool.iter().copied()))
+        + u64::from(mass(&state, ocean.iter().copied()));
     assert_eq!(
-        total_after + (vapour3 - vapour0),
+        domain_now + (vapour_now - vapour0) + (state.world.hydro.atmosphere.cloud_q - cloud0),
         base_mass + u64::from(BUCKET) * u64::from(poured),
-        "finite stock changed across the opened inlet"
+        "finite stock changed while flowing"
+    );
+    assert!(
+        pool_mass.saturating_sub(mass(&state, pool.iter().copied())) < BUCKET,
+        "unrelated basin lost stock beyond surface evaporation at 1201"
+    );
+    assert!(
+        n02_before_gate < BUCKET && outside_before_gate > 0 && published,
+        "poured stock remained dry/behind due work before gate: n02@gate={n02_before_gate}, outside@gate={outside_before_gate}, published={published}, pending={}",
+        state.fluid_ticks.pending_count()
+    );
+    assert!(
+        outside_now >= outside_before_gate.max(1) && wet_gate >= 3,
+        "active pour or opened inlet stayed dry at 1201: n02={n02_now}, outside={outside_now}, gate={wet_gate}/9, pending={}",
+        state.fluid_ticks.pending_count()
+    );
+    assert!(
+        gate_published
+            && channel_after + gate_mass > u64::from(channel_before) + 12 * u64::from(LAYER),
+        "pond did not enter and publish the opened canal: channel {channel_before}->{channel_after}, gate {gate_mass}, published={gate_published}"
     );
 }

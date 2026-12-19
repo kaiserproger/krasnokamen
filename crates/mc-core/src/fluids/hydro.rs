@@ -349,6 +349,45 @@ pub(crate) fn write(
     }
 }
 
+/// Evaporation updates an exposed stock without waking lateral pools here.
+/// Weather sweeps publish the wire change and wake only cells whose
+/// neighbouring stock changed by a different amount in the same sweep.
+pub(crate) fn weather_loss(
+    state: &mut TickState,
+    pos: BlockPos,
+    kind: Fluid,
+    q: u16,
+    writes: &mut Vec<(BlockPos, u32)>,
+) -> bool {
+    let id = projection(state, kind, q);
+    let old = state
+        .world
+        .block_at(pos.x, pos.y, pos.z)
+        .expect("admitted liquid endpoint");
+    let changed = old != id;
+    let exact = (!q.is_multiple_of(LAYER)).then_some(Remainder { kind, q });
+    if changed {
+        super::set(state, writes, pos, id);
+    } else {
+        let previous = state.world.hydro.cells.get(pos);
+        if previous == exact {
+            return false;
+        }
+        if kind == Fluid::Water && id == state.registry.states.air && (q == 0 || previous.is_none())
+        {
+            if state.world.hydro.atmosphere.owed_q != 0 || !state.world.hydro.held.rows.is_empty() {
+                crate::weather::rain::before_write(&mut state.world, pos, id);
+            }
+            if state.world.hydro.atmosphere.rate != 0 {
+                state.world.rain_edits.insert([pos.x, pos.z]);
+            }
+        }
+    }
+    state.world.hydro.cells.put(pos, exact);
+    state.world.hydro.inlets.cancel(pos);
+    changed
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct FlowStats {
     pub(crate) flow_tick: u64,

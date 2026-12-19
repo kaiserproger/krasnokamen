@@ -14,6 +14,7 @@ use crate::registry::{CoreRegistry, ResolvedStates};
 use crate::tick::TickState;
 use mc_data::{Identifier, block_facts::FluidKind};
 use mc_domain::EntityId;
+use rustc_hash::FxHashSet;
 use std::sync::LazyLock;
 
 mod contact;
@@ -372,6 +373,23 @@ fn offset(pos: BlockPos, step: [i32; 3]) -> BlockPos {
 /// Schedule the fluid cells at and around every written position.
 pub fn schedule(state: &mut TickState, writes: &[(BlockPos, u32)]) {
     for (pos, _) in writes {
+        schedule_around(state, *pos);
+    }
+}
+
+/// Generic writes normally wake every contacted fluid cell. Weather already
+/// woke only cells whose exposed evaporation differed from a wet neighbour;
+/// consume its quiet write occurrence here before any later real edit.
+pub(crate) fn schedule_quiet_weather(
+    state: &mut TickState,
+    writes: &[(BlockPos, u32)],
+    quiet: &[BlockPos],
+) {
+    let mut quiet: FxHashSet<BlockPos> = quiet.iter().copied().collect();
+    for (pos, _) in writes {
+        if quiet.remove(pos) {
+            continue;
+        }
         schedule_around(state, *pos);
     }
 }

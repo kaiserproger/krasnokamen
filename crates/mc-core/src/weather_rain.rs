@@ -3,7 +3,8 @@
 use super::surface;
 use crate::boundary::{BlockChange, BlockPos, ChangeSet, ChunkPos};
 use crate::commands::Weather;
-use crate::fluids::hydro::{Atmosphere, Catchment, Column, Hydrology};
+use crate::fluids::Fluid;
+use crate::fluids::hydro::{self, Atmosphere, Catchment, Column, Hydrology};
 use crate::tick::TickState;
 use crate::world::ChunkWorld;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -224,6 +225,7 @@ fn sweep(
     key: [i32; 2],
     service: Option<bool>,
     writes: &mut Writes,
+    quiet: &mut Vec<BlockPos>,
 ) {
     let old = state
         .world
@@ -239,6 +241,7 @@ fn sweep(
             .catchments
             .put(key, Some(Catchment { anchor, ..old }));
     }
+    let mut evaporated = Vec::new();
     for [x, z] in positions(key) {
         let due = interval(&state.world.hydro, old, [x, z]);
         if due.q == 0
@@ -255,8 +258,52 @@ fn sweep(
             receivers::close(state, [x, z], top, due, writes);
         }
         if let Some(clear) = service {
-            receivers::service(state, [x, z], top, clear, writes);
+            receivers::service(state, [x, z], top, clear, writes, quiet, &mut evaporated);
         }
+    }
+    if evaporated.is_empty() {
+        return;
+    }
+    let losses: FxHashMap<BlockPos, u16> = evaporated
+        .iter()
+        .map(|&(pos, loss, _)| (pos, loss))
+        .collect();
+    let mut wake = Vec::new();
+    for &(pos, loss, changed) in &evaporated {
+        for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+            let next = BlockPos {
+                x: pos.x + dx,
+                z: pos.z + dz,
+                ..pos
+            };
+            if !state
+                .world
+                .is_block_active(next.x.div_euclid(16), next.z.div_euclid(16))
+            {
+                continue;
+            }
+            let Some(q) = hydro::free(state, next, Fluid::Water).filter(|&q| q >= hydro::LAYER)
+            else {
+                continue;
+            };
+            if losses.get(&next) == Some(&loss) {
+                continue;
+            }
+            let exposed = surface::rain_top(
+                &state.world,
+                overlay.contains(&(next.x, next.z)),
+                next.x,
+                next.z,
+            ) == Some(next);
+            if !changed && !losses.contains_key(&next) && exposed && q.min(3) == loss {
+                continue;
+            }
+            wake.push(pos);
+            break;
+        }
+    }
+    for pos in wake {
+        crate::fluids::schedule_around(state, pos);
     }
 }
 
@@ -286,7 +333,8 @@ impl Work {
                 index(state, &self.overlay, key, targets);
             }
             if state.world.hydro.atmosphere.owed_q != 0 {
-                sweep(state, &self.overlay, key, None, writes);
+                let mut quiet = Vec::new();
+                sweep(state, &self.overlay, key, None, writes, &mut quiet);
             }
         }
         // Pay the current sky line before changing any old receiver's block:
@@ -327,7 +375,14 @@ impl Work {
         }
     }
 
-    fn service(&mut self, state: &mut TickState, paid: bool, clear: bool, writes: &mut Writes) {
+    fn service(
+        &mut self,
+        state: &mut TickState,
+        paid: bool,
+        clear: bool,
+        writes: &mut Writes,
+        quiet: &mut Vec<BlockPos>,
+    ) {
         let sky = state.world.hydro.atmosphere;
         let clock = if clear { sky.clear_steps } else { sky.step };
         // Finish both sides of every seam on the same paid prefix before
@@ -346,7 +401,7 @@ impl Work {
         if chunks.peek().is_some() {
             surface::overlay_columns(state, &mut self.overlay);
             for (&(_, key), _) in chunks {
-                sweep(state, &self.overlay, key, Some(clear), writes);
+                sweep(state, &self.overlay, key, Some(clear), writes, quiet);
             }
         }
     }
@@ -373,10 +428,18 @@ pub(crate) fn admit(state: &mut TickState, changes: &mut ChangeSet) {
 }
 
 /// Sole running-step boundary, after accepted writes and before farm and flow.
+#[cfg(test)]
 pub(crate) fn step(state: &mut TickState, writes: &mut Writes) {
+    let _ = step_quiet(state, writes);
+}
+
+/// Run the same step and return block writes whose fractional surface loss
+/// must not re-wake every pool in the dimension's generic write schedule.
+pub(crate) fn step_quiet(state: &mut TickState, writes: &mut Writes) -> Vec<BlockPos> {
     advance(&mut state.world.hydro);
+    let mut quiet = Vec::new();
     if !state.dimension.has_weather() {
-        return;
+        return quiet;
     }
     let mut work = std::mem::take(&mut state.weather_work.rain);
     work.refresh(state, writes);
@@ -398,8 +461,9 @@ pub(crate) fn step(state: &mut TickState, writes: &mut Writes) {
     if paid {
         work.expose(state);
     }
-    work.service(state, paid, clear, writes);
+    work.service(state, paid, clear, writes, &mut quiet);
     state.weather_work.rain = work;
+    quiet
 }
 
 /// At an ordinary edit there is no permission to run a dormant simulation.

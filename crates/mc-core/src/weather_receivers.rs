@@ -279,6 +279,8 @@ pub(super) fn service(
     top: Option<BlockPos>,
     clear: bool,
     writes: &mut Writes,
+    quiet: &mut Vec<BlockPos>,
+    evaporated: &mut Vec<(BlockPos, u16, bool)>,
 ) {
     let mut budget = if clear { 3 } else { 0 };
     if let Some(mut column) = state
@@ -322,7 +324,11 @@ pub(super) fn service(
         && hydro::active(state, pos)
     {
         let loss = q.min(budget as u16);
-        hydro::write(state, pos, Fluid::Water, q - loss, writes);
+        let changed = hydro::weather_loss(state, pos, Fluid::Water, q - loss, writes);
+        if changed {
+            quiet.push(pos);
+        }
+        evaporated.push((pos, loss, changed));
         state.world.hydro.evaporate(u64::from(loss));
     }
 }

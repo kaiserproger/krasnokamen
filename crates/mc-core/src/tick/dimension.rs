@@ -339,8 +339,9 @@ fn run_dimension_tick_inner<'a>(
     block_laps.lap("pop_unsupported");
     containers::expire_native_openers(state);
     block_laps.lap("expire_native_openers");
+    let mut weather_quiet = Vec::new();
     if sim {
-        crate::weather::rain::step(state, &mut block_writes);
+        weather_quiet = crate::weather::rain::step_quiet(state, &mut block_writes);
         crate::weather::settle(state, &mut block_writes);
         block_laps.lap("weather_settle");
         // Random ticks: crops, farmland, saplings, grass.
@@ -418,7 +419,7 @@ fn run_dimension_tick_inner<'a>(
     block_laps.lap("portals_nether");
     crate::sponge::after_blocks(state, &mut block_writes, &mut popped_drops);
     block_laps.lap("sponge");
-    crate::fluids::schedule(state, &block_writes);
+    crate::fluids::schedule_quiet_weather(state, &block_writes, &weather_quiet);
     block_laps.lap("fluid_schedule");
     let block_time = block_laps.finish(block_start);
 
