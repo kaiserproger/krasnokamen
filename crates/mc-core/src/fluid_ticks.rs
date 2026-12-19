@@ -349,6 +349,7 @@ impl FluidTicks {
                 y: tick.pos[1],
                 z: tick.pos[2],
             };
+            let key = chunk_key(tick.pos);
             let (fluid, flowing) =
                 tick_identity(&tick.fluid).expect("validated fluid tick identifier");
             if queue
@@ -365,6 +366,7 @@ impl FluidTicks {
                         priority: tick.priority,
                         sequence: tick.sequence,
                     },
+                    key,
                 );
             }
         }
@@ -428,9 +430,9 @@ impl FluidTicks {
         })
     }
 
-    fn insert_tick(&mut self, pos: BlockPos, tick: DueTick) {
+    fn insert_tick(&mut self, pos: BlockPos, tick: DueTick, key: [i32; 2]) {
         let order = (tick.deadline, tick.priority, tick.sequence);
-        let column = self.by_chunk.entry(chunk_key(tick.pos)).or_default();
+        let column = self.by_chunk.entry(key).or_default();
         if column
             .first_key_value()
             .is_none_or(|(&first, _)| order < first)
@@ -468,8 +470,10 @@ impl FluidTicks {
             return false;
         }
         let sequence = self.next_sequence;
-        self.flushed_empty
-            .remove(&[pos.x.div_euclid(16), pos.z.div_euclid(16)]);
+        let key = [pos.x.div_euclid(16), pos.z.div_euclid(16)];
+        if !self.flushed_empty.is_empty() {
+            self.flushed_empty.remove(&key);
+        }
         self.next_sequence = self
             .next_sequence
             .checked_add(1)
@@ -483,8 +487,7 @@ impl FluidTicks {
             sequence,
         };
         self.changes.added.push(Some(tick.clone()));
-        self.insert_tick(pos, tick);
-        let key = [pos.x.div_euclid(16), pos.z.div_euclid(16)];
+        self.insert_tick(pos, tick, key);
         self.cover(key);
         self.checkpoint_dirty.insert(key, self.drain_epoch);
         true
@@ -642,7 +645,7 @@ impl FluidTicks {
             self.changes.added[(tick.sequence - self.changes.published) as usize] =
                 Some(tick.clone());
         }
-        self.insert_tick(pos, tick);
+        self.insert_tick(pos, tick, [x.div_euclid(16), z.div_euclid(16)]);
     }
     fn cover(&mut self, key: [i32; 2]) -> bool {
         if !self.covered.insert(key) {

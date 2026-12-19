@@ -995,14 +995,17 @@ fn entity_cell(state: &TickState, slot: crate::entities::EntitySlot) -> BlockPos
 /// Whether a protected zone claims this cell against environmental change:
 /// explosions and fire never destroy or spread into it, whoever caused them.
 pub(crate) fn protects_cell(state: &TickState, position: BlockPos) -> bool {
+    if state.plugin_players.zones.is_empty() {
+        return false;
+    }
     let point = [
         f64::from(position.x),
         f64::from(position.y),
         f64::from(position.z),
     ];
+    let dimension = state.dimension.name();
     state.plugin_players.zones.values().any(|zone| {
-        zone.definition.protection().is_some()
-            && contains(&zone.definition, state.dimension.name(), point)
+        zone.definition.protection().is_some() && contains(&zone.definition, dimension, point)
     })
 }
 

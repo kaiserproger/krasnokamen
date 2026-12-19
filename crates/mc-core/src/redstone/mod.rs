@@ -407,6 +407,33 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
                 schedule_cell(state, cell, 1, 0);
                 continue;
             }
+            let reaction = {
+                let path = block.block.id.path();
+                if !reactive(path) {
+                    None
+                } else if path == "observer" {
+                    if prop(block, "powered") == Some("true")
+                        || prop(block, "facing")
+                            .and_then(facing_delta)
+                            .and_then(|d| offset(cell, d))
+                            != Some(*pos)
+                    {
+                        None
+                    } else {
+                        Some((2, 2))
+                    }
+                } else if path.ends_with("_button") {
+                    (cell == *pos && prop(block, "powered") == Some("true")).then_some({
+                        if matches!(path, "stone_button" | "polished_blackstone_button") {
+                            (20, 3)
+                        } else {
+                            (30, 3)
+                        }
+                    })
+                } else {
+                    Some((1, 0))
+                }
+            };
             if conducts(block) {
                 let relay = cell == *pos || strong_relay(state, *pos, current, previous, cell);
                 for direction in NEIGHBOURS {
@@ -433,35 +460,8 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
                     wake_consumer(state, consumer);
                 }
             }
-            let Some(block) = at(state, cell) else {
-                continue;
-            };
-            let path = block.block.id.path();
-            if !reactive(path) {
-                continue;
-            }
-            if path == "observer" {
-                if prop(block, "powered") == Some("true") {
-                    continue;
-                }
-                let watched = prop(block, "facing")
-                    .and_then(facing_delta)
-                    .and_then(|d| offset(cell, d));
-                if watched != Some(*pos) {
-                    continue;
-                }
-                schedule_cell(state, cell, 2, 2);
-            } else if path.ends_with("_button") {
-                if cell == *pos && prop(block, "powered") == Some("true") {
-                    let delay = if matches!(path, "stone_button" | "polished_blackstone_button") {
-                        20
-                    } else {
-                        30
-                    };
-                    schedule_cell(state, cell, delay, 3);
-                }
-            } else {
-                schedule_cell(state, cell, 1, 0);
+            if let Some((delay, priority)) = reaction {
+                schedule_cell(state, cell, delay, priority);
             }
         }
     }

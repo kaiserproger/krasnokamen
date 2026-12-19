@@ -4,7 +4,8 @@ use super::hydro::{BUCKET, FlowStats, LAYER};
 use super::ticks::BASE_BATCH;
 use super::{
     BlockPos, Flow, Fluid, SIDES, TickState, contact, downhill_sides, fluid_at, hydro, offset,
-    opening, scheduled_fluid, set, spread_into, update_bubble_column, vessel_active,
+    opening, opening_with_block, scheduled_fluid_with_block, set, spread_into_with_block,
+    update_bubble_column, vessel_active, vessel_active_with_block,
 };
 use crate::tick_control::BASE_FLOW_VISITS;
 use mc_domain::EntityId;
@@ -59,9 +60,13 @@ struct Cell {
 
 impl Cell {
     fn at(s: &TickState, pos: BlockPos, kind: Fluid) -> Option<Self> {
+        let block = s.world.block_at(pos.x, pos.y, pos.z)?;
+        Self::at_with_block(s, pos, kind, block)
+    }
+    fn at_with_block(s: &TickState, pos: BlockPos, kind: Fluid, block: u32) -> Option<Self> {
         Some(Self {
             pos,
-            q: hydro::free(s, pos, kind)?,
+            q: hydro::free_with_block(s, pos, kind, block)?,
         })
     }
 }
@@ -75,7 +80,18 @@ struct Outlet {
 
 impl Outlet {
     fn at(s: &TickState, from: Cell, pos: BlockPos, kind: Fluid) -> Option<Self> {
-        let (cell, wash) = if let Some(cell) = Cell::at(s, pos, kind) {
+        let block = s.world.block_at(pos.x, pos.y, pos.z)?;
+        Self::at_with_block(s, from, pos, kind, block)
+    }
+
+    fn at_with_block(
+        s: &TickState,
+        from: Cell,
+        pos: BlockPos,
+        kind: Fluid,
+        block: u32,
+    ) -> Option<Self> {
+        let (cell, wash) = if let Some(cell) = Cell::at_with_block(s, pos, kind, block) {
             if pos.y == from.pos.y {
                 // A lateral head is already free stock. Its face to bare
                 // fluid or air is fully open, including a sub-layer film.
@@ -91,14 +107,14 @@ impl Outlet {
             }
             (cell, None)
         } else {
-            let Flow::Wash(id) = spread_into(s, pos, kind)? else {
+            let Flow::Wash(id) = spread_into_with_block(s, kind, block)? else {
                 return None;
             };
             (Cell { pos, q: 0 }, Some(id))
         };
         // A dry front can pass at most what was already on its approach.
         // Water due to arrive here during equalisation is not yet available.
-        let capacity = opening(s, from.pos, pos).capacity(from.q);
+        let capacity = opening_with_block(s, from.pos, pos, block).capacity(from.q);
         (capacity > 0).then_some(Self {
             cell,
             wash,
@@ -113,12 +129,20 @@ impl Outlet {
 
 type Writes = Vec<(BlockPos, u32)>;
 
-fn scheduled(s: &TickState, tick: &super::ticks::DueTick) -> Option<(BlockPos, Fluid)> {
+fn scheduled_with_block(
+    s: &TickState,
+    tick: &super::ticks::DueTick,
+) -> Option<(BlockPos, Fluid, u32)> {
     let [x, y, z] = tick.pos;
     let pos = BlockPos { x, y, z };
-    let (kind, level) = scheduled_fluid(s, pos)?;
-    (kind == tick.kind && (level != 0) == tick.flowing && vessel_active(s, pos))
-        .then_some((pos, kind))
+    let block = s.world.block_at(x, y, z)?;
+    let (kind, level) = scheduled_fluid_with_block(s, pos, block)?;
+    (kind == tick.kind && (level != 0) == tick.flowing && vessel_active_with_block(s, pos, block))
+        .then_some((pos, kind, block))
+}
+
+fn scheduled(s: &TickState, tick: &super::ticks::DueTick) -> Option<(BlockPos, Fluid)> {
+    scheduled_with_block(s, tick).map(|(pos, kind, _)| (pos, kind))
 }
 
 fn account(stats: &mut FlowStats, kind: Fluid, moved: u32) {
@@ -172,16 +196,12 @@ impl Runoff {
         // Stable compaction keeps the queue's deadline/priority/sequence order.
         // No flow can supply an earlier phase, even when both endpoints are due.
         due.retain(|tick| {
-            let Some((pos, kind)) = scheduled(s, tick) else {
+            let Some((pos, kind, id)) = scheduled_with_block(s, tick) else {
                 return false;
             };
             if self.used.contains(&pos) {
                 return false;
             }
-            let id = s
-                .world
-                .block_at(pos.x, pos.y, pos.z)
-                .expect("scheduled cell");
             !self.react(s, pos, id, kind, writes)
         });
         // A falling lava contact is due on the lava clock, never the water
@@ -202,14 +222,14 @@ impl Runoff {
             true
         });
         due.retain(|tick| {
-            let Some((pos, kind)) = scheduled(s, tick) else {
+            let Some((pos, kind, block)) = scheduled_with_block(s, tick) else {
                 // Keep ownership until the final pass can return the image.
                 return self.withdrawn(s, tick.pos);
             };
             if self.used.contains(&pos) {
                 return false;
             }
-            let Some(source) = Cell::at(s, pos, kind) else {
+            let Some(source) = Cell::at_with_block(s, pos, kind, block) else {
                 return false;
             };
             if source.q == 0 {
@@ -341,7 +361,7 @@ impl Runoff {
         }
         // scheduled() just admitted this source. A bubble change exits
         // immediately; otherwise the same free stock gates side reactions.
-        let stock = hydro::free(s, pos, kind);
+        let stock = hydro::free_with_block(s, pos, kind, id);
         if let Some(new) = update_bubble_column(s, pos, id, stock == Some(BUCKET))
             && new != id
         {
@@ -360,7 +380,7 @@ impl Runoff {
             };
             if block == s.registry.states.air
                 || s.registry.states.water_levels.contains(&block)
-                || !vessel_active(s, at)
+                || !vessel_active_with_block(s, at, block)
             {
                 continue;
             }
@@ -521,10 +541,11 @@ impl Runoff {
 
 fn descent(s: &TickState, p: BlockPos, kind: Fluid) -> Option<Outlet> {
     let below = offset(p, DOWN);
-    if !vessel_active(s, below) {
+    let block = s.world.block_at(below.x, below.y, below.z)?;
+    if !vessel_active_with_block(s, below, block) {
         return None;
     }
-    descent_to(s, p, below, kind)
+    Outlet::at_with_block(s, Cell { pos: p, q: BUCKET }, below, kind, block)
 }
 
 fn descent_to(s: &TickState, p: BlockPos, below: BlockPos, kind: Fluid) -> Option<Outlet> {

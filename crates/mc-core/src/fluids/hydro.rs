@@ -222,10 +222,13 @@ pub(crate) fn nominal(level: u8) -> u16 {
     }
 }
 
-/// Free stock only: a waterlogged slab, bottle, plant or cauldron is a
-/// separate carrier and cannot simultaneously supply an open-water face.
-pub(crate) fn free(state: &TickState, pos: BlockPos, kind: Fluid) -> Option<u16> {
-    let block = state.world.block_at(pos.x, pos.y, pos.z)?;
+/// Free stock when the caller already read the block state at `pos`.
+pub(crate) fn free_with_block(
+    state: &TickState,
+    pos: BlockPos,
+    kind: Fluid,
+    block: u32,
+) -> Option<u16> {
     if let Some(cell) = state.world.hydro.cells.get(pos) {
         return (cell.kind == kind && cell.open(&state.registry.states, block)).then_some(cell.q);
     }
@@ -236,6 +239,13 @@ pub(crate) fn free(state: &TickState, pos: BlockPos, kind: Fluid) -> Option<u16>
     (other == kind).then(|| nominal(level))
 }
 
+/// Free stock only: a waterlogged slab, bottle, plant or cauldron is a
+/// separate carrier and cannot simultaneously supply an open-water face.
+pub(crate) fn free(state: &TickState, pos: BlockPos, kind: Fluid) -> Option<u16> {
+    let block = state.world.block_at(pos.x, pos.y, pos.z)?;
+    free_with_block(state, pos, kind, block)
+}
+
 pub(crate) fn active(state: &TickState, pos: BlockPos) -> bool {
     state
         .world
@@ -244,6 +254,26 @@ pub(crate) fn active(state: &TickState, pos: BlockPos) -> bool {
             .border
             .is_within_bounds(f64::from(pos.x) + 0.5, f64::from(pos.z) + 0.5)
         && active_in_column(state, pos)
+}
+
+pub(crate) fn active_with_block(state: &TickState, pos: BlockPos, block: u32) -> bool {
+    state
+        .world
+        .is_block_active(pos.x.div_euclid(16), pos.z.div_euclid(16))
+        && state
+            .border
+            .is_within_bounds(f64::from(pos.x) + 0.5, f64::from(pos.z) + 0.5)
+        && active_in_column_with_block(state, pos, block)
+}
+
+pub(super) fn active_in_column_with_block(state: &TickState, pos: BlockPos, block: u32) -> bool {
+    !crate::plugin_player::protects_cell(state, pos)
+        && state
+            .world
+            .hydro
+            .cells
+            .get(pos)
+            .is_none_or(|cell| cell.belongs_to(&state.registry, block))
 }
 
 /// A vertical probe inherits chunk activity, border and write admission

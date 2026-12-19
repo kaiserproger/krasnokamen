@@ -1,8 +1,8 @@
 //! Searches from different inlets can revisit the same beds and banks.
 //! Remember exact cell observations, never a traversal result.
 use super::{
-    BlockPos, Cell, DOWN, Fluid, Outlet, TickState, WINDOW, descent, descent_to, hydro, offset,
-    vessel_active,
+    BUCKET, BlockPos, Cell, DOWN, Fluid, Outlet, TickState, WINDOW, descent, hydro, offset,
+    vessel_active_with_block,
 };
 use std::hash::BuildHasher;
 
@@ -156,19 +156,29 @@ impl Faces {
             }),
         };
         let probe = row.sides[side].get_or_insert_with(|| {
-            if !vessel_active(s, at) {
+            let Some(block) = s.world.block_at(at.x, at.y, at.z) else {
+                return Probe::Closed;
+            };
+            if !vessel_active_with_block(s, at, block) {
                 return Probe::Closed;
             }
-            let Some(out) = Outlet::at(s, from, at, kind) else {
+            let Some(out) = Outlet::at_with_block(s, from, at, kind, block) else {
                 return Probe::Closed;
             };
             let below = offset(at, DOWN);
-            if !hydro::active_in_column(s, below) {
+            let Some(below_block) = s.world.block_at(below.x, below.y, below.z) else {
+                return Probe::Closed;
+            };
+            if !hydro::active_in_column_with_block(s, below, below_block) {
                 return Probe::Closed;
             }
             // An untouched lip can receive stock after the fall pass but
             // cannot send that inflow down until the next wave.
-            Probe::Open(out, descent_to(s, at, below, kind).is_some())
+            Probe::Open(
+                out,
+                Outlet::at_with_block(s, Cell { pos: at, q: BUCKET }, below, kind, below_block)
+                    .is_some(),
+            )
         });
         match *probe {
             Probe::Closed => None,

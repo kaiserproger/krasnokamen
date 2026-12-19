@@ -169,7 +169,7 @@ impl FaceOpening {
     }
 }
 
-fn opening(state: &TickState, from: BlockPos, to: BlockPos) -> FaceOpening {
+fn opening_axis(from: BlockPos, to: BlockPos) -> (usize, bool) {
     let (axis, positive) = if from.x != to.x {
         (0, to.x > from.x)
     } else if from.y != to.y {
@@ -177,17 +177,21 @@ fn opening(state: &TickState, from: BlockPos, to: BlockPos) -> FaceOpening {
     } else {
         (2, to.z > from.z)
     };
-    let face = |pos: BlockPos, positive| {
-        let id = state.world.block_at(pos.x, pos.y, pos.z)?;
-        if id == state.registry.states.air || state.registry.materials.classify(id).is_fluid() {
-            return Some(0);
-        }
-        let block = state.registry.blocks.by_id(mc_world::BlockStateId(id))?;
-        mc_data::collision_shapes::vanilla_collision_shapes()
-            .get_for_state(id, &block.block.id, &block.properties)
-            .map(|shape| shape.face_quadrants(axis, positive))
-    };
-    let open = match (face(from, positive), face(to, !positive)) {
+    (axis, positive)
+}
+
+fn face_quadrants(state: &TickState, id: u32, axis: usize, positive: bool) -> Option<u8> {
+    if id == state.registry.states.air || state.registry.materials.classify(id).is_fluid() {
+        return Some(0);
+    }
+    let block = state.registry.blocks.by_id(mc_world::BlockStateId(id))?;
+    mc_data::collision_shapes::vanilla_collision_shapes()
+        .get_for_state(id, &block.block.id, &block.properties)
+        .map(|shape| shape.face_quadrants(axis, positive))
+}
+
+fn open_from_faces(a: Option<u8>, b: Option<u8>, axis: usize) -> FaceOpening {
+    let open = match (a, b) {
         (Some(a), Some(b)) => !(a | b) & 15,
         _ => 0,
     };
@@ -195,6 +199,34 @@ fn opening(state: &TickState, from: BlockPos, to: BlockPos) -> FaceOpening {
         open,
         lower: [0b0011, 0, 0b0101][axis],
     }
+}
+
+fn opening(state: &TickState, from: BlockPos, to: BlockPos) -> FaceOpening {
+    let (axis, positive) = opening_axis(from, to);
+    let a = state
+        .world
+        .block_at(from.x, from.y, from.z)
+        .and_then(|id| face_quadrants(state, id, axis, positive));
+    let b = state
+        .world
+        .block_at(to.x, to.y, to.z)
+        .and_then(|id| face_quadrants(state, id, axis, !positive));
+    open_from_faces(a, b, axis)
+}
+
+fn opening_with_block(
+    state: &TickState,
+    from: BlockPos,
+    to: BlockPos,
+    to_block: u32,
+) -> FaceOpening {
+    let (axis, positive) = opening_axis(from, to);
+    let a = state
+        .world
+        .block_at(from.x, from.y, from.z)
+        .and_then(|id| face_quadrants(state, id, axis, positive));
+    let b = face_quadrants(state, to_block, axis, !positive);
+    open_from_faces(a, b, axis)
 }
 
 fn passage(state: &TickState, from: BlockPos, to: BlockPos) -> bool {
@@ -348,6 +380,14 @@ pub fn schedule(state: &mut TickState, writes: &[(BlockPos, u32)]) {
 /// though its wire ID is air. It cannot feed a visible side, crop wash or fire.
 fn scheduled_fluid(state: &TickState, pos: BlockPos) -> Option<(Fluid, u8)> {
     let block = state.world.block_at(pos.x, pos.y, pos.z)?;
+    scheduled_fluid_with_block(state, pos, block)
+}
+
+pub(crate) fn scheduled_fluid_with_block(
+    state: &TickState,
+    pos: BlockPos,
+    block: u32,
+) -> Option<(Fluid, u8)> {
     if block == state.registry.states.air {
         return state
             .world
@@ -489,8 +529,16 @@ fn spread_into(state: &TickState, pos: BlockPos, fluid: Fluid) -> Option<Flow> {
     enter(state, pos, fluid, true)
 }
 
+fn spread_into_with_block(state: &TickState, fluid: Fluid, block: u32) -> Option<Flow> {
+    enter_with_block(state, fluid, true, block)
+}
+
 fn enter(state: &TickState, pos: BlockPos, fluid: Fluid, spreading: bool) -> Option<Flow> {
     let block = state.world.block_at(pos.x, pos.y, pos.z)?;
+    enter_with_block(state, fluid, spreading, block)
+}
+
+fn enter_with_block(state: &TickState, fluid: Fluid, spreading: bool, block: u32) -> Option<Flow> {
     let states = &state.registry.states;
     if block == states.air {
         return Some(Flow::Open);
@@ -648,6 +696,10 @@ pub(crate) struct BucketChange {
 
 pub(crate) fn vessel_active(state: &TickState, pos: BlockPos) -> bool {
     hydro::active(state, pos) && !state.world.write_refused(pos.x, pos.z)
+}
+
+pub(crate) fn vessel_active_with_block(state: &TickState, pos: BlockPos, block: u32) -> bool {
+    hydro::active_with_block(state, pos, block) && !state.world.write_refused(pos.x, pos.z)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
