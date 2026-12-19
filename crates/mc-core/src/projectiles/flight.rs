@@ -1416,6 +1416,10 @@ fn step(
     } else {
         0
     };
+    // An arrow that meets an enderman stops at the contact point for this
+    // tick, then takes the ordinary post-move flight step instead of hitting
+    // a block behind the target.
+    let mut enderman_contact = None;
     if !(record.kind == ProjectileKind::Trident && (!record.hit.is_empty() || record.returning)) {
         loop {
             let victim = candidates
@@ -1543,10 +1547,12 @@ fn step(
             }
             if record.kind.arrow() && crate::enderman::projectile_hit(state, body.id) {
                 record.hit.push(body.uuid);
-                state.entities.set_pos(slot, impact);
-                super::set_flight(state, slot, velocity.map(|v| v * -0.1));
-                record.critical = false;
-                return false;
+                // Vanilla Enderman.hurtServer teleports for projectile damage
+                // and returns false without deflection (only entity types in
+                // DEFLECTS_PROJECTILES reverse), so the arrow keeps flying
+                // forward from the contact point.
+                enderman_contact = Some(impact);
+                break;
             }
             if !record.kind.arrow() {
                 state.entities.set_pos(slot, impact);
@@ -1653,7 +1659,9 @@ fn step(
             }
         }
     }
-    if let Some((t, block_position)) = block_hit {
+    if enderman_contact.is_none()
+        && let Some((t, block_position)) = block_hit
+    {
         let impact = std::array::from_fn(|axis| pos[axis] + velocity[axis] * t);
         state.entities.set_pos(slot, impact);
         crate::weather::lightning::channel_rod(state, record, block_position);
@@ -1722,9 +1730,10 @@ fn step(
         set_in_ground(state, slot, true);
         return false;
     }
-    state
-        .entities
-        .set_pos(slot, std::array::from_fn(|axis| pos[axis] + velocity[axis]));
+    state.entities.set_pos(
+        slot,
+        enderman_contact.unwrap_or_else(|| std::array::from_fn(|axis| pos[axis] + velocity[axis])),
+    );
     if let Some(profile) = authored {
         let mut next = velocity;
         if !state.entities.row(slot).controls.no_gravity {

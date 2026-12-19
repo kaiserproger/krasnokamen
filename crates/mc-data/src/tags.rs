@@ -290,6 +290,25 @@ const INCORRECT_FOR_STONE_OR_COPPER_TOOL: &[&str] = &[
 ];
 
 const REQUIRED_BLOCK_TAGS: &[(&str, &[&str])] = &[
+    // Java 26.3 `#minecraft:enderman_does_not_teleport_to` (dangerous blocks
+    // plus bedrock), used by enderman support acceptance in both registry modes.
+    (
+        "minecraft:enderman_does_not_teleport_to",
+        &[
+            "minecraft:fire",
+            "minecraft:soul_fire",
+            "minecraft:lava_cauldron",
+            "minecraft:campfire",
+            "minecraft:soul_campfire",
+            "minecraft:cactus",
+            "minecraft:magma_block",
+            "minecraft:sweet_berry_bush",
+            "minecraft:wither_rose",
+            "minecraft:pointed_dripstone",
+            "minecraft:powder_snow",
+            "minecraft:bedrock",
+        ],
+    ),
     // Java 26.3 guarded_by_piglins, including copper_chests, shulker_boxes and gold_ores.
     (
         "minecraft:guarded_by_piglins",

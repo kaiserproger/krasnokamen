@@ -131,6 +131,94 @@ fn enderman_nether_teleport_landing_rejects_liquid_and_missing_support() {
     );
 }
 
+fn fill_support(state: &mut TickState, origin: [f64; 3], name: &str) {
+    let block = state
+        .registry
+        .blocks
+        .block(&Identifier::parse(format!("minecraft:{name}")).unwrap())
+        .unwrap()
+        .default
+        .0;
+    let (cx, cz) = (origin[0].floor() as i32, origin[2].floor() as i32);
+    for x in cx - 31..=cx + 31 {
+        for z in cz - 31..=cz + 31 {
+            state.world.set_block(x, origin[1] as i32 - 1, z, block);
+        }
+    }
+    state.world.fold_overlay();
+}
+
+#[test]
+fn enderman_teleport_rejects_magma_and_bedrock_support_with_stone_control() {
+    let (mut state, _, _, slot, _) = fixture();
+    state.dimension = crate::dimensions::Dimension::Nether;
+    let origin = state.entities.pos(slot);
+    for (name, accepted) in [("stone", true), ("magma_block", false), ("bedrock", false)] {
+        fill_support(&mut state, origin, name);
+        state.entities.set_pos(slot, origin);
+        let landed = enderman::teleport(&mut state, slot);
+        assert_eq!(landed, accepted, "{name}: support acceptance");
+        if accepted {
+            let position = state.entities.pos(slot);
+            assert_ne!(position, origin, "{name}: stone control did not move");
+            let [x, y, z] = position.map(|value| value.floor() as i32);
+            assert_eq!(
+                state.world.block_at(x, y - 1, z),
+                Some(state.registry.states.stone),
+                "{name}: control landed on the support"
+            );
+        } else {
+            assert_eq!(
+                state.entities.pos(slot),
+                origin,
+                "{name}: rejected transfer moved"
+            );
+        }
+    }
+}
+
+#[test]
+fn enderman_arrow_refusal_over_bedrock_plane_keeps_position() {
+    let (mut state, player, _, slot, pos) = fixture();
+    state.dimension = crate::dimensions::Dimension::Nether;
+    let origin = state.entities.pos(slot);
+    fill_support(&mut state, origin, "bedrock");
+    let owner = state
+        .entities
+        .row(state.entities.slot_of(player).unwrap())
+        .uuid;
+    let arrow = state
+        .registry
+        .items
+        .id_of(&Identifier::parse("minecraft:arrow").unwrap())
+        .unwrap();
+    let record = crate::projectiles::ProjectileState::new(
+        crate::projectiles::ProjectileKind::Arrow,
+        Some(owner),
+        ItemStack::new(arrow, 1),
+    );
+    let projectile = crate::projectiles::launch(
+        &mut state,
+        record,
+        [pos[0], pos[1] + 1.0, pos[2] + 1.0],
+        [0.0, 0.0, 4.0],
+    )
+    .unwrap();
+    run_tick(&mut state, &[]);
+    assert_eq!(state.entities.pos(slot), origin, "bedrock plane landing");
+    let enderman = state.entities.row(slot).uuid;
+    let arrow_slot = state.entities.slot_of(projectile).unwrap();
+    let record = state.entities.row(arrow_slot).projectile.as_ref().unwrap();
+    assert!(
+        record.hit.contains(&enderman),
+        "arrow must have encountered the enderman"
+    );
+    assert!(
+        state.entities.vel(arrow_slot)[2] > 0.0,
+        "arrow must continue forward after the enderman contact"
+    );
+}
+
 #[test]
 fn enderman_projectile_is_immune_and_teleports_to_dry_solid_ground() {
     let (mut state, _, mob, slot, _) = fixture();
@@ -167,46 +255,81 @@ fn enderman_projectile_is_immune_and_teleports_to_dry_solid_ground() {
 }
 
 #[test]
-fn enderman_arrow_deflects_without_damage_or_consuming_ammunition() {
-    let (mut state, player, _, slot, pos) = fixture();
-    let owner = state
-        .entities
-        .row(state.entities.slot_of(player).unwrap())
-        .uuid;
-    let arrow = state
-        .registry
-        .items
-        .id_of(&Identifier::parse("minecraft:arrow").unwrap())
-        .unwrap();
-    let record = crate::projectiles::ProjectileState::new(
-        crate::projectiles::ProjectileKind::Arrow,
-        Some(owner),
-        ItemStack::new(arrow, 1),
-    );
-    let projectile = crate::projectiles::launch(
-        &mut state,
-        record,
-        [pos[0], pos[1] + 1.0, pos[2] + 1.0],
-        [0.0, 0.0, 4.0],
-    )
-    .unwrap();
-    let old = state.entities.pos(slot);
-    run_tick(&mut state, &[]);
-    assert_eq!(state.entities.row(slot).health, 40.0);
-    assert_ne!(state.entities.pos(slot), old);
-    let arrow_slot = state.entities.slot_of(projectile).unwrap();
-    assert!(state.entities.vel(arrow_slot)[2] < 0.0);
-    assert_eq!(
-        state
+fn enderman_arrow_continues_without_damage_or_consuming_ammunition() {
+    for arm in ["teleport", "blocked", "miss"] {
+        let (mut state, player, _, slot, pos) = fixture();
+        if arm == "blocked" {
+            // No full-cube support remains anywhere in the teleport scan, so
+            // all 64 landing attempts are refused.
+            for x in pos[0] as i32 - 31..=pos[0] as i32 + 31 {
+                for z in pos[2] as i32 - 31..=pos[2] as i32 + 31 {
+                    state.world.set_block(x, 200, z, state.registry.states.air);
+                }
+            }
+            state.world.fold_overlay();
+        }
+        let enderman = state.entities.row(slot).uuid;
+        let owner = state
             .entities
-            .row(arrow_slot)
-            .projectile
-            .as_ref()
-            .unwrap()
-            .stack
-            .count,
-        1
-    );
+            .row(state.entities.slot_of(player).unwrap())
+            .uuid;
+        let arrow = state
+            .registry
+            .items
+            .id_of(&Identifier::parse("minecraft:arrow").unwrap())
+            .unwrap();
+        let record = crate::projectiles::ProjectileState::new(
+            crate::projectiles::ProjectileKind::Arrow,
+            Some(owner),
+            ItemStack::new(arrow, 1),
+        );
+        let launch_x = pos[0] + if arm == "miss" { 1.5 } else { 0.0 };
+        let launch_z = pos[2] + 1.0;
+        let projectile = crate::projectiles::launch(
+            &mut state,
+            record,
+            [launch_x, pos[1] + 1.0, launch_z],
+            [0.0, 0.0, 4.0],
+        )
+        .unwrap();
+        let old = state.entities.pos(slot);
+        run_tick(&mut state, &[]);
+        assert_eq!(state.entities.row(slot).health, 40.0, "{arm}");
+        if arm == "teleport" {
+            assert_ne!(state.entities.pos(slot), old, "{arm}");
+        } else {
+            assert_eq!(
+                [state.entities.pos(slot)[0], state.entities.pos(slot)[2]],
+                [old[0], old[2]],
+                "{arm}"
+            );
+        }
+        let arrow_slot = state.entities.slot_of(projectile).unwrap();
+        let impact = state.entities.pos(arrow_slot);
+        let velocity = state.entities.vel(arrow_slot).map(|value| value / 20.0);
+        {
+            let record = state.entities.row(arrow_slot).projectile.as_ref().unwrap();
+            assert_eq!(record.stack.count, 1, "{arm}");
+            assert_eq!(record.hit.contains(&enderman), arm != "miss", "{arm}");
+        }
+        if arm == "miss" {
+            assert!((impact[2] - (launch_z + 4.0)).abs() < 1e-9, "{arm}");
+        } else {
+            assert!(
+                impact[2] > launch_z && impact[2] < launch_z + 4.0,
+                "{arm}: {impact:?}"
+            );
+        }
+        assert!((velocity[2] - 3.96).abs() < 1e-9, "{arm}: {velocity:?}");
+        assert!((velocity[1] + 0.05).abs() < 1e-9, "{arm}: {velocity:?}");
+        run_tick(&mut state, &[]);
+        assert_eq!(state.entities.row(slot).health, 40.0, "{arm}");
+        let after = state.entities.pos(arrow_slot);
+        assert!((after[2] - impact[2] - 3.96).abs() < 1e-9, "{arm}");
+        let velocity = state.entities.vel(arrow_slot).map(|value| value / 20.0);
+        assert!((velocity[2] - 3.9204).abs() < 1e-9, "{arm}: {velocity:?}");
+        assert!((velocity[1] + 0.0995).abs() < 1e-9, "{arm}: {velocity:?}");
+    }
 }
 
 #[test]

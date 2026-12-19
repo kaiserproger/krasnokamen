@@ -9,6 +9,7 @@ use mc_domain::EntityId;
 use mc_physics::BlockMaterial;
 use mc_physics::mth::{self, floor_i32};
 use mc_survival::DamageKind;
+use mc_world::BlockStateId;
 
 static ENDERMAN_TYPE: std::sync::LazyLock<Option<u32>> =
     std::sync::LazyLock::new(|| crate::piglin::type_id_of("minecraft:enderman"));
@@ -92,6 +93,10 @@ pub(crate) fn teleport(state: &mut TickState, slot: EntitySlot) -> bool {
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);
     let (width, height, id) = (body.half_width, body.height, body.id);
+    let excluded_support = state.registry.tags.raw_ids(
+        mc_data::tags::BLOCK_REGISTRY,
+        "minecraft:enderman_does_not_teleport_to",
+    );
     let mut rng = Rng(state.tick ^ id.0 as u64 ^ state.world.seed() as u64);
     for _ in 0..64 {
         let x = floor_i32(pos[0]) + (rng.next() % 63) as i32 - 31;
@@ -108,12 +113,18 @@ pub(crate) fn teleport(state: &mut TickState, slot: EntitySlot) -> bool {
             {
                 continue;
             }
-            let solid = state.world.block_at(x, y - 1, z).is_some_and(|block| {
-                state.registry.materials.classify(block) == BlockMaterial::Solid
-                    && state.registry.collision_boxes[block as usize]
-                        .iter()
-                        .any(|b| b.as_blocks() == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
-            });
+            let solid =
+                state.world.block_at(x, y - 1, z).is_some_and(|block| {
+                    state.registry.materials.classify(block) == BlockMaterial::Solid
+                        && state.registry.collision_boxes[block as usize]
+                            .iter()
+                            .any(|b| b.as_blocks() == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+                        && excluded_support.is_none_or(|excluded| {
+                            state.registry.blocks.by_id(BlockStateId(block)).is_none_or(
+                                |block_state| !excluded.contains(&block_state.block.raw_id),
+                            )
+                        })
+                });
             if !solid {
                 continue;
             }
