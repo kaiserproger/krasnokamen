@@ -30,6 +30,23 @@ fn visible(
         .collect()
 }
 
+fn stream(drains: &[(ConnectionId, Vec<PlayerChange>)], owner: ConnectionId) -> Vec<&'static str> {
+    drains
+        .iter()
+        .filter(|(conn, _)| *conn == owner)
+        .flat_map(|(_, list)| list)
+        .filter_map(|change| match change {
+            PlayerChange::Health { .. } => Some("hp"),
+            PlayerChange::Damage { .. } => Some("damage"),
+            PlayerChange::Died { .. } => Some("died"),
+            PlayerChange::Respawned { .. } => Some("respawn"),
+            PlayerChange::Motion { .. } => Some("motion"),
+            PlayerChange::Chat { .. } | PlayerChange::StyledChat { .. } => Some("chat"),
+            _ => None,
+        })
+        .collect()
+}
+
 fn pair() -> (TickState, EntityId, EntityId) {
     let (mut state, a, pos) = flat_player_fixture();
     let b = join(&mut state, 2, "neighbor");
@@ -42,6 +59,21 @@ fn pair() -> (TickState, EntityId, EntityId) {
         state.entities.set_ground(slot, true);
         state.entities.row_mut(slot).protected_until = 0;
     }
+    (state, a, b)
+}
+
+fn live_pair() -> (TickState, EntityId, EntityId) {
+    let (mut state, a, b) = pair();
+    let mut nether = TickState::new(
+        state.registry.clone(),
+        crate::horde_bench::flat_world(&state.registry),
+        0,
+        512,
+    );
+    nether.dimension = crate::dimensions::Dimension::Nether;
+    state
+        .other_dimensions
+        .insert(crate::dimensions::Dimension::Nether, Box::new(nether));
     (state, a, b)
 }
 
@@ -168,5 +200,83 @@ fn lethal_command_cancels_nonlethal_health_before_same_id_respawn() {
         assert_eq!(state.players[&actor].vitals.health, 20.0);
         let (_, next, _) = run_tick(&mut state, &[]);
         assert!(!visible(&next, A).iter().any(|(kind, _)| *kind == "hp"));
+    }
+}
+
+#[test]
+fn shared_command_hit_publishes_owner_motion_before_health() {
+    let (mut state, a, b) = live_pair();
+    let (_, first, _) = run_tick(&mut state, &[damage(A, "1")]);
+    assert_eq!(
+        stream(&first, A),
+        ["damage", "chat", "motion", "hp"],
+        "{:?}",
+        stream(&first, A)
+    );
+    assert_eq!(
+        visible(&first, A),
+        [("damage", 0.0), ("motion", 0.0), ("hp", 19.0)]
+    );
+    assert!(visible(&first, B).is_empty());
+    assert_eq!(state.players[&b].vitals.health, 20.0);
+    let (_, next, _) = run_tick(&mut state, &[]);
+    assert!(visible(&next, A).is_empty(), "{:?}", stream(&next, A));
+    let (_, rejected, _) = run_tick(&mut state, &[damage(A, "1")]);
+    assert_eq!(stream(&rejected, A), ["chat"]);
+    assert!(visible(&rejected, A).is_empty());
+    assert_eq!(state.players[&a].vitals.health, 19.0);
+}
+
+#[test]
+fn shared_command_hit_keeps_recovery_after_motion() {
+    let (mut state, a, _) = live_pair();
+    let (_, first, _) = run_tick(&mut state, &[damage(A, "1")]);
+    assert_eq!(
+        visible(&first, A),
+        [("damage", 0.0), ("motion", 0.0), ("hp", 19.0)]
+    );
+    let mut recovery = Vec::new();
+    for tick in 1..=20u32 {
+        let (_, batch, _) = run_tick(&mut state, &[]);
+        let events = visible(&batch, A);
+        if !events.is_empty() {
+            recovery.push((tick, events));
+        }
+    }
+    assert_eq!(
+        recovery,
+        [(10, vec![("hp", 19.833334)]), (20, vec![("hp", 20.0)])],
+        "{recovery:?}"
+    );
+    assert_eq!(state.players[&a].vitals.health, 20.0);
+}
+
+#[test]
+fn shared_command_lethal_hit_and_respawn_keep_health_order() {
+    for immediate in [false, true] {
+        let (mut state, actor, _) = live_pair();
+        let slot = state.entities.slot_of(actor).unwrap();
+        state.entities.row_mut(slot).protected_until = 0;
+        state
+            .gamerules
+            .insert("immediate_respawn".into(), immediate.to_string());
+        let (_, fatal, _) = run_tick(&mut state, &[damage(A, "40")]);
+        assert_eq!(
+            stream(&fatal, A),
+            ["damage", "chat", "hp", "died", "chat"],
+            "immediate={immediate}"
+        );
+        assert!(state.players[&actor].vitals.is_dead());
+        let (_, respawn, _) = if immediate {
+            run_tick(&mut state, &[])
+        } else {
+            run_tick(&mut state, &[PlayerInput::Respawn { connection: A }])
+        };
+        assert_eq!(
+            stream(&respawn, A),
+            ["respawn", "hp"],
+            "immediate={immediate}"
+        );
+        assert_eq!(state.players[&actor].vitals.health, 20.0);
     }
 }

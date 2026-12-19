@@ -19,6 +19,10 @@ impl Travel {
         self.pending = self.vertical;
     }
 
+    pub(crate) fn take_pending(&mut self) -> Option<f64> {
+        self.pending.take()
+    }
+
     pub(crate) fn jump(&mut self, boost: f32) {
         self.vertical =
             Some(LIVING_JUMP_SPEED_BLOCKS_PER_SECOND + f64::from(0.1f32 * boost) / TICK_SECONDS);
@@ -38,7 +42,7 @@ impl PlayerState {
             self.travel = Travel::default();
             return (None, 0.0);
         }
-        let pending = self.travel.pending.take();
+        let pending = self.travel.take_pending();
         let vertical = if riding || self.fall_flying || self.creative_flying || self.spectator() {
             None
         } else if grounded {
