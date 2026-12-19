@@ -386,6 +386,23 @@ fn death_restart_awards_exactly_once_activates_exit_egg_and_gateway() {
             .all(|slot| !is_dragon(&restarted, slot))
     );
 }
+
+#[test]
+fn death_animation_does_not_clone_unchanged_dragon_appearance() {
+    let mut s = running();
+    let slot = dragon_slot(&s).unwrap();
+    begin_death(&mut s, slot);
+    death_tick(&mut s, &mut ChangeSet::default(), slot);
+    let appearance = Arc::clone(&s.entities.row(slot).appearance);
+    for tick in 2..=5 {
+        death_tick(&mut s, &mut ChangeSet::default(), slot);
+        assert!(
+            Arc::ptr_eq(&appearance, &s.entities.row(slot).appearance),
+            "unchanged phase metadata must keep the published appearance allocation on death tick {tick}"
+        );
+    }
+}
+
 #[test]
 fn respawn_requires_four_crystals_and_survives_each_stage_restart() {
     let mut s = running();

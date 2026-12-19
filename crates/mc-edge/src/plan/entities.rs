@@ -362,15 +362,17 @@ pub(super) fn plan_entities(
         let item = tally.visit(entity.type_id);
         let stale = !Arc::ptr_eq(&tracked.appearance, &entity.appearance);
         let due = interest.ready(id) || entity_movement_due(entity, snapshot.tick, previous_tick);
-        let movement = if due {
+        let resend = tracked.resend;
+        let movement = if resend {
+            Some(index.moves.sync(entity))
+        } else if due {
             index.moves.movement(entity, tracked.baseline)
         } else {
             None
         };
-        let head = due
+        let head = (due || resend)
             .then(|| pack_degrees(entity.head_yaw))
-            .filter(|&packed| tracked.head_yaw != packed);
-        let resend = tracked.resend;
+            .filter(|&packed| resend || tracked.head_yaw != packed);
         if !stale && !resend && movement.is_none() && head.is_none() {
             interest.completed(entity, tracked, snapshot.tick, due, false);
             continue;
@@ -462,7 +464,17 @@ pub(super) fn plan_entities(
             );
         }
         if out.len() > update_start {
-            viewer.world_entities.push(EntityGroup::new(update.id, out));
+            // A refused motion-only update or resend still targets the living
+            // client entity: resending its state must not remove and add it,
+            // which would reset client-only animation state such as the
+            // dragon's death clock.
+            viewer
+                .world_entities
+                .push(if update.resend || !update.stale {
+                    EntityGroup::resend(update.id, out)
+                } else {
+                    EntityGroup::new(update.id, out)
+                });
         }
         if update.stale || update.resend {
             relink_passengers(

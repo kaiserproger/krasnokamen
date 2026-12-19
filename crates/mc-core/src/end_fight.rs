@@ -264,14 +264,15 @@ fn dragon_slot(state: &TickState) -> Option<EntitySlot> {
 }
 pub(crate) fn metadata(state: &mut TickState, slot: EntitySlot, index: u8, value: EntityDataValue) {
     let (body, row) = state.entities.parts_mut(slot);
-    let appearance = std::sync::Arc::make_mut(&mut row.appearance);
-    if appearance
+    if row
+        .appearance
         .extra
         .iter()
         .any(|(i, v)| *i == index && *v == value)
     {
         return;
     }
+    let appearance = std::sync::Arc::make_mut(&mut row.appearance);
     appearance.extra.retain(|(i, _)| *i != index);
     appearance.extra.push((index, value));
     state.appearance_changed.push(body.id);

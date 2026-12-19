@@ -5,18 +5,36 @@ use super::*;
 
 /// End of a whole entity group, exclusive, in this viewer's planned packets.
 /// A partial pairing needs repair; an earlier complete one must keep its identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EntityGroupKind {
+    /// A spawn, removal or appearance update whose refusal needs a rebuilt
+    /// client entity / full state pairing.
+    Respawn,
+    /// A motion-only update or a resend over an existing client entity; its
+    /// refusal repeats the resend instead of replacing the entity.
+    Resend,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct EntityGroup {
     id: EntityId,
     end: u32,
+    kind: EntityGroupKind,
 }
 
 impl EntityGroup {
     pub(super) fn new(id: EntityId, packets: &[PlannedPacket]) -> Self {
+        Self::with_kind(id, packets, EntityGroupKind::Respawn)
+    }
+    pub(super) fn resend(id: EntityId, packets: &[PlannedPacket]) -> Self {
+        Self::with_kind(id, packets, EntityGroupKind::Resend)
+    }
+    fn with_kind(id: EntityId, packets: &[PlannedPacket], kind: EntityGroupKind) -> Self {
         // Even the recorder has only 65,536 world slots per publication.
         Self {
             id,
             end: u32::try_from(packets.len()).expect("bounded viewer plan"),
+            kind,
         }
     }
 }
@@ -503,8 +521,13 @@ impl ViewerState {
                 .or_insert_with(TrackedEntity::undelivered);
             self.entity_interest.respawn_tracked(id);
         }
-        for i in accepted_groups(&self.world_entities)..self.world_entities.len() {
-            self.entity_unsent(self.world_entities[i].id);
+        let accepted_entities = accepted_groups(&self.world_entities);
+        for i in accepted_entities..self.world_entities.len() {
+            let group = self.world_entities[i];
+            match group.kind {
+                EntityGroupKind::Respawn => self.entity_unsent(group.id),
+                EntityGroupKind::Resend => self.entity_resend_unsent(group.id),
+            }
         }
         self.world_entities.clear();
     }
@@ -526,6 +549,19 @@ impl ViewerState {
         } else if let Some(tracked) = self.tracked_entities.get_mut(&id) {
             tracked.type_id = UNDELIVERED_TYPE;
             self.entity_interest.respawn_tracked(id);
+        }
+    }
+
+    /// A refused motion-only update or resend leaves the client's entity
+    /// object intact. Replacing it resets client-only animation state such as
+    /// `EnderDragon.dragonDeathTime`, so resend the full state and absolute
+    /// movement over that existing copy instead of removing and adding it.
+    pub(super) fn entity_resend_unsent(&mut self, id: EntityId) {
+        if id == self.entity_id {
+            self.untrack(id);
+        } else if let Some(tracked) = self.tracked_entities.get_mut(&id) {
+            tracked.resend = true;
+            self.entity_interest.revisit(id);
         }
     }
 

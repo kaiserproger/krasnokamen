@@ -128,17 +128,15 @@ impl SharedMoves {
         if counting {
             guard.misses += 1;
         }
-        let value = entity_movement(entity, baseline).map(|(packet, next)| {
-            let (id, data) = match packet {
-                MovePacket::Pos(packet) => frame(&packet),
-                MovePacket::Rot(packet) => frame(&packet),
-                MovePacket::PosRot(packet) => frame(&packet),
-                MovePacket::Sync(packet) => frame(&packet),
-            };
-            SharedMove { id, data, next }
-        });
+        let value = entity_movement(entity, baseline).map(encode_shared);
         guard.frames.insert(key, value.clone());
         value
+    }
+
+    /// Absolute movement resending `entity`'s whole endpoint over the
+    /// client's existing copy after a refused motion update.
+    pub(super) fn sync(&self, entity: &EntityView) -> SharedMove {
+        encode_shared(super::entity_motion::sync_movement(entity))
     }
 
     /// (hit, miss) move-frame tallies since this snapshot's cache was created.
@@ -177,6 +175,16 @@ impl SharedMoves {
         let _guard = shard.lock();
         panic!("shared move encoder panics with its shard locked");
     }
+}
+
+fn encode_shared((packet, next): (MovePacket, MoveBaseline)) -> SharedMove {
+    let (id, data) = match packet {
+        MovePacket::Pos(packet) => frame(&packet),
+        MovePacket::Rot(packet) => frame(&packet),
+        MovePacket::PosRot(packet) => frame(&packet),
+        MovePacket::Sync(packet) => frame(&packet),
+    };
+    SharedMove { id, data, next }
 }
 
 /// Movement/head bodies are fixed-size numeric fields (at most 68 bytes).

@@ -195,3 +195,86 @@ fn accepted_removal_and_move_survive_a_refused_trailing_effect() {
     let delta = movement(next.iter().find(|p| p.id == MoveEntityPos::ID).unwrap());
     assert_eq!((delta.entity_id, delta.delta_x), (10, 1024));
 }
+
+#[test]
+fn a_refused_dying_dragon_move_is_resent_without_respawning_the_entity() {
+    let cache = ChunkPacketCache::new();
+    let mut v = viewer_at(1, [8.0, 64.0, 8.0]);
+    let mut dragon = entity(435, [8.5, 100.5, 8.5]);
+    dragon.uuid = uuid::Uuid::from_u128(435);
+    dragon.type_id = type_id_of("minecraft:ender_dragon");
+    dragon.on_ground = false;
+    dragon.appearance = Arc::new(EntityAppearance {
+        health: 0.0,
+        extra: vec![(16, EntityDataValue::VarInt(9))],
+        ..Default::default()
+    });
+    let mut scene = output(
+        vec![chunk_at(0, 0)],
+        vec![dragon.clone()],
+        ChangeSet::default(),
+    );
+    let initial = plan_viewer(&scene, &mut v, 1, &cache);
+    assert!(initial.iter().any(|p| p.id == AddEntity::ID));
+    let advance = |scene: &mut TickOutput, row: &mut EntityView| {
+        scene.tick += 1;
+        row.position[1] += 0.1;
+        let snap = Arc::make_mut(&mut scene.snapshot);
+        snap.tick = scene.tick;
+        snap.entities = vec![row.clone()].into();
+    };
+    // Dragon movement updates are due every three ticks.
+    advance(&mut scene, &mut dragon);
+    advance(&mut scene, &mut dragon);
+    let plan = plan_viewer(&scene, &mut v, 1, &cache);
+    let moved = plan
+        .iter()
+        .position(|p| {
+            p.id == MoveEntityPos::ID
+                && MoveEntityPos::decode(&mut body_of(p)).unwrap().entity_id == 435
+        })
+        .expect("dying dragon movement");
+    assert!(
+        !plan
+            .iter()
+            .any(|p| p.id == AddEntity::ID || p.id == RemoveEntities::ID)
+    );
+    v.world_frame_unsent(moved);
+    advance(&mut scene, &mut dragon);
+    let next = plan_viewer(&scene, &mut v, 1, &cache);
+    assert!(
+        !next
+            .iter()
+            .any(|p| p.id == RemoveEntities::ID || p.id == AddEntity::ID),
+        "a refused death-tick move must keep the dragon object alive on the client"
+    );
+    let sync = next
+        .iter()
+        .find_map(|p| {
+            (p.id == EntityPositionSync::ID)
+                .then(|| EntityPositionSync::decode(&mut body_of(p)).unwrap())
+        })
+        .expect("absolute movement resend");
+    assert_eq!((sync.entity_id, sync.position.y), (435, dragon.position[1]));
+    let data = next
+        .iter()
+        .find_map(|p| {
+            (p.id == ClientboundSetEntityData::ID)
+                .then(|| ClientboundSetEntityData::decode(&mut body_of(p)).unwrap())
+        })
+        .expect("full state resend");
+    assert_eq!(data.entity_id, 435);
+    // Once the resend is delivered, movement returns to relative updates.
+    advance(&mut scene, &mut dragon);
+    advance(&mut scene, &mut dragon);
+    let follow = plan_viewer(&scene, &mut v, 1, &cache);
+    assert!(follow.iter().any(|p| {
+        p.id == MoveEntityPos::ID
+            && MoveEntityPos::decode(&mut body_of(p)).unwrap().entity_id == 435
+    }));
+    assert!(
+        !follow
+            .iter()
+            .any(|p| p.id == RemoveEntities::ID || p.id == AddEntity::ID)
+    );
+}

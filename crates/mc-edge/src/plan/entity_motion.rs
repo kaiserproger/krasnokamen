@@ -49,6 +49,29 @@ pub(super) fn entity_movement(
     movement_for(entity.id.0, entity, baseline)
 }
 
+fn absolute_move(entity_id: i32, entity: &EntityView) -> MovePacket {
+    MovePacket::Sync(EntityPositionSync {
+        entity_id,
+        position: EntityVec3 {
+            x: entity.position[0],
+            y: entity.position[1],
+            z: entity.position[2],
+        },
+        yaw: entity.yaw,
+        pitch: entity.pitch,
+        on_ground: entity.on_ground,
+    })
+}
+
+/// Absolute movement over an entity the client already holds; baseline the
+/// whole endpoint so later relative frames resume from the resent position.
+pub(super) fn sync_movement(entity: &EntityView) -> (MovePacket, MoveBaseline) {
+    (
+        absolute_move(entity.id.0, entity),
+        (entity.position, entity.yaw, entity.pitch, entity.head_yaw),
+    )
+}
+
 pub(super) fn movement_for(
     entity_id: i32,
     entity: &EntityView,
@@ -97,17 +120,7 @@ pub(super) fn movement_for(
             pitch: pack_degrees(entity.pitch),
             on_ground: entity.on_ground,
         }),
-        _ => MovePacket::Sync(EntityPositionSync {
-            entity_id,
-            position: EntityVec3 {
-                x: entity.position[0],
-                y: entity.position[1],
-                z: entity.position[2],
-            },
-            yaw: entity.yaw,
-            pitch: entity.pitch,
-            on_ground: entity.on_ground,
-        }),
+        _ => absolute_move(entity_id, entity),
     };
     // Keep the last sent authoritative endpoint: relative moves subtract its
     // quantized value, not the raw displacement. Position-only moves preserve
