@@ -1723,3 +1723,175 @@ fn exhausted_miner_delivers_what_it_carries() {
     mining::work(&mut state, slot, &mut v, &mut ChangeSet::default());
     assert!(v.inventory.iter().all(Option::is_none));
 }
+
+fn second_settlement_mine(surface: &str) -> (TickState, EntitySlot, Box<VillagerState>) {
+    let (mut state, slot, mut v) = fixture(BuildingKind::Mine);
+    let chunk = ChunkPos { x: 2, z: 0 };
+    state
+        .world
+        .ensure_blocking(&rustc_hash::FxHashMap::from_iter([(chunk, 0)]));
+    state
+        .tickets
+        .insert("second-settlement-fixture".into(), (chunk, 0));
+    state.refresh_active_chunks(0);
+    let floor = block(&state, surface);
+    let stone = state.registry.states.stone;
+    let air = state.registry.states.air;
+    for x in 32..48 {
+        for z in 0..16 {
+            for y in 190..=206 {
+                state.world.set_block(
+                    x,
+                    y,
+                    z,
+                    if y < 200 {
+                        stone
+                    } else if y == 200 {
+                        floor
+                    } else {
+                        air
+                    },
+                );
+            }
+        }
+    }
+    let settlement = state
+        .settlements
+        .create(
+            &mut state.settlement_sequence,
+            "second".into(),
+            "owner".into(),
+            [40, 201, 8],
+            12,
+        )
+        .unwrap();
+    let workstation = block(&state, "crafting_table");
+    let job = BlockPos {
+        x: 35,
+        y: 201,
+        z: 5,
+    };
+    state.world.set_block(job.x, job.y, job.z, workstation);
+    let id = BuildingId((settlement.0 << 32) | 1);
+    let record = state.settlements.get_mut(settlement).unwrap();
+    record.buildings.insert(
+        id,
+        Building {
+            id,
+            settlement,
+            kind: BuildingKind::Mine,
+            level: 1,
+            bounds: ScriptWorldBounds::new([33, 200, 3], [46, 204, 14]).unwrap(),
+            work_points: vec![[35, 201, 5]],
+            revision: 1,
+            natural_zone: false,
+        },
+    );
+    record.building_sequence = 1;
+    v.settlement = Some(settlement);
+    v.job_site = Some(job);
+    v.data.profession = VillagerProfession::Miner;
+    v.activity = Activity::Work;
+    state.entities.set_pos(slot, [35.5, 201.0, 5.5]);
+    state.day_time = 3000;
+    (state, slot, v)
+}
+
+#[test]
+fn miner_at_second_settlement_excavates_natural_biome_surface_and_next_layer() {
+    for (surface, drop, count) in [
+        ("snow_block", "snowball", 4),
+        ("podzol", "dirt", 1),
+        ("mycelium", "dirt", 1),
+        ("red_sand", "red_sand", 1),
+        ("terracotta", "terracotta", 1),
+        ("orange_terracotta", "orange_terracotta", 1),
+        ("mud", "mud", 1),
+        ("clay", "clay_ball", 4),
+        ("coarse_dirt", "coarse_dirt", 1),
+        ("rooted_dirt", "rooted_dirt", 1),
+        ("sandstone", "sandstone", 1),
+        ("red_sandstone", "red_sandstone", 1),
+        ("dripstone_block", "dripstone_block", 1),
+        ("moss_block", "moss_block", 1),
+    ] {
+        let (mut state, slot, mut v) = second_settlement_mine(surface);
+        let expected = mining::item_id(&state, drop).unwrap_or_else(|| panic!("{drop} item"));
+        let cobble = mining::item_id(&state, "cobblestone").unwrap();
+        let air = state.registry.states.air;
+        let mut changes = ChangeSet::default();
+        for step in 1..=60 {
+            state.tick = step * 20;
+            if let Some(target) = mining::work(&mut state, slot, &mut v, &mut changes) {
+                state.entities.set_pos(
+                    slot,
+                    [
+                        f64::from(target.x) + 0.5,
+                        f64::from(target.y),
+                        f64::from(target.z) + 0.5,
+                    ],
+                );
+            }
+            if v.inventory
+                .iter()
+                .flatten()
+                .any(|stack| stack.item_id == cobble && stack.count > 0)
+            {
+                break;
+            }
+        }
+        assert!(
+            v.inventory
+                .iter()
+                .flatten()
+                .any(|stack| stack.item_id == expected && stack.count >= count),
+            "{surface} at the second settlement must yield {drop} x{count}"
+        );
+        assert!(
+            v.inventory
+                .iter()
+                .flatten()
+                .any(|stack| stack.item_id == cobble && stack.count > 0),
+            "{surface} at the second settlement must descend into stone"
+        );
+        assert_eq!(
+            state.world.block_at(36, 200, 5),
+            Some(air),
+            "{surface} floor must be removed"
+        );
+        assert_eq!(
+            state.world.block_at(37, 199, 5),
+            Some(air),
+            "{surface} mine must remove the next stone layer"
+        );
+        assert!(changes.blocks.iter().any(|change| change.position.y == 200));
+        assert!(changes.blocks.iter().any(|change| change.position.y < 200));
+    }
+}
+
+#[test]
+fn miner_at_second_settlement_keeps_player_built_floor() {
+    for surface in ["stone_bricks", "cobblestone", "oak_planks"] {
+        let (mut state, slot, mut v) = second_settlement_mine(surface);
+        let floor = block(&state, surface);
+        let mut changes = ChangeSet::default();
+        for step in 1..=60 {
+            state.tick = step * 20;
+            if let Some(target) = mining::work(&mut state, slot, &mut v, &mut changes) {
+                state.entities.set_pos(
+                    slot,
+                    [
+                        f64::from(target.x) + 0.5,
+                        f64::from(target.y),
+                        f64::from(target.z) + 0.5,
+                    ],
+                );
+            }
+        }
+        assert!(
+            changes.blocks.is_empty(),
+            "a player-built {surface} floor must stay a permanent obstruction"
+        );
+        assert_eq!(state.world.block_at(36, 200, 5), Some(floor));
+    }
+}

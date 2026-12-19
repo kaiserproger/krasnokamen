@@ -440,6 +440,15 @@ fn block_path(state: &TickState, pos: BlockPos) -> Option<&str> {
     )
 }
 
+/// Terracotta and every dye-colored terracotta are natural badlands strata.
+/// Glazed terracotta carries `_glazed_terracotta` and is a crafted decoration.
+pub(crate) fn terracotta(path: &str) -> bool {
+    path == "terracotta"
+        || path
+            .strip_suffix("_terracotta")
+            .is_some_and(|color| mc_blueprint::DYE_COLORS.contains(&color))
+}
+
 fn natural(path: &str) -> bool {
     matches!(
         path,
@@ -450,20 +459,49 @@ fn natural(path: &str) -> bool {
             | "andesite"
             | "tuff"
             | "dirt"
+            | "coarse_dirt"
+            | "rooted_dirt"
             | "grass_block"
+            | "podzol"
+            | "mycelium"
             | "gravel"
             | "sand"
+            | "red_sand"
+            | "sandstone"
+            | "red_sandstone"
             | "calcite"
+            | "clay"
+            | "mud"
+            | "moss_block"
+            | "pale_moss_block"
+            | "dripstone_block"
+            | "snow_block"
+            | "netherrack"
+            | "basalt"
+            | "smooth_basalt"
+            | "blackstone"
+            | "soul_sand"
+            | "soul_soil"
+            | "crimson_nylium"
+            | "warped_nylium"
+            | "nether_wart_block"
+            | "warped_wart_block"
+            | "magma_block"
+            | "ancient_debris"
+            | "end_stone"
     ) || path.ends_with("_ore")
+        || terracotta(path)
 }
 
 /// The one mining drop mapping: harvested natural blocks name their own item.
 pub(crate) fn drop_name(path: &str) -> &str {
     match path {
         "grass_block" | "podzol" | "mycelium" => "dirt",
+        "crimson_nylium" | "warped_nylium" => "netherrack",
         "stone" => "cobblestone",
         "deepslate" => "cobbled_deepslate",
         "clay" => "clay_ball",
+        "snow_block" => "snowball",
         "coal_ore" | "deepslate_coal_ore" => "coal",
         "iron_ore" | "deepslate_iron_ore" => "raw_iron",
         "copper_ore" | "deepslate_copper_ore" => "raw_copper",
@@ -479,7 +517,7 @@ pub(crate) fn drop_name(path: &str) -> &str {
 /// Stacks of that drop one block yields (vanilla: clay gives four balls).
 pub(crate) fn drop_count(path: &str) -> i32 {
     match path {
-        "clay" => 4,
+        "clay" | "snow_block" => 4,
         _ => 1,
     }
 }
@@ -1036,12 +1074,12 @@ pub(super) fn work(
     let path = block_path(state, pos)?;
     if !clear(path) {
         let item = item_id(state, drop_name(path))?;
-        let count = state.test_acceleration.gathered_count(
+        let count = drop_count(path).saturating_mul(state.test_acceleration.gathered_count(
             1,
             state.world.seed() as u64
                 ^ state.tick.rotate_left(17)
                 ^ state.entities.body(slot).id.0 as u64,
-        );
+        ));
         if room(state, v, &ItemStack::new(item, count)) < count {
             v.mining_progress.returning = true;
             return deposit(state, slot, v);
