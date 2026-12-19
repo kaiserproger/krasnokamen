@@ -107,6 +107,43 @@ pub fn worker_threads() -> usize {
         .max(1)
 }
 
+/// Build a positional entity sound event, respecting retained `Silent`.
+pub(crate) fn entity_sound_event(
+    state: &TickState,
+    slot: EntitySlot,
+    source: i32,
+    sound: &'static str,
+    volume: f32,
+    pitch: f32,
+) -> Option<EntityEvent> {
+    if state.entities.sound_suppressed(slot) {
+        return None;
+    }
+    let entity = state.entities.body(slot).id;
+    Some(EntityEvent::Sound {
+        entity,
+        sound,
+        position: state.entities.pos(slot),
+        source,
+        volume,
+        pitch,
+        seed: (state.tick.rotate_left(32) ^ u64::from(entity.0 as u32)) as i64,
+    })
+}
+
+/// Queue a neutral-source positional sound for a live entity.
+pub(crate) fn queue_entity_sound(
+    state: &mut TickState,
+    slot: EntitySlot,
+    sound: &'static str,
+    volume: f32,
+    pitch: f32,
+) {
+    if let Some(event) = entity_sound_event(state, slot, 6, sound, volume, pitch) {
+        state.hostile.events.push(event);
+    }
+}
+
 /// Reuse capacity, not a slot snapshot: age expiry can compact the store before
 /// despawn, and the two callers have different global-player admission rules.
 pub(crate) fn active_entity_slots(

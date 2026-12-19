@@ -2484,3 +2484,385 @@ fn inactive_entity_life_admission_skips_cold_rows_for_resident_inactive_mobs() {
          (with far: {drowning_with_far}, control only: {drowning_control_only})"
     );
 }
+
+fn sound_event(
+    events: &[crate::boundary::EntityEvent],
+    entity: EntityId,
+    sound: &'static str,
+) -> Option<(i32, f32, f32, [f64; 3])> {
+    events.iter().find_map(|event| match event {
+        crate::boundary::EntityEvent::Sound {
+            entity: owner,
+            sound: played,
+            position,
+            source,
+            volume,
+            pitch,
+            ..
+        } if *owner == entity && *played == sound => Some((*source, *volume, *pitch, *position)),
+        _ => None,
+    })
+}
+
+fn heart_event(events: &[crate::boundary::EntityEvent], entity: EntityId) -> bool {
+    events.iter().any(|event| {
+        matches!(
+            event,
+            crate::boundary::EntityEvent::Status {
+                entity: owner,
+                event: 18
+            } if *owner == entity
+        )
+    })
+}
+
+fn eating_sound(
+    events: &[crate::boundary::EntityEvent],
+    entity: EntityId,
+) -> Option<(&'static str, i32, f32, f32, [f64; 3])> {
+    events.iter().find_map(|event| match event {
+        crate::boundary::EntityEvent::Sound {
+            entity: owner,
+            sound,
+            position,
+            source,
+            volume,
+            pitch,
+            ..
+        } if *owner == entity && (*sound).ends_with(".eat") => {
+            Some((*sound, *source, *volume, *pitch, *position))
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn adult_feeding_broadcasts_hearts_and_eating_sound_once_and_babies_only_eat() {
+    let (mut state, actor, pos) = fixture();
+    let pig = spawn(&mut state, "pig", [pos[0], pos[1], pos[2] + 1.0]);
+    let actor_uuid = state
+        .entities
+        .row(state.entities.slot_of(actor).unwrap())
+        .uuid;
+    hold(&mut state, actor, "carrot", 1);
+    let (out, _, _) = run_tick(&mut state, &[use_animal(pig)]);
+    assert!(heart_event(&out.changes.entity_events, pig));
+    assert_eq!(
+        eating_sound(&out.changes.entity_events, pig)
+            .map(|(sound, source, volume, pitch, _)| { (sound, source, volume, pitch) }),
+        Some(("minecraft:entity.pig.eat", 6, 1.0, 1.0))
+    );
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert!(row(&state, pig).love > 0 && row(&state, pig).love <= entity_life::LOVE_TICKS);
+    assert_eq!(
+        row(&state, pig).entity_life.taming.love_cause,
+        Some(actor_uuid)
+    );
+
+    // Vanilla's heart particles are client-side; no periodic 18 event follows.
+    let (out, _, _) = run_tick(&mut state, &[]);
+    assert!(!heart_event(&out.changes.entity_events, pig));
+
+    let (mut state, actor, pos) = fixture();
+    let pig = spawn(&mut state, "pig", [pos[0], pos[1], pos[2] + 1.0]);
+    entity_life::make_child(&mut state, pig);
+    let child_before = row(&state, pig).entity_life.child_ticks;
+    hold(&mut state, actor, "carrot", 1);
+    let (out, _, _) = run_tick(&mut state, &[use_animal(pig)]);
+    assert!(!heart_event(&out.changes.entity_events, pig));
+    assert_eq!(
+        eating_sound(&out.changes.entity_events, pig)
+            .map(|(sound, source, volume, pitch, _)| { (sound, source, volume, pitch) }),
+        Some(("minecraft:entity.baby_pig.eat", 6, 1.0, 1.0))
+    );
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert!(row(&state, pig).entity_life.child_ticks < child_before);
+    assert_eq!(row(&state, pig).love, 0);
+}
+
+#[test]
+fn ineligible_feeding_is_silent_and_silent_entities_suppress_only_sounds() {
+    for (name, setup) in [("in love", 0_u8), ("cooldown", 1_u8), ("wrong food", 2_u8)] {
+        let (mut state, actor, pos) = fixture();
+        let pig = spawn(&mut state, "pig", [pos[0], pos[1], pos[2] + 1.0]);
+        let pig_slot = state.entities.slot_of(pig).unwrap();
+        match setup {
+            0 => state.entities.row_mut(pig_slot).love = 300,
+            1 => state.entities.row_mut(pig_slot).breed_cooldown = 6000,
+            _ => {}
+        }
+        hold(
+            &mut state,
+            actor,
+            if setup == 2 { "wheat" } else { "carrot" },
+            1,
+        );
+        let (out, _, _) = run_tick(&mut state, &[use_animal(pig)]);
+        assert!(
+            !heart_event(&out.changes.entity_events, pig),
+            "{name} must not broadcast hearts"
+        );
+        assert!(
+            eating_sound(&out.changes.entity_events, pig).is_none(),
+            "{name} must not play an eating sound"
+        );
+        assert_eq!(
+            state.players[&actor].inventory.slots[0].count, 1,
+            "{name} must not consume food"
+        );
+    }
+
+    let (mut state, actor, pos) = fixture();
+    let pig = spawn(&mut state, "pig", [pos[0], pos[1], pos[2] + 1.0]);
+    let pig_slot = state.entities.slot_of(pig).unwrap();
+    mc_nbt::write_named(
+        &mut state.entities.row_mut(pig_slot).opaque_entity_fields,
+        "",
+        &mc_nbt::Tag::Compound(vec![("Silent".into(), mc_nbt::Tag::Byte(1))]),
+    )
+    .unwrap();
+    hold(&mut state, actor, "carrot", 1);
+    let (out, _, _) = run_tick(&mut state, &[use_animal(pig)]);
+    assert!(heart_event(&out.changes.entity_events, pig));
+    assert!(eating_sound(&out.changes.entity_events, pig).is_none());
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert!(row(&state, pig).love > 0);
+}
+
+#[test]
+fn feeding_species_tables_emit_vanilla_eating_sounds() {
+    type FeedingCase = (&'static str, bool, bool, Option<(&'static str, f32)>);
+    let cases: &[FeedingCase] = &[
+        ("pig", false, false, Some(("minecraft:entity.pig.eat", 1.0))),
+        (
+            "pig",
+            true,
+            false,
+            Some(("minecraft:entity.baby_pig.eat", 1.0)),
+        ),
+        ("cat", false, false, Some(("minecraft:entity.cat.eat", 1.0))),
+        (
+            "cat",
+            true,
+            false,
+            Some(("minecraft:entity.baby_cat.eat", 1.0)),
+        ),
+        ("fox", false, false, Some(("minecraft:entity.fox.eat", 1.0))),
+        (
+            "frog",
+            false,
+            false,
+            Some(("minecraft:entity.frog.eat", 2.0)),
+        ),
+        (
+            "goat",
+            false,
+            false,
+            Some(("minecraft:entity.goat.eat", 1.0)),
+        ),
+        (
+            "goat",
+            false,
+            true,
+            Some(("minecraft:entity.goat.screaming.eat", 1.0)),
+        ),
+        (
+            "armadillo",
+            false,
+            false,
+            Some(("minecraft:entity.armadillo.eat", 1.0)),
+        ),
+        (
+            "sniffer",
+            false,
+            false,
+            Some(("minecraft:entity.sniffer.eat", 1.0)),
+        ),
+        (
+            "nautilus",
+            false,
+            false,
+            Some(("minecraft:entity.nautilus.eat", 1.0)),
+        ),
+        (
+            "nautilus",
+            true,
+            false,
+            Some(("minecraft:entity.baby_nautilus.eat", 1.0)),
+        ),
+        (
+            "zombie_nautilus",
+            false,
+            false,
+            Some(("minecraft:entity.zombie_nautilus.eat", 1.0)),
+        ),
+        (
+            "camel",
+            false,
+            false,
+            Some(("minecraft:entity.camel.eat", 1.0)),
+        ),
+        (
+            "camel_husk",
+            false,
+            false,
+            Some(("minecraft:entity.camel_husk.eat", 1.0)),
+        ),
+        (
+            "strider",
+            false,
+            false,
+            Some(("minecraft:entity.strider.eat", 1.0)),
+        ),
+        ("cow", false, false, None),
+        ("sheep", false, false, None),
+        ("chicken", true, false, None),
+    ];
+    let (mut state, _, pos) = fixture();
+    for &(species, baby, screaming, expected) in cases {
+        let id = spawn(&mut state, species, pos);
+        let slot = state.entities.slot_of(id).unwrap();
+        if baby {
+            entity_life::make_child(&mut state, id);
+        }
+        if screaming {
+            state.entities.row_mut(slot).special_mob = Some(Box::new(
+                crate::special_mobs::Retained::Goat(crate::goat::Goat {
+                    phase: crate::goat::Phase::Idle(0),
+                    screaming: true,
+                    left: true,
+                    right: true,
+                }),
+            ));
+        }
+        let at = state.entities.pos(slot);
+        state.hostile.events.clear();
+        entity_life::feed(&mut state, id);
+        let events = std::mem::take(&mut state.hostile.events);
+        let got = eating_sound(&events, id);
+        match expected {
+            Some((sound, volume)) => {
+                let (got_sound, source, got_volume, pitch, position) =
+                    got.unwrap_or_else(|| panic!("{species} must play {sound}"));
+                assert_eq!(got_sound, sound, "{species}");
+                assert_eq!(source, 6, "{species}");
+                assert_eq!(got_volume, volume, "{species}");
+                assert_eq!(pitch, 1.0, "{species}");
+                assert_eq!(position, at, "{species}");
+            }
+            None => assert!(got.is_none(), "{species} must stay silent: {got:?}"),
+        }
+        if baby {
+            assert!(!heart_event(&events, id), "{species} baby");
+            assert_eq!(row(&state, id).love, 0, "{species} baby");
+        } else {
+            assert!(heart_event(&events, id), "{species} adult hearts");
+            assert_eq!(
+                row(&state, id).love,
+                entity_life::LOVE_TICKS,
+                "{species} adult love"
+            );
+        }
+    }
+}
+
+#[test]
+fn breeding_broadcasts_actor_only_hearts_for_live_and_egg_births() {
+    for species in ["cow", "frog", "turtle"] {
+        let (mut state, _, pos) = fixture();
+        let a = spawn(&mut state, species, pos);
+        let b = spawn(&mut state, species, [pos[0] + 1.0, pos[1], pos[2]]);
+        for id in [a, b] {
+            let slot = state.entities.slot_of(id).unwrap();
+            let row = state.entities.row_mut(slot);
+            row.love = 540;
+            row.breed_cooldown = 0;
+            row.entity_life.child_ticks = 0;
+        }
+        let kind = crate::mounts::type_id(body(&state, a)).unwrap();
+        entity_life::breed(&mut state, a, b, pos, kind);
+        let events = std::mem::take(&mut state.hostile.events);
+        assert!(heart_event(&events, a), "{species} actor");
+        assert!(!heart_event(&events, b), "{species} partner");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(
+                    event,
+                    crate::boundary::EntityEvent::Status {
+                        entity,
+                        event: 18
+                    } if *entity == a
+                ))
+                .count(),
+            1,
+            "{species} actor event count"
+        );
+        assert_eq!(row(&state, a).love, 0);
+        assert_eq!(row(&state, b).love, 0);
+        assert_eq!(row(&state, a).breed_cooldown, 6000);
+        assert_eq!(row(&state, b).breed_cooldown, 6000);
+        if species == "cow" {
+            let (_, _, born, _) = state.commit_merge_effects();
+            assert!(born.iter().any(|id| {
+                state
+                    .entities
+                    .slot_of(*id)
+                    .is_some_and(|slot| state.entities.row(slot).entity_life.child_ticks > 0)
+            }));
+        }
+    }
+}
+
+#[test]
+fn sniffer_egg_laying_emits_actor_heart_and_egg_plop_sound() {
+    let (mut state, _, pos) = fixture();
+    let a = spawn(&mut state, "sniffer", pos);
+    let b = spawn(&mut state, "sniffer", [pos[0] + 1.0, pos[1], pos[2]]);
+    for id in [a, b] {
+        let slot = state.entities.slot_of(id).unwrap();
+        let row = state.entities.row_mut(slot);
+        row.love = 540;
+        row.breed_cooldown = 0;
+    }
+    let at = state.entities.pos(state.entities.slot_of(a).unwrap());
+    let kind = crate::mounts::type_id(body(&state, a)).unwrap();
+    entity_life::breed(&mut state, a, b, pos, kind);
+    let events = std::mem::take(&mut state.hostile.events);
+    assert!(heart_event(&events, a));
+    assert!(!heart_event(&events, b));
+    assert_eq!(
+        sound_event(&events, a, "minecraft:block.sniffer_egg.plop"),
+        Some((6, 1.0, 0.5, at))
+    );
+    assert_eq!(state.merge_life_drops.len(), 1);
+    assert_eq!(state.merge_life_drops[0].0, pos);
+    assert_eq!(
+        (
+            state.merge_life_drops[0].1.item_id,
+            state.merge_life_drops[0].1.count
+        ),
+        (item(&state, "sniffer_egg"), 1)
+    );
+
+    let (mut state, _, pos) = fixture();
+    let a = spawn(&mut state, "sniffer", pos);
+    let b = spawn(&mut state, "sniffer", [pos[0] + 1.0, pos[1], pos[2]]);
+    let a_slot = state.entities.slot_of(a).unwrap();
+    mc_nbt::write_named(
+        &mut state.entities.row_mut(a_slot).opaque_entity_fields,
+        "",
+        &mc_nbt::Tag::Compound(vec![("Silent".into(), mc_nbt::Tag::Byte(1))]),
+    )
+    .unwrap();
+    for id in [a, b] {
+        let slot = state.entities.slot_of(id).unwrap();
+        let row = state.entities.row_mut(slot);
+        row.love = 540;
+        row.breed_cooldown = 0;
+    }
+    entity_life::breed(&mut state, a, b, pos, kind);
+    let events = std::mem::take(&mut state.hostile.events);
+    assert!(heart_event(&events, a));
+    assert!(sound_event(&events, a, "minecraft:block.sniffer_egg.plop").is_none());
+}

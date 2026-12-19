@@ -89,19 +89,14 @@ fn event(
     friendly: bool,
     (sound, volume, pitch): (&'static str, f32, f32),
 ) -> Option<EntityEvent> {
-    if state.entities.sound_suppressed(slot) {
-        return None;
-    }
-    let entity = state.entities.body(slot).id;
-    Some(EntityEvent::Sound {
-        entity,
+    crate::tick::entity_sound_event(
+        state,
+        slot,
+        if friendly { 6 } else { 5 },
         sound,
-        position: state.entities.pos(slot),
-        source: if friendly { 6 } else { 5 },
         volume,
         pitch,
-        seed: (state.tick.rotate_left(32) ^ u64::from(entity.0 as u32)) as i64,
-    })
+    )
 }
 
 fn block_step(state: &TickState, [x, y, z]: [f64; 3]) -> Option<(&'static str, f32, f32)> {

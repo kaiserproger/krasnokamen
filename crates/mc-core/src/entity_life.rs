@@ -247,19 +247,79 @@ pub(crate) fn can_breed_untamed(
     )
 }
 
+/// Species sounds for vanilla `Animal.playEatingSound` overrides and direct
+/// feed cues. Species without an override stay silent.
+fn eating_sound(species: &str, baby: bool, screaming_goat: bool) -> Option<(&'static str, f32)> {
+    match species.strip_prefix("minecraft:").unwrap_or(species) {
+        "pig" => Some((
+            if baby {
+                "minecraft:entity.baby_pig.eat"
+            } else {
+                "minecraft:entity.pig.eat"
+            },
+            1.0,
+        )),
+        "cat" => Some((
+            if baby {
+                "minecraft:entity.baby_cat.eat"
+            } else {
+                "minecraft:entity.cat.eat"
+            },
+            1.0,
+        )),
+        "fox" => Some(("minecraft:entity.fox.eat", 1.0)),
+        "frog" => Some(("minecraft:entity.frog.eat", 2.0)),
+        "goat" => Some((
+            if screaming_goat {
+                "minecraft:entity.goat.screaming.eat"
+            } else {
+                "minecraft:entity.goat.eat"
+            },
+            1.0,
+        )),
+        "armadillo" => Some(("minecraft:entity.armadillo.eat", 1.0)),
+        "sniffer" => Some(("minecraft:entity.sniffer.eat", 1.0)),
+        "nautilus" => Some((
+            if baby {
+                "minecraft:entity.baby_nautilus.eat"
+            } else {
+                "minecraft:entity.nautilus.eat"
+            },
+            1.0,
+        )),
+        "zombie_nautilus" => Some(("minecraft:entity.zombie_nautilus.eat", 1.0)),
+        "camel" => Some(("minecraft:entity.camel.eat", 1.0)),
+        "camel_husk" => Some(("minecraft:entity.camel_husk.eat", 1.0)),
+        "strider" => Some(("minecraft:entity.strider.eat", 1.0)),
+        _ => None,
+    }
+}
+
 pub fn feed(state: &mut TickState, target: EntityId) {
     let Some(slot) = state.entities.slot_of(target) else {
         return;
     };
-    let row = state.entities.row_mut(slot);
+    let row = state.entities.row(slot);
     if row.entity_life.age_lock.locked {
         return;
     }
-    if row.entity_life.child_ticks > 0 {
+    let child = row.entity_life.child_ticks > 0;
+    let baby = row.appearance.baby;
+    let screaming_goat = matches!(
+        row.special_mob.as_deref(),
+        Some(crate::special_mobs::Retained::Goat(goat)) if goat.screaming
+    );
+    let species = crate::mounts::name(state, slot);
+    if child {
+        let row = state.entities.row_mut(slot);
         let growth = (row.entity_life.child_ticks / 20 / 10) * 20;
         row.entity_life.child_ticks = row.entity_life.child_ticks.saturating_sub(growth);
     } else {
-        row.love = LOVE_TICKS;
+        state.entities.row_mut(slot).love = LOVE_TICKS;
+        crate::special_mobs::event(state, target, 18);
+    }
+    if let Some((sound, volume)) = eating_sound(species, baby, screaming_goat) {
+        crate::tick::queue_entity_sound(state, slot, sound, volume, 1.0);
     }
 }
 
@@ -478,6 +538,7 @@ pub fn breed(
     else {
         return;
     };
+    crate::special_mobs::event(state, actor, 18);
     if let Some(player) = breeder.and_then(|id| state.players.get_mut(&id)) {
         player
             .statistics
@@ -527,6 +588,15 @@ fn stage_egg_birth(
 ) {
     match birth {
         breeding::EggBirth::SnifferEgg => {
+            if let Some(slot) = state.entities.slot_of(actor) {
+                crate::tick::queue_entity_sound(
+                    state,
+                    slot,
+                    "minecraft:block.sniffer_egg.plop",
+                    1.0,
+                    0.5,
+                );
+            }
             if let Some(id) = item(state, "minecraft:sniffer_egg") {
                 state.merge_life_drops.push((pos, ItemStack::new(id, 1)));
             }

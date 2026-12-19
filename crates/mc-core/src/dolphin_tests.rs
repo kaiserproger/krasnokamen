@@ -798,3 +798,110 @@ fn got_fish(state: &TickState, slot: crate::entities::EntitySlot) -> bool {
         .as_ref()
         .is_some_and(|d| d.got_fish)
 }
+
+#[test]
+fn dolphin_feeding_plays_eat_sound_once_for_adults_and_babies() {
+    let (mut state, actor, dolphin) = fixture();
+    let slot = state.entities.slot_of(dolphin).unwrap();
+    let at = state.entities.pos(slot);
+    let cod = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:cod").unwrap())
+        .unwrap();
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = mc_data::ItemStack::new(cod, 1);
+    state.outbox.clear();
+    let mut intents = Vec::new();
+    assert!(interact(
+        &mut state,
+        actor,
+        dolphin,
+        Hand::Main,
+        &mut intents
+    ));
+    assert_eq!(state.merge(&mut intents), 1);
+    let sounds: Vec<_> = state
+        .hostile
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            crate::boundary::EntityEvent::Sound {
+                entity,
+                sound,
+                position,
+                source,
+                volume,
+                pitch,
+                ..
+            } if *entity == dolphin => Some((*sound, *source, *volume, *pitch, *position)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sounds,
+        vec![("minecraft:entity.dolphin.eat", 6, 1.0, 1.0, at)]
+    );
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert!(got_fish(&state, slot));
+    assert!(state.outbox.values().flatten().any(|change| matches!(
+        change,
+        PlayerChange::EntityStatus {
+            entity,
+            event: 38,
+            ..
+        } if *entity == dolphin
+    )));
+
+    let (mut state, actor, dolphin) = fixture();
+    crate::entity_life::make_child(&mut state, dolphin);
+    let slot = state.entities.slot_of(dolphin).unwrap();
+    let at = state.entities.pos(slot);
+    let before = state.entities.row(slot).entity_life.child_ticks;
+    let cod = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:cod").unwrap())
+        .unwrap();
+    state.players.get_mut(&actor).unwrap().inventory.slots[0] = mc_data::ItemStack::new(cod, 1);
+    state.hostile.events.clear();
+    let mut intents = Vec::new();
+    assert!(interact(
+        &mut state,
+        actor,
+        dolphin,
+        Hand::Main,
+        &mut intents
+    ));
+    assert_eq!(state.merge(&mut intents), 1);
+    let sounds: Vec<_> = state
+        .hostile
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            crate::boundary::EntityEvent::Sound {
+                entity,
+                sound,
+                position,
+                source,
+                volume,
+                pitch,
+                ..
+            } if *entity == dolphin => Some((*sound, *source, *volume, *pitch, *position)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sounds,
+        vec![("minecraft:entity.dolphin.eat", 6, 1.0, 1.0, at)]
+    );
+    assert!(state.entities.row(slot).entity_life.child_ticks < before);
+    assert!(!got_fish(&state, slot));
+    assert!(!state.hostile.events.iter().any(|event| matches!(
+        event,
+        crate::boundary::EntityEvent::Status {
+            entity,
+            event: 18
+        } if *entity == dolphin
+    )));
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+}

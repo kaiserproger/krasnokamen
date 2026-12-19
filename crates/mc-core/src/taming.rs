@@ -212,11 +212,32 @@ pub(crate) fn roll(row: &mut ColdRow, bound: u32) -> u32 {
 pub(crate) fn roll_at(row: &ColdRow, tick: u64, bound: u32) -> u32 {
     mix(row.uuid.as_u128(), tick, bound)
 }
+fn horse_eating_sound(species: &str, baby: bool) -> Option<&'static str> {
+    match species.strip_prefix("minecraft:").unwrap_or(species) {
+        "horse" => Some(if baby {
+            "minecraft:entity.baby_horse.eat"
+        } else {
+            "minecraft:entity.horse.eat"
+        }),
+        "donkey" => Some("minecraft:entity.donkey.eat"),
+        "mule" => Some("minecraft:entity.mule.eat"),
+        "llama" | "trader_llama" => Some("minecraft:entity.llama.eat"),
+        "zombie_horse" => Some("minecraft:entity.zombie_horse.eat"),
+        _ => None,
+    }
+}
 pub(crate) fn apply(state: &mut TickState, slot: EntitySlot, actor: Uuid, action: &Action) {
     let maximum = max_health(state, state.entities.body(slot), state.entities.row(slot));
     let wolf = crate::mounts::type_id(state.entities.body(slot))
         .and_then(|key| state.registry.blueprint(key))
         .is_some_and(|bp| bp.capabilities.taming == TamingProfile::BonePet);
+    let species = crate::mounts::name(state, slot);
+    let profile = TamingProfile::vanilla(species);
+    let before_health = state.entities.row(slot).health;
+    let before_child_ticks = state.entities.row(slot).entity_life.child_ticks;
+    let before_baby = state.entities.row(slot).appearance.baby;
+    let before_temper = state.entities.row(slot).entity_life.taming.temper;
+    let before_love = state.entities.row(slot).love;
     let mut half_width = None;
     let (body, row) = state.entities.parts_mut(slot);
     let event = match *action {
@@ -294,6 +315,43 @@ pub(crate) fn apply(state: &mut TickState, slot: EntitySlot, actor: Uuid, action
     sync(state, slot);
     if let Some(event) = event {
         crate::mounts::status(state, state.entities.body(slot).id, event);
+    }
+    let baby = state.entities.row(slot).appearance.baby;
+    let sound: Option<(&'static str, f32)> = match action {
+        Action::Tame(_) => match profile {
+            TamingProfile::FishPet => Some((
+                if baby {
+                    "minecraft:entity.baby_cat.eat"
+                } else {
+                    "minecraft:entity.cat.eat"
+                },
+                1.0,
+            )),
+            TamingProfile::SeedPet => Some(("minecraft:entity.parrot.eat", 1.0)),
+            _ => None,
+        },
+        Action::Heal { .. } => (profile == TamingProfile::FishPet).then_some({
+            if baby {
+                ("minecraft:entity.baby_cat.eat", 1.0)
+            } else {
+                ("minecraft:entity.cat.eat", 1.0)
+            }
+        }),
+        Action::HorseFeed { .. } => {
+            let changed = state.entities.row(slot).health != before_health
+                || state.entities.row(slot).entity_life.child_ticks != before_child_ticks
+                || state.entities.row(slot).appearance.baby != before_baby
+                || state.entities.row(slot).entity_life.taming.temper != before_temper
+                || state.entities.row(slot).love != before_love;
+            changed
+                .then(|| horse_eating_sound(species, baby))
+                .flatten()
+                .map(|sound| (sound, 1.0))
+        }
+        _ => None,
+    };
+    if let Some((sound, volume)) = sound {
+        crate::tick::queue_entity_sound(state, slot, sound, volume, 1.0);
     }
     if matches!(action, Action::Tame(_))
         && event == Some(7)

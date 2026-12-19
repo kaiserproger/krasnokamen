@@ -468,3 +468,237 @@ fn bootstrap_food_tags_cover_every_animal_interaction_species() {
         );
     }
 }
+
+fn sounds_for(
+    events: &[crate::boundary::EntityEvent],
+    entity: mc_domain::EntityId,
+) -> Vec<(&'static str, i32, f32, f32)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            crate::boundary::EntityEvent::Sound {
+                entity: owner,
+                sound,
+                source,
+                volume,
+                pitch,
+                ..
+            } if *owner == entity && (*sound).ends_with(".eat") => {
+                Some((*sound, *source, *volume, *pitch))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn has_status(
+    drains: &[(mc_domain::ConnectionId, Vec<crate::boundary::PlayerChange>)],
+    entity: mc_domain::EntityId,
+    event: i8,
+) -> bool {
+    drains.iter().any(|(connection, changes)| {
+        *connection == mc_domain::ConnectionId(1)
+            && changes.iter().any(|change| {
+                matches!(
+                    change,
+                    crate::boundary::PlayerChange::EntityStatus {
+                        entity: target,
+                        event: code
+                    } if *target == entity && *code == event
+                )
+            })
+    })
+}
+
+#[test]
+fn untamed_pet_feeding_emits_eating_sound_even_on_failed_tame_roll() {
+    let (mut state, actor, pos) = fixture();
+    let cat = spawn(&mut state, "cat", pos);
+    let owner = state.entities.row(slot(&state, actor)).uuid;
+    hold(&mut state, actor, "cod", 1);
+    let (out, drains, _) = run_tick(&mut state, &[use_entity(cat)]);
+    assert!(has_status(&drains, cat, 7));
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert!(state.entities.row(slot(&state, cat)).entity_life.tamed);
+    assert_eq!(
+        state
+            .entities
+            .row(slot(&state, cat))
+            .entity_life
+            .taming
+            .owner,
+        Some(owner)
+    );
+    assert_eq!(
+        sounds_for(&out.changes.entity_events, cat),
+        vec![("minecraft:entity.cat.eat", 6, 1.0, 1.0)]
+    );
+
+    let (mut state, actor, pos) = fixture();
+    let cat = spawn(&mut state, "cat", pos);
+    let cat_slot = slot(&state, cat);
+    let mut probe = state.entities.row(cat_slot).clone();
+    let before = (0..16)
+        .find_map(|_| {
+            let before = probe.entity_life.taming.rolls;
+            (super::roll(&mut probe, 3) != 0).then_some(before)
+        })
+        .expect("fixed fixture includes a failed cat tame roll");
+    state.entities.row_mut(cat_slot).entity_life.taming.rolls = before;
+    hold(&mut state, actor, "cod", 1);
+    let (out, drains, _) = run_tick(&mut state, &[use_entity(cat)]);
+    assert!(has_status(&drains, cat, 6));
+    assert!(!state.entities.row(cat_slot).entity_life.tamed);
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert_eq!(
+        sounds_for(&out.changes.entity_events, cat),
+        vec![("minecraft:entity.cat.eat", 6, 1.0, 1.0)]
+    );
+
+    let (mut state, actor, pos) = fixture();
+    let parrot = spawn(&mut state, "parrot", pos);
+    hold(&mut state, actor, "wheat_seeds", 1);
+    let (out, drains, _) = run_tick(&mut state, &[use_entity(parrot)]);
+    assert!(has_status(&drains, parrot, 7));
+    assert!(state.entities.row(slot(&state, parrot)).entity_life.tamed);
+    assert_eq!(
+        sounds_for(&out.changes.entity_events, parrot),
+        vec![("minecraft:entity.parrot.eat", 6, 1.0, 1.0)]
+    );
+
+    let (mut state, actor, pos) = fixture();
+    let cat = spawn(&mut state, "cat", pos);
+    crate::entity_life::make_child(&mut state, cat);
+    hold(&mut state, actor, "cod", 1);
+    let (out, drains, _) = run_tick(&mut state, &[use_entity(cat)]);
+    assert!(has_status(&drains, cat, 7));
+    assert_eq!(
+        sounds_for(&out.changes.entity_events, cat),
+        vec![("minecraft:entity.baby_cat.eat", 6, 1.0, 1.0)]
+    );
+
+    let (mut state, actor, pos) = fixture();
+    let wolf = spawn(&mut state, "wolf", pos);
+    hold(&mut state, actor, "bone", 1);
+    let (out, drains, _) = run_tick(&mut state, &[use_entity(wolf)]);
+    assert!(has_status(&drains, wolf, 7));
+    assert!(state.entities.row(slot(&state, wolf)).entity_life.tamed);
+    assert!(
+        sounds_for(&out.changes.entity_events, wolf)
+            .iter()
+            .all(|(sound, ..)| !sound.ends_with(".eat"))
+    );
+}
+
+#[test]
+fn hurt_tamed_cat_heal_plays_cat_eat_and_wolf_heal_stays_silent() {
+    let (mut state, actor, pos) = fixture();
+    let owner = state.entities.row(slot(&state, actor)).uuid;
+    let cat = spawn(&mut state, "cat", pos);
+    let cat_slot = slot(&state, cat);
+    {
+        let row = state.entities.row_mut(cat_slot);
+        row.entity_life.tamed = true;
+        row.entity_life.taming.owner = Some(owner);
+        row.health = 2.0;
+    }
+    hold(&mut state, actor, "cod", 1);
+    let (out, drains, _) = run_tick(&mut state, &[use_entity(cat)]);
+    assert!(state.entities.row(cat_slot).health > 2.0);
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert_eq!(
+        sounds_for(&out.changes.entity_events, cat),
+        vec![("minecraft:entity.cat.eat", 6, 1.0, 1.0)]
+    );
+    assert!(!has_status(&drains, cat, 18));
+
+    let (mut state, actor, pos) = fixture();
+    let owner = state.entities.row(slot(&state, actor)).uuid;
+    let wolf = spawn(&mut state, "wolf", pos);
+    let wolf_slot = slot(&state, wolf);
+    {
+        let row = state.entities.row_mut(wolf_slot);
+        row.entity_life.tamed = true;
+        row.entity_life.taming.owner = Some(owner);
+        row.health = 2.0;
+    }
+    hold(&mut state, actor, "beef", 1);
+    let (out, drains, _) = run_tick(&mut state, &[use_entity(wolf)]);
+    assert!(state.entities.row(wolf_slot).health > 2.0);
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+    assert!(
+        sounds_for(&out.changes.entity_events, wolf)
+            .iter()
+            .all(|(sound, ..)| !sound.ends_with(".eat"))
+    );
+    assert!(!has_status(&drains, wolf, 18));
+}
+
+#[test]
+fn horse_family_feeding_emits_species_eating_sounds_and_love_hearts() {
+    let (mut state, actor, pos) = fixture();
+    let horse = spawn(&mut state, "horse", pos);
+    let horse_slot = slot(&state, horse);
+    hold(&mut state, actor, "wheat", 1);
+    let (out, drains, _) = run_tick(&mut state, &[use_entity(horse)]);
+    assert_eq!(
+        sounds_for(&out.changes.entity_events, horse),
+        vec![("minecraft:entity.horse.eat", 6, 1.0, 1.0)]
+    );
+    assert_eq!(state.entities.row(horse_slot).entity_life.taming.temper, 3);
+    assert!(!has_status(&drains, horse, 18));
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+
+    let (mut state, actor, pos) = fixture();
+    let horse = spawn(&mut state, "horse", pos);
+    let horse_slot = slot(&state, horse);
+    crate::entity_life::make_child(&mut state, horse);
+    hold(&mut state, actor, "wheat", 1);
+    let (out, _, _) = run_tick(&mut state, &[use_entity(horse)]);
+    assert_eq!(
+        sounds_for(&out.changes.entity_events, horse),
+        vec![("minecraft:entity.baby_horse.eat", 6, 1.0, 1.0)]
+    );
+    assert!(state.entities.row(horse_slot).appearance.baby);
+
+    let (mut state, actor, pos) = fixture();
+    let owner = state.entities.row(slot(&state, actor)).uuid;
+    let horse = spawn(&mut state, "horse", pos);
+    let horse_slot = slot(&state, horse);
+    {
+        let row = state.entities.row_mut(horse_slot);
+        row.entity_life.tamed = true;
+        row.entity_life.taming.owner = Some(owner);
+        row.love = 0;
+        row.breed_cooldown = 0;
+    }
+    hold(&mut state, actor, "golden_carrot", 1);
+    let (out, drains, _) = run_tick(&mut state, &[use_entity(horse)]);
+    assert_eq!(
+        sounds_for(&out.changes.entity_events, horse),
+        vec![("minecraft:entity.horse.eat", 6, 1.0, 1.0)]
+    );
+    assert!(has_status(&drains, horse, 18));
+    let row = state.entities.row(horse_slot);
+    assert!(row.love > 0 && row.love <= crate::entity_life::LOVE_TICKS);
+    assert_eq!(row.entity_life.taming.love_cause, Some(owner));
+    assert!(state.players[&actor].inventory.slots[0].is_empty());
+
+    for (species, food, expected) in [
+        ("donkey", "wheat", "minecraft:entity.donkey.eat"),
+        ("mule", "wheat", "minecraft:entity.mule.eat"),
+        ("llama", "wheat", "minecraft:entity.llama.eat"),
+        ("trader_llama", "hay_block", "minecraft:entity.llama.eat"),
+    ] {
+        let (mut state, actor, pos) = fixture();
+        let animal = spawn(&mut state, species, pos);
+        hold(&mut state, actor, food, 1);
+        let (out, _, _) = run_tick(&mut state, &[use_entity(animal)]);
+        assert_eq!(
+            sounds_for(&out.changes.entity_events, animal),
+            vec![(expected, 6, 1.0, 1.0)],
+            "{species}"
+        );
+        assert!(state.players[&actor].inventory.slots[0].is_empty());
+    }
+}
