@@ -162,8 +162,23 @@ fn error(state: &mut TickState, context: Context, message: impl Into<String>) {
     };
     state.push_player(context.connection, change);
 }
+
+/// Target-bearing commands without global selectors address this world only:
+/// Java runs them before the player step, even when other dimensions are active.
+/// Wrapped commands and parse failures keep the shared post-local boundary.
+fn local_target_command(text: &str, context: &Context) -> bool {
+    let Ok(command) = crate::commands::parse(text, context.permission >= 2) else {
+        return false;
+    };
+    crate::dimensions::commands::target(&command)
+        .is_some_and(|target| !crate::dimensions::commands::global_target(target))
+}
+
 pub(crate) fn submit(state: &mut TickState, text: &str, context: Context, changes: &mut ChangeSet) {
-    if state.dimension_globals.active && !state.command_context.shared {
+    if state.dimension_globals.active
+        && !state.command_context.shared
+        && !local_target_command(text, &context)
+    {
         if state.command_context.jobs.len() < LIMIT {
             state.command_context.jobs.push(Job {
                 text: text.to_owned(),

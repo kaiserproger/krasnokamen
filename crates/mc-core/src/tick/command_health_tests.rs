@@ -77,6 +77,23 @@ fn live_pair() -> (TickState, EntityId, EntityId) {
     (state, a, b)
 }
 
+fn place_block(state: &mut TickState, pos: [f64; 3], name: &str) {
+    let id = state
+        .registry
+        .blocks
+        .block(&mc_data::Identifier::parse(format!("minecraft:{name}")).unwrap())
+        .unwrap()
+        .default
+        .0;
+    state.world.set_block(
+        pos[0].floor() as i32,
+        pos[1].floor() as i32,
+        pos[2].floor() as i32,
+        id,
+    );
+    state.world.fold_overlay();
+}
+
 #[test]
 fn command_excess_and_recovery_have_one_post_food_health_per_owner() {
     let (mut state, a, b) = pair();
@@ -129,9 +146,7 @@ fn damage_then_leave_does_not_publish_to_the_swapped_player_or_next_session() {
     assert!(visible(&joined, B).is_empty());
 }
 
-#[test]
-fn a_later_external_hit_keeps_its_own_health_after_the_food_step() {
-    let (mut state, actor, attacker) = pair();
+fn assert_later_external_hit(mut state: TickState, actor: EntityId, attacker: EntityId) {
     let victim = state.entities.slot_of(actor).unwrap();
     let position = state
         .entities
@@ -166,6 +181,14 @@ fn a_later_external_hit_keeps_its_own_health_after_the_food_step() {
     );
     assert_eq!(state.players[&actor].vitals.health, 16.0);
     assert_eq!(state.players[&attacker].vitals.health, 20.0);
+}
+
+#[test]
+fn a_later_external_hit_keeps_its_own_health_after_the_food_step() {
+    let (state, actor, attacker) = pair();
+    assert_later_external_hit(state, actor, attacker);
+    let (state, actor, attacker) = live_pair();
+    assert_later_external_hit(state, actor, attacker);
 }
 
 #[test]
@@ -245,7 +268,7 @@ fn shared_command_hit_keeps_recovery_after_motion() {
     }
     assert_eq!(
         recovery,
-        [(10, vec![("hp", 19.833334)]), (20, vec![("hp", 20.0)])],
+        [(9, vec![("hp", 19.833334)]), (19, vec![("hp", 20.0)])],
         "{recovery:?}"
     );
     assert_eq!(state.players[&a].vitals.health, 20.0);
@@ -261,22 +284,158 @@ fn shared_command_lethal_hit_and_respawn_keep_health_order() {
             .gamerules
             .insert("immediate_respawn".into(), immediate.to_string());
         let (_, fatal, _) = run_tick(&mut state, &[damage(A, "40")]);
+        let fatal_stream = if immediate {
+            vec!["damage", "chat", "hp", "died", "chat", "respawn", "hp"]
+        } else {
+            vec!["damage", "chat", "hp", "died", "chat"]
+        };
+        assert_eq!(stream(&fatal, A), fatal_stream, "immediate={immediate}");
         assert_eq!(
-            stream(&fatal, A),
-            ["damage", "chat", "hp", "died", "chat"],
+            state.players[&actor].vitals.is_dead(),
+            !immediate,
             "immediate={immediate}"
         );
-        assert!(state.players[&actor].vitals.is_dead());
         let (_, respawn, _) = if immediate {
             run_tick(&mut state, &[])
         } else {
             run_tick(&mut state, &[PlayerInput::Respawn { connection: A }])
         };
-        assert_eq!(
-            stream(&respawn, A),
-            ["respawn", "hp"],
-            "immediate={immediate}"
-        );
+        if immediate {
+            assert!(
+                stream(&respawn, A).is_empty(),
+                "immediate respawn must not repeat: {:?}",
+                stream(&respawn, A)
+            );
+        } else {
+            assert_eq!(
+                stream(&respawn, A),
+                ["respawn", "hp"],
+                "immediate={immediate}"
+            );
+        }
         assert_eq!(state.players[&actor].vitals.health, 20.0);
     }
+}
+
+#[test]
+fn live_command_excess_and_recovery_have_one_post_food_health_per_owner() {
+    let (mut state, a, b) = live_pair();
+    let (_, first, _) = run_tick(&mut state, &[damage(A, "0.5")]);
+    assert_eq!(
+        visible(&first, A),
+        [("damage", 0.0), ("motion", 0.0), ("hp", 19.5)],
+        "{:?}",
+        visible(&first, A)
+    );
+    assert!(visible(&first, B).is_empty());
+    for _ in 1..9 {
+        run_tick(&mut state, &[]);
+    }
+    let (_, due, _) = run_tick(
+        &mut state,
+        &[damage(A, "1"), damage(B, "0.5"), damage(B, "2")],
+    );
+    assert_eq!(
+        visible(&due, A),
+        [("hp", 19.833334)],
+        "{:?}",
+        visible(&due, A)
+    );
+    assert_eq!(
+        visible(&due, B),
+        [("damage", 0.0), ("motion", 0.0), ("hp", 18.0)],
+        "{:?}",
+        visible(&due, B)
+    );
+    assert_eq!(state.players[&a].vitals.health, 19.833334);
+    assert_eq!(state.players[&b].vitals.health, 18.0);
+    let (_, next, _) = run_tick(&mut state, &[]);
+    assert!(visible(&next, A).is_empty(), "{:?}", visible(&next, A));
+    assert!(visible(&next, B).is_empty(), "{:?}", visible(&next, B));
+}
+
+#[test]
+fn live_command_hurt_window_at_ten_lands_full_damage() {
+    let (mut state, a, _) = live_pair();
+    let (_, first, _) = run_tick(&mut state, &[damage(A, "0.5")]);
+    assert_eq!(
+        visible(&first, A),
+        [("damage", 0.0), ("motion", 0.0), ("hp", 19.5)]
+    );
+    for _ in 1..9 {
+        run_tick(&mut state, &[]);
+    }
+    let (_, healed, _) = run_tick(&mut state, &[]);
+    assert_eq!(visible(&healed, A), [("hp", 20.0)]);
+    let (_, full, _) = run_tick(&mut state, &[damage(A, "1")]);
+    assert_eq!(
+        visible(&full, A),
+        [("damage", 0.0), ("motion", 0.0), ("hp", 19.0)],
+        "{:?}",
+        visible(&full, A)
+    );
+    assert_eq!(state.players[&a].vitals.health, 19.0);
+}
+
+#[test]
+fn live_command_contact_after_player_step_publishes_one_post_food_health() {
+    let (mut state, a, _) = live_pair();
+    let pos = state.entities.pos(state.entities.slot_of(a).unwrap());
+    let (_, first, _) = run_tick(&mut state, &[damage(A, "0.5")]);
+    assert_eq!(
+        visible(&first, A),
+        [("damage", 0.0), ("motion", 0.0), ("hp", 19.5)]
+    );
+    for _ in 1..9 {
+        run_tick(&mut state, &[]);
+    }
+    place_block(&mut state, [pos[0], pos[1] - 1.0, pos[2] + 1.0], "sand");
+    place_block(&mut state, [pos[0], pos[1], pos[2] + 1.0], "cactus");
+    let (out, batch, _) = run_tick(
+        &mut state,
+        &[PlayerInput::Move {
+            connection: A,
+            position: [pos[0], pos[1], pos[2] + 0.25],
+            yaw: 0.0,
+            pitch: 0.0,
+            on_ground: true,
+        }],
+    );
+    let owned = batch
+        .iter()
+        .filter(|(connection, _)| *connection == A)
+        .flat_map(|(_, changes)| changes);
+    let health = owned
+        .clone()
+        .filter_map(|change| match change {
+            PlayerChange::Health { health, .. } => Some(*health),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(health, [19.333334]);
+    let damage = owned
+        .filter_map(|change| match change {
+            PlayerChange::Damage { source_type_id, .. } => Some(*source_type_id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let cactus = mc_survival::damage_type_id("minecraft:cactus");
+    assert_eq!(damage, [cactus]);
+    assert_eq!(
+        out.changes
+            .entity_events
+            .iter()
+            .filter(|event| matches!(
+                event,
+                crate::boundary::EntityEvent::Damage {
+                    entity,
+                    source_type_id,
+                    ..
+                } if *entity == a && *source_type_id == cactus
+            ))
+            .count(),
+        1
+    );
+    assert_eq!(state.players[&a].vitals.health, 19.333334);
+    assert!(visible(&batch, B).is_empty());
 }
