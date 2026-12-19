@@ -310,6 +310,7 @@ pub struct PackedBitArray {
     bits_per_entry: u8,
     entries_per_word: u8,
     len: usize,
+    word_reciprocal: u32,
     data: Vec<u64>,
 }
 
@@ -334,6 +335,7 @@ impl PackedBitArray {
             bits_per_entry,
             entries_per_word: epw as u8,
             len,
+            word_reciprocal: reciprocal_for_epw(epw),
             data: vec![0; words],
         }
     }
@@ -349,6 +351,7 @@ impl PackedBitArray {
             bits_per_entry,
             entries_per_word: epw as u8,
             len,
+            word_reciprocal: reciprocal_for_epw(epw),
             data: words,
         }
     }
@@ -370,21 +373,34 @@ impl PackedBitArray {
 
     #[must_use]
     #[inline]
+    fn word_slot(&self, idx: usize) -> (usize, u32) {
+        let epw = usize::from(self.entries_per_word);
+        let word = if idx < (1 << 26) {
+            // ceil(2^32 / epw) is exact for idx < 2^26 and epw <= 64:
+            // idx * (ceil(2^32/epw) * epw - 2^32) < 2^32.
+            ((idx as u64 * u64::from(self.word_reciprocal)) >> 32) as usize
+        } else {
+            idx / epw
+        };
+        (
+            word,
+            (idx - word * epw) as u32 * u32::from(self.bits_per_entry),
+        )
+    }
+
+    #[must_use]
+    #[inline]
     pub fn get(&self, idx: usize) -> u32 {
         assert!(idx < self.len);
+        let (w, o) = self.word_slot(idx);
         let bits = self.bits_per_entry as u32;
-        let epw = usize::from(self.entries_per_word);
-        let (w, o) = (idx / epw, (idx % epw) as u32 * bits);
-        let mask = if bits == 64 {
-            u64::MAX
-        } else {
-            (1u64 << bits) - 1
-        };
+        let mask = (1u64 << bits) - 1;
         ((self.data[w] >> o) & mask) as u32
     }
 
     pub fn set(&mut self, idx: usize, value: u32) {
         assert!(idx < self.len);
+        let (w, o) = self.word_slot(idx);
         let bits = self.bits_per_entry as u32;
         let max_value = if bits == 32 {
             u32::MAX
@@ -392,13 +408,7 @@ impl PackedBitArray {
             (1u32 << bits) - 1
         };
         assert!(value <= max_value, "value {value} exceeds {bits}-bit field");
-        let epw = usize::from(self.entries_per_word);
-        let (w, o) = (idx / epw, (idx % epw) as u32 * bits);
-        let mask = if bits == 64 {
-            u64::MAX
-        } else {
-            (1u64 << bits) - 1
-        };
+        let mask = (1u64 << bits) - 1;
         self.data[w] = (self.data[w] & !(mask << o)) | ((value as u64 & mask) << o);
     }
 
@@ -499,6 +509,11 @@ fn spread_double(v: u64, src_bits: u8) -> u64 {
 
 fn entries_per_word(bits_per_entry: u8) -> usize {
     (64 / bits_per_entry as usize).max(1)
+}
+
+fn reciprocal_for_epw(entries_per_word: usize) -> u32 {
+    let divisor = entries_per_word as u64;
+    (((1u64 << 32) + divisor - 1) / divisor) as u32
 }
 
 // ---------------------------------------------------------------------
