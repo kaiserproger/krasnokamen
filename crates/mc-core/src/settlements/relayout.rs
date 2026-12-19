@@ -658,16 +658,17 @@ pub(in crate::settlements) fn terrace(
     const STRIDE: u32 = 12;
     const LIMIT: usize = 1024;
     let distance = |at: [i32; 3]| target[0].abs_diff(at[0]) + target[2].abs_diff(at[2]);
+    let steps = |at: [i32; 3]| distance(at).max(target[1].abs_diff(at[1]));
     let start = Tread {
         at: start,
         up: FLAT,
     };
     let direct = distance(start.at);
     let mut best = HashMap::from([(start, (0_u32, start))]);
-    let mut queue = BinaryHeap::from([Reverse((direct * STRIDE, direct, start))]);
-    while let Some(Reverse((estimate, remaining, here))) = queue.pop() {
+    let mut queue = BinaryHeap::from([Reverse((steps(start.at) * STRIDE, direct, start))]);
+    while let Some(Reverse((estimate, _remaining, here))) = queue.pop() {
         let cost = best[&here].0;
-        if cost + remaining * STRIDE != estimate {
+        if cost + steps(here.at) * STRIDE != estimate {
             continue;
         }
         if here.at == target && here.up == FLAT {
@@ -713,13 +714,25 @@ pub(in crate::settlements) fn terrace(
                 {
                     return;
                 }
+                // A tread route never revisits a column, so never grow a
+                // branch that loops back to gain a level or a facings change.
+                let mut cursor = here;
+                loop {
+                    if cursor.at[0] == next.at[0] && cursor.at[2] == next.at[2] {
+                        return;
+                    }
+                    if cursor == start {
+                        break;
+                    }
+                    cursor = best[&cursor].1;
+                }
                 let Some(extra) = price(next, here) else {
                     return;
                 };
                 let total = cost + STRIDE + extra;
                 if best.get(&next).is_none_or(|&(old, _)| total < old) {
                     best.insert(next, (total, here));
-                    queue.push(Reverse((total + left * STRIDE, left, next)));
+                    queue.push(Reverse((total + steps(next.at) * STRIDE, left, next)));
                 }
             };
             if here.up == back {

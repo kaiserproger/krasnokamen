@@ -268,3 +268,189 @@ fn gate_road_stops_on_a_level_paid_landing_before_the_wall_line() {
         Some(state.registry.states.air)
     );
 }
+
+/// A settled street crossing a natural one-block-per-column hillside is
+/// regraded into a continuous, three-wide staircase. No reached soil column
+/// is left as an unsupported grass step, every stair is paid for, and the
+/// finished walk passes in both directions.
+#[test]
+fn a_hillside_street_is_regraded_into_a_walkable_stair_flight() {
+    let (mut state, id, _) = fixture();
+    open_plan(&mut state);
+    let grass = block(&state, "minecraft:grass_block", &[]);
+    let dirt = block(&state, "minecraft:dirt", &[]);
+    for x in 7..=9 {
+        for z in 10..=25 {
+            let top = if z < 13 { 200 } else { 200 + (z - 12) };
+            for y in 200..=top {
+                state
+                    .world
+                    .set_block(x, y, z, if y == top { grass } else { dirt });
+            }
+        }
+    }
+    state.world.fold_overlay();
+    certified_house(&mut state, id);
+    let before = Network::walk(&state, state.settlements.get(id).unwrap());
+    assert!(
+        before.index.contains_key(&(8, 25)),
+        "the natural slope is reachable before grading"
+    );
+    let mut paid_stairs = 0;
+    for _ in 0..32 {
+        let Some(work) = approach(&state, id) else {
+            break;
+        };
+        assert!(!work.cells.is_empty());
+        for cell in &work.cells {
+            let name = state
+                .registry
+                .blocks
+                .by_id(mc_world::BlockStateId(cell.state))
+                .unwrap()
+                .block
+                .id
+                .path()
+                .to_owned();
+            if name == "cobblestone_stairs" {
+                paid_stairs += 1;
+                assert_eq!(cell.quantity, 1);
+                assert_eq!(
+                    cell.resource.as_deref(),
+                    Some("minecraft:cobblestone_stairs")
+                );
+            }
+        }
+        for cell in &work.cells {
+            state
+                .world
+                .set_block(cell.at[0], cell.at[1], cell.at[2], cell.state);
+        }
+        state.world.fold_overlay();
+    }
+    assert!(paid_stairs > 0, "the slope owes paid stairs");
+    let after = Network::walk(&state, state.settlements.get(id).unwrap());
+    for x in 7..=9 {
+        for z in 10..=25 {
+            assert!(
+                after.index.contains_key(&(x, z)),
+                "graded street column ({x}, {z}) is reached"
+            );
+        }
+    }
+    for x in 7..=9 {
+        for z in 13..=24 {
+            let at = after.cells[after.index[&(x, z)]];
+            let block = state.world.block_at(at[0], at[1], at[2]).unwrap();
+            let name = state
+                .registry
+                .blocks
+                .by_id(mc_world::BlockStateId(block))
+                .unwrap()
+                .block
+                .id
+                .path();
+            assert_eq!(
+                name, "cobblestone_stairs",
+                "the rising column ({x}, {z}) carries a paid stair"
+            );
+        }
+        for z in 10..25 {
+            let a = after.cells[after.index[&(x, z)]];
+            let b = after.cells[after.index[&(x, z + 1)]];
+            assert!(
+                perimeter::step(&state, a, b) && perimeter::step(&state, b, a),
+                "street ({x}, {z}) <-> ({x}, {}) walks both ways",
+                z + 1
+            );
+        }
+    }
+    assert!(
+        approach(&state, id).is_none(),
+        "the finished stair flight is not billed again"
+    );
+}
+
+#[test]
+fn a_terraced_hillside_street_replaces_soil_rises_with_paid_stairs() {
+    let (mut state, id, _) = fixture();
+    open_plan(&mut state);
+    let grass = block(&state, "minecraft:grass_block", &[]);
+    let dirt = block(&state, "minecraft:dirt", &[]);
+    for x in 7..=9 {
+        for z in 10..=25 {
+            let top = if z < 13 { 200 } else { 200 + (z - 11) / 2 };
+            for y in 200..=top {
+                state
+                    .world
+                    .set_block(x, y, z, if y == top { grass } else { dirt });
+            }
+        }
+    }
+    state.world.fold_overlay();
+    certified_house(&mut state, id);
+    let mut paid_stairs = 0;
+    let mut soil_replaced = 0;
+    for _ in 0..32 {
+        let Some(work) = approach(&state, id) else {
+            break;
+        };
+        assert!(!work.cells.is_empty());
+        for cell in &work.cells {
+            let old = state.world.block_at(cell.at[0], cell.at[1], cell.at[2]);
+            let name = state
+                .registry
+                .blocks
+                .by_id(mc_world::BlockStateId(cell.state))
+                .unwrap()
+                .block
+                .id
+                .path()
+                .to_owned();
+            if name == "cobblestone_stairs" {
+                paid_stairs += 1;
+                assert_eq!(cell.quantity, 1);
+                assert_eq!(
+                    cell.resource.as_deref(),
+                    Some("minecraft:cobblestone_stairs")
+                );
+                if old == Some(grass) || old == Some(dirt) {
+                    soil_replaced += 1;
+                }
+            }
+        }
+        for cell in &work.cells {
+            state
+                .world
+                .set_block(cell.at[0], cell.at[1], cell.at[2], cell.state);
+        }
+        state.world.fold_overlay();
+    }
+    assert!(paid_stairs > 0, "the terraced hill owes paid stairs");
+    assert!(
+        soil_replaced > 0,
+        "a natural soil rise is stepped rather than left as a raw block"
+    );
+    let after = Network::walk(&state, state.settlements.get(id).unwrap());
+    for x in 7..=9 {
+        for z in 10..=25 {
+            assert!(
+                after.index.contains_key(&(x, z)),
+                "graded terraced street column ({x}, {z}) is reached"
+            );
+        }
+        for z in 10..25 {
+            let a = after.cells[after.index[&(x, z)]];
+            let b = after.cells[after.index[&(x, z + 1)]];
+            assert!(
+                perimeter::step(&state, a, b) && perimeter::step(&state, b, a),
+                "terraced street ({x}, {z}) <-> ({x}, {}) walks both ways",
+                z + 1
+            );
+        }
+    }
+    assert!(
+        approach(&state, id).is_none(),
+        "the finished terraced flight is not billed again"
+    );
+}

@@ -328,8 +328,14 @@ fn ground(network: &mut Network<'_>, x: i32, z: i32, hint: i32) -> Option<Ground
 }
 
 /// One survey per changed column/level in this planning pass. Ascending
-/// treads are laid on the LOW side of a ledge, never carved out of masonry.
-fn alteration(network: &Network<'_>, ground: Ground, [x, level, z]: [i32; 3]) -> bool {
+/// treads are laid on the LOW side of a ledge, or replace natural soil on a
+/// one-block hillside step; masonry is never carved out.
+fn alteration(
+    network: &Network<'_>,
+    ground: Ground,
+    [x, level, z]: [i32; 3],
+    up: [i32; 2],
+) -> bool {
     let (state, record) = (network.state, network.record);
     let y = ground.y;
     if ground.up != LEVEL
@@ -358,6 +364,11 @@ fn alteration(network: &Network<'_>, ground: Ground, [x, level, z]: [i32; 3]) ->
             })
     }) {
         return false;
+    }
+    if level == y {
+        return up != LEVEL
+            && (relayout::soil(state, ground.block)
+                || block_path(state, ground.block) == Some("dirt_path"));
     }
     if level < y {
         return level == y - 1
@@ -391,14 +402,24 @@ impl Survey<'_, '_> {
         let dy = y - base.y;
         if dy == 0 {
             if base.up != step.up {
-                return None;
+                let forward = [x - previous.at[0], z - previous.at[2]];
+                if step.up == LEVEL
+                    || base.up != LEVEL
+                    || step.up != forward
+                    || !*self
+                        .changes
+                        .entry(step.at)
+                        .or_insert_with(|| alteration(self.network, base, step.at, step.up))
+                {
+                    return None;
+                }
             }
         } else if !(-1..=relayout::DETOUR_RAISE).contains(&dy)
             || (dy < 0 && step.up != LEVEL)
             || !*self
                 .changes
                 .entry(step.at)
-                .or_insert_with(|| alteration(self.network, base, step.at))
+                .or_insert_with(|| alteration(self.network, base, step.at, step.up))
         {
             return None;
         }
@@ -502,6 +523,12 @@ fn append(
         let mut cut = cleared([x, base.y, z], state.registry.states.air);
         cut.portion = executor::PortionKind::Terrain;
         cells.push(cut);
+        if step.up != LEVEL {
+            let block = stairs(state, step.up)?;
+            let mut support = paid(state, [x, y, z], block)?;
+            support.portion = executor::PortionKind::Fill;
+            cells.push(support);
+        }
     } else {
         for row in base.y + 1..=y {
             let block = if row == y && step.up != LEVEL {
@@ -510,6 +537,12 @@ fn append(
                 state.registry.states.cobblestone
             };
             let mut support = paid(state, [x, row, z], block)?;
+            support.portion = executor::PortionKind::Fill;
+            cells.push(support);
+        }
+        if y == base.y && step.up != LEVEL {
+            let block = stairs(state, step.up)?;
+            let mut support = paid(state, [x, y, z], block)?;
             support.portion = executor::PortionKind::Fill;
             cells.push(support);
         }
@@ -528,7 +561,8 @@ fn first_run(network: &mut Network<'_>, path: &[Tread]) -> Option<Work> {
         let step = pair[1];
         let [x, y, z] = step.at;
         let base = ground(network, x, z, y)?;
-        if y == base.y {
+        let changed = y != base.y || (y == base.y && step.up != LEVEL && base.up != step.up);
+        if !changed {
             if !cells.is_empty() {
                 break;
             }
@@ -552,14 +586,28 @@ fn first_run(network: &mut Network<'_>, path: &[Tread]) -> Option<Work> {
         append(network.state, step, base, &mut cells)?;
         let anchor = network.record.anchor;
         let across = [pz - z, x - px];
-        if signed(x, anchor[0]).abs().max(signed(z, anchor[2]).abs()) <= 2
-            || (across[0] != 0 && signed(x, anchor[0]) != 0)
-            || (across[1] != 0 && signed(z, anchor[2]) != 0)
-        {
+        if signed(x, anchor[0]).abs().max(signed(z, anchor[2]).abs()) <= 2 {
             continue;
         }
-        for side in [-1, 1] {
-            let [sx, _, sz] = offset(step.at, across, side);
+        let lanes = if across[0] != 0 {
+            let lane = signed(x, anchor[0]);
+            (lane.abs() <= 1).then_some((x - lane, true))
+        } else {
+            let lane = signed(z, anchor[2]);
+            (lane.abs() <= 1).then_some((z - lane, false))
+        };
+        let Some((center, lanes_x)) = lanes else {
+            continue;
+        };
+        for lane in -1..=1 {
+            let [sx, _, sz] = if lanes_x {
+                [center + lane, y, z]
+            } else {
+                [x, y, center + lane]
+            };
+            if (sx, sz) == (x, z) {
+                continue;
+            }
             let flank = Tread {
                 at: [sx, y, sz],
                 up: step.up,
@@ -567,13 +615,16 @@ fn first_run(network: &mut Network<'_>, path: &[Tread]) -> Option<Work> {
             if terrain::works(root, flank.at)
                 && !path.iter().any(|p| p.at[0] == sx && p.at[2] == sz)
                 && let Some(other) = ground(network, sx, sz, y)
-                && other.y == base.y
-                && alteration(network, other, flank.at)
             {
-                append(network.state, flank, other, &mut cells)?;
+                let flank_changed =
+                    y != other.y || (y == other.y && flank.up != LEVEL && other.up != flank.up);
+                if flank_changed && alteration(network, other, flank.at, flank.up) {
+                    append(network.state, flank, other, &mut cells)?;
+                }
             }
         }
     }
+    cells.sort_by_key(|cell| cell.portion);
     if cells.is_empty() {
         // A bypass on the dry shoulder is street work too. Pave it before
         // the adjoining stretches; never pave across the obstructed column.
