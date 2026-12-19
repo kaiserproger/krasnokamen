@@ -853,7 +853,7 @@ fn support_with<F: Fn(&str, i32) -> bool + ?Sized>(
             "minecraft:small_flowers",
         ]
         .into_iter()
-        .any(|tag| contains_tag(tag));
+        .any(contains_tag);
     floor.then(|| at(Face::Down))
 }
 
