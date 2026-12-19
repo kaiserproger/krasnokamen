@@ -89,14 +89,15 @@ impl ChunkGeometry {
         (self.height() / SECTION_DIM as i32) as usize
     }
 
+    #[inline]
     pub fn world_y_to_section(self, y: i32) -> Option<(usize, u8)> {
         if !(self.min_y..self.max_y).contains(&y) {
             return None;
         }
-        let local = y - self.min_y;
+        let local = (y - self.min_y) as u32;
         Some((
-            (local / SECTION_DIM as i32) as usize,
-            (local % SECTION_DIM as i32) as u8,
+            (local / SECTION_DIM as u32) as usize,
+            (local % SECTION_DIM as u32) as u8,
         ))
     }
 }
