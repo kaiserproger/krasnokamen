@@ -195,6 +195,7 @@ impl Runoff {
         };
         // Stable compaction keeps the queue's deadline/priority/sequence order.
         // No flow can supply an earlier phase, even when both endpoints are due.
+        let writes_start = writes.len();
         due.retain(|tick| {
             let Some((pos, kind, id)) = scheduled_with_block(s, tick) else {
                 return false;
@@ -221,42 +222,23 @@ impl Runoff {
             }
             true
         });
+        let unchanged = writes.len() == writes_start;
         due.retain(|tick| {
-            let Some((pos, kind, block)) = scheduled_with_block(s, tick) else {
-                // Keep ownership until the final pass can return the image.
-                return self.withdrawn(s, tick.pos);
-            };
-            if self.used.contains(&pos) {
-                return false;
-            }
-            let Some(source) = Cell::at_with_block(s, pos, kind, block) else {
-                return false;
-            };
-            if source.q == 0 {
-                return false;
-            }
-            let below = offset(pos, DOWN);
-            if self.used.contains(&below) {
-                return false;
-            }
-            let Some(out) = descent(s, pos, kind) else {
-                return source.q >= LAYER;
-            };
-            let limit = if kind == Fluid::Water {
-                BUCKET
+            let (pos, kind, block) = if unchanged {
+                let [x, y, z] = tick.pos;
+                let pos = BlockPos { x, y, z };
+                let Some(block) = s.world.block_at(x, y, z) else {
+                    return self.withdrawn(s, tick.pos);
+                };
+                (pos, tick.kind, block)
             } else {
-                BUCKET / 4
+                let Some(valid) = scheduled_with_block(s, tick) else {
+                    // Keep ownership until the final pass can return the image.
+                    return self.withdrawn(s, tick.pos);
+                };
+                valid
             };
-            let q = source
-                .q
-                .min(out.capacity)
-                .min(BUCKET - out.cell.q)
-                .min(limit);
-            if q > 0 && (out.wash.is_none() || q >= LAYER) && out.ready(s, spawned) {
-                let moved = self.transfer(s, source, out.cell, kind, q, writes);
-                account(&mut stats, kind, moved);
-            }
-            false
+            self.retain_descent(s, (pos, kind, block), writes, spawned, &mut stats)
         });
         // Only pressure and lateral searches can exhaust the visit budget.
         // Return their untouched suffix with the original absolute deadlines.
@@ -393,6 +375,47 @@ impl Runoff {
             } else if let Some(hardened) = mc_placement::concrete(&s.registry.blocks, block) {
                 set(s, writes, at, hardened);
             }
+        }
+        false
+    }
+
+    fn retain_descent(
+        &mut self,
+        s: &mut TickState,
+        (pos, kind, block): (BlockPos, Fluid, u32),
+        writes: &mut Writes,
+        spawned: &mut Vec<EntityId>,
+        stats: &mut FlowStats,
+    ) -> bool {
+        if self.used.contains(&pos) {
+            return false;
+        }
+        let Some(source) = Cell::at_with_block(s, pos, kind, block) else {
+            return false;
+        };
+        if source.q == 0 {
+            return false;
+        }
+        let below = offset(pos, DOWN);
+        if self.used.contains(&below) {
+            return false;
+        }
+        let Some(out) = descent(s, pos, kind) else {
+            return source.q >= LAYER;
+        };
+        let limit = if kind == Fluid::Water {
+            BUCKET
+        } else {
+            BUCKET / 4
+        };
+        let q = source
+            .q
+            .min(out.capacity)
+            .min(BUCKET - out.cell.q)
+            .min(limit);
+        if q > 0 && (out.wash.is_none() || q >= LAYER) && out.ready(s, spawned) {
+            let moved = self.transfer(s, source, out.cell, kind, q, writes);
+            account(stats, kind, moved);
         }
         false
     }

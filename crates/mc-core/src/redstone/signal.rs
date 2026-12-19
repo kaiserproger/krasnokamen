@@ -38,9 +38,8 @@ pub(super) fn conductor(block: &BlockState) -> bool {
     {
         return false;
     }
-    mc_data::collision_shapes::vanilla_collision_shapes()
-        .get_for_state(block.id.0, &block.block.id, &block.properties)
-        .is_some_and(|shape| shape.is_full_cube())
+    mc_data::collision_shapes::vanilla_collision_class(block.id.0)
+        == mc_data::collision_shapes::CollisionClass::FullCube
 }
 
 fn support(source: BlockPos, block: &BlockState) -> Option<BlockPos> {
