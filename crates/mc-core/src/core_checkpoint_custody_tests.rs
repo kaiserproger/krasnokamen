@@ -2181,7 +2181,7 @@ fn dripstone_throw_uncheckpointed_wal_survives_crash_and_pickup_once() {
                 .row(slot)
                 .item
                 .as_ref()
-                .map_or(true, |stack| stack.item_id != item_type)),
+                .is_none_or(|stack| stack.item_id != item_type)),
             "no lingering dripstone item entity"
         );
         assert_eq!(
