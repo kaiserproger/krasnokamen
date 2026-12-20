@@ -272,3 +272,184 @@ fn one_chest_with_two_shears_serves_two_sequential_workers_without_backoff() {
             .all(ItemStack::is_empty)
     );
 }
+
+#[test]
+fn employed_workers_and_unemployed_helpers_pass_the_entrance_without_crowding() {
+    use mc_villager::Activity;
+    // Reachable stations on both sides draw workers through the shared door
+    // while helpers cross both ways; the solid wall is the no-pass control.
+    for mode in ["closed", "open", "wall"] {
+        for reverse in [false, true] {
+            let mut state = control_state();
+            state.day_time = 3000;
+            let town = state
+                .settlements
+                .create(
+                    &mut state.settlement_sequence,
+                    "town".into(),
+                    "owner".into(),
+                    [8, 201, 8],
+                    16,
+                )
+                .unwrap();
+            house(&mut state);
+            if mode == "open" {
+                let cells = mc_placement::use_block(&state.registry.blocks, DOOR, 0.0, &|p| {
+                    state.world.block_at(p.x, p.y, p.z)
+                })
+                .unwrap();
+                for (p, id) in cells {
+                    state.world.set_block(p.x, p.y, p.z, id);
+                }
+            } else if mode == "wall" {
+                for y in 201..=202 {
+                    state
+                        .world
+                        .set_block(DOOR.x, y, DOOR.z, state.registry.states.stone);
+                }
+            }
+            let inside_job = BlockPos {
+                x: 7,
+                y: 201,
+                z: 11,
+            };
+            let outside_job = BlockPos { x: 9, y: 201, z: 4 };
+            let (farmer_job, farmer_start, shepherd_job, shepherd_start) = if reverse {
+                (outside_job, [8.5, 10.5], inside_job, [8.5, 5.5])
+            } else {
+                (inside_job, [8.5, 5.5], outside_job, [8.5, 10.5])
+            };
+            let composter = block(&state, "minecraft:composter", &[]);
+            let loom = block(&state, "minecraft:loom", &[]);
+            state
+                .world
+                .set_block(farmer_job.x, farmer_job.y, farmer_job.z, composter);
+            state
+                .world
+                .set_block(shepherd_job.x, shepherd_job.y, shepherd_job.z, loom);
+            state.world.fold_overlay();
+            {
+                use crate::settlements::buildings::{Building, BuildingId};
+                use mc_script::ScriptWorldBounds;
+                let record = state.settlements.get_mut(town).unwrap();
+                for (index, (kind, job)) in [
+                    (BuildingKind::Workshop(Profession::Farmer), farmer_job),
+                    (BuildingKind::Workshop(Profession::Shepherd), shepherd_job),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let id = BuildingId((town.0 << 32) | (index as u64 + 1));
+                    record.buildings.insert(
+                        id,
+                        Building {
+                            id,
+                            settlement: town,
+                            kind,
+                            level: 1,
+                            bounds: ScriptWorldBounds::new(
+                                [job.x, job.y, job.z],
+                                [job.x, job.y, job.z],
+                            )
+                            .unwrap(),
+                            work_points: vec![[job.x, job.y, job.z]],
+                            revision: 1,
+                            natural_zone: false,
+                        },
+                    );
+                }
+                record.building_sequence = 2;
+            }
+            let farmer = helper(&mut state, town, farmer_start[0], farmer_start[1]);
+            let shepherd = helper(&mut state, town, shepherd_start[0], shepherd_start[1]);
+            for (slot, profession, job) in [
+                (farmer, Profession::Farmer, farmer_job),
+                (shepherd, Profession::Shepherd, shepherd_job),
+            ] {
+                let v = state.entities.row_mut(slot).villager.as_mut().unwrap();
+                v.activity = Activity::Work;
+                v.data.profession = profession;
+                v.job_site = Some(job);
+                v.job_site_dimension = state.dimension.name().to_owned();
+            }
+            let inside_helpers = [
+                helper(&mut state, town, 9.5, 11.5),
+                helper(&mut state, town, 7.5, 12.5),
+            ];
+            let outside_helpers = [
+                helper(&mut state, town, 7.5, 5.5),
+                helper(&mut state, town, 10.5, 4.5),
+            ];
+            let residents = [
+                farmer,
+                shepherd,
+                inside_helpers[0],
+                inside_helpers[1],
+                outside_helpers[0],
+                outside_helpers[1],
+            ];
+            let mut crossed = [false, false];
+            let mut reached = [false, false];
+            let mut inside_crossed = [false, false];
+            for tick in 0..300 {
+                let positions = published_walk(&mut state, residents);
+                assert!(
+                    positions.iter().filter(|&&p| at(p) == DOOR).count() <= 1,
+                    "{mode} reverse={reverse} two bodies in door at tick {tick}: {positions:?}"
+                );
+                for (i, p) in positions.into_iter().enumerate() {
+                    if i < 2 {
+                        crossed[i] |= at(p) == DOOR;
+                        let job = if i == 0 { farmer_job } else { shepherd_job };
+                        reached[i] |= distance(p, centre(job)) < 2.0;
+                    } else if i < 4 {
+                        inside_crossed[i - 2] |= at(p) == DOOR;
+                        if mode == "wall" {
+                            assert!(
+                                p[2] > 8.5,
+                                "{mode} reverse={reverse} inside helper crossed wall at {p:?}"
+                            );
+                        }
+                    } else if mode == "wall" {
+                        assert!(
+                            p[2] < 8.5,
+                            "{mode} reverse={reverse} outside helper crossed wall at {p:?}"
+                        );
+                    }
+                }
+            }
+            if mode != "wall" {
+                for &slot in &residents[2..] {
+                    let p = state.entities.pos(slot);
+                    let v = state.entities.row(slot).villager.as_ref().unwrap();
+                    assert!(
+                        p[2] < 8.5,
+                        "{mode} reverse={reverse} helper stayed inside at {p:?}"
+                    );
+                    assert_eq!((v.data.profession, v.job_site), (Profession::None, None));
+                }
+            }
+            if mode == "wall" {
+                assert_eq!(crossed, [false, false], "{mode} reverse={reverse}");
+                assert_eq!(reached, [false, false], "{mode} reverse={reverse}");
+                assert_eq!(inside_crossed, [false, false], "{mode} reverse={reverse}");
+                for &slot in &residents[2..4] {
+                    assert!(
+                        state.entities.pos(slot)[2] > 8.5,
+                        "{mode} reverse={reverse} inside helper escaped"
+                    );
+                }
+                for &slot in &residents[4..] {
+                    assert!(
+                        state.entities.pos(slot)[2] < 8.5,
+                        "{mode} reverse={reverse} outside helper entered"
+                    );
+                }
+            } else {
+                assert_eq!(crossed, [true, true], "{mode} reverse={reverse}");
+                assert_eq!(reached, [true, true], "{mode} reverse={reverse}");
+                assert_eq!(inside_crossed, [true, true], "{mode} reverse={reverse}");
+            }
+        }
+    }
+}

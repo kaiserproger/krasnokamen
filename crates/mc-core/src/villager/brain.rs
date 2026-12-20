@@ -1591,7 +1591,15 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                 worker_target.or(job_site.filter(|_| !at_job))
             } else {
                 match v.activity {
-                    Activity::Work if job_site.is_some() && !at_job => job_site,
+                    Activity::Work
+                        if job_site.is_some()
+                            && (!at_job
+                                || (v.route_owner == RouteOwner::Directed
+                                    && !v.navigation_path.is_empty()
+                                    && v.navigation_target == job_site)) =>
+                    {
+                        job_site
+                    }
                     Activity::Meet => meeting_point,
                     Activity::Rest => home,
                     Activity::Work | Activity::Idle | Activity::Play => {
