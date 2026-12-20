@@ -826,8 +826,9 @@ ordinary geometry and workstation.
   Depth follows supported entrance height. Minimum geometry does not assure
   supplies.
 - **Quarry:** certificate floor 14 below entrance, top at ground. Actual
-  `mining::operational_bounds` extends the floor another `QUARRY_DEPTH`
-  (48 blocks) and still reaches the surface. Reject overlapping generated
+  `mining::operational_bounds` extends the floor through the settlement sphere
+  (clamped four blocks above the world floor) and still reaches the surface.
+  Reject overlapping generated
   pieces even below the certificate; pieces wholly above quarry top are out
   of reach (`mining.rs`). Reserve built pieces before adoption too. Roads
   may cross; they never certify. `safe()`/`natural()` limit cuts to natural

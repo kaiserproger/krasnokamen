@@ -744,7 +744,7 @@ fn built_mine_derives_underground_work_volume_inside_settlement_sphere() {
     let mut changes = ChangeSet::default();
     mining::work(&mut state, slot, &mut v, &mut changes);
     let bounds = v.mining_progress.bounds.unwrap();
-    assert_eq!(bounds.min, [1, 189, 1], "down 48, clamped to the sphere");
+    assert_eq!(bounds.min, [1, 189, 1], "clamped to the sphere floor");
     assert_eq!(bounds.max, [14, 204, 14]);
     let record = state.settlements.get(settlement).unwrap();
     for x in [bounds.min[0], bounds.max[0]] {
@@ -1665,6 +1665,11 @@ fn natural_mine_keeps_quarrying_below_its_certified_floor() {
                 }),
                 "the quarry stays inside the zone's footprint"
             );
+            assert_eq!(
+                v.mining_progress.bounds.expect("working bounds").min[1],
+                138,
+                "natural quarry reaches the sphere floor beyond a fixed cap"
+            );
             let lowest = changes.blocks.iter().map(|c| c.position.y).min().unwrap();
             assert!(lowest < floor - 6, "lowest block {lowest}");
             let last = v.mining_progress.last_open.expect("an open cell");
@@ -1894,4 +1899,166 @@ fn miner_at_second_settlement_keeps_player_built_floor() {
         );
         assert_eq!(state.world.block_at(36, 200, 5), Some(floor));
     }
+}
+
+/// An existing built mine (certified floor at the surface) must not stop after
+/// the old 48-block allowance: its flights descend through the settlement sphere
+/// to resource depths, open reachable 1x2 side branches there, and extract the
+/// deposit while leaving the certified building unchanged.
+#[test]
+fn existing_built_mine_descends_to_iron_depth_with_reachable_branches() {
+    let (mut state, slot, mut v) = fixture(BuildingKind::Mine);
+    let settlement = v.settlement.unwrap();
+    state.settlements.get_mut(settlement).unwrap().radius = 200;
+    let id = state
+        .settlements
+        .get(settlement)
+        .unwrap()
+        .buildings
+        .values()
+        .find(|building| building.kind == BuildingKind::Mine)
+        .unwrap()
+        .id;
+    let original_bounds = ScriptWorldBounds::new([1, 200, 1], [14, 204, 14]).unwrap();
+    {
+        let mine = state
+            .settlements
+            .get_mut(settlement)
+            .unwrap()
+            .buildings
+            .get_mut(&id)
+            .unwrap();
+        mine.natural_zone = false;
+        mine.bounds = original_bounds;
+    }
+    let stone = state.registry.states.stone;
+    let iron = block(&state, "iron_ore");
+    for x in 1..=14 {
+        for z in 1..=14 {
+            for y in 2..=200 {
+                state
+                    .world
+                    .set_block(x, y, z, if y == 16 { iron } else { stone });
+            }
+        }
+    }
+    let raw_iron = mining::item_id(&state, "raw_iron").unwrap();
+    let mut changes = ChangeSet::default();
+    let mut rows: std::collections::BTreeMap<(i32, i32), std::collections::BTreeSet<i32>> =
+        Default::default();
+    let mut seen_changes = 0usize;
+    let mut got_iron = false;
+    let mut branch = None;
+    for step in 1..=30_000u64 {
+        state.tick = step * 20;
+        if let Some(target) = mining::work(&mut state, slot, &mut v, &mut changes) {
+            state.entities.set_pos(
+                slot,
+                [
+                    f64::from(target.x) + 0.5,
+                    f64::from(target.y),
+                    f64::from(target.z) + 0.5,
+                ],
+            );
+        }
+        got_iron |= v
+            .inventory
+            .iter()
+            .flatten()
+            .any(|stack| stack.item_id == raw_iron);
+        v.inventory.fill(None);
+        for change in &changes.blocks[seen_changes..] {
+            let p = change.position;
+            if p.y <= 20 {
+                let xs = rows.entry((p.y, p.z)).or_default();
+                xs.insert(p.x);
+                if xs.len() >= 5 {
+                    branch = Some((p.y, p.z));
+                }
+            }
+        }
+        seen_changes = changes.blocks.len();
+        if branch.is_some() {
+            break;
+        }
+    }
+    let (branch_y, branch_z) = branch.expect("a side branch at resource depth");
+    assert!(branch_y <= 20, "branch above resource depth: {branch_y}");
+    let bounds = v.mining_progress.bounds.expect("derived work bounds");
+    assert!(
+        bounds.min[1] <= 16,
+        "existing mine stopped at y={}: {bounds:?}",
+        bounds.min[1]
+    );
+    assert!(got_iron, "the miner never extracted the iron layer");
+    let last = v.mining_progress.last_open.expect("deep open cell");
+    assert!(
+        last[1] <= 20,
+        "last excavation not at resource depth: {last:?}"
+    );
+    assert_eq!(branch_z, 6);
+
+    // The worker reached the excavation it was walking to, and the open shaft
+    // connects the surface entrance to that deep branch (no sealed pocket).
+    let pos = state.entities.pos(slot);
+    let dist2 = (pos[0] - f64::from(last[0]) - 0.5).powi(2)
+        + (pos[1] - f64::from(last[1])).powi(2)
+        + (pos[2] - f64::from(last[2]) - 0.5).powi(2);
+    assert!(
+        dist2 <= 9.0,
+        "worker did not reach the deep excavation at {last:?}: {pos:?}"
+    );
+    let air = state.registry.states.air;
+    let mut seen = std::collections::HashSet::new();
+    let mut queue = std::collections::VecDeque::new();
+    let entrance_air = [3, 201, 4];
+    seen.insert(entrance_air);
+    queue.push_back(entrance_air);
+    let mut connected = false;
+    while let Some([x, y, z]) = queue.pop_front() {
+        if [x, y, z] == last {
+            connected = true;
+            break;
+        }
+        for (dx, dy, dz) in [
+            (1, 0, 0),
+            (-1, 0, 0),
+            (0, 1, 0),
+            (0, -1, 0),
+            (0, 0, 1),
+            (0, 0, -1),
+        ] {
+            let q = [x + dx, y + dy, z + dz];
+            if q[0] < bounds.min[0]
+                || q[0] > bounds.max[0]
+                || q[1] < bounds.min[1]
+                || q[1] > bounds.max[1]
+                || q[2] < bounds.min[2]
+                || q[2] > bounds.max[2]
+            {
+                continue;
+            }
+            if !seen.insert(q) {
+                continue;
+            }
+            if state.world.block_at(q[0], q[1], q[2]) == Some(air) {
+                queue.push_back(q);
+            }
+        }
+    }
+    assert!(
+        connected,
+        "deep branch {last:?} is cut off from the entrance shaft"
+    );
+    let building = state
+        .settlements
+        .get(settlement)
+        .unwrap()
+        .buildings
+        .get(&id)
+        .unwrap();
+    assert_eq!(building.kind, BuildingKind::Mine);
+    assert_eq!(building.level, 1);
+    assert_eq!(building.revision, 1);
+    assert_eq!(building.bounds, original_bounds);
 }

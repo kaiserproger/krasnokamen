@@ -883,11 +883,11 @@ fn queue_natural(
     // A grove is taken where nothing stands: its zone is the visible stand.
     //
     // A mine's certificate box is not its dug volume: `mining::operational_bounds`
-    // lowers the floor by `QUARRY_DEPTH` (48) under the certificate, while the box
-    // top stays the village's ground level and the quarry itself reaches the
-    // surface. So a mine must keep clear of every generated piece it does not lie
-    // wholly above: its X/Z columns and the ground below them are cut, and a piece
-    // standing there - even wholly below the certificate box - would lose its
+    // lowers the floor through the settlement sphere, while the box top stays the
+    // village's ground level and the quarry itself reaches the surface. So a mine
+    // must keep clear of every generated piece it does not lie wholly above: its
+    // X/Z columns and the ground below them are cut, and a piece standing there -
+    // even wholly below the certificate box - would lose its
     // `natural()` blocks (foundations, dirt, gravel), which is exactly what the
     // old X/Z rule protected. `safe()`/`natural()` are what keep house blocks
     // intact, not the box's depth.
@@ -921,9 +921,9 @@ fn queue_natural(
                 .all(|&axis| min[axis] <= bounds.max[axis] && max[axis] >= bounds.min[axis])
         };
         match kind {
-            // X/Z plus "not wholly above the quarry top": the dug floor lies 48
-            // blocks under the certificate, so the Y axis alone would let a piece
-            // below the box be undermined (`mining::operational_bounds`).
+            // X/Z plus "not wholly above the quarry top": the dug floor can
+            // follow the sphere deep under the certificate, so the Y axis alone
+            // would let a piece below the box be undermined (`mining::operational_bounds`).
             BuildingKind::Mine => !street && intersects(&[0, 2]) && min[1] <= bounds.max[1],
             _ => intersects(&[0, 2]),
         }

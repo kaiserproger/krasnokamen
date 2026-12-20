@@ -5,9 +5,9 @@
 //! `natural_zones` probe box overlapped 1-12 of them by X/Z, so `queue_natural`'s
 //! X/Z-only rule refused the mine before any route proof existed. A mine's box
 //! spans the village in Y too (floor `entrance-14`, top `entrance+1`), so the
-//! rule is X/Z plus "not wholly above the quarry top": the quarry digs 48 blocks
-//! under the certificate (`mining::operational_bounds`), so a mine may only take
-//! ground where no built piece stands or lies below it (streets and roads may
+//! rule is X/Z plus "not wholly above the quarry top": the quarry can dig through
+//! the sphere under the certificate (`mining::operational_bounds`), so a mine may
+//! only take ground where no built piece stands or lies below it (streets and roads may
 //! cross it; `piece_kinds` never certifies them). Depth is no protection -
 //! `safe()`/`natural()` are, and `certify_zone` refuses a zone that 3D-intersects
 //! any certificate (HANDOFF-43/45 reviews).

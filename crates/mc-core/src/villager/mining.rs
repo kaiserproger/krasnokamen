@@ -11,8 +11,8 @@ use mc_villager::{Activity, VillagerProfession};
 
 const PERIOD: u64 = 20;
 /// Most open cells a connected tunnel may have to still count as the mine's own
-/// (a comb level is a few hundred cells), and the fewest that make one rather
-/// than a dent in the ground.
+/// when it is not anchored to a known open cell of this mine, and the fewest
+/// cells that make a surface-connected tunnel rather than a dent in the ground.
 const TUNNEL_CELLS: usize = 1_200;
 const MIN_TUNNEL_CELLS: usize = 6;
 /// Ticks a miner waits for a hostile beside its next dig cell to leave, or for
@@ -563,6 +563,7 @@ fn safe(
     state: &TickState,
     bounds: ScriptWorldBounds,
     entrance: BlockPos,
+    anchor: Option<BlockPos>,
     current: BlockPos,
     previous: BlockPos,
     height: i32,
@@ -584,7 +585,7 @@ fn safe(
         let surface_air = clear(path) && y >= entrance.y;
         let own = clear(path)
             && (lower_staircase(bounds, entrance, level, p)
-                || own_tunnel(state, bounds, entrance, p));
+                || own_tunnel(state, bounds, entrance, p, anchor));
         if (already && !clear(path)) || (!already && !surface_air && !own && !natural(path)) {
             return Err(Obstruction::Permanent);
         }
@@ -615,7 +616,7 @@ fn safe(
                         && neighbor.z == previous.z
                         && (previous.y..previous.y + 3).contains(&neighbor.y))
                     && !lower_staircase(bounds, entrance, level, neighbor)
-                    && !own_tunnel(state, bounds, entrance, neighbor))
+                    && !own_tunnel(state, bounds, entrance, neighbor, anchor))
             {
                 return Err(Obstruction::Permanent);
             }
@@ -630,27 +631,37 @@ pub(crate) fn initial_cut_safe(
     bounds: ScriptWorldBounds,
     entrance: BlockPos,
 ) -> bool {
-    cell_in_flight(bounds, entrance, 0, 0, 0)
-        .is_some_and(|current| safe(state, bounds, entrance, current, entrance, 3, 0, 0).is_ok())
+    cell_in_flight(bounds, entrance, 0, 0, 0).is_some_and(|current| {
+        safe(state, bounds, entrance, None, current, entrance, 3, 0, 0).is_ok()
+    })
 }
 
 /// Open cells of an earlier tunnel of this mine, flooded from `start`: it
-/// stays inside the zone, is small, opens onto the surface under the entrance
-/// (never a sealed pocket) and touches no fluid. Anything else is a cave.
+/// stays inside the zone, touches no fluid and either reaches a known open cell
+/// of the current tunnel (`anchor`) or, when unanchored, is small and opens onto
+/// the surface under the entrance (never a sealed pocket). Anything else is a
+/// cave; the anchor lets deeper tunnels exceed any fixed cell cap.
 fn own_tunnel(
     state: &TickState,
     bounds: ScriptWorldBounds,
     entrance: BlockPos,
     start: BlockPos,
+    anchor: Option<BlockPos>,
 ) -> bool {
     let mut seen = rustc_hash::FxHashSet::default();
-    let mut stack = vec![start];
+    let mut stack = std::collections::VecDeque::from([start]);
     let mut surface = false;
-    while let Some(p) = stack.pop() {
+    while let Some(p) = stack.pop_front() {
         if !seen.insert(p) {
             continue;
         }
-        if seen.len() > TUNNEL_CELLS || !inside(bounds, p) {
+        if !inside(bounds, p) {
+            return false;
+        }
+        if anchor == Some(p) {
+            return true;
+        }
+        if seen.len() > TUNNEL_CELLS {
             return false;
         }
         for (dx, dy, dz) in [
@@ -675,10 +686,16 @@ fn own_tunnel(
             if !clear(path) {
                 continue;
             }
+            if anchor == Some(q) {
+                if inside(bounds, q) {
+                    return true;
+                }
+                continue;
+            }
             if q.y >= entrance.y {
                 surface = true;
             } else {
-                stack.push(q);
+                stack.push_back(q);
             }
         }
     }
@@ -813,10 +830,10 @@ fn surface_origin(
         .map(|y| BlockPos { y, ..column })
 }
 
-/// How far below its certified floor a mine may quarry, as long as the cut
-/// stays inside the settlement sphere: flight after flight, so the mine keeps
-/// producing instead of running dry after a few levels.
-const QUARRY_DEPTH: i32 = 48;
+/// Deepest working floor: flights continue through the settlement sphere down
+/// to the world floor, so a mine reaches ore depths instead of stopping after a
+/// fixed number of levels. The world floor keeps four blocks of clearance.
+const WORLD_FLOOR_MARGIN: i32 = 4;
 
 /// A built entrance certifies the surface, not a pre-dug quarry, and a natural
 /// zone's depth is finite: derive the underground work volume without enlarging
@@ -845,9 +862,14 @@ fn operational_bounds(
     };
     let sphere_floor = (i64::from(record.anchor[1]) - vertical.isqrt() as i64)
         .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-    bounds.min[1] = bounds.min[1]
-        .saturating_sub(QUARRY_DEPTH)
-        .max(sphere_floor.min(bounds.min[1]));
+    let floor = sphere_floor.max(
+        state
+            .world
+            .geometry()
+            .min_y()
+            .saturating_add(WORLD_FLOOR_MARGIN),
+    );
+    bounds.min[1] = bounds.min[1].min(floor);
     Some(bounds)
 }
 
@@ -1046,10 +1068,16 @@ pub(super) fn work(
         v.mining_progress.last_open = Some([current.x, current.y, current.z]);
         return Some(current);
     }
+    let anchor = v
+        .mining_progress
+        .last_open
+        .map(|[x, y, z]| BlockPos { x, y, z })
+        .or_else(|| (pass > 0).then_some(base));
     match safe(
         state,
         bounds,
         stair,
+        anchor,
         current,
         previous,
         height,

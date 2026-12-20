@@ -1608,9 +1608,10 @@ fn natural_quarry_uses_local_entrance_height_instead_of_bell_height() {
 }
 
 /// A quarry protects the ground it can cut: `mining::operational_bounds` lowers
-/// the floor 48 blocks under the certificate, so only a piece **wholly above the
-/// quarry top** is out of its way (a piece at `entrance+2` still gets the soil
-/// under it combed). A piece wholly below the box is still inside the dug volume
+/// the floor through the settlement sphere below the certificate, so only a piece
+/// **wholly above the quarry top** is out of its way (a piece at `entrance+2`
+/// still gets the soil under it combed). A piece wholly below the box is still
+/// inside the dug volume
 /// and refuses the mine, exactly as the old X/Z rule did; the old rule's bug was
 /// that it refused *every* village piece by X/Z alone (HANDOFF-42/44/45).
 #[test]
@@ -1665,9 +1666,9 @@ fn natural_quarry_never_undermines_a_generated_piece_at_another_height() {
         !has_kind(&state, id, BuildingKind::Mine),
         "queueing is not certification"
     );
-    // 2. A piece wholly below the certificate box: the quarry digs 48 blocks under
-    //    it, so this piece's natural() blocks are inside the dug volume. The old
-    //    X/Z rule protected it; so does this one.
+    // 2. A piece wholly below the certificate box: the quarry can follow the
+    //    sphere under it, so this piece's natural() blocks are inside the dug
+    //    volume. The old X/Z rule protected it; so does this one.
     site.pieces.pop();
     site.pieces.push(piece(
         mc_world::BlockPos {
