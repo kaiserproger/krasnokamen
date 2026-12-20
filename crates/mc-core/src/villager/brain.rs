@@ -507,6 +507,9 @@ fn night_shelter(
             .saturating_add(8)
             .clamp(48, 512);
         let vertical = from.y.abs_diff(poi.pos.y).saturating_add(4).clamp(16, 512);
+        let mut avoid = Vec::new();
+        crate::tick::solid_contact::solid_players(state, slot, &mut avoid);
+        state.route_scratch.set_avoid_bodies(&avoid);
         let mut ctx = navigation::RouteCtx {
             world: &state.world,
             registry: &state.registry,

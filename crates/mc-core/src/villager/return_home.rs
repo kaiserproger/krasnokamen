@@ -368,6 +368,9 @@ pub(crate) fn step(
                                 state.entities.body(slot).half_width,
                                 state.entities.body(slot).height,
                             );
+                            let mut avoid = Vec::new();
+                            crate::tick::solid_contact::solid_players(state, slot, &mut avoid);
+                            state.route_scratch.set_avoid_bodies(&avoid);
                             let mut ctx = RouteCtx {
                                 world: &state.world,
                                 registry: &state.registry,

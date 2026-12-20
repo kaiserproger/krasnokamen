@@ -428,6 +428,9 @@ pub(super) fn move_to(
             && cache.spend_path(state, Consumer::Brain)
         {
             let mut seek_path = std::mem::take(&mut cache.candidate_path);
+            let mut avoid = Vec::new();
+            crate::tick::solid_contact::solid_players(state, slot, &mut avoid);
+            state.route_scratch.set_avoid_bodies(&avoid);
             let mut ctx = navigation::RouteCtx {
                 world: &state.world,
                 registry: &state.registry,
@@ -444,6 +447,7 @@ pub(super) fn move_to(
             let found = if v.navigation_search_failed
                 && v.navigation_path.is_empty()
                 && v.activity != Activity::Panic
+                && avoid.is_empty()
                 && v.motion_geometry
                     .replay_blocked(&mut ctx, pos, [width, height], exact, before)
             {

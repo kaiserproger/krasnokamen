@@ -67,6 +67,26 @@ pub(super) fn teams_allow(state: &TickState, mover: EntitySlot, other: EntitySlo
     vanilla_pushable_by(rule(a), rule(b), relation, true, false)
 }
 
+/// Solid living players whose bodies hard-stop a walking mover this tick.
+/// Routes plan around them instead of steering into a permanent contact.
+pub(crate) fn solid_players(
+    state: &TickState,
+    mover: EntitySlot,
+    out: &mut Vec<([f64; 3], f64, f64)>,
+) {
+    out.clear();
+    if state.players.is_empty() {
+        return;
+    }
+    for other in state.entities.player_slots() {
+        if other == mover || !solid(state, other) || !teams_allow(state, mover, other) {
+            continue;
+        }
+        let body = state.entities.body(other);
+        out.push((state.entities.pos(other), body.half_width, body.height));
+    }
+}
+
 pub(crate) fn flight_step(
     state: &TickState,
     slot: EntitySlot,

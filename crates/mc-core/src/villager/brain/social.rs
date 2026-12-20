@@ -209,6 +209,9 @@ pub(super) fn provision_food(
         let body = state.entities.body(slot);
         let (width, height) = (body.half_width, body.height);
         let mut path = std::mem::take(&mut cache.candidate_path);
+        let mut avoid = Vec::new();
+        crate::tick::solid_contact::solid_players(state, slot, &mut avoid);
+        state.route_scratch.set_avoid_bodies(&avoid);
         let mut ctx = navigation::RouteCtx {
             world: &state.world,
             registry: &state.registry,

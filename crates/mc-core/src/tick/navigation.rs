@@ -32,6 +32,9 @@ pub(crate) struct RouteScratch {
     pub(crate) nodes: Vec<Node>,
     visited: FxHashMap<BlockPos, usize>,
     pub(crate) standing_cache: FxHashMap<BlockPos, Option<Floor>>,
+    /// Solid bodies the active search must not plan through. The search
+    /// clears them so no later caller inherits stale moving bodies.
+    avoid_bodies: Vec<([f64; 3], f64, f64)>,
     brain_floor_batch: Option<BrainFloorBatch>,
     #[cfg(test)]
     pub(crate) disable_standing_memo: bool,
@@ -52,6 +55,11 @@ impl RouteScratch {
     pub(crate) fn set_brain_floor_batch(&mut self, enabled: bool) {
         self.standing_cache.clear();
         self.brain_floor_batch = enabled.then(BrainFloorBatch::default);
+    }
+
+    pub(crate) fn set_avoid_bodies(&mut self, bodies: &[([f64; 3], f64, f64)]) {
+        self.avoid_bodies.clear();
+        self.avoid_bodies.extend_from_slice(bodies);
     }
 
     fn prepare_floors(
@@ -554,6 +562,31 @@ fn grounded_start(
         .unwrap_or(cell)
 }
 
+/// Whether a body sweeping from `from` to `to` overlaps a solid body outside
+/// the static block graph. Cardinal edges sweep an axis-aligned box.
+fn body_blocks_route(
+    avoid: &[([f64; 3], f64, f64)],
+    from: [f64; 3],
+    to: [f64; 3],
+    width: f64,
+    height: f64,
+) -> bool {
+    let min_x = from[0].min(to[0]) - width;
+    let max_x = from[0].max(to[0]) + width;
+    let min_z = from[2].min(to[2]) - width;
+    let max_z = from[2].max(to[2]) + width;
+    let min_y = from[1].min(to[1]);
+    let max_y = from[1].max(to[1]) + height;
+    avoid.iter().any(|&(pos, half_width, body_height)| {
+        pos[0] + half_width > min_x
+            && pos[0] - half_width < max_x
+            && pos[2] + half_width > min_z
+            && pos[2] - half_width < max_z
+            && pos[1] + body_height > min_y
+            && pos[1] < max_y
+    })
+}
+
 fn heuristic(a: BlockPos, b: BlockPos) -> u32 {
     (a.x.abs_diff(b.x) + a.z.abs_diff(b.z) + a.y.abs_diff(b.y)).saturating_mul(10)
 }
@@ -702,6 +735,7 @@ pub(crate) fn find_path_limited_ctx(
                 path.push(cache.nodes[i].pos);
                 i = cache.nodes[i].parent;
             }
+            cache.avoid_bodies.clear();
             return true;
         }
         if cache.nodes.len() >= 8_192 {
@@ -735,6 +769,15 @@ pub(crate) fn find_path_limited_ctx(
                 else {
                     continue;
                 };
+                if body_blocks_route(
+                    &cache.avoid_bodies,
+                    begin,
+                    end.position(next),
+                    width,
+                    height,
+                ) {
+                    continue;
+                }
                 let old = cache.visited.get(&next).copied();
                 if old.is_some_and(|i| cache.nodes[i].expanded) {
                     continue;
@@ -786,6 +829,7 @@ pub(crate) fn find_path_limited_ctx(
             }
         }
     }
+    cache.avoid_bodies.clear();
     // Navigation may still flee/stroll toward the closest reachable cell;
     // POI acquisition requires the successful return and never claims it.
     while closest != 0 {
