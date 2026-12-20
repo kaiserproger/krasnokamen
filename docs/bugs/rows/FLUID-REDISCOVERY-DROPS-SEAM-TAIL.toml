@@ -1,0 +1,13 @@
+[[bug]]
+id = "FLUID-REDISCOVERY-DROPS-SEAM-TAIL"
+title = "After restart an unrelated sealed tank can leave a submerged pipe permanently idle"
+area = "gameplay"
+severity = "major"
+status = "open"
+source = "DERPipeTail169/proof1/validation/20261220T063929-test-ozn0xml9/test.log (e5f73ef540aa215a72ab16db16dd68dc41eb4f42b605549ec2a448d03ff80fb2). 9b95ea4978 plus test only: 31 cells transferred 6000 q at step 6; 32 gave no issue, no publication and 48000/0 q after 64 active ticks. An already queued deadline survived the same tank."
+repro = "cargo"
+regression = [
+    "cargo:mc-core:core::fluid_runoff_tests::pipe_lifecycle::sleeping_pipe_reopens_after_32_unrelated_full_cells_per_seam",
+]
+failing_first = "reported"
+repro_check = "Reopen the three-column covered pipe before its first wake with a separate sealed tank crossing both seams. Compare 31 and 32 preceding full cells per seam and the pre-issued 32 control. Require one ordinary water deadline, no early transfer, exactly 6000 q and an outlet update on active step 6, full pipe and conserved endpoints through step 64."

@@ -28,7 +28,7 @@ struct Budget {
 
 impl Budget {
     fn spent(&self) -> bool {
-        self.sections == 0 || self.cells == 0 || self.seeds == 0
+        self.sections == 0 || self.cells == 0 || self.seeds == 0 || self.rediscover == 0
     }
 }
 
@@ -346,27 +346,6 @@ impl Admissions {
     // a free donor and receiver. Schedule only the donor; normal pressure
     // still decides whether any transfer occurs.
     fn rediscover(state: &mut TickState, at: BlockPos, budget: &mut Budget, now: u64) {
-        if budget.rediscover == 0 || budget.seeds == 0 {
-            return;
-        }
-        let surface = |pos: BlockPos| {
-            hydro::free(state, offset(pos, UP), Fluid::Water).is_none_or(|q| q < hydro::LAYER)
-        };
-        if !surface(at) {
-            return;
-        }
-        let across = SIDES.into_iter().any(|step| {
-            let next = offset(at, step);
-            super::chunk(next) != super::chunk(at)
-                && state
-                    .world
-                    .is_block_active(next.x.div_euclid(16), next.z.div_euclid(16))
-                && vessel_active(state, next)
-                && hydro::free(state, next, Fluid::Water) == Some(hydro::BUCKET)
-        });
-        if !across {
-            return;
-        }
         budget.rediscover -= 1;
         let mut queue = [(at, 0u8, at.y); WINDOW];
         let mut seen = [at; WINDOW];
@@ -380,7 +359,7 @@ impl Admissions {
             let above = offset(pos, UP);
             if let Some(q) = hydro::free(state, above, Fluid::Water)
                 && vessel_active(state, above)
-                && surface(above)
+                && super::Runoff::surface(state, above)
             {
                 if q >= hydro::LAYER
                     && peak < above.y
@@ -467,7 +446,7 @@ impl Admissions {
         if cursor.remaining == 0 {
             cursor.remaining = volume;
         }
-        let mut pending = [BlockPos { x: 0, y: 0, z: 0 }; DISCOVER_BUDGET];
+        let mut pending = [(BlockPos { x: 0, y: 0, z: 0 }, 0, 0); DISCOVER_BUDGET];
         let mut pending_len = 0usize;
         let states = &state.registry.states;
         while cursor.remaining != 0 && !budget.spent() {
@@ -526,6 +505,7 @@ impl Admissions {
                 }
                 let mut wake = level != 0 && descent(state, at, kind).is_some();
                 let stock = hydro::free(state, at, kind).expect("bare fluid");
+                let mut across = false;
                 for side in SIDES {
                     let target = offset(at, side);
                     let other = super::chunk(target);
@@ -547,11 +527,11 @@ impl Admissions {
                     } else if (level != 0 || other != pos || cursor.border)
                         && vessel_active(state, target)
                         && let Some(q) = hydro::free(state, target, kind)
-                        && ((q >= hydro::LAYER && stock.abs_diff(q) > 1)
-                            || (q < hydro::LAYER
-                                && u32::from(stock) + u32::from(q) >= 2 * u32::from(hydro::LAYER)))
                     {
-                        wake = true;
+                        across |= other != pos && q == hydro::BUCKET;
+                        wake |= (q >= hydro::LAYER && stock.abs_diff(q) > 1)
+                            || (q < hydro::LAYER
+                                && u32::from(stock) + u32::from(q) >= 2 * u32::from(hydro::LAYER));
                     }
                 }
                 if !wake
@@ -560,10 +540,17 @@ impl Admissions {
                     && level == 0
                     && stock == hydro::BUCKET
                     && (dx == 0 || dx == 15 || dz == 0 || dz == 15)
-                    && pending_len < DISCOVER_BUDGET
+                    && across
+                    && super::Runoff::surface(state, at)
                 {
-                    pending[pending_len] = at;
+                    // Save the cursor BEFORE this cell, including the rest of
+                    // the lap even when the section ends at the volume wrap.
+                    let before = index - start - 1;
+                    pending[pending_len] = (at, cursor.next + before, cursor.remaining - before);
                     pending_len += 1;
+                    if pending_len == budget.rediscover {
+                        break;
+                    }
                 }
                 if wake {
                     budget.seeds -= 1;
@@ -577,8 +564,18 @@ impl Admissions {
             }
             budget.cells -= index - start;
             cursor.advance(index - start, volume);
+            if pending_len == budget.rediscover {
+                break;
+            }
         }
-        for &at in &pending[..pending_len] {
+        for &(at, next, remaining) in &pending[..pending_len] {
+            if budget.seeds == 0 {
+                // Ordinary wakes keep priority. Recheck this bounded suffix
+                // against fresh cells and queued_at, charging every reread.
+                cursor.next = next;
+                cursor.remaining = remaining;
+                break;
+            }
             Self::rediscover(state, at, budget, now);
         }
     }
