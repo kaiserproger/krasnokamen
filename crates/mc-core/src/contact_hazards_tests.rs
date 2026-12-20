@@ -1641,3 +1641,65 @@ fn native100_input_phase_micro() {
         run_tick(&mut state, &[]);
     }
 }
+
+#[test]
+fn unloaded_herd_in_one_pending_chunk_admits_only_the_edited_feet_cell() {
+    use crate::contact_hazards::{run_with, take_work_counts};
+
+    let (mut state, _, pos) = flat_player_fixture();
+    let cow = state.registry.cow_type_id;
+    for i in 0..8 {
+        state.spawn_mob(cow, [pos[0] + 1.0 + f64::from(i), pos[1], pos[2]], 10.0);
+    }
+    let far = [-4095.5, pos[1], -4095.5];
+    let [x, y, z] = far.map(|v| v.floor() as i32);
+    assert!(!state.world.has_chunk(x.div_euclid(16), z.div_euclid(16)));
+    // 99 unloaded herd members on distinct interior cells of one chunk.
+    let mut herd = Vec::new();
+    for i in 0..99 {
+        let at = [
+            far[0] + f64::from(i % 10),
+            far[1],
+            far[2] + f64::from(i / 10),
+        ];
+        herd.push((state.spawn_mob(cow, at, 10.0), at));
+    }
+    // A pending edit elsewhere in the same unloaded chunk wakes no herd row.
+    let stone = state.registry.states.stone;
+    state.world.set_block(x + 14, y, z + 14, stone);
+    let mut intents = Vec::new();
+    take_work_counts();
+    run_with(&mut state, &mut intents, 0);
+    let counts = take_work_counts();
+    assert_eq!(counts[0], 9, "only the player and 8 active mobs");
+    assert_eq!(counts[4], 9, "first pass probes the active rows only");
+    intents.clear();
+    run_with(&mut state, &mut intents, 0);
+    let counts = take_work_counts();
+    assert_eq!(counts[0], 9);
+    assert_eq!(counts[4], 1, "the pending edit did not re-probe the herd");
+
+    // A live cauldron pending on one herd cell wakes only that body.
+    let lava = state
+        .registry
+        .blocks
+        .block(&Identifier::parse("minecraft:lava_cauldron").unwrap())
+        .unwrap()
+        .default
+        .0;
+    state.world.set_block(x, y, z, lava);
+    intents.clear();
+    take_work_counts();
+    run_with(&mut state, &mut intents, 0);
+    assert_eq!(take_work_counts()[0], 10);
+    let burned = |intents: &[Intent], id| {
+        intents.iter().any(|intent| {
+            matches!(
+                intent.kind,
+                IntentKind::DamageEntity { target, kind: DamageKind::Lava, .. } if target == id
+            )
+        })
+    };
+    assert!(burned(&intents, herd[0].0));
+    assert!(!burned(&intents, herd[1].0));
+}

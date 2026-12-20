@@ -1,6 +1,7 @@
 //! Body contact needs simulation, but a cauldron only needs readable feet.
-//! Unlike motion admission, include inactive residents, pending writes and all
-//! players/items. An empty mask selects the original dense walk.
+//! Unlike motion admission, include inactive residents and all players/items;
+//! pending writes in an unloaded column admit only the feet cells they edit.
+//! An empty mask selects the original dense walk.
 use super::Memo;
 use crate::entities::EntitySlot;
 use crate::tick::TickState;
@@ -43,8 +44,7 @@ impl Admission {
                 .chain(entities.brain_sensor_chunks())
         };
         let occupied = entities.villager_chunks().len() + entities.brain_sensor_chunks().len();
-        let readable =
-            |pos: &mc_world::ChunkPos| world.has_chunk(pos.x, pos.z) || pending.contains(pos);
+        let readable = |pos: &mc_world::ChunkPos| world.has_chunk(pos.x, pos.z);
         let rows = entities.len();
         let by_world = occupied > (world.resident_count() + pending.len()) * 2;
         let include = if by_world {
@@ -74,11 +74,7 @@ impl Admission {
         // Walk the smaller side of a split population. Old kind transitions
         // can leave extra memberships; only the current column decides.
         if by_world {
-            for pos in world
-                .chunks()
-                .map(|chunk| chunk.pos)
-                .chain(pending.iter().copied())
-            {
+            for pos in world.chunks().map(|chunk| chunk.pos) {
                 entities.for_each_slot_in_chunk(pos, |slot| {
                     if entities.chunk_of(slot) == pos {
                         mark(slot, true);
@@ -95,6 +91,23 @@ impl Admission {
                     }
                 }
             }
+        }
+        // A pending write in an unloaded column can only expose the edited
+        // feet cell: inactive bodies take no body scan. Admit just the bodies
+        // whose cauldron interior covers an edited cell, not the whole herd.
+        for &pos in pending {
+            if world.has_chunk(pos.x, pos.z) {
+                continue;
+            }
+            entities.for_each_slot_in_chunk(pos, |slot| {
+                if entities.chunk_of(slot) != pos {
+                    return;
+                }
+                let at = entities.pos(slot);
+                let admit = super::cauldron_cell(entities.body(slot), at)
+                    .is_some_and(|(x, y, z)| world.block_at(x, y, z).is_some());
+                mark(slot, admit);
+            });
         }
         for slot in entities.player_slots().chain(entities.item_slots()) {
             mark(slot, true);
