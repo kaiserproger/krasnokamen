@@ -1864,3 +1864,64 @@ fn fugitives_stepping_into_a_gully_end_do_not_heap_on_one_point() {
         worst.1
     );
 }
+
+/// A foot crossing a wall at a diagonal must keep to one reachable end, not
+/// alternate opposite turns at the nearest-grid-axis boundary or reverse
+/// back under the wall once it clears the end.
+#[test]
+fn foot_follows_wall_to_a_reachable_end_without_reversing_across_diagonal() {
+    let mut state = relief_fixture();
+    let (grass, air, stone) = (
+        state.registry.states.grass_block,
+        state.registry.states.air,
+        state.registry.states.stone,
+    );
+    for x in 0..=25 {
+        for z in 0..=25 {
+            state.world.set_block(x, 63, z, grass);
+            for y in 64..=70 {
+                state.world.set_block(x, y, z, air);
+            }
+        }
+    }
+    for x in 5..=15 {
+        for y in 64..=66 {
+            state.world.set_block(x, y, 10, stone);
+        }
+    }
+    state.world.fold_overlay();
+    let (world, registry) = (&state.world, &state.registry);
+    let goal = [20.0, 64.0, 20.0];
+    let mut pos = [12.0, 64.0, 9.5];
+    let speed = 0.079 / mc_physics::TICK_SECONDS;
+    let mut previous = [0.0; 2];
+    let mut reversals = 0;
+    let mut reached = false;
+    for tick in 0..500 {
+        let heading = [goal[0] - pos[0], goal[2] - pos[2]];
+        let length = mc_physics::mth::length2(heading[0], heading[1]);
+        let drive = heading.map(|v| v / length * speed);
+        let out = deflect_foot(world, registry, pos, 0.3, drive, heading, 1.0);
+        let step = out.map(|v| v * mc_physics::TICK_SECONDS);
+        if tick > 0 {
+            let dot = step[0] * previous[0] + step[1] * previous[1];
+            let norm = mc_physics::mth::length2(step[0], step[1])
+                * mc_physics::mth::length2(previous[0], previous[1]);
+            if norm > 1e-12 && dot < -0.5 * norm {
+                reversals += 1;
+            }
+        }
+        previous = step;
+        pos[0] += step[0];
+        pos[2] += step[1];
+        if mc_physics::mth::length2(pos[0] - goal[0], pos[2] - goal[2]) < 0.5 {
+            reached = true;
+            break;
+        }
+    }
+    assert!(
+        reached,
+        "foot did not reach the goal beyond the wall: pos={pos:?} reversals={reversals}"
+    );
+    assert_eq!(reversals, 0, "foot reversed against the wall");
+}

@@ -1018,28 +1018,48 @@ fn steer_branch(
             };
         }
     }
-    let side = match detour {
-        Detour::Foot { side, held } => {
+    let held_slot_blocked = matches!(&detour, Detour::Foot { held: true, .. })
+        && solid_slot_blocks_probe(world, registry, pos, half_width, heading);
+    let (side, foot) = match detour {
+        Detour::Foot { side, .. } => {
             if egress.is_none()
-                && !(held && solid_slot_blocks_probe(world, registry, pos, half_width, heading))
+                && !held_slot_blocked
                 && let Some(out) = forward_slide(world, registry, pos, half_width, drive, heading)
             {
                 return Steered::Direct(out);
             }
-            side
+            (side, true)
         }
-        Detour::NearestEnd(side) => side,
+        Detour::NearestEnd(side) => (side, false),
     };
     // A positive turn rotates toward the left of the heading. Blocks are
-    // axis-aligned, so the search and the turns run on the grid axis nearest
-    // the heading: probes along an oblique heading's normal drift across the
-    // obstacle's row, and a turn of an oblique heading runs into the wall it
-    // should follow; either flipped bodies toward its far end, into their
-    // neighbours.
-    let axis = if dir[0].abs() > dir[1].abs() {
-        [dir[0].signum(), 0.0]
+    // axis-aligned, so the search and the turns run on a grid axis: probes
+    // along an oblique heading's normal drift across the obstacle's row, and
+    // a turn of an oblique heading runs into the wall it should follow;
+    // either flipped bodies toward its far end, into their neighbours.
+    // Prefer the axis whose forward probe is actually blocked, because the
+    // nearest heading axis trades sides discontinuously across the diagonal
+    // and can alternate opposite turns along an obstacle that only blocks the
+    // other axis. A held foot on a solid slot keeps the nearest axis so its
+    // slot-undo probe stays unchanged.
+    let x_axis = [dir[0].signum(), 0.0];
+    let z_axis = [0.0, dir[1].signum()];
+    let nearest = if dir[0].abs() > dir[1].abs() {
+        x_axis
     } else {
-        [0.0, dir[1].signum()]
+        z_axis
+    };
+    let axis = if foot && !held_slot_blocked {
+        let cardinal = |step: [f64; 2]| !crossable(world, registry, pos, half_width, step);
+        let x_blocked = dir[0] != 0.0 && cardinal(x_axis);
+        let z_blocked = dir[1] != 0.0 && cardinal(z_axis);
+        match (x_blocked, z_blocked) {
+            (true, false) => x_axis,
+            (false, true) => z_axis,
+            _ => nearest,
+        }
+    } else {
+        nearest
     };
     let left = [-axis[1], axis[0]];
     // A side counts only while the body can walk along the obstacle to the
@@ -1062,14 +1082,14 @@ fn steer_branch(
             })
         })
         .unwrap_or(side);
-    for (cos, sin) in [
-        (
-            std::f64::consts::FRAC_1_SQRT_2,
-            std::f64::consts::FRAC_1_SQRT_2,
-        ),
-        (0.0, 1.0),
-    ] {
-        for turn in [side, -side] {
+    for turn in [side, -side] {
+        for (cos, sin) in [
+            (
+                std::f64::consts::FRAC_1_SQRT_2,
+                std::f64::consts::FRAC_1_SQRT_2,
+            ),
+            (0.0, 1.0),
+        ] {
             let s = sin * turn;
             let turned = [axis[0] * cos - axis[1] * s, axis[0] * s + axis[1] * cos];
             if crossable(world, registry, pos, half_width, turned)
