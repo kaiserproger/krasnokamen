@@ -777,9 +777,21 @@ fn walls_leave_building_clearance_and_no_islands_between_protected_columns() {
         for (_, work) in layout::fortification(&state, record) {
             let bounds = work.bounds;
             assert!(
-                bounds.max[0] < x || bounds.max[2] < 15 || bounds.min[2] > 30,
-                "reserved a building, its setback, a flower, a cut-off strip or a path: {bounds:?}"
+                bounds.max[0] < x - 1
+                    || bounds.min[0] > x + 5
+                    || bounds.max[2] < 15
+                    || bounds.min[2] > 21,
+                "reserved a building or its setback: {bounds:?}"
             );
+            for protected in [[x, 26], [x, 30]] {
+                assert!(
+                    bounds.max[0] < protected[0]
+                        || bounds.min[0] > protected[0]
+                        || bounds.max[2] < protected[1]
+                        || bounds.min[2] > protected[1],
+                    "reserved a protected ring column {protected:?}: {bounds:?}"
+                );
+            }
             cells.extend(work.cells.into_iter().map(|cell| cell.at));
         }
         plan(&mut state, id);
@@ -793,16 +805,79 @@ fn walls_leave_building_clearance_and_no_islands_between_protected_columns() {
     assert_eq!(block_name(&state, x, 201, 26), "poppy");
     assert_eq!(block_name(&state, x, 200, 30), "dirt_path");
     assert_eq!(block_name(&state, 40, 201, 18), "composter");
-    for z in 15..=30 {
+    for z in 15..=21 {
         assert_ne!(block_name(&state, x, 201, z), "cobblestone");
+    }
+    for z in 15..=21 {
+        assert_eq!(
+            block_name(&state, x + 6, 201, z),
+            "cobblestone",
+            "the wall did not route around the building at z={z}"
+        );
+    }
+    for z in [14, 22] {
+        for bx in (x + 1)..=(x + 5) {
+            assert_eq!(
+                block_name(&state, bx, 201, z),
+                "cobblestone",
+                "the detour arm is open at {bx},{z}"
+            );
+        }
+    }
+    for z in [22, 25, 27, 29] {
+        assert_eq!(block_name(&state, x, 201, z), "cobblestone");
     }
     assert!(cells.contains(&[x, 201, 14]));
     assert!(cells.contains(&[x, 203, 31]));
+    assert!(!cells.iter().any(|&[cx, _, cz]| {
+        (37..=43).contains(&cx) && (15..=21).contains(&cz) || (cx == x && matches!(cz, 26 | 30))
+    }));
     assert!(!cells.iter().any(|&[cx, y, z]| {
         (cx == x && z == 14 && y >= 205)
             || ((15..=18).contains(&cx) && z == -22)
             || (cx == -22 && (5..=11).contains(&z))
     }));
+}
+
+#[test]
+fn the_perimeter_routes_outward_around_an_occupied_glass_building() {
+    let (mut state, id, builder) = town(10, true);
+    let glass = crate::settlements::allocator::tests::block(&state, "minecraft:glass", &[]);
+    let x = ANCHOR[0] + RING;
+    let bounds = ScriptWorldBounds::new([37, GROUND + 1, 16], [41, GROUND + 4, 20]).unwrap();
+    for gx in bounds.min[0]..=bounds.max[0] {
+        for gz in bounds.min[2]..=bounds.max[2] {
+            for gy in bounds.min[1]..=bounds.max[1] {
+                state.world.set_block(gx, gy, gz, glass);
+            }
+        }
+    }
+    state.world.fold_overlay();
+    build_everything(&mut state, id, builder);
+    assert!(
+        state.settlements.get(id).unwrap().projects.is_empty(),
+        "the perimeter must settle after routing around the glass building"
+    );
+    for gx in bounds.min[0]..=bounds.max[0] {
+        for gz in bounds.min[2]..=bounds.max[2] {
+            for gy in bounds.min[1]..=bounds.max[1] {
+                assert_eq!(block_name(&state, gx, gy, gz), "glass");
+            }
+        }
+    }
+    for z in 15..=21 {
+        assert_eq!(block_name(&state, x + 4, 201, z), "cobblestone");
+    }
+    for z in [15, 21] {
+        for bx in (x + 1)..=(x + 3) {
+            assert_eq!(block_name(&state, bx, 201, z), "cobblestone");
+        }
+    }
+    for z in 16..=20 {
+        assert_ne!(block_name(&state, x, 201, z), "cobblestone");
+    }
+    assert_eq!(block_name(&state, x, GROUND + 1, 8), "oak_door");
+    assert_closed(&state, None);
 }
 
 fn start_well_and_gate(

@@ -14,49 +14,106 @@ fn direction(span: Span) -> [i32; 2] {
     }
 }
 
+/// How far outward a wall detour may reach around occupied ground. A builder
+/// works from the interior ring stand, so its reach bounds a usable bend.
+const BYPASS_DEPTH: i32 = 10;
+
+fn on_side(anchor: [i32; 3], along: [i32; 2], start: [i32; 2], at: [i32; 2]) -> bool {
+    if along[0] == 0 {
+        at[0] == start[0] && (at[1] - anchor[2]).abs() <= RING
+    } else {
+        at[1] == start[1] && (at[0] - anchor[0]).abs() <= RING
+    }
+}
+
+fn outward(anchor: [i32; 3], along: [i32; 2], at: [i32; 2], depth: i32) -> [i32; 2] {
+    if along[0] == 0 {
+        let side = (at[0] - anchor[0]).signum();
+        [at[0] + side * depth, at[1]]
+    } else {
+        let side = (at[1] - anchor[2]).signum();
+        [at[0], at[1] + side * depth]
+    }
+}
+
+fn line_span(min: [i32; 2], max: [i32; 2]) -> Span {
+    Span {
+        kind: PERIMETER,
+        min: [min[0].min(max[0]), min[1].min(max[1])],
+        max: [min[0].max(max[0]), min[1].max(max[1])],
+    }
+}
+
 fn in_span(span: Span, at: [i32; 2]) -> bool {
     (0..2).all(|axis| (span.min[axis]..=span.max[axis]).contains(&at[axis]))
 }
 
 type Columns = HashMap<[i32; 2], Profile>;
 
-/// Bend one course outwards around up to three blocked columns. Both ends
-/// overlap the straight line by a face, not a diagonal. The arc gets its own
-/// narrow reservation: the intervening water, container or path never does.
-fn bypass(
+/// One outward detour around every blocked column: the columns before and
+/// after the gap plus the bend past `depth` blocks. Its own reservation covers
+/// only the bend; the blocked ground between stays untouched.
+fn detour(
     network: &Network<'_>,
     sites: &[ScriptWorldBounds],
-    wall: &mut Columns,
-    grades: &mut HashMap<[i32; 2], Grade>,
-    start: [i32; 2],
+    wall: &Columns,
+    before: [i32; 2],
+    after: [i32; 2],
     along: [i32; 2],
-) -> Option<Span> {
+    depth: i32,
+) -> Option<Vec<([i32; 2], Grade)>> {
     let (state, record) = (network.state, network.record);
     let anchor = record.anchor;
-    let before = shifted(start, along, -1);
-    let after = (1..=3)
-        .map(|n| shifted(start, along, n))
-        .find(|at| wall.contains_key(at))?;
-    let outside = |[x, z]: [i32; 2]| inward(anchor, x, z, -1);
     let span = Span {
         kind: PERIMETER,
-        min: outside(before),
-        max: outside(after),
+        min: before,
+        max: after,
     };
-    // Stay off roads, gate wings, reserved approaches and houses. In particular
-    // never enclose a street by going around a previously paved crossing.
-    let mut bend = Vec::with_capacity(5);
-    for at @ [x, z] in span_columns(span) {
-        if cell(anchor, x, z) != Cell::Lot || wall.contains_key(&at) {
+    let steps = if along[0] == 0 {
+        (after[1] - before[1]).abs()
+    } else {
+        (after[0] - before[0]).abs()
+    };
+    let mut points = Vec::with_capacity((steps + 1) as usize + 2 * (depth as usize - 1));
+    for n in 0..=steps {
+        points.push(outward(anchor, along, shifted(before, along, n), depth));
+    }
+    for k in 1..depth {
+        points.push(outward(anchor, along, before, k));
+        points.push(outward(anchor, along, after, k));
+    }
+    let mut bend = Vec::with_capacity(points.len());
+    for at in points {
+        if wall.contains_key(&at) || cell(anchor, at[0], at[1]) != Cell::Lot {
             return None;
         }
-        let [rx, rz] = foot(anchor, at);
         let g = grade(network, sites, span, at)?;
+        let [rx, rz] = foot(anchor, at);
         if [rx, rz] != before && [rx, rz] != after {
             let y = g.stand.cell[1] - 1;
             let block = state.world.physics_block_at(rx, y, rz)?;
-            if building_buffer(record, [rx, rz], [rx, rz])
-                || matches!(block_path(state, block), Some("dirt_path" | "farmland"))
+            let sheltered = building_buffer(record, [rx, rz], [rx, rz])
+                || (g.ground + 1..=g.level + WALL_HEIGHT).any(|y| {
+                    state
+                        .world
+                        .physics_block_at(rx, y, rz)
+                        .is_some_and(|block| {
+                            state
+                                .registry
+                                .blocks
+                                .by_id(mc_world::BlockStateId(block))
+                                .is_some_and(|definition| {
+                                    !definition.has_fluid()
+                                        && !construction::clearable(state, block)
+                                        && block != state.registry.states.cobblestone
+                                        && !matches!(
+                                            block_path(state, block),
+                                            Some("dirt_path" | "farmland")
+                                        )
+                                })
+                        })
+                });
+            if (!sheltered && matches!(block_path(state, block), Some("dirt_path" | "farmland")))
                 || sites.iter().any(|site| {
                     (site.min[0]..=site.max[0]).contains(&rx)
                         && (site.min[2]..=site.max[2]).contains(&rz)
@@ -67,28 +124,87 @@ fn bypass(
         }
         bend.push((at, g));
     }
-    grades.extend(bend.iter().copied());
-    // A raised return may change the height of either straight end. Compute
-    // every joint before publishing any part of this detour.
-    let mut profiles = Vec::with_capacity(bend.len() + 2);
-    for at in [before, after]
-        .into_iter()
-        .chain(bend.iter().map(|&(at, _)| at))
-    {
-        let mut segment = span;
-        if (at[0] - anchor[0]).abs().min((at[1] - anchor[2]).abs()) <= GATE_HALF {
-            segment.kind = GATE;
+    Some(bend)
+}
+
+/// Bend one course outwards around blocked columns. Both ends overlap the
+/// straight line by a face, not a diagonal. The arc gets its own narrow
+/// reservation: the intervening water, container or path never does. A
+/// building wider or deeper than three columns is enclosed by stepping as
+/// many blocks outward as needed, each arm one column thick and clear of the
+/// one-column building buffer.
+fn bypass(
+    network: &Network<'_>,
+    sites: &[ScriptWorldBounds],
+    wall: &mut Columns,
+    grades: &mut HashMap<[i32; 2], Grade>,
+    start: [i32; 2],
+    along: [i32; 2],
+) -> Option<Vec<Span>> {
+    let (state, record) = (network.state, network.record);
+    let anchor = record.anchor;
+    let before = shifted(start, along, -1);
+    let after = (1..=2 * RING)
+        .map(|n| shifted(start, along, n))
+        .take_while(|&at| on_side(anchor, along, start, at))
+        .find(|at| wall.contains_key(at))?;
+    for depth in 1..=BYPASS_DEPTH {
+        let Some(bend) = detour(network, sites, wall, before, after, along, depth) else {
+            continue;
+        };
+        for &(at, g) in &bend {
+            grades.insert(at, g);
         }
-        let Some(p) = profile(state, record, grades, segment, at) else {
+        let line = Span {
+            kind: PERIMETER,
+            min: before,
+            max: after,
+        };
+        // A raised return may change the height of either straight end.
+        // Compute every joint before publishing any part of this detour.
+        let mut profiles = Vec::with_capacity(bend.len() + 2);
+        let mut failed = false;
+        for at in [before, after]
+            .into_iter()
+            .chain(bend.iter().map(|&(at, _)| at))
+        {
+            let mut segment = line;
+            if (at[0] - anchor[0]).abs().min((at[1] - anchor[2]).abs()) <= GATE_HALF {
+                segment.kind = GATE;
+            }
+            let Some(p) = profile(state, record, grades, segment, at) else {
+                failed = true;
+                break;
+            };
+            profiles.push((at, p));
+        }
+        if failed {
             for &(at, _) in &bend {
                 grades.remove(&at);
             }
-            return None;
-        };
-        profiles.push((at, p));
+            continue;
+        }
+        wall.extend(profiles);
+        let mut spans = Vec::with_capacity(if depth == 1 { 1 } else { 3 });
+        if depth > 1 {
+            spans.push(line_span(
+                outward(anchor, along, before, 1),
+                outward(anchor, along, before, depth - 1),
+            ));
+        }
+        spans.push(line_span(
+            outward(anchor, along, before, depth),
+            outward(anchor, along, after, depth),
+        ));
+        if depth > 1 {
+            spans.push(line_span(
+                outward(anchor, along, after, 1),
+                outward(anchor, along, after, depth - 1),
+            ));
+        }
+        return Some(spans);
     }
-    wall.extend(profiles);
-    Some(span)
+    None
 }
 
 fn routes(
@@ -110,7 +226,7 @@ fn routes(
                 continue;
             }
             if let Some(bend) = bypass(network, sites, wall, grades, at, along) {
-                spans.push(bend);
+                spans.extend(bend);
             }
         }
     }

@@ -15,9 +15,16 @@ fn foot([ax, _, az]: [i32; 3], [x, z]: [i32; 2]) -> [i32; 2] {
     [x.clamp(ax - RING, ax + RING), z.clamp(az - RING, az + RING)]
 }
 
-fn approaches(anchor: [i32; 3], at: [i32; 2]) -> [[i32; 2]; 2] {
+fn approaches(anchor: [i32; 3], at: [i32; 2]) -> [[i32; 2]; 4] {
     let [x, z] = foot(anchor, at);
-    [1, 2].map(|step| inward(anchor, x, z, step))
+    [1, 2, 3, 4].map(|step| inward(anchor, x, z, step))
+}
+
+/// The two shoulders beside an ordinary wall column. An outward detour around
+/// an occupied building may find both covered, so it can use the whole street
+/// section inside the ring instead.
+fn approach_count(anchor: [i32; 3], at: [i32; 2], wide: bool) -> usize {
+    if wide && at != foot(anchor, at) { 4 } else { 2 }
 }
 
 fn reached(
@@ -59,8 +66,10 @@ pub(super) fn stand(
     next: [i32; 3],
 ) -> Option<[i32; 3]> {
     let sites = executor::other_sites(state, record.id, &project.structure);
-    let columns = approaches(record.anchor, [next[0], next[2]]);
-    let mut candidates = columns.into_iter().filter_map(|[x, z]| {
+    let at = [next[0], next[2]];
+    let columns = approaches(record.anchor, at);
+    let count = approach_count(record.anchor, at, project.blueprint == PERIMETER);
+    let mut candidates = columns[..count].iter().copied().filter_map(|[x, z]| {
         let reach = terrain::REACH as i32;
         let band = next[1] - reach - 1..=next[1] + reach - 1;
         let Column::Ground { y, .. } = sample_area(state, record, x, z, false, Some(band), None)
@@ -85,7 +94,7 @@ pub(super) fn stand(
         return Some(first);
     }
     let network = Network::build(state, record, Walk::Interior, None);
-    columns.into_iter().find_map(|column| {
+    columns[..count].iter().copied().find_map(|column| {
         let stand = reached(&network, &sites, column)?;
         terrain::works(&stand, next).then_some(stand.cell)
     })
@@ -195,8 +204,10 @@ fn grade(
     }
     let doorway = x == anchor[0] || z == anchor[2];
     let columns = approaches(anchor, [x, z]);
-    let stand = columns
-        .into_iter()
+    let count = approach_count(anchor, [x, z], true);
+    let stand = columns[..count]
+        .iter()
+        .copied()
         .find_map(|column| reached(network, sites, column))?;
     let road = stand.cell[1] - 1;
     let block = |y| state.world.physics_block_at(x, y, z);

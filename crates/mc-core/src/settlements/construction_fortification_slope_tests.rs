@@ -320,6 +320,21 @@ fn hillside_house(direction: i32) -> (TickState, SettlementId, ScriptWorldBounds
     let (mut state, id) = hillside(direction);
     let floor = level(direction, 18, NORTH);
     let stone = state.registry.states.stone;
+    let grass = block(&state, "minecraft:grass_block", &[]);
+    // Keep the hillside running past the outward detour around the house;
+    // flat ground beyond the fixture edge would leave a floating cliff.
+    for x in 10..=26 {
+        for z in -29..=-26 {
+            let top = level(direction, x, z);
+            for y in GROUND - 4..top {
+                state.world.set_block(x, y, z, stone);
+            }
+            state.world.set_block(x, top, z, grass);
+            for y in top + 1..=GROUND {
+                state.world.set_block(x, y, z, state.registry.states.air);
+            }
+        }
+    }
     let bounds = ScriptWorldBounds::new([16, floor, -24], [20, floor + 4, -20]).unwrap();
     for x in 16..=20 {
         for z in -24..=-20 {
@@ -399,6 +414,12 @@ fn the_wall_keeps_the_occupied_hillside_house_and_its_walk_to_the_gate() {
         for (x, z, across) in ring_columns()
             .into_iter()
             .chain((23..=26).map(|x| (x, NORTH - 1, x - 8)))
+            .chain((14..=22).map(|x| (x, NORTH - 4, 99)))
+            .chain(
+                [14, 22]
+                    .into_iter()
+                    .flat_map(|x| (NORTH - 3..=NORTH - 1).map(move |z| (x, z, 99))),
+            )
         {
             let base = level(direction, x, z);
             if z == NORTH && matches!(x, 15..=21 | 24 | 25) {

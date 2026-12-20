@@ -530,14 +530,16 @@ fundable project. Priority extraction and running work can defer starts.
    748 cobblestone and four wooden doors. On slopes the lower stack rises
    high enough to overlap its higher neighbour by three blocks.
 3. **Gaps and repairs:** check the whole stack and a reachable Builder stand
-   before charging for it. A short obstruction (up to three columns) can be
-   bypassed one block outward if both ends join and the bend is clear. Keep
-   a one-column buffer around registered buildings. Water, cliffs, other
-   structures or the territory edge can still prevent closure. If a flower,
-   water or another structure appears after planning, builders wait rather
-   than replace it. Removing the obstruction lets the same job continue
-   without paying twice for finished work. A finished project keeps its
-   reservation: repair missing original cells against that same project,
+   before charging for it. Blocked columns can be bypassed outward, at the
+   nearest depth that clears every bend column and a one-column buffer around
+   registered buildings, if both ends join and the interior arm columns are
+   clear. This encloses an occupied building instead of ending beside it.
+   Keep existing player blocks and never enclose a paved road crossing. Water,
+   cliffs, other structures or the territory edge can still prevent closure.
+   If a flower, water or another structure appears after planning, builders
+   wait rather than replace it. Removing the obstruction lets the same job
+   continue without paying twice for finished work. A finished project keeps
+   its reservation: repair missing original cells against that same project,
    charging only for missing materials.
 4. **Crossings:** a seven-column gate follows the reached road. Pay for
    missing approaches, sill, jambs and lintel before hanging the door. A
