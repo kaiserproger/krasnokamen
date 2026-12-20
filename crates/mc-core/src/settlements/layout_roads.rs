@@ -541,6 +541,9 @@ fn append(
             cells.push(support);
         }
         if y == base.y && step.up != LEVEL {
+            let mut cut = cleared([x, y, z], state.registry.states.air);
+            cut.portion = executor::PortionKind::Terrain;
+            cells.push(cut);
             let block = stairs(state, step.up)?;
             let mut support = paid(state, [x, y, z], block)?;
             support.portion = executor::PortionKind::Fill;
@@ -829,7 +832,7 @@ pub(crate) fn action(state: &TickState, project: &Project, at: [i32; 3]) -> Acti
         return Action::Grade;
     }
     if cut && !construction::clearable(state, now) {
-        if !relayout::soil(state, now)
+        if !(relayout::soil(state, now) || block_path(state, now) == Some("dirt_path"))
             || !writable(state, record, [x, y - 1, z])
             || !state
                 .world
