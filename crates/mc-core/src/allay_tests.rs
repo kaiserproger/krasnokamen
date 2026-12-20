@@ -352,6 +352,130 @@ fn played_note_block_is_liked_for_thirty_seconds() {
     );
 }
 #[test]
+fn compacted_listener_hears_at_the_ear_boundary_but_not_beyond_it() {
+    let mut world = state(None);
+    place(&mut world, POS, "minecraft:note_block");
+    let hole = mob(&mut world, "minecraft:cow", centre(POS));
+    let outside = mob(&mut world, "minecraft:allay", centre(POS));
+    let edge = mob(&mut world, "minecraft:allay", centre(POS));
+    world.remove_entity(world.entities.slot_of(hole).unwrap());
+    let edge = world.entities.slot_of(edge).unwrap();
+    let outside = world.entities.slot_of(outside).unwrap();
+    assert!(edge < outside);
+    let body = world.entities.body(edge);
+    let eye = crate::contact_hazards::eye_height(
+        body.kind,
+        world.entities.row(edge).appearance.pose,
+        body.height,
+    );
+    let [x, y, z] = centre(POS);
+    world.entities.set_pos(edge, [x, y + 16.0 - eye, z]);
+    world.entities.set_pos(outside, [x, y + 16.001 - eye, z]);
+    note_played(&mut world, POS);
+    let heard = world.entities.row(edge).allay.as_ref().unwrap();
+    assert_eq!((heard.note, heard.note_ticks), (Some(POS), 600));
+    assert_eq!(
+        world.entities.row(outside).allay.as_ref().unwrap().note,
+        None
+    );
+    let other = BlockPos {
+        y: POS.y + 1,
+        ..POS
+    };
+    place(&mut world, other, "minecraft:note_block");
+    note_played(&mut world, other);
+    assert_eq!(
+        world.entities.row(edge).allay.as_ref().unwrap().note,
+        Some(POS)
+    );
+    assert_eq!(
+        world.entities.row(outside).allay.as_ref().unwrap().note,
+        Some(other)
+    );
+}
+
+#[test]
+fn player_note_reaches_the_existing_allay_in_the_journal() {
+    let mut world = state(None);
+    joined(&mut world);
+    place(&mut world, POS, "minecraft:note_block");
+    let id = mob(&mut world, "minecraft:allay", [6.5, 201.5, 4.5]);
+    let (mut birth, _, _) = crate::tick::run_tick(&mut world, &[]);
+    Arc::get_mut(&mut birth.changes)
+        .unwrap()
+        .entities_spawned
+        .push(id);
+    let initial = crate::core::journal_entries_for_tick(&mut world, &birth).unwrap();
+    let (output, _, _) = crate::tick::run_tick(
+        &mut world,
+        &[PlayerInput::UseItemOn {
+            connection: ConnectionId(1),
+            position: POS,
+            face: 4,
+            hand: Hand::Main,
+            cursor: [0.0, 0.5, 0.5],
+            sequence: 1,
+        }],
+    );
+    let entries = crate::core::journal_entries_for_tick(&mut world, &output).unwrap();
+    let heard = world
+        .entities
+        .row(world.entities.slot_of(id).unwrap())
+        .allay
+        .as_ref()
+        .unwrap();
+    assert_eq!(heard.note, Some(POS));
+    assert_eq!(heard.note_dimension, world.dimension.name());
+    // Merge plays the note, then this same tick advances the active listener.
+    assert_eq!(heard.note_ticks, 599);
+    let saved = entries.iter().find_map(|entry| match entry {
+        crate::journal::JournalEntry::EntityState {
+            id: saved, state, ..
+        } if *saved == id.0 => state.allay.as_deref(),
+        _ => None,
+    });
+    assert_eq!(saved, Some(heard.as_ref()));
+    let dir = tempfile::tempdir().unwrap();
+    let mut writer = crate::journal::JournalWriter::open_test(dir.path(), 1).unwrap();
+    writer.append(1, birth.tick, &initial).unwrap();
+    writer.append(output.tick, output.tick, &entries).unwrap();
+    writer.flush().unwrap();
+    drop(writer);
+    let batches =
+        crate::journal::read_complete_batches_after_test(&dir.path().join("journal"), 0).unwrap();
+    let mut replay = crate::journal::replay_batches(crate::journal::Replay::default(), &batches);
+    let image = replay.entities.get_mut(&id.0).unwrap();
+    let mut recovered = state(None);
+    recovered.tick = output.tick;
+    crate::core::restore_entity(&mut recovered, id.0, image).unwrap();
+    let slot = recovered.entities.slot_of(id).unwrap();
+    assert_eq!(recovered.entities.row(slot).allay.as_ref().unwrap(), heard);
+    place(&mut recovered, POS, "minecraft:note_block");
+    note_played(&mut recovered, POS);
+    assert_eq!(
+        recovered
+            .entities
+            .row(slot)
+            .allay
+            .as_ref()
+            .unwrap()
+            .note_ticks,
+        600
+    );
+
+    // A record cannot hide a listener outside the allay membership index.
+    let mut bad = state(None);
+    image.type_id = bad.registry.entity_type_id("minecraft:cow").unwrap();
+    let err = crate::core::restore_entity(&mut bad, id.0, image).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("Allay: retained state incompatible"),
+        "{err}"
+    );
+    assert!(bad.entities.slot_of(id).is_none());
+}
+
+#[test]
 fn tuned_note_routes_two_allays_cargo_through_stone_but_not_wool() {
     use crate::boundary::PlayerChange;
     use crate::tick::run_tick;

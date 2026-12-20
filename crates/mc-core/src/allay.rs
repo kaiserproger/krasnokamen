@@ -276,29 +276,39 @@ pub(crate) fn appearance(state: &mut TickState, slot: EntitySlot) {
         crate::special_mobs::metadata(state, slot, 17, EntityDataValue::Boolean(duplicate));
     }
 }
+fn allay_slots(state: &TickState) -> impl Iterator<Item = EntitySlot> + '_ {
+    ALLAY_TYPE
+        .iter()
+        .flat_map(|&type_id| state.entities.mob_slots(type_id))
+}
+
 pub(crate) fn note_played(state: &mut TickState, pos: BlockPos) {
     let source = centre(pos);
-    for index in 0..state.entities.len() {
-        let slot = EntitySlot(index as u32);
-        let row = state.entities.row(slot);
-        if !row
-            .allay
-            .as_ref()
-            .is_some_and(|value| value.note.is_none() || value.note == Some(pos))
-        {
-            continue;
-        }
-        let body = state.entities.body(slot);
-        let mut ear = state.entities.pos(slot);
-        ear[1] += crate::contact_hazards::eye_height(body.kind, row.appearance.pose, body.height);
-        if distance(ear, source) > 16.0 * 16.0
-            || crate::vibration::occluded(state, source, ear.map(|v| v.floor() + 0.5))
-        {
-            continue;
-        }
+    // Hearing is independent of the activity gate used by the AI tick.
+    let listeners: Vec<_> = allay_slots(state)
+        .filter(|&slot| {
+            let row = state.entities.row(slot);
+            if !row
+                .allay
+                .as_ref()
+                .is_some_and(|value| value.note.is_none() || value.note == Some(pos))
+            {
+                return false;
+            }
+            let body = state.entities.body(slot);
+            let mut ear = state.entities.pos(slot);
+            ear[1] +=
+                crate::contact_hazards::eye_height(body.kind, row.appearance.pose, body.height);
+            if distance(ear, source) > 16.0 * 16.0 {
+                return false;
+            }
+            !crate::vibration::occluded(state, source, ear.map(|v| v.floor() + 0.5))
+        })
+        .collect();
+    for slot in listeners {
         let value = state.entities.row_mut(slot).allay.as_deref_mut().unwrap();
         value.note = Some(pos);
-        value.note_dimension = state.dimension.name().to_owned();
+        state.dimension.name().clone_into(&mut value.note_dimension);
         value.note_ticks = 600;
     }
 }
@@ -453,9 +463,7 @@ fn wanted_item(
 }
 
 pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
-    let ids: Vec<_> = ALLAY_TYPE
-        .iter()
-        .flat_map(|&type_id| state.entities.mob_slots(type_id))
+    let ids: Vec<_> = allay_slots(state)
         .filter(|&slot| {
             let p = state.entities.pos(slot);
             state.world.is_active(
