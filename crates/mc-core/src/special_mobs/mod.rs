@@ -32,6 +32,7 @@ pub(crate) fn homing_velocity(from: [f64; 3], to: [f64; 3]) -> [f64; 3] {
 /// Rebuild native metadata after checkpoint/replay; transient attack animations
 /// must not resume without their runtime target/timer.
 pub(crate) fn restore(state: &mut TickState, slot: EntitySlot) {
+    crate::enderman::restore(state, slot);
     crate::copper_golem::restore(state, slot);
     crate::piglin::restore(state, slot);
     crate::turtle::restore(state, slot);

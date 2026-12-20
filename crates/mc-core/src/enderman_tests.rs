@@ -1,4 +1,5 @@
 use super::{flat_player_fixture, run_tick};
+use crate::boundary::EntityEvent;
 use crate::enderman;
 use crate::entities::EntitySlot;
 use crate::special_mobs::Retained;
@@ -400,10 +401,16 @@ fn enderman_stare_aggro_pumpkin_range_and_occlusion() {
             }
         }
         stare(&mut state, player, slot);
-        let (output, _, _) = run_tick(&mut state, &[]);
+        let mut saw_change = false;
+        for _ in 0..4 {
+            let (output, _, _) = run_tick(&mut state, &[]);
+            saw_change |= output.changes.entities_appearance_changed.contains(&mob);
+        }
         assert_eq!(enderman::target(&state, slot).is_some(), expected);
         if expected {
-            assert!(output.changes.entities_appearance_changed.contains(&mob));
+            assert!(saw_change);
+        } else {
+            assert!(!saw_change);
         }
     }
 }
@@ -459,12 +466,14 @@ fn enderman_anger_and_teleport_survive_wal_native_restart_and_anvil_export() {
     checkpoint(&state, &store);
     state.appearance_changed.clear();
     stare(&mut state, player, slot);
-    let (output, _, _) = run_tick(&mut state, &[]);
+    let mut writer = crate::journal::JournalWriter::open_test(directory.path(), 1).unwrap();
+    for _ in 0..4 {
+        let (output, _, _) = run_tick(&mut state, &[]);
+        let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
+        writer.append(output.tick, output.tick, &entries).unwrap();
+    }
     let expected = state.entities.row(slot).special_mob.as_deref().cloned();
     assert!(matches!(expected, Some(Retained::Enderman { .. })));
-    let mut writer = crate::journal::JournalWriter::open_test(directory.path(), 1).unwrap();
-    let entries = crate::core::journal_entries_for_tick(&mut state, &output).unwrap();
-    writer.append(output.tick, output.tick, &entries).unwrap();
     let old = state.entities.pos(slot);
     state.merge_damage.push((
         slot,
@@ -644,7 +653,206 @@ fn enderman_is_neutral_until_stared_at_then_commits_melee_attacks() {
         if provoke {
             stare(&mut state, player, slot);
         }
-        run_tick(&mut state, &[]);
+        for _ in 0..6 {
+            run_tick(&mut state, &[]);
+        }
         assert_eq!(state.entities.row(actor).health < 20.0, provoke);
     }
+}
+
+fn extra_flag(state: &TickState, slot: EntitySlot, index: u8) -> Option<bool> {
+    use mc_data::entity_data_value::EntityDataValue;
+    state
+        .entities
+        .row(slot)
+        .appearance
+        .extra
+        .iter()
+        .find(|(at, _)| *at == index)
+        .and_then(|(_, value)| match value {
+            EntityDataValue::Boolean(value) => Some(*value),
+            _ => None,
+        })
+}
+
+fn event_counts(output: &crate::boundary::TickOutput, mob: EntityId) -> (usize, usize) {
+    let mut statuses = 0;
+    let mut sounds = 0;
+    for event in &output.changes.entity_events {
+        match *event {
+            EntityEvent::Status { entity, event: 46 } if entity == mob => statuses += 1,
+            EntityEvent::Sound { entity, sound, .. }
+                if entity == mob && sound == "minecraft:entity.enderman.teleport" =>
+            {
+                sounds += 1
+            }
+            _ => {}
+        }
+    }
+    (statuses, sounds)
+}
+
+#[test]
+fn enderman_teleport_publishes_status_46_world_2018_and_destination_sounds() {
+    let (mut state, _, mob, slot, _) = fixture();
+    state.dimension = crate::dimensions::Dimension::Nether;
+    let origin = state.entities.pos(slot);
+    assert!(enderman::teleport(&mut state, slot));
+    let dest = state.entities.pos(slot);
+    let (output, _, _) = run_tick(&mut state, &[]);
+    assert_eq!(event_counts(&output, mob), (1, 2));
+    let origin_block = origin.map(|value| value.floor() as i32);
+    let dest_block = dest.map(|value| value.floor() as i32);
+    let deltas =
+        [0, 1, 2].map(|axis| (dest_block[axis] - origin_block[axis]).clamp(-127, 127) + 127);
+    let packed = ((deltas[0] & 255) << 16) | ((deltas[1] & 255) << 8) | (deltas[2] & 255);
+    let world: Vec<_> = output
+        .changes
+        .mining_effects
+        .iter()
+        .filter(|effect| effect.event == 2018)
+        .collect();
+    assert_eq!(world.len(), 1);
+    assert_eq!(world[0].position.x, origin_block[0]);
+    assert_eq!(world[0].position.y, origin_block[1]);
+    assert_eq!(world[0].position.z, origin_block[2]);
+    assert_eq!(world[0].data, packed);
+    assert_eq!(world[0].except, None);
+    let sounds: Vec<_> = output
+        .changes
+        .entity_events
+        .iter()
+        .filter_map(|event| match *event {
+            EntityEvent::Sound {
+                entity,
+                sound,
+                position,
+                source,
+                volume,
+                pitch,
+                ..
+            } if entity == mob && sound == "minecraft:entity.enderman.teleport" => {
+                Some((position, source, volume, pitch))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sounds.len(), 2);
+    for (position, source, volume, pitch) in sounds {
+        assert_eq!(position, dest);
+        assert_eq!(source, 5);
+        assert_eq!(volume, 1.0);
+        assert_eq!(pitch, 1.0);
+    }
+}
+
+#[test]
+fn enderman_failed_or_silent_teleport_omits_teleport_cues() {
+    let (mut state, _, mob, slot, _) = fixture();
+    let origin = state.entities.pos(slot);
+    fill_support(&mut state, origin, "air");
+    assert!(!enderman::teleport(&mut state, slot));
+    let (output, _, _) = run_tick(&mut state, &[]);
+    assert_eq!(event_counts(&output, mob), (0, 0));
+    assert!(
+        !output
+            .changes
+            .mining_effects
+            .iter()
+            .any(|effect| effect.event == 2018)
+    );
+
+    let (mut state, _, mob, slot, _) = fixture();
+    let mut opaque = Vec::new();
+    mc_nbt::write_named(
+        &mut opaque,
+        "",
+        &mc_nbt::Tag::Compound(vec![("Silent".into(), mc_nbt::Tag::Byte(1))]),
+    )
+    .unwrap();
+    state.entities.row_mut(slot).opaque_entity_fields = opaque;
+    assert!(enderman::teleport(&mut state, slot));
+    let (output, _, _) = run_tick(&mut state, &[]);
+    assert_eq!(event_counts(&output, mob), (1, 0));
+    assert!(
+        !output
+            .changes
+            .mining_effects
+            .iter()
+            .any(|effect| effect.event == 2018)
+    );
+}
+
+#[test]
+fn enderman_pending_stare_delay_metadata_and_interruption() {
+    let (mut state, player, _, slot, _) = fixture();
+    stare(&mut state, player, slot);
+    let (_, _, _) = run_tick(&mut state, &[]);
+    assert!(enderman::target(&state, slot).is_none());
+    assert_eq!(extra_flag(&state, slot, 18), Some(true));
+    assert_ne!(extra_flag(&state, slot, 17), Some(true));
+    for _ in 0..2 {
+        run_tick(&mut state, &[]);
+        assert!(enderman::target(&state, slot).is_none());
+        assert_ne!(extra_flag(&state, slot, 17), Some(true));
+    }
+    run_tick(&mut state, &[]);
+    assert_eq!(enderman::target(&state, slot), Some(player));
+    assert_eq!(extra_flag(&state, slot, 17), Some(true));
+    assert_eq!(extra_flag(&state, slot, 18), Some(true));
+
+    let (mut state, player, _, slot, _) = fixture();
+    stare(&mut state, player, slot);
+    run_tick(&mut state, &[]);
+    assert_eq!(extra_flag(&state, slot, 18), Some(true));
+    let actor = state.entities.slot_of(player).unwrap();
+    state.entities.set_rot(actor, 180.0, 0.0);
+    run_tick(&mut state, &[]);
+    assert!(enderman::target(&state, slot).is_none());
+    assert_ne!(extra_flag(&state, slot, 18), Some(true));
+    assert_ne!(extra_flag(&state, slot, 17), Some(true));
+    for _ in 0..4 {
+        run_tick(&mut state, &[]);
+        assert!(enderman::target(&state, slot).is_none());
+        assert_ne!(extra_flag(&state, slot, 17), Some(true));
+    }
+}
+
+#[test]
+fn enderman_sustained_close_gaze_teleports_with_visible_cues() {
+    let (mut state, player, mob, slot, pos) = fixture();
+    state.entities.set_pos(slot, [pos[0], pos[1], pos[2] + 3.0]);
+    stare(&mut state, player, slot);
+    let mut teleported = false;
+    for tick in 1..=16u32 {
+        let before = state.entities.pos(slot);
+        let (output, _, _) = run_tick(&mut state, &[]);
+        let (statuses, sounds) = event_counts(&output, mob);
+        let worlds = output
+            .changes
+            .mining_effects
+            .iter()
+            .filter(|effect| effect.event == 2018)
+            .count();
+        if tick < 4 {
+            assert!(enderman::target(&state, slot).is_none());
+            assert_eq!((statuses, sounds, worlds), (0, 0, 0));
+        }
+        if tick == 4 {
+            assert_eq!(enderman::target(&state, slot), Some(player));
+            assert_eq!((statuses, sounds, worlds), (0, 0, 0));
+        }
+        if statuses != 0 {
+            assert_eq!(statuses, 1);
+            assert_eq!(sounds, 2);
+            assert_eq!(worlds, 1);
+            assert_ne!(state.entities.pos(slot), before);
+            teleported = true;
+            break;
+        }
+    }
+    assert!(
+        teleported,
+        "sustained close gaze must trigger a visible teleport"
+    );
 }

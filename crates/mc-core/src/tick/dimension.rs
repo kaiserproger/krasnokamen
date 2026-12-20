@@ -514,6 +514,7 @@ fn run_dimension_tick_inner<'a>(
     }
     changes.explosions.append(&mut state.hostile.explosions);
     events.append(&mut state.hostile.events);
+    crate::enderman::drain_teleport_cues(state, &mut events, &mut changes.mining_effects);
     changes.entities_removed.append(&mut state.hostile.removed);
     changes
         .entities_removed

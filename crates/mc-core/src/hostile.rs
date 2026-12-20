@@ -162,6 +162,11 @@ pub struct HostileState {
     pub(crate) spawned: Vec<EntityId>,
     /// Journaled mobs [`run`] removed (exploded creepers).
     pub(crate) removed: Vec<EntityId>,
+    /// Pending enderman stare goals; runtime only, never part of a save image.
+    pub(crate) enderman_gaze: rustc_hash::FxHashMap<EntityId, crate::enderman::PendingStare>,
+    /// Last successful enderman transfer cue per entity, drained into the
+    /// tick's entity events and mining effects at commit.
+    pub(crate) enderman_cues: Vec<crate::enderman::TeleportCue>,
 }
 
 /// Native special brains and enderman anger own their target policy already.
