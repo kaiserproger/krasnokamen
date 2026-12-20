@@ -101,7 +101,6 @@ fn configure_spawner(
     hand: Hand,
     clicked: BlockPos,
     type_id: u32,
-    stack_snapshot: &ItemStack,
     trial: bool,
 ) -> bool {
     let configured = if trial {
@@ -112,16 +111,17 @@ fn configure_spawner(
     if !configured {
         return true;
     }
-    let mut remaining = stack_snapshot.clone();
-    remaining.count -= 1;
-    if remaining.count == 0 {
-        remaining = ItemStack::EMPTY;
-    }
-    let changes = state
-        .players
-        .get_mut(&actor)
-        .expect("egg player")
-        .replace_held(hand, remaining);
+    let player = state.players.get_mut(&actor).expect("egg player");
+    let held = &player.inventory.slots[crate::tick::held_slot_index(player, hand)];
+    let remaining = if held.count == 1 {
+        ItemStack::EMPTY
+    } else {
+        ItemStack {
+            count: held.count - 1,
+            ..held.clone()
+        }
+    };
+    let changes = player.replace_held(hand, remaining);
     if let Some(connection) = state.connections.entity_connection(actor) {
         for change in changes {
             state.push_player(connection, change);
@@ -147,25 +147,16 @@ pub(crate) fn use_on(
     clicked: BlockPos,
     face: u8,
 ) -> bool {
-    let stack_snapshot = {
-        let Some(player) = state.players.get(&actor) else {
-            return false;
-        };
-        if player.spectator() || player.vitals.is_dead() {
-            return false;
-        }
-        let index = if hand == Hand::Main {
-            usize::from(player.inventory.selected)
-        } else {
-            mc_inventory::OFF_HAND
-        };
-        let stack = &player.inventory.slots[index];
-        if stack.is_empty() {
-            return false;
-        }
-        stack.clone()
+    let Some(player) = state.players.get(&actor) else {
+        return false;
     };
-    let stack = &stack_snapshot;
+    if player.spectator() || player.vitals.is_dead() {
+        return false;
+    }
+    let stack = &player.inventory.slots[crate::tick::held_slot_index(player, hand)];
+    if stack.is_empty() {
+        return false;
+    }
     let Some(default) = state
         .registry
         .item_facts
@@ -185,11 +176,9 @@ pub(crate) fn use_on(
     // `SpawnerBlockEntity` and the `TrialSpawnerBlockEntity` implement): the
     // ordinary spawner rewrites SpawnData, the trial spawner overrides its
     // spawn entity (`TrialSpawnerBlockEntity.setEntityId`).
-    if crate::trial_spawner::block(state, clicked, "trial_spawner").is_some() {
-        return configure_spawner(state, actor, hand, clicked, type_id, &stack_snapshot, true);
-    }
-    if crate::trial_spawner::block(state, clicked, "spawner").is_some() {
-        return configure_spawner(state, actor, hand, clicked, type_id, &stack_snapshot, false);
+    let trial = crate::trial_spawner::block(state, clicked, "trial_spawner").is_some();
+    if trial || crate::trial_spawner::block(state, clicked, "spawner").is_some() {
+        return configure_spawner(state, actor, hand, clicked, type_id, trial);
     }
     if state.difficulty == mc_survival::Difficulty::Peaceful
         && blueprint.category == mc_data::entity_types::MobCategory::Monster

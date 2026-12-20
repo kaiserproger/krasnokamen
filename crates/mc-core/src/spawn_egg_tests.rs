@@ -210,6 +210,92 @@ fn fix_mobs_spawn_egg_configures_spawner_without_spawning_adjacent_mob() {
 }
 
 #[test]
+fn creative_offhand_spawner_spends_only_configured_eggs_and_keeps_components() {
+    let (mut state, actor, centre) = crate::hostile_tests::setup(2.0);
+    let clicked = BlockPos {
+        x: centre[0] as i32,
+        y: 200,
+        z: centre[2] as i32,
+    };
+    let block = |name: &str| {
+        state
+            .registry
+            .blocks
+            .block(&Identifier::parse(name).unwrap())
+            .unwrap()
+            .default
+            .0
+    };
+    let trial = block("minecraft:trial_spawner");
+    let ordinary = block("minecraft:spawner");
+    let mut egg = mc_data::item_nbt::stack_from_fields(
+        &state.registry.items,
+        &[
+            ("id".into(), Tag::String("minecraft:cow_spawn_egg".into())),
+            ("count".into(), Tag::Int(2)),
+            (
+                "components".into(),
+                Tag::Compound(vec![(
+                    "minecraft:entity_data".into(),
+                    Tag::Compound(vec![(
+                        "id".into(),
+                        Tag::String("minecraft:skeleton".into()),
+                    )]),
+                )]),
+            ),
+        ],
+    )
+    .unwrap()
+    .unwrap()
+    .with_custom_name("Bones");
+    let player = state.players.get_mut(&actor).unwrap();
+    player.game_mode = crate::commands::GameMode::Creative;
+    let main = ItemStack::new(egg.item_id, 3);
+    player.inventory.slots[0] = main.clone();
+    player.inventory.slots[mc_inventory::OFF_HAND] = egg.clone();
+    let before = state.entities.len();
+    // A trial block without an admitted spawner record cannot be configured.
+    state
+        .world
+        .set_block(clicked.x, clicked.y, clicked.z, trial);
+    assert!(use_on(&mut state, actor, Hand::Off, clicked, 1));
+    assert_eq!(
+        state.players[&actor].inventory.slots[mc_inventory::OFF_HAND],
+        egg
+    );
+    state
+        .world
+        .set_block(clicked.x, clicked.y, clicked.z, ordinary);
+    assert!(use_on(&mut state, actor, Hand::Off, clicked, 1));
+    egg.count = 1;
+    assert_eq!(
+        state.players[&actor].inventory.slots[mc_inventory::OFF_HAND],
+        egg
+    );
+    let (_, Some(bytes)) = state.opaque_changes.last().expect("spawner post-image") else {
+        panic!("missing post-image")
+    };
+    let fields = mc_data::trial_nbt::decode(bytes).unwrap();
+    let spawn = mc_data::trial_nbt::compound(&fields, "SpawnData")
+        .unwrap()
+        .unwrap();
+    let entity = mc_data::trial_nbt::compound(spawn, "entity")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        mc_data::item_nbt::field(entity, "id"),
+        Some(&Tag::String("minecraft:skeleton".into()))
+    );
+    assert!(use_on(&mut state, actor, Hand::Off, clicked, 1));
+    assert_eq!(
+        state.players[&actor].inventory.slots[mc_inventory::OFF_HAND],
+        ItemStack::EMPTY
+    );
+    assert_eq!(state.players[&actor].inventory.slots[0], main);
+    assert_eq!(state.entities.len(), before);
+}
+
+#[test]
 fn fix_mobs_corrupt_spawner_entry_stays_inert_without_tick_panic() {
     let (mut state, _, _) = crate::hostile_tests::setup(2.0);
     let pos = BlockPos { x: 0, y: 200, z: 0 };
