@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::boundary::{ChunkPos, EntityAppearance, EntityView};
+#[cfg(test)]
+use crate::boundary::EntityView;
+use crate::boundary::{ChunkPos, EntityAppearance};
 pub(crate) use hot::HotRow;
 #[cfg(test)]
 pub(crate) use hot::take_cold_row_reads;
@@ -19,6 +21,7 @@ use {mc_blueprint::MovementClass, mc_domain::EntityId};
 mod hot;
 mod motion;
 mod motion_gate;
+mod views;
 
 /// Dense entity index: position in every column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -1290,73 +1293,9 @@ impl EntityStore {
     }
 
     #[cfg(test)]
-    fn wire_view(&self, slot: EntitySlot) -> EntityView {
+    fn wire_view(&self, slot: EntitySlot) -> crate::boundary::EntityView {
         self.wire_view_if_changed(slot, None)
             .expect("unconditional wire projection")
-    }
-
-    /// Project one row unless it reproduces `current`. The comparison keeps
-    /// the same field equality and appearance pointer fast path as
-    /// `EntityViews::publish`, so a dirty row whose wire image is unchanged
-    /// costs no appearance `Arc` clone/retain.
-    fn wire_view_if_changed(
-        &self,
-        slot: EntitySlot,
-        current: Option<&EntityView>,
-    ) -> Option<EntityView> {
-        let slot = slot.0 as usize;
-        let body = &self.bodies[slot];
-        let row = &self.cold[slot];
-        let rot = self.rot[slot];
-        let type_id = match body.kind {
-            EntityKind::Player { .. } => player_type_id(),
-            EntityKind::Mob { type_id } => mc_blueprint::wire_type_id(type_id),
-            EntityKind::Item { type_id } | EntityKind::ExperienceOrb { type_id } => type_id,
-        };
-        let appearance = if row.villager.is_some() {
-            &self
-                .nameplates
-                .get(&body.id)
-                .expect("projected villager nameplate")
-                .appearance
-        } else {
-            &row.appearance
-        };
-        if let Some(current) = current {
-            let same = current.id == body.id
-                && current.uuid == row.uuid
-                && current.type_id == type_id
-                && current.position == self.pos[slot]
-                && current.velocity == self.vel[slot]
-                && current.yaw == rot[0]
-                && current.pitch == rot[1]
-                && current.head_yaw == rot[2]
-                && current.on_ground == self.ground[slot]
-                && current.faction == body.faction
-                && (Arc::ptr_eq(&current.appearance, appearance)
-                    || *current.appearance == **appearance);
-            if same {
-                return None;
-            }
-        }
-        #[cfg(test)]
-        self.projected_appearance_clones
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Some(EntityView {
-            id: body.id,
-            uuid: row.uuid,
-            // Clients only know vanilla types: data-defined blueprints
-            // present as theirs (ADR 0016).
-            type_id,
-            position: self.pos[slot],
-            velocity: self.vel[slot],
-            yaw: rot[0],
-            pitch: rot[1],
-            head_yaw: rot[2],
-            on_ground: self.ground[slot],
-            faction: body.faction,
-            appearance: Arc::clone(appearance),
-        })
     }
 
     /// Number of entities in the store.

@@ -72,6 +72,9 @@ pub const IMPACT_PROJECTILES: &str = "minecraft:impact_projectiles";
 /// Entity types that do not control the mob they ride.
 pub const NON_CONTROLLING_RIDER: &str = "minecraft:non_controlling_rider";
 
+/// Block tag of support blocks Endermen refuse to teleport onto.
+pub const ENDERMAN_DOES_NOT_TELEPORT_TO: &str = "minecraft:enderman_does_not_teleport_to";
+
 /// `(tags/<fs subpath>, "minecraft:<registry id>")` pairs the loader
 /// knows about. We deliberately limit the set to registries the
 /// vanilla client either knows natively (built-in `block`, `item`,

@@ -243,7 +243,7 @@ fn commit_teleport(
         state,
         slot,
         5,
-        "minecraft:entity.enderman.teleport",
+        mc_data::builtin_sounds_26_3::ENTITY_ENDERMAN_TELEPORT,
         1.0,
         1.0,
     );
@@ -289,7 +289,7 @@ pub(crate) fn teleport(state: &mut TickState, slot: EntitySlot) -> bool {
     let found = {
         let excluded_support = state.registry.tags.raw_ids(
             mc_data::tags::BLOCK_REGISTRY,
-            "minecraft:enderman_does_not_teleport_to",
+            mc_data::tags::ENDERMAN_DOES_NOT_TELEPORT_TO,
         );
         let mut rng = Rng(state.tick ^ id.0 as u64 ^ state.world.seed() as u64);
         let mut found = None;
@@ -319,7 +319,7 @@ fn gaze_teleport_attempt(state: &mut TickState, slot: EntitySlot) -> bool {
     let found = {
         let excluded_support = state.registry.tags.raw_ids(
             mc_data::tags::BLOCK_REGISTRY,
-            "minecraft:enderman_does_not_teleport_to",
+            mc_data::tags::ENDERMAN_DOES_NOT_TELEPORT_TO,
         );
         let mut rng = Rng(state.tick ^ id.0 as u64 ^ state.world.seed() as u64);
         let x = floor_i32(pos[0]) + (rng.next() % 63) as i32 - 31;

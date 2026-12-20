@@ -4,6 +4,12 @@
 //! image travels with the existing entity journal and checkpoint records.
 use std::sync::Arc;
 
+use mc_data::builtin_sounds_26_3::{
+    BLOCK_SNIFFER_EGG_PLOP, ENTITY_ARMADILLO_EAT, ENTITY_BABY_CAT_EAT, ENTITY_BABY_NAUTILUS_EAT,
+    ENTITY_BABY_PIG_EAT, ENTITY_CAMEL_EAT, ENTITY_CAMEL_HUSK_EAT, ENTITY_CAT_EAT, ENTITY_FOX_EAT,
+    ENTITY_FROG_EAT, ENTITY_GOAT_EAT, ENTITY_GOAT_SCREAMING_EAT, ENTITY_NAUTILUS_EAT,
+    ENTITY_PIG_EAT, ENTITY_SNIFFER_EAT, ENTITY_STRIDER_EAT, ENTITY_ZOMBIE_NAUTILUS_EAT,
+};
 use mc_data::{Identifier, ItemStack};
 use serde::{Deserialize, Serialize};
 
@@ -253,44 +259,44 @@ fn eating_sound(species: &str, baby: bool, screaming_goat: bool) -> Option<(&'st
     match species.strip_prefix("minecraft:").unwrap_or(species) {
         "pig" => Some((
             if baby {
-                "minecraft:entity.baby_pig.eat"
+                ENTITY_BABY_PIG_EAT
             } else {
-                "minecraft:entity.pig.eat"
+                ENTITY_PIG_EAT
             },
             1.0,
         )),
         "cat" => Some((
             if baby {
-                "minecraft:entity.baby_cat.eat"
+                ENTITY_BABY_CAT_EAT
             } else {
-                "minecraft:entity.cat.eat"
+                ENTITY_CAT_EAT
             },
             1.0,
         )),
-        "fox" => Some(("minecraft:entity.fox.eat", 1.0)),
-        "frog" => Some(("minecraft:entity.frog.eat", 2.0)),
+        "fox" => Some((ENTITY_FOX_EAT, 1.0)),
+        "frog" => Some((ENTITY_FROG_EAT, 2.0)),
         "goat" => Some((
             if screaming_goat {
-                "minecraft:entity.goat.screaming.eat"
+                ENTITY_GOAT_SCREAMING_EAT
             } else {
-                "minecraft:entity.goat.eat"
+                ENTITY_GOAT_EAT
             },
             1.0,
         )),
-        "armadillo" => Some(("minecraft:entity.armadillo.eat", 1.0)),
-        "sniffer" => Some(("minecraft:entity.sniffer.eat", 1.0)),
+        "armadillo" => Some((ENTITY_ARMADILLO_EAT, 1.0)),
+        "sniffer" => Some((ENTITY_SNIFFER_EAT, 1.0)),
         "nautilus" => Some((
             if baby {
-                "minecraft:entity.baby_nautilus.eat"
+                ENTITY_BABY_NAUTILUS_EAT
             } else {
-                "minecraft:entity.nautilus.eat"
+                ENTITY_NAUTILUS_EAT
             },
             1.0,
         )),
-        "zombie_nautilus" => Some(("minecraft:entity.zombie_nautilus.eat", 1.0)),
-        "camel" => Some(("minecraft:entity.camel.eat", 1.0)),
-        "camel_husk" => Some(("minecraft:entity.camel_husk.eat", 1.0)),
-        "strider" => Some(("minecraft:entity.strider.eat", 1.0)),
+        "zombie_nautilus" => Some((ENTITY_ZOMBIE_NAUTILUS_EAT, 1.0)),
+        "camel" => Some((ENTITY_CAMEL_EAT, 1.0)),
+        "camel_husk" => Some((ENTITY_CAMEL_HUSK_EAT, 1.0)),
+        "strider" => Some((ENTITY_STRIDER_EAT, 1.0)),
         _ => None,
     }
 }
@@ -589,13 +595,7 @@ fn stage_egg_birth(
     match birth {
         breeding::EggBirth::SnifferEgg => {
             if let Some(slot) = state.entities.slot_of(actor) {
-                crate::tick::queue_entity_sound(
-                    state,
-                    slot,
-                    "minecraft:block.sniffer_egg.plop",
-                    1.0,
-                    0.5,
-                );
+                crate::tick::queue_entity_sound(state, slot, BLOCK_SNIFFER_EGG_PLOP, 1.0, 0.5);
             }
             if let Some(id) = item(state, "minecraft:sniffer_egg") {
                 state.merge_life_drops.push((pos, ItemStack::new(id, 1)));

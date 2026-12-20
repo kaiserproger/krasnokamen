@@ -24,6 +24,12 @@ pub const LAVA_CAULDRON: &str = "minecraft:lava_cauldron";
 /// Canonical identity of the big dripleaf head, whose tilt projectile hits
 /// and scheduled ticks drive.
 pub const BIG_DRIPLEAF: &str = "minecraft:big_dripleaf";
+/// Canonical identities of redstone signal blocks and reaction-sensitive
+/// blocks resolved by identity rather than by path text.
+pub const COMPARATOR: &str = "minecraft:comparator";
+pub const REDSTONE_WIRE: &str = "minecraft:redstone_wire";
+pub const FROSTED_ICE: &str = "minecraft:frosted_ice";
+pub const TNT: &str = "minecraft:tnt";
 
 const REQUIRED_BLOCKS: &str = include_str!("../data/required_blocks.json");
 

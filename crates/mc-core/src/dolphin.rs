@@ -526,7 +526,13 @@ pub(crate) fn feed(state: &mut TickState, plan: &FeedPlan) {
             .get_or_insert_with(DolphinState::default)
             .got_fish = true;
     }
-    crate::tick::queue_entity_sound(state, slot, "minecraft:entity.dolphin.eat", 1.0, 1.0);
+    crate::tick::queue_entity_sound(
+        state,
+        slot,
+        mc_data::builtin_sounds_26_3::ENTITY_DOLPHIN_EAT,
+        1.0,
+        1.0,
+    );
     crate::mounts::status(state, plan.target, 38);
 }
 

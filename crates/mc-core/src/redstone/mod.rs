@@ -34,9 +34,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::LazyLock;
 
 static COMPARATOR_ID: LazyLock<mc_data::Identifier> =
-    LazyLock::new(|| mc_data::Identifier::parse("minecraft:comparator").unwrap());
+    LazyLock::new(|| mc_data::Identifier::parse(mc_data::blocks::COMPARATOR).unwrap());
 static REDSTONE_WIRE_ID: LazyLock<mc_data::Identifier> =
-    LazyLock::new(|| mc_data::Identifier::parse("minecraft:redstone_wire").unwrap());
+    LazyLock::new(|| mc_data::Identifier::parse(mc_data::blocks::REDSTONE_WIRE).unwrap());
+static FROSTED_ICE_ID: LazyLock<mc_data::Identifier> =
+    LazyLock::new(|| mc_data::Identifier::parse(mc_data::blocks::FROSTED_ICE).unwrap());
 
 #[derive(Default)]
 pub(crate) struct RedstoneState {
@@ -404,7 +406,7 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
                 (
                     matches!(block.block.id.path(), "fire" | "soul_fire"),
                     matches!(block.block.id.path(), "sniffer_egg" | "frogspawn"),
-                    block.block.id.as_str() == "minecraft:tnt",
+                    block.block.id.as_str() == mc_data::blocks::TNT,
                     block.block.id.as_str() == mc_data::blocks::BIG_DRIPLEAF,
                 )
             };
@@ -435,7 +437,7 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
                 .registry
                 .blocks
                 .by_id(BlockStateId(state_id))
-                .is_some_and(|block| block.block.id.path() == "frosted_ice")
+                .is_some_and(|block| block.block.id == *FROSTED_ICE_ID)
             {
                 crate::enchantment_locations::changed_with_id(state, cell, state_id);
             }
@@ -1450,7 +1452,7 @@ fn comparator_nbt(pos: BlockPos, level: u8) -> Option<Vec<u8>> {
     let fields = vec![
         (
             "id".into(),
-            mc_nbt::Tag::String("minecraft:comparator".into()),
+            mc_nbt::Tag::String(COMPARATOR_ID.as_str().into()),
         ),
         ("x".into(), mc_nbt::Tag::Int(pos.x)),
         ("y".into(), mc_nbt::Tag::Int(pos.y)),

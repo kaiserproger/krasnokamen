@@ -3,6 +3,11 @@ use crate::entities::{ColdRow, EntitySlot};
 use crate::entity_loot::max_health;
 use crate::tick::TickState;
 use mc_blueprint::TamingProfile;
+use mc_data::builtin_sounds_26_3::{
+    ENTITY_BABY_CAT_EAT, ENTITY_BABY_HORSE_EAT, ENTITY_CAT_EAT, ENTITY_DONKEY_EAT,
+    ENTITY_HORSE_EAT, ENTITY_LLAMA_EAT, ENTITY_MULE_EAT, ENTITY_PARROT_EAT,
+    ENTITY_ZOMBIE_HORSE_EAT,
+};
 use mc_data::entity_data_value::EntityDataValue;
 use mc_domain::EntityId;
 use serde::{Deserialize, Serialize};
@@ -215,14 +220,14 @@ pub(crate) fn roll_at(row: &ColdRow, tick: u64, bound: u32) -> u32 {
 fn horse_eating_sound(species: &str, baby: bool) -> Option<&'static str> {
     match species.strip_prefix("minecraft:").unwrap_or(species) {
         "horse" => Some(if baby {
-            "minecraft:entity.baby_horse.eat"
+            ENTITY_BABY_HORSE_EAT
         } else {
-            "minecraft:entity.horse.eat"
+            ENTITY_HORSE_EAT
         }),
-        "donkey" => Some("minecraft:entity.donkey.eat"),
-        "mule" => Some("minecraft:entity.mule.eat"),
-        "llama" | "trader_llama" => Some("minecraft:entity.llama.eat"),
-        "zombie_horse" => Some("minecraft:entity.zombie_horse.eat"),
+        "donkey" => Some(ENTITY_DONKEY_EAT),
+        "mule" => Some(ENTITY_MULE_EAT),
+        "llama" | "trader_llama" => Some(ENTITY_LLAMA_EAT),
+        "zombie_horse" => Some(ENTITY_ZOMBIE_HORSE_EAT),
         _ => None,
     }
 }
@@ -321,20 +326,20 @@ pub(crate) fn apply(state: &mut TickState, slot: EntitySlot, actor: Uuid, action
         Action::Tame(_) => match profile {
             TamingProfile::FishPet => Some((
                 if baby {
-                    "minecraft:entity.baby_cat.eat"
+                    ENTITY_BABY_CAT_EAT
                 } else {
-                    "minecraft:entity.cat.eat"
+                    ENTITY_CAT_EAT
                 },
                 1.0,
             )),
-            TamingProfile::SeedPet => Some(("minecraft:entity.parrot.eat", 1.0)),
+            TamingProfile::SeedPet => Some((ENTITY_PARROT_EAT, 1.0)),
             _ => None,
         },
         Action::Heal { .. } => (profile == TamingProfile::FishPet).then_some({
             if baby {
-                ("minecraft:entity.baby_cat.eat", 1.0)
+                (ENTITY_BABY_CAT_EAT, 1.0)
             } else {
-                ("minecraft:entity.cat.eat", 1.0)
+                (ENTITY_CAT_EAT, 1.0)
             }
         }),
         Action::HorseFeed { .. } => {
