@@ -1343,13 +1343,16 @@ pub(crate) fn footing_of(
     let lot = super::construction::preparation::project_lot(state, record, handle);
     let centre = super::construction::preparation::project_floor(record, handle);
     // The same territory-aware surface the plan was materialized with: the
-    // lot's own band first, then the street band around the bell, which is
-    // where the access corridor's columns were sampled (layout `sample`). A
-    // corridor tree on a rise more than SITE_BAND above a low lot otherwise
-    // has no footing, and the builder never gets a stand (Spain seed 100:
-    // ground 74 under a lot floor of 63, worksite_unreached for 22,000 ticks).
+    // lot's own band first, then the street band around the bell, then wider
+    // bands up to terrain::SPAN inside the territory (`ground_y_for_lot`).
+    // A corridor tree on a rise more than SITE_BAND above a low lot (Spain
+    // seed 100: ground 74 under a lot floor of 63) or below both bands at the
+    // end of a descending walk path (seed 24 House: grass at Y69 under
+    // [105,71,-204], below bands 71..87 and 70..86) otherwise has no footing,
+    // the builder gets no stand, and the project loses its clearing target
+    // (worksite_unreached for 22,000 ticks; zero birch logs credited).
     let y = [centre, record.anchor[1]].into_iter().find_map(|centre| {
-        super::construction::surface_y_for_lot(
+        super::construction::preparation::liquid::ground_y_for_lot(
             state,
             centre,
             at[0],

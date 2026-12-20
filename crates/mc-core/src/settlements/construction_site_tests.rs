@@ -1828,6 +1828,245 @@ fn a_corridor_tree_on_ground_above_a_low_lot_gets_a_felling_stand() {
     );
 }
 
+/// Seed 24 House [164,79,-158] (adopted village anchor [131,78,-217]): the
+/// access corridor walks down a slope and its tree column at [105,71,-204]
+/// stands on grass at Y69, below both the House floor's band 71..87 and the
+/// bell's band 70..86. `footing_of` tried only those two fixed bands and
+/// returned None, so the paid House lost its clearing target at work unit 21
+/// with zero birch logs credited. The valley here mirrors the same shape:
+/// bell Y201 (band 193..=209), House floor Y202 (band 194..=210), and the
+/// walkable ramp bottoms out on Y192 at z=13, below both bands.
+#[test]
+fn a_corridor_tree_below_both_height_bands_clears_and_finishes_the_house() {
+    let (mut state, id, builder) = fixture();
+    open_plan(&mut state);
+    let height = |z: i32| 200 - (8 - (z - 13).abs()).clamp(0, 8);
+    let air = state.registry.states.air;
+    let stone = state.registry.states.stone;
+    for x in -16i32..32 {
+        for z in -16i32..32 {
+            let ground = height(z);
+            for y in ground + 1..=200 {
+                state.world.set_block(x, y, z, air);
+            }
+            state.world.set_block(x, ground, z, stone);
+        }
+    }
+    state.world.fold_overlay();
+
+    let record = state.settlements.get(id).unwrap();
+    let blueprint = blueprints::get(&state.registry, "house").unwrap();
+    let mut network = layout::Network::for_construction(&state, record);
+    let lots: Vec<_> = network
+        .frontage()
+        .into_iter()
+        .filter_map(|(at, normal)| {
+            let lot = network.lot(blueprint, at, normal)?;
+            let size = blueprint.footprint(Rotation::from_quarter_turns(lot.rotation));
+            let [ox, _, oz] = lot.origin;
+            (ox >= -14
+                && oz >= -14
+                && ox + i32::from(size[0]) <= 30
+                && oz + i32::from(size[2]) <= 30)
+                .then_some((lot, size))
+        })
+        .collect();
+    let (project, low) = lots
+        .into_iter()
+        .find_map(|(lot, size)| {
+            let project = Project {
+                settlement: id,
+                blueprint: "house".into(),
+                level: 1,
+                origin: [lot.origin[0], 202, lot.origin[2]],
+                rotation: lot.rotation,
+                building: None,
+                structure: String::new(),
+                ordered: true,
+                builder: None,
+                order_seq: None,
+            };
+            let route = network.construction_access(&project)?;
+            let distance = |at: [i32; 3]| {
+                let gap = |axis: usize| {
+                    let min = lot.origin[axis];
+                    let max = min + i32::from(size[axis]) - 1;
+                    (min - at[axis]).max(at[axis] - max).max(0)
+                };
+                gap(0).max(gap(2))
+            };
+            let low = route
+                .into_iter()
+                .filter(|at| at[1] == 192 && distance(*at) >= 5)
+                .max_by_key(|at| distance(*at))?;
+            Some((project, low))
+        })
+        .expect("a far House lot whose construction corridor crosses the valley");
+    let root = [low[0], 193, low[2]];
+    super::super::forestry::tests::grown_world(&mut state, vec![root], "birch");
+    for x in -16i32..32 {
+        for z in -16i32..32 {
+            let ground = height(z);
+            for y in ground + 1..=200 {
+                let tree = state
+                    .world
+                    .physics_block_at(x, y, z)
+                    .and_then(|block| state.registry.blocks.by_id(mc_world::BlockStateId(block)))
+                    .is_some_and(|definition| {
+                        let path = definition.block.id.path();
+                        path.ends_with("_log") || path.ends_with("_leaves")
+                    });
+                if tree {
+                    continue;
+                }
+                state.world.set_block(x, y, z, air);
+            }
+            state.world.set_block(x, ground, z, stone);
+        }
+    }
+    state.world.fold_overlay();
+    assert!(
+        surface_y_for_lot(
+            &state,
+            202,
+            low[0],
+            low[2],
+            None,
+            &mut super::super::forestry::Clearance::prepared()
+        )
+        .is_none(),
+        "setup: the corridor ground is below the House floor's band"
+    );
+    assert!(
+        surface_y_for_lot(
+            &state,
+            201,
+            low[0],
+            low[2],
+            None,
+            &mut super::super::forestry::Clearance::prepared()
+        )
+        .is_none(),
+        "setup: the corridor ground is below the bell's band"
+    );
+    // The House floor sits at Y202 (the lot's own band 194..=210); give its
+    // footprint real support at that floor so the clear stage stays tree work
+    // rather than filling the whole slope up to the authored floor.
+    let size = blueprints::get(&state.registry, "house")
+        .unwrap()
+        .footprint(Rotation::from_quarter_turns(project.rotation));
+    for x in project.origin[0]..project.origin[0] + i32::from(size[0]) {
+        for z in project.origin[2]..project.origin[2] + i32::from(size[2]) {
+            state.world.set_block(x, 201, z, air);
+            state.world.set_block(x, 202, z, stone);
+        }
+    }
+    state.world.fold_overlay();
+    assert!(begin(&mut state, project, "oak", 0));
+    fund(&mut state, "house", 1);
+    let project = state.settlements.get(id).unwrap().projects[0].clone();
+    super::tests::bind_project(&mut state, id, &project.structure, builder);
+    // The grown crown also reaches the earlier route column at z=12, whose
+    // ground Y193 is still inside the bell's band. Advance those crown cells
+    // so the next work unit is the low column itself.
+    let mut reached_low = false;
+    for _ in 0..64 {
+        let next = executor::next_cell(&state, id, &project.structure)
+            .unwrap()
+            .unwrap();
+        if [next[0], next[2]] == [low[0], low[2]] {
+            reached_low = true;
+            break;
+        }
+        super::tests::attempt(&mut state, id, builder);
+    }
+    assert!(reached_low, "the low corridor cell was never reached");
+    let base =
+        super::super::forestry::footing_of(&state, id, &project.structure, [low[0], 193, low[2]])
+            .expect("the low corridor tree has its footing");
+    assert_eq!(
+        (base.x, base.y, base.z),
+        (low[0], 193, low[2]),
+        "the footing is on the valley ground at Y192"
+    );
+    state.entities.set_pos(builder, [30.5, 193.0, -10.5]);
+    let mut v = state.entities.row_mut(builder).villager.take().unwrap();
+    let target = crate::villager::building::work(
+        &mut state,
+        builder,
+        &mut v,
+        &mut crate::boundary::ChangeSet::default(),
+    );
+    state.entities.row_mut(builder).villager = Some(v);
+    let target = target.expect("the low corridor tree has a felling stand");
+    assert!(target.exact);
+    assert!(
+        (target.pos.x - low[0]).abs() <= 3 && (target.pos.z - low[2]).abs() <= 3,
+        "the stand is beside the tree: {:?}, tree at {root:?}",
+        target.pos
+    );
+    let reach = ((f64::from(target.pos.x - base.x)).powi(2)
+        + (f64::from(target.pos.y - base.y)).powi(2)
+        + (f64::from(target.pos.z - base.z)).powi(2))
+    .sqrt()
+        + 0.5;
+    assert!(
+        reach <= 4.0,
+        "the stand {:?} is outside felling reach of footing {:?}: {reach}",
+        target.pos,
+        base
+    );
+
+    let birch = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:birch_log").unwrap())
+        .unwrap();
+    let stored = |state: &TickState| -> i32 {
+        state.block_entities[&(1, 201, 1)]
+            .slots
+            .iter()
+            .filter(|stack| stack.item_id == birch)
+            .map(|stack| stack.count)
+            .sum()
+    };
+    let before = stored(&state);
+    for _ in 0..4096 {
+        if !executor::clearing(&state, id, &project.structure) {
+            break;
+        }
+        super::tests::attempt(&mut state, id, builder);
+    }
+    assert!(
+        !executor::clearing(&state, id, &project.structure),
+        "the House clear stage did not finish: next={:?} status={:?} stored={}",
+        executor::next_cell(&state, id, &project.structure),
+        executor::status(&state, id, &project.structure),
+        stored(&state) - before
+    );
+    assert_eq!(
+        state.world.block_at(root[0], root[1], root[2]),
+        Some(air),
+        "the low corridor tree was never felled"
+    );
+    assert_eq!(
+        stored(&state) - before,
+        4,
+        "the generated birch's four logs are credited once"
+    );
+    super::tests::complete(&mut state, id, builder);
+    assert!(
+        state
+            .settlements
+            .get(id)
+            .unwrap()
+            .buildings
+            .values()
+            .any(|building| building.kind == BuildingKind::House && !building.natural_zone),
+        "the paid House must complete after its low corridor is cleared"
+    );
+}
+
 /// Diagnostic (not a regression): measure the retained seed-24 village's site
 /// supply with the planner's own lot check, and print which reason refuses each
 /// frontage. Ignored by default; run with `D123_CIV_ARTIFACT=<artifact dir>`:
