@@ -905,3 +905,6 @@ fn dolphin_feeding_plays_eat_sound_once_for_adults_and_babies() {
     )));
     assert!(state.players[&actor].inventory.slots[0].is_empty());
 }
+
+#[path = "dolphin_index_tests.rs"]
+mod indexed;

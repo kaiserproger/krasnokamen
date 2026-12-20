@@ -12,9 +12,18 @@ use serde::{Deserialize, Serialize};
 pub struct DolphinState {
     pub got_fish: bool,
 }
+
+static DOLPHIN_TYPE: std::sync::LazyLock<Option<u32>> =
+    std::sync::LazyLock::new(|| crate::piglin::type_id_of("minecraft:dolphin"));
+
 pub(crate) fn is_dolphin(type_id: u32) -> bool {
-    mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(type_id)
-        .is_some_and(|c| c.name == "minecraft:dolphin")
+    Some(type_id) == *DOLPHIN_TYPE
+}
+
+fn dolphin_slots(state: &TickState) -> impl Iterator<Item = EntitySlot> + '_ {
+    DOLPHIN_TYPE
+        .iter()
+        .flat_map(move |&ty| state.entities.mob_slots(ty))
 }
 
 /// Whether the chunk holding `pos` is loaded and active in this world.
@@ -103,25 +112,17 @@ pub(crate) fn run(state: &mut TickState) {
     if !state.tick.is_multiple_of(10) {
         return;
     }
-    let dolphins: Vec<_> = state
-        .entities
-        .slots()
-        .filter_map(|slot| {
-            let body = state.entities.body(slot);
-            let row = state.entities.row(slot);
-            (body.alive
-                && !row.controls.no_ai
-                && is_dolphin(crate::mounts::type_id(body).unwrap_or(u32::MAX)))
-            .then_some(state.entities.pos(slot))
-        })
+    let dolphins: Vec<_> = dolphin_slots(state)
+        .filter(|&slot| state.entities.body(slot).alive && !state.entities.row(slot).controls.no_ai)
+        .map(|slot| state.entities.pos(slot))
         .filter(|pos| crate::conduit::water(state, *pos))
         .collect();
     if dolphins.is_empty() {
         treasure_search(state);
         return;
     }
-    for index in 0..state.entities.len() {
-        let slot = EntitySlot(index as u32);
+    let players: Vec<_> = state.entities.player_slots().collect();
+    for slot in players {
         let pos = state.entities.pos(slot);
         if !active(state, pos) {
             continue;
@@ -152,18 +153,12 @@ pub(crate) fn run(state: &mut TickState) {
     treasure_search(state);
     if state.tick.is_multiple_of(40) {
         // Play by tossing the existing floating item; no pickup/drop duplication.
-        for index in 0..state.entities.len() {
-            let slot = EntitySlot(index as u32);
+        for slot in play_slots(state, &dolphins) {
             let body = state.entities.body(slot);
-            let row = state.entities.row(slot);
-            if !body.alive || row.item.is_none() || body.pickup_delay != 0 {
-                continue;
-            }
             let pos = state.entities.pos(slot);
-            if !active(state, pos) {
-                continue;
-            }
-            if crate::conduit::water(state, pos) && dolphins.iter().any(|d| distance(pos, *d) < 4.0)
+            if active(state, pos)
+                && dolphins.iter().any(|d| distance(pos, *d) < 4.0)
+                && crate::conduit::water(state, pos)
             {
                 let sampler = crate::tick::TickSampler {
                     world: &state.world,
@@ -192,6 +187,36 @@ pub(crate) fn run(state: &mut TickState) {
             }
         }
     }
+}
+
+/// A restored projectile can carry `row.item` without being an item entity.
+/// Visit the nearby columns, not just item_slots. Finish the snapshot before
+/// a toss can change a bucket; stale kind memberships can repeat a slot.
+fn play_slots(state: &TickState, dolphins: &[[f64; 3]]) -> Vec<EntitySlot> {
+    let columns = |v: f64| floor_i32(v - 2.0).div_euclid(16)..=floor_i32(v + 2.0).div_euclid(16);
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut slots = Vec::new();
+    for &[x, _, z] in dolphins {
+        for cx in columns(x) {
+            for cz in columns(z) {
+                let chunk = crate::boundary::ChunkPos { x: cx, z: cz };
+                if seen.insert(chunk) {
+                    state.entities.for_each_slot_in_chunk(chunk, |slot| {
+                        let body = state.entities.body(slot);
+                        if body.alive
+                            && body.pickup_delay == 0
+                            && state.entities.row(slot).item.is_some()
+                        {
+                            slots.push(slot);
+                        }
+                    });
+                }
+            }
+        }
+    }
+    slots.sort_unstable();
+    slots.dedup();
+    slots
 }
 
 /// DOLPHIN-TREASURE (`Dolphin$DolphinSwimToTreasureGoal`, 26.1.2): a fed
@@ -242,24 +267,19 @@ pub(crate) fn treasure_search(state: &mut TickState) {
         }
     }
 
-    // Attempted work, not successes, consumes this pass's budget.
+    // Keep dense slot order, including after swap-removal. An unsuccessful
+    // submission still spends the one attempt; existing leads keep ticking.
+    let fed: Vec<_> = dolphin_slots(state)
+        .filter(|&slot| {
+            let row = state.entities.row(slot);
+            state.entities.body(slot).alive
+                && !row.controls.no_ai
+                && row.entity_life.dolphin.as_ref().is_some_and(|d| d.got_fish)
+        })
+        .collect();
     let mut attempts = 0usize;
-    for index in 0..state.entities.len() as u32 {
-        let slot = EntitySlot(index);
+    for slot in fed {
         let body = state.entities.body(slot);
-        if !body.alive || !is_dolphin(crate::mounts::type_id(body).unwrap_or(u32::MAX)) {
-            continue;
-        }
-        let got_fish = state
-            .entities
-            .row(slot)
-            .entity_life
-            .dolphin
-            .as_ref()
-            .is_some_and(|d| d.got_fish);
-        if !got_fish || state.entities.row(slot).controls.no_ai {
-            continue;
-        }
         let at = state.entities.pos(slot);
         let (cx, cz) = (
             floor_i32(at[0]).div_euclid(16),
