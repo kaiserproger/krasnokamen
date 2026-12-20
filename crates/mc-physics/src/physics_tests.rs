@@ -1150,6 +1150,91 @@ fn auto_jump_scans_the_full_vertical_displacement() {
 }
 
 #[test]
+fn obstacle_jump_reuses_covered_cells_but_checks_a_higher_ceiling() {
+    let body = EntityBody {
+        position: Vec3::new(-2.5, 64.0, -0.5),
+        velocity: Vec3::new(10.0, 0.0, 0.0),
+        aabb: Aabb {
+            half_width: 0.45,
+            height: 1.8,
+        },
+        on_ground: true,
+    };
+    let mut world = LocalBlocks {
+        solids: vec![GridPos::new(-3, 63, -1), GridPos::new(-2, 64, -1)],
+        fluids: vec![],
+    };
+    let sampler = SupportShortcut {
+        sampler: &world,
+        collision_samples: Cell::new(0),
+    };
+    let config = PhysicsConfig::living_entity();
+    let step = step_entity(body, &sampler, config);
+    assert!(step.horizontal_collision && !step.body.on_ground);
+    assert!((step.body.position.x + 2.45).abs() < 1e-12);
+    assert_eq!(
+        step.body.position.y,
+        64.0 + config.jump_speed * config.tick_seconds
+    );
+    assert_eq!(step.body.velocity.y, config.jump_speed);
+    // Two columns x four layers. No second walk through the three jump cells.
+    assert!(
+        sampler.collision_samples.get() <= 8,
+        "{}",
+        sampler.collision_samples.get()
+    );
+    world.solids.push(GridPos::new(-3, 66, -1));
+    let clipped = step_entity(
+        body,
+        &world,
+        PhysicsConfig {
+            step_height: 0.0,
+            ..config
+        },
+    );
+    assert_eq!(clipped.body.position.y + body.aabb.height, 66.0);
+    assert_eq!(clipped.body.velocity.y, 0.0);
+}
+
+#[test]
+fn sub_epsilon_jump_depends_on_the_vertical_scan_alone() {
+    struct Overhang(u8);
+    impl BlockSampler for Overhang {
+        fn material_at(&self, x: i32, y: i32, _: i32) -> BlockMaterial {
+            if y == 63 || (x == 1 && y == 64) {
+                BlockMaterial::Solid
+            } else {
+                BlockMaterial::Air
+            }
+        }
+        fn max_collision_box_y(&self) -> u8 {
+            self.0
+        }
+    }
+    let body = EntityBody {
+        position: Vec3::new(0.5, 64.0, 0.5),
+        velocity: Vec3::new(0.5, 0.0, 0.0),
+        aabb: Aabb {
+            half_width: 0.25,
+            height: 1.75,
+        },
+        on_ground: true,
+    };
+    let config = PhysicsConfig {
+        jump_speed: 9e-8,
+        step_height: 0.6,
+        ..unit_tick_config()
+    };
+    // A taller maximum includes the support below in the vertical scan.
+    for (height, expected) in [(16, 9e-8), (24, 0.0)] {
+        let step = step_entity(body, &Overhang(height), config);
+        assert!(step.horizontal_collision && !step.body.on_ground);
+        assert_eq!(step.body.position.y, 64.0 + expected);
+        assert_eq!(step.body.velocity.y, expected);
+    }
+}
+
+#[test]
 fn stop_on_solid_stops_at_the_first_impact_point() {
     let body = EntityBody {
         position: Vec3::new(0.5, 64.0, 0.5),

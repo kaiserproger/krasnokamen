@@ -950,7 +950,7 @@ pub fn step_entity<S: BlockSampler>(
         horizontal_collision && !movement.stepped && (was_on_ground || movement.grounded);
     if can_start_jump {
         body.on_ground = true;
-        if try_start_jump(
+        if let Some(clear_rise) = try_start_jump(
             &mut body,
             desired,
             &collision_boxes,
@@ -959,18 +959,27 @@ pub fn step_entity<S: BlockSampler>(
         ) {
             let jump_box = WorldAabb::for_body(body);
             let jump_dy = body.velocity.y * config.tick_seconds;
-            let mut jump_collision_boxes = SmallVec::new();
-            let jump_scan = collision_boxes_for_motion(
-                sampler,
-                jump_box,
-                Vec3::new(0.0, jump_dy, 0.0),
-                0.0,
-                &mut jump_collision_boxes,
-            );
-            let clipped_jump_dy =
-                jump_scan.map_or(0.0, |()| clip_y(jump_box, jump_dy, &jump_collision_boxes));
-            body.position.y += clipped_jump_dy;
-            if jump_scan.is_none() || axis_was_clipped(jump_dy, clipped_jump_dy) {
+            let jump = Vec3::new(0.0, jump_dy, 0.0);
+            // The accepted rise clears every obstacle in the first scan. A
+            // subset cannot shorten it. Below epsilon even an unrelated box
+            // changes clip_y, so retain the exact vertical scan there.
+            let clipped = if (COLLISION_EPSILON..=clear_rise).contains(&jump_dy)
+                && jump_scan_covered(
+                    start_box,
+                    desired,
+                    config.step_height,
+                    jump_box,
+                    jump,
+                    f64::from(sampler.max_collision_box_y()) / 16.0,
+                ) {
+                Some(jump_dy)
+            } else {
+                let mut boxes = SmallVec::new();
+                collision_boxes_for_motion(sampler, jump_box, jump, 0.0, &mut boxes)
+                    .map(|()| clip_y(jump_box, jump_dy, &boxes))
+            };
+            body.position.y += clipped.unwrap_or(0.0);
+            if clipped.is_none_or(|rise| axis_was_clipped(jump_dy, rise)) {
                 body.velocity.y = 0.0;
             }
             body.on_ground = false;
@@ -1155,6 +1164,24 @@ fn collision_scan_target(
         .checked_mul(inclusive_range_len(target[1].min, target[1].max))?
         .checked_mul(inclusive_range_len(target[2].min, target[2].max))?;
     (swept <= MAX_COLLISION_SCAN_CELLS).then_some(target)
+}
+
+fn jump_scan_covered(
+    start: WorldAabb,
+    motion: Vec3,
+    step: f64,
+    body: WorldAabb,
+    jump: Vec3,
+    max_y: f64,
+) -> bool {
+    collision_scan_target(start, motion, step, max_y)
+        .zip(collision_scan_target(body, jump, 0.0, max_y))
+        .is_some_and(|(outer, inner)| {
+            outer
+                .into_iter()
+                .zip(inner)
+                .all(|(a, b)| a.min <= b.min && b.max <= a.max)
+        })
 }
 
 /// Gather collision candidates from the cells an expanded body actually enters.
@@ -1988,14 +2015,14 @@ fn try_start_jump(
     collision_boxes: &[WorldAabb],
     stepped_up: bool,
     jump_speed: f64,
-) -> bool {
+) -> Option<f64> {
     if !body.on_ground || stepped_up || jump_speed <= 0.0 {
-        return false;
+        return None;
     }
     let body_box = WorldAabb::for_body(*body);
     let raised = clip_y(body_box, 1.0, collision_boxes);
     if axis_was_clipped(1.0, raised) {
-        return false;
+        return None;
     }
     let raised_box = body_box.moved(Vec3::new(0.0, raised, 0.0));
     let raised_horizontal = resolve_horizontal_sweep(
@@ -2006,10 +2033,10 @@ fn try_start_jump(
     if axis_was_clipped(desired.x, raised_horizontal.x)
         || axis_was_clipped(desired.z, raised_horizontal.z)
     {
-        return false;
+        return None;
     }
     body.velocity.y = body.velocity.y.max(jump_speed);
-    true
+    Some(raised)
 }
 
 #[cfg(test)]
