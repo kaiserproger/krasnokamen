@@ -3113,8 +3113,10 @@ fn parallel_resting_writeback_keeps_exactly_the_rows_the_writeback_changes() {
     state.entities.prepare_motion_hints(&state.registry);
     let all: Vec<EntitySlot> = state.entities.slots().collect();
     let mut rows = all.clone();
+    let mut audible = all.clone();
     let capacity = rows.capacity();
-    retain_resting_writeback(&state, &mut rows);
+    retain_resting_writeback(&state, &mut rows, false);
+    retain_resting_writeback(&state, &mut audible, true);
     assert_eq!(
         rows.capacity(),
         capacity,
@@ -3136,6 +3138,79 @@ fn parallel_resting_writeback_keeps_exactly_the_rows_the_writeback_changes() {
         rows.len()
     );
     assert_eq!(rows, expected);
+    let expected_audio: Vec<_> = all
+        .into_iter()
+        .filter(|&slot| {
+            expected.binary_search(&slot).is_ok()
+                || sounds::ambient_turn(state.tick, state.entities.body(slot).id)
+        })
+        .collect();
+    assert_eq!(audible, expected_audio);
+}
+
+#[test]
+fn resting_audio_keeps_serial_cues_and_order_across_the_parallel_cutoff() {
+    fn world() -> TickState {
+        let (mut state, _) = resting_mob("minecraft:zombie");
+        let ty = state.registry.entity_type_id("minecraft:zombie").unwrap();
+        for i in 1..=PARALLEL_PREP_MIN {
+            let id = state.spawn_mob(ty, [8.5 + (i % 8) as f64, 101.0, 8.5], 20.0);
+            let slot = state.entities.slot_of(id).unwrap();
+            state.entities.set_ground(slot, true);
+        }
+        state.entities.prepare_motion_hints(&state.registry);
+        state
+    }
+    let mut reference = world();
+    let mut state = world();
+    let all: Vec<_> = state.entities.slots().collect();
+    let check_clocks = |actual: &TickState, serial: &TickState| {
+        for &slot in &all {
+            assert_eq!(
+                actual.entities.ambient_sound_time(slot),
+                serial.entities.ambient_sound_time(slot),
+                "ambient clock on {slot:?} at tick {}",
+                actual.tick
+            );
+        }
+    };
+    let mut resting = all.clone();
+    // No listeners: even due actors must remain silent and retain the same
+    // next cue when audio resumes. Non-audio quiet rows are still skipped.
+    retain_resting_writeback(&state, &mut resting, false);
+    assert!(resting.is_empty());
+    for tick in 1..=4 {
+        state.tick = tick;
+        resting.clone_from(&all);
+        rest::writeback(&mut state, &mut resting, false);
+        check_clocks(&state, &reference);
+    }
+    assert!(state.hostile.events.is_empty());
+    for world in [&mut state, &mut reference] {
+        let observer = join_zombie_target(world, [5.5, 101.0, 8.5]);
+        world.players.get_mut(&observer).unwrap().game_mode = crate::commands::GameMode::Creative;
+    }
+    let mut heard_together = [false; 3];
+    for tick in 5..=160 {
+        state.tick = tick;
+        reference.tick = tick;
+        let arm = tick as usize % 3;
+        let slots = &all[..PARALLEL_PREP_MIN - 1 + arm];
+        for &slot in slots {
+            sounds::tick_ambient(&mut reference, slot);
+        }
+        resting.extend_from_slice(slots);
+        rest::writeback(&mut state, &mut resting, true);
+        check_clocks(&state, &reference);
+        assert_eq!(
+            state.hostile.events, reference.hostile.events,
+            "sound order, actor or seed at tick {tick}"
+        );
+        heard_together[arm] |= reference.hostile.events.len() >= 2;
+        state.hostile.events.clear();
+        reference.hostile.events.clear();
+    }
+    assert_eq!(heard_together, [true; 3]);
 }
 
 // --- ENTITY-COLD-ROW-READ: the derived hot column (T1, T2, T4, T5, T6) ---

@@ -194,13 +194,17 @@ pub(super) fn after_step(state: &mut TickState, slot: EntitySlot, old: [f64; 3],
     }
 }
 
+/// Stagger audio independently of motion and expensive AI decisions.
+pub(super) fn ambient_turn(tick: u64, id: mc_domain::EntityId) -> bool {
+    tick.wrapping_add(id.0 as u64).is_multiple_of(4)
+}
+
 pub(super) fn tick_ambient(state: &mut TickState, slot: EntitySlot) {
     let body = state.entities.body(slot);
     let EntityKind::Mob { type_id } = body.kind else {
         return;
     };
-    // Stagger audio checks independently of movement and expensive AI work.
-    if !body.alive || !state.tick.wrapping_add(body.id.0 as u64).is_multiple_of(4) {
+    if !body.alive || !ambient_turn(state.tick, body.id) {
         return;
     }
     let Some(blueprint) = state.registry.blueprint(type_id) else {

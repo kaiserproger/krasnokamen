@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn writeback(state: &mut TickState, resting: &mut Vec<EntitySlot>, mob_audio: bool) {
-    retain_resting_writeback(state, resting);
+    retain_resting_writeback(state, resting, mob_audio);
     for slot in resting.drain(..) {
         if mob_audio {
             sounds::tick_ambient(state, slot);

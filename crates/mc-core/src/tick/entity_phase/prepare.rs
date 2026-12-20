@@ -979,26 +979,26 @@ pub(super) fn mark_dense_admission(
 /// Keeps in `resting` only the slots whose writeback does anything, in slot
 /// order; `resting` keeps its capacity (it is reused tick to tick).
 ///
-/// Bottleneck: almost every resting row writes nothing (quiet timers, no
-/// zombie arm change), yet the serial writeback read the body and cold row of
-/// all of them (0.6 ms per native-100 tick). Boundary: the resting writeback
-/// only; the filter is a pure read of the store and the target table, neither
-/// of which the writeback changes before it reaches a slot. Correctness fence:
-/// a dropped slot has quiet timers and `zombie_arms_update` is `None` for it,
-/// which is exactly the case where the writeback does nothing; kept slots are
-/// written serially in slot order. Removal path: write back every resting
-/// slot (identical result).
-pub(super) fn retain_resting_writeback(state: &TickState, resting: &mut Vec<EntitySlot>) {
+/// A skipped row must have quiet movement timers, no arm change and no
+/// ambient turn with a listener. Even a silent turn can advance the sound
+/// clock. Leave the clock, RNG and event emission to serial slot order.
+pub(super) fn retain_resting_writeback(
+    state: &TickState,
+    resting: &mut Vec<EntitySlot>,
+    mob_audio: bool,
+) {
     if resting.len() < PARALLEL_PREP_MIN {
         return;
     }
     use rayon::prelude::*;
+    let tick = state.tick;
     let (entities, registry, targets) = (&state.entities, &*state.registry, &state.hostile.targets);
     let rows: Vec<EntitySlot> = resting
         .par_iter()
         .copied()
         .filter(|&slot| {
             entities.motion_flags(slot) & crate::entities::MOTION_QUIET_TIMERS == 0
+                || (mob_audio && sounds::ambient_turn(tick, entities.body(slot).id))
                 || crate::hostile::zombie_arms_update(
                     entities,
                     registry,

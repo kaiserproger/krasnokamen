@@ -40,6 +40,11 @@ impl EntityStore {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn ambient_sound_time(&self, slot: EntitySlot) -> u16 {
+        self.cold[slot.0 as usize].ambient_sound_time
+    }
+
     pub(crate) fn ambient_sound_due(&mut self, slot: EntitySlot, tick: u64, interval: u16) -> bool {
         let index = slot.0 as usize;
         let time = &mut self.cold[index].ambient_sound_time;
