@@ -5,6 +5,7 @@ use super::{
     BlockPos, ChunkPos, DOWN, Fluid, MAX_HEAD, SIDES, TickState, UP, WINDOW, descent, fluid_at,
     hydro, offset, vessel_active,
 };
+use crate::command_border::Border;
 use mc_world::SECTION_VOLUME;
 use rustc_hash::FxHashMap;
 use std::collections::{BTreeMap, btree_map::Entry};
@@ -37,6 +38,7 @@ struct Cursor {
     next: usize,
     remaining: usize,
     discover: bool,
+    border: bool,
 }
 
 impl Cursor {
@@ -67,6 +69,11 @@ pub(super) struct Admissions {
     // One dependency per (owner, cold) pair. Index both ways so eviction
     // cancels only this owner's waits without leaving stale queue entries.
     waiting: BTreeMap<Seam, Wait>,
+    // Border-closed faces are cell-level waits: the owner column scans
+    // exposed sources when the border admits their target, including after
+    // cold readmission. Entries survive eviction until that scan.
+    border: Option<Border>,
+    border_waiting: BTreeMap<[i32; 4], ()>,
     asleep: BTreeMap<u64, Seam>,
     revision: u64,
     wake_through: u64,
@@ -93,6 +100,40 @@ impl Admissions {
         cursor.discover |= discover;
         self.evicted.remove(&cursor.turn);
         self.ready.insert(cursor.turn, pos);
+        if discover {
+            self.arm_border(pos);
+        }
+    }
+
+    fn request_border(&mut self, pos: ChunkPos) {
+        self.request(pos, true);
+        if let Some(cursor) = self.scans.get_mut(&pos) {
+            cursor.border = true;
+        }
+    }
+
+    fn arm_border(&mut self, pos: ChunkPos) {
+        let Some(border) = self.border else {
+            return;
+        };
+        let first = [pos.x, pos.z, i32::MIN, i32::MIN];
+        let last = [pos.x, pos.z, i32::MAX, i32::MAX];
+        let mut admitted = Vec::new();
+        for (&wait, _) in self.border_waiting.range(first..=last) {
+            let [_x, _z, tx, tz] = wait;
+            if border.is_within_bounds(f64::from(tx) + 0.5, f64::from(tz) + 0.5) {
+                admitted.push(wait);
+            }
+        }
+        if admitted.is_empty() {
+            return;
+        }
+        for wait in admitted {
+            self.border_waiting.remove(&wait);
+        }
+        if let Some(cursor) = self.scans.get_mut(&pos) {
+            cursor.border = true;
+        }
     }
 
     pub(super) fn evict(&mut self, chunks: &[ChunkPos], inlets: &mut Inlets) {
@@ -122,6 +163,34 @@ impl Admissions {
         let pair = [owner.x, owner.z, cold.x, cold.z];
         self.sleep(pair, true);
         pair
+    }
+
+    pub(super) fn border_wait(&mut self, target: BlockPos, owner: ChunkPos) {
+        self.border_waiting
+            .insert([owner.x, owner.z, target.x, target.z], ());
+    }
+
+    fn poll_border(&mut self, state: &TickState) {
+        let border = state.border;
+        if self.border == Some(border) {
+            return;
+        }
+        self.border = Some(border);
+        let mut woken = Vec::new();
+        self.border_waiting.retain(|&[x, z, tx, tz], _| {
+            if !border.is_within_bounds(f64::from(tx) + 0.5, f64::from(tz) + 0.5) {
+                return true;
+            }
+            if state.world.has_chunk(x, z) && state.world.is_block_active(x, z) {
+                woken.push(ChunkPos { x, z });
+                false
+            } else {
+                true
+            }
+        });
+        for owner in woken {
+            self.request_border(owner);
+        }
     }
 
     fn sleep(&mut self, pair: Seam, scan: bool) {
@@ -225,6 +294,7 @@ impl Admissions {
     }
 
     pub(super) fn scan(&mut self, state: &mut TickState) {
+        self.poll_border(state);
         let mut budget = Budget {
             sections: SECTION_BUDGET,
             cells: CELL_BUDGET,
@@ -429,7 +499,19 @@ impl Admissions {
                 // Interior sources have no inactive face and no unowned
                 // imported flow to resume. Edits wake them via schedule().
                 if level == 0 && dx != 0 && dx != 15 && dz != 0 && dz != 15 {
-                    continue;
+                    if !cursor.border {
+                        continue;
+                    }
+                    // A border-admitted scan revisits exposed interior sources;
+                    // skip homogeneous full-source interiors.
+                    if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|&(ox, oz)| {
+                        section
+                            .get((i32::from(dx) + ox) as u8, dy, (i32::from(dz) + oz) as u8)
+                            .0
+                            == id
+                    }) {
+                        continue;
+                    }
                 }
                 let at = BlockPos {
                     x: pos.x * 16 + i32::from(dx),
@@ -449,7 +531,20 @@ impl Admissions {
                     let other = super::chunk(target);
                     if other != pos && !state.world.is_block_active(other.x, other.z) {
                         self.wait(other, pos);
-                    } else if (level != 0 || other != pos)
+                    } else if !state
+                        .border
+                        .is_within_bounds(f64::from(target.x) + 0.5, f64::from(target.z) + 0.5)
+                    {
+                        let open = state
+                            .world
+                            .block_at(target.x, target.y, target.z)
+                            .is_some_and(|block| {
+                                block == states.air || fluid_at(states, block).is_some()
+                            });
+                        if open {
+                            self.border_wait(target, pos);
+                        }
+                    } else if (level != 0 || other != pos || cursor.border)
                         && vessel_active(state, target)
                         && let Some(q) = hydro::free(state, target, kind)
                         && ((q >= hydro::LAYER && stock.abs_diff(q) > 1)
@@ -464,6 +559,7 @@ impl Admissions {
                     && kind == Fluid::Water
                     && level == 0
                     && stock == hydro::BUCKET
+                    && (dx == 0 || dx == 15 || dz == 0 || dz == 15)
                     && pending_len < DISCOVER_BUDGET
                 {
                     pending[pending_len] = at;

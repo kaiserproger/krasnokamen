@@ -318,3 +318,119 @@ fn a_quarantined_remote_inlet_cannot_be_reissued_by_a_live_seam() {
     assert!(s.fluid_ticks.image().due.is_empty());
     assert_eq!(water(&s, outlet(0, 33)), 0);
 }
+
+const ROOF_SOURCE: BlockPos = BlockPos { x: 7, y: 5, z: 3 };
+const ROOF_DRY: BlockPos = BlockPos { x: 8, y: 5, z: 3 };
+
+// Seed 0 stone around a roofed one-block cavity. The source and its dry
+// neighbour are interior to chunk (0, 0), so only the world border can keep
+// the face closed without any chunk activity change or block edit.
+fn roofed_stone() -> TickState {
+    let mut s = flat();
+    let stone = s.registry.states.stone;
+    for x in 5..=10 {
+        for z in 1..=5 {
+            for y in 3..=7 {
+                s.world.set_block(x, y, z, stone);
+            }
+        }
+    }
+    s.world.fold_overlay();
+    run(&mut s, 26);
+    let air = s.registry.states.air;
+    edit(&mut s, ROOF_DRY, air);
+    run(&mut s, 1);
+    assert_eq!(s.tick, 27);
+    let water = s.registry.states.water;
+    edit(&mut s, ROOF_SOURCE, water);
+    let due = s.fluid_ticks.image().due;
+    assert_eq!(due.len(), 1, "water edit rows: {due:?}");
+    assert_eq!(due[0].pos, [ROOF_SOURCE.x, ROOF_SOURCE.y, ROOF_SOURCE.z]);
+    assert_eq!(due[0].deadline, 32);
+    run(&mut s, 1);
+    assert_eq!(s.tick, 28);
+    s.border.size = 16.0;
+    s.border.lerp_target = 16.0;
+    s.border.lerp_remaining = 0;
+    s
+}
+
+fn open_border(s: &mut TickState) {
+    s.border.size = 128.0;
+    s.border.lerp_target = 128.0;
+    s.border.lerp_remaining = 0;
+}
+
+fn roof_pair(s: &TickState) -> [u32; 2] {
+    [water(s, ROOF_SOURCE), water(s, ROOF_DRY)]
+}
+
+fn published_pair(out: &crate::boundary::TickOutput, s: &TickState) -> bool {
+    [ROOF_SOURCE, ROOF_DRY].into_iter().all(|pos| {
+        out.changes
+            .blocks
+            .iter()
+            .any(|change| change.position == pos && change.state == get(s, pos))
+    })
+}
+
+#[test]
+fn roofed_source_flows_when_border_admits_its_dry_neighbour_before_due() {
+    let mut s = roofed_stone();
+    run(&mut s, 3);
+    assert_eq!(s.tick, 31);
+    open_border(&mut s);
+    let (out, _, _) = run_tick(&mut s, &[]);
+    assert_eq!(s.tick, 32);
+    assert_eq!(roof_pair(&s), [BUCKET / 2, BUCKET / 2]);
+    assert!(published_pair(&out, &s), "transfer not published");
+    assert_eq!(mass(&s, [ROOF_SOURCE, ROOF_DRY]), BUCKET);
+}
+
+#[test]
+fn roofed_source_flows_when_border_admits_its_dry_neighbour_after_due() {
+    let mut s = roofed_stone();
+    run(&mut s, 4);
+    assert_eq!(s.tick, 32);
+    assert_eq!(roof_pair(&s), [BUCKET, 0]);
+    let due = s.fluid_ticks.image().due;
+    assert!(due.is_empty(), "due row survived: {due:?}");
+    open_border(&mut s);
+    let mut published = false;
+    while s.tick < 43 {
+        let (out, _, _) = run_tick(&mut s, &[]);
+        published |= published_pair(&out, &s);
+        assert_eq!(mass(&s, [ROOF_SOURCE, ROOF_DRY]), BUCKET);
+    }
+    assert_eq!(roof_pair(&s), [BUCKET / 2, BUCKET / 2], "dry pair at 43");
+    assert!(published, "transfer not published");
+}
+
+#[test]
+fn roofed_source_flows_after_cold_readmission_when_border_admits_neighbour() {
+    let mut s = roofed_stone();
+    run(&mut s, 4);
+    assert_eq!(s.tick, 32);
+    assert_eq!(roof_pair(&s), [BUCKET, 0]);
+    assert!(s.fluid_ticks.image().due.is_empty());
+    open_border(&mut s);
+    let pos = ChunkPos { x: 0, z: 0 };
+    let mut keep = s.desired_chunks();
+    keep.remove(&pos);
+    let _ = s.world.capture_dirty(&Default::default());
+    s.world
+        .mark_flushed(&[(pos, s.world.storage_revision(pos))]);
+    let removed = s.world.evict_outside(&keep);
+    assert_eq!(removed, [pos]);
+    crate::fluids::hydrate(&mut s, &[], &removed);
+    admit(&mut s);
+    assert_eq!(roof_pair(&s), [BUCKET, 0]);
+    let mut published = false;
+    while s.tick < 43 {
+        let (out, _, _) = run_tick(&mut s, &[]);
+        published |= published_pair(&out, &s);
+        assert_eq!(mass(&s, [ROOF_SOURCE, ROOF_DRY]), BUCKET);
+    }
+    assert_eq!(roof_pair(&s), [BUCKET / 2, BUCKET / 2], "dry pair at 43");
+    assert!(published, "transfer not published");
+}

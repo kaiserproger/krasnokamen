@@ -203,6 +203,19 @@ impl Runoff {
         let writes_start = writes.len();
         due.retain(|tick| {
             let Some((pos, kind, id)) = scheduled_with_block(s, tick) else {
+                let [x, y, z] = tick.pos;
+                let pos = BlockPos { x, y, z };
+                if s.world.is_block_active(x.div_euclid(16), z.div_euclid(16))
+                    && !s
+                        .border
+                        .is_within_bounds(f64::from(x) + 0.5, f64::from(z) + 0.5)
+                    && let Some(block) = s.world.block_at(x, y, z)
+                    && scheduled_fluid_with_block(s, pos, block).is_some_and(|(fluid, level)| {
+                        fluid == tick.kind && (level != 0) == tick.flowing
+                    })
+                {
+                    self.admissions.border_wait(pos, chunk(pos));
+                }
                 return false;
             };
             if self.used.contains(&pos) {
@@ -436,6 +449,20 @@ impl Runoff {
             let seam = self.admissions.wait(target, owner);
             if pipe && self.cold_pipes.last() != Some(&seam) {
                 self.cold_pipes.push(seam);
+            }
+            return false;
+        }
+        if !s
+            .border
+            .is_within_bounds(f64::from(to.x) + 0.5, f64::from(to.z) + 0.5)
+        {
+            let states = &s.registry.states;
+            let open = s
+                .world
+                .block_at(to.x, to.y, to.z)
+                .is_some_and(|block| block == states.air || fluid_at(states, block).is_some());
+            if open {
+                self.admissions.border_wait(to, owner);
             }
             return false;
         }
