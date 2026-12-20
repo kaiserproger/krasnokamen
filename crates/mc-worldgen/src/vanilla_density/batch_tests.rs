@@ -82,6 +82,47 @@ fn batched_branches_preserve_zero_and_lazy_nan_semantics() {
 }
 
 #[test]
+fn nested_flat_sample_does_not_replace_the_outer_height() {
+    // The first interpolated field reads the shared gradient at y=0. The
+    // second needs the original, varying Y, even at the end of a short batch.
+    let runtime = std::sync::Arc::new(DensityRuntime {
+        nodes: vec![
+            Node::Gradient(-16, 16, -1.0, 1.0),
+            Node::Marker(Marker::FlatCache, 0),
+            Node::Constant(0.0),
+            // A batch crossing the first level flattens only a subset of lanes.
+            Node::Range(0, -1.0, -0.5, 1, 2),
+            Node::Marker(Marker::Interpolated, 3),
+            Node::Marker(Marker::Interpolated, 0),
+            Node::Binary(Binary::Add, 4, 5),
+        ],
+        noises: vec![],
+        blended: vec![],
+        fields: HashMap::new(),
+        min_y: -16,
+        height: 32,
+        sea_level: 0,
+        cell_width: 4,
+        cell_height: 8,
+    });
+    let program = chunk_fill::BlockProgram::compile(&runtime, 6).unwrap();
+    let mut density = vec![0.0; 32 * 256];
+    for (x, z) in [(-16, 0), (-7, 5), (16, -16)] {
+        chunk_fill::fill(&runtime, &program, x, z, &mut density);
+        for (i, layer) in density.as_chunks::<256>().0.iter().enumerate() {
+            let expected = (i as f32 - 16.0) / 16.0;
+            for (column, actual) in layer.iter().enumerate() {
+                assert_eq!(
+                    actual.to_bits(),
+                    expected.to_bits(),
+                    "origin=({x},{z}) layer={i} column={column}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn full_chunk_batch_matches_scalar_density_bits() {
     let root = std::env::var_os("KRASNOKAMEN_CONTENT_CACHE")
         .map(std::path::PathBuf::from)

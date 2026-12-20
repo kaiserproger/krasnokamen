@@ -151,13 +151,18 @@ impl Lattice {
             .batch_values
             .resize(runtime.nodes.len(), batch::BatchMemo::default());
         let mut layers = runtime.height as usize;
-        for (slot, &(input, _)) in program.slots.iter().enumerate() {
-            let n = count * self.levels;
-            if self.values.len() < (slot + 1) * n {
-                self.values.resize((slot + 1) * n, 0.0);
-            }
-            let values = &mut self.values[slot * n..(slot + 1) * n];
+        // Only the first solid field has a sparse frontier and can reduce
+        // the level count. All other inputs see one identical lattice.
+        let mut slot = 0;
+        while slot < program.slots.len() {
             let reuse = slot == 0 && signs_only;
+            let end = if reuse { 1 } else { program.slots.len() };
+            let n = count * self.levels;
+            if self.values.len() < end * n {
+                self.values.resize(end * n, 0.0);
+            }
+            let values = &mut self.values[slot * n..end * n];
+            let fields = &program.slots[slot..end];
             if reuse {
                 self.frontier
                     .gather(runtime, &self.xs, &self.zs, self.levels, values);
@@ -181,20 +186,23 @@ impl Lattice {
                     }
                 });
                 let active = u8::MAX >> (8 - len);
-                let batch = sampler.eval_new_batch(input, &positions, active);
+                let mut evaluate = sampler.batch_at(&positions, active);
                 if reuse {
+                    let batch = evaluate(fields[0].0);
                     for i in 0..len {
                         values[offsets[i]] = batch[i];
                     }
                 } else {
-                    values[start..start + len].copy_from_slice(&batch[..len]);
+                    for (&(input, _), output) in fields.iter().zip(values.chunks_exact_mut(n)) {
+                        output[start..start + len].copy_from_slice(&evaluate(input)[..len]);
+                    }
                 }
             }
             if reuse {
                 self.frontier
                     .remember(&self.xs, &self.zs, self.levels, values);
             }
-            if slot == 0 && signs_only && program.air_above_first_slot() {
+            if reuse && program.air_above_first_slot() {
                 // For nonpositive a,b and 0<=t<=1, b-a <= -a, hence even
                 // rounded t*(b-a) <= -a. Keep extreme or nonfinite inputs
                 // (allow room for all three lerps), and one upper endpoint.
@@ -210,6 +218,7 @@ impl Lattice {
                     break;
                 }
             }
+            slot = end;
         }
         layers
     }

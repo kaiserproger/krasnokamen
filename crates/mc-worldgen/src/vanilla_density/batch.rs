@@ -35,8 +35,20 @@ impl DensitySampler<'_> {
         positions: &[Position; 8],
         active: u8,
     ) -> [f32; 8] {
+        self.batch_at(positions, active)(id)
+    }
+
+    /// Fields at exactly these coordinates may share DAG results. A nested
+    /// flat-cache query changes coordinates and takes its own generation;
+    /// keep the outer token, not the sampler's latest counter.
+    pub(super) fn batch_at(
+        &mut self,
+        positions: &[Position; 8],
+        active: u8,
+    ) -> impl FnMut(Id) -> [f32; 8] {
         self.batch_epoch += 1;
-        self.eval_batch(id, positions, active, self.batch_epoch)
+        let epoch = self.batch_epoch;
+        move |id| self.eval_batch(id, positions, active, epoch)
     }
 
     fn eval_batch(
