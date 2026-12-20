@@ -908,6 +908,7 @@ fn bucket_change(
         if let Some(new) = waterlogged(state, block, true) {
             return Some(BucketChange::fixed(pos, new));
         }
+        return None;
     }
     let mut change = bucket_previous(state, adjacent, fluid)?;
     if container {

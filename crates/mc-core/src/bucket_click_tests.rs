@@ -1143,3 +1143,46 @@ fn equipped_named_cod_capture_refuses_without_exchange_or_removal() {
     assert_eq!(state.players[&actor].inventory.slots, inventory_before);
     assert_eq!(held_item(&state, actor), stack(&state, "water_bucket", 1));
 }
+
+#[test]
+fn bucket_keeps_the_bucket_when_a_container_cannot_accept_water() {
+    let (mut state, actor, pos) = setup();
+    above(&mut state, actor, pos);
+    let s = state.registry.states;
+    let double = block(
+        &state,
+        "oak_slab",
+        &[("type", "double"), ("waterlogged", "false")],
+    );
+    let top = BlockPos {
+        y: pos.y + 1,
+        ..pos
+    };
+    place(&mut state, pos, double);
+    hold(&mut state, actor, "water_bucket", 1);
+    let (out, changes, _) = run_tick(&mut state, &[ray(Hand::Main, 1)]);
+    assert!(out.changes.blocks.is_empty());
+    assert_eq!(at(&state, pos, 0), double);
+    assert_eq!(at(&state, top, 0), s.air);
+    assert_eq!(held_item(&state, actor), stack(&state, "water_bucket", 1));
+    assert_eq!(acknowledgements(&changes), [1]);
+    assert!(changes.iter().any(|(id, updates)| {
+        *id == CONNECTION && updates.contains(&state.players[&actor].inventory_contents())
+    }));
+    hold(&mut state, actor, "water_bucket", 1);
+    let (out, changes, _) = run_tick(
+        &mut state,
+        &[
+            PlayerInput::Sneak {
+                connection: CONNECTION,
+                sneaking: true,
+            },
+            ray(Hand::Main, 3),
+        ],
+    );
+    assert_eq!(out.changes.blocks.len(), 1);
+    assert_eq!(at(&state, pos, 0), double);
+    assert_eq!(at(&state, top, 0), s.water);
+    assert_eq!(held_item(&state, actor), stack(&state, "bucket", 1));
+    assert_eq!(acknowledgements(&changes), [3]);
+}
