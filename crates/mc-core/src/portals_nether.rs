@@ -276,7 +276,18 @@ pub(crate) fn create(
     let mut narrow: Option<(f64, Frame)> = None;
     for dx in -16..=16 {
         for dz in -16..=16 {
+            // A full landing always beats a narrow one, even when farther
+            // away. Only a full landing can bound the remaining search;
+            // equal distances keep the first frame in traversal order.
+            let horizontal = f64::from(dx * dx + dz * dz);
+            if best.as_ref().is_some_and(|(d, _)| horizontal >= *d) {
+                continue;
+            }
             for y in (geometry.min_y() + 1..max_y - 3).rev() {
+                let distance = horizontal + (f64::from(y) - target[1]).powi(2);
+                if best.as_ref().is_some_and(|(d, _)| distance >= *d) {
+                    continue;
+                }
                 let shape = Frame {
                     bottom: BlockPos {
                         x: base.x + dx,
@@ -293,8 +304,7 @@ pub(crate) fn create(
                 }) {
                     continue;
                 }
-                let distance = f64::from(dx * dx + dz * dz) + (f64::from(y) - target[1]).powi(2);
-                if narrow.as_ref().is_none_or(|(d, _)| distance < *d) {
+                if best.is_none() && narrow.as_ref().is_none_or(|(d, _)| distance < *d) {
                     narrow = Some((distance, shape));
                 }
                 let free = [-1, 1].into_iter().all(|normal| {
@@ -314,7 +324,7 @@ pub(crate) fn create(
                         })
                     })
                 });
-                if free && best.as_ref().is_none_or(|(d, _)| distance < *d) {
+                if free {
                     best = Some((distance, shape));
                 }
             }

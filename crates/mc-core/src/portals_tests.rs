@@ -1410,6 +1410,76 @@ fn chest(state: &mut TickState, pos: BlockPos) -> u32 {
 }
 
 #[test]
+fn portal_prefers_a_full_landing_and_keeps_the_first_distance_tie() {
+    let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
+    for x_axis in [true, false] {
+        let mut state = local(Dimension::Nether, Arc::clone(&registry));
+        let support = registry.states.stone;
+        // The close, narrow shelf is examined before any full landing. Two
+        // full shelves on the same column straddle the fractional target Y.
+        let mut shelf = |x, y, z, radius: i32| {
+            for along in -1..=2 {
+                for normal in -radius..=radius {
+                    let (dx, dz) = if x_axis {
+                        (along, normal)
+                    } else {
+                        (normal, along)
+                    };
+                    state.world.set_block(x + dx, y - 1, z + dz, support);
+                }
+            }
+        };
+        shelf(7, 70, 8, 0);
+        shelf(8, 68, 4, 1);
+        shelf(8, 73, 4, 1);
+        shelf(8, 68, 12, 1);
+        state.world.fold_overlay();
+        let mut writes = Vec::new();
+        let shape = super::nether::create(&mut state, [8.75, 70.5, 8.75], x_axis, &mut writes);
+        assert_eq!(shape.bottom, BlockPos { x: 8, y: 73, z: 4 });
+        assert_eq!(shape.x_axis, x_axis);
+        let portal = state_id(
+            &state,
+            "minecraft:nether_portal",
+            &[("axis", if x_axis { "x" } else { "z" })],
+        );
+        let obsidian = state_id(&state, "minecraft:obsidian", &[]);
+        for row in -1..=3 {
+            for col in -1..=2 {
+                let want = if row == -1 || row == 3 || col == -1 || col == 2 {
+                    obsidian
+                } else {
+                    portal
+                };
+                let pos = shape.cell(col, row);
+                assert_eq!(state.world.block_at(pos.x, pos.y, pos.z), Some(want));
+                assert!(writes.contains(&(pos, want)));
+            }
+        }
+    }
+}
+
+#[test]
+fn portal_still_checks_lower_heights_after_a_distant_landing() {
+    let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
+    let mut state = local(Dimension::Nether, registry);
+    for x in [-4, 8] {
+        for dx in -1..=2 {
+            for dz in -1..=1 {
+                state
+                    .world
+                    .set_block(x + dx, 69, 8 + dz, state.registry.states.stone);
+            }
+        }
+    }
+    state.world.fold_overlay();
+    let mut writes = Vec::new();
+    let shape = super::nether::create(&mut state, [8.0, 70.0, 8.0], true, &mut writes);
+    assert_eq!(shape.bottom, BlockPos { x: 8, y: 70, z: 8 });
+    assert!(writes.iter().all(|(p, _)| p.x >= 7 && p.z == 8));
+}
+
+#[test]
 fn construction_drops_container_contents_and_replays_final_storage() {
     let registry = Arc::new(crate::registry::CoreRegistry::load(None).unwrap());
     for construction in 0..5 {
