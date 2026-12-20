@@ -318,7 +318,10 @@ territory give `Blocked`; cancel or clear the obstruction to resume.
    clear replaceable plants and turn natural soil to dirt path free. Leave
    stone and sand. Lamps along the street and at crossings each cost two
    fences and a torch. At the east and south gates the post stands on the
-   inside corner, clear of the wall. Finished free paving allows later paving
+   inside corner, clear of the wall; ring-street posts stand on the inner
+   verge and the bell crossing keeps a diagonal pair of plaza lamps. Removing
+   a paid lamp's cells queues a repair on its original structure, charging only
+   the missing saved-species pieces. Finished free paving allows later paving
    and lamps on newly accessible ground. The structure ledger protects
    active work, standing buildings and paid features.
 
@@ -513,7 +516,8 @@ standing blocks each pass, not a saved wall checklist, stopping at the first
 fundable project. Priority extraction and running work can defer starts.
 
 1. **Well:** first corner level within one block and free of buildings and
-   containers, NW → NE → SW (SE has a crossing lamp). Place a one-high 3 × 3
+   containers, NW → NE → SW (SE has a crossing lamp; a well built after the
+   streets skips the northwest opposite plaza lamp if it stands). Place a one-high 3 × 3
    rim for eight cobblestone on solid, suitable ground. The centre starts
    without a free water source. Rain or a manual pour fills it; a roof
    intercepts later rain. Emptying the basin or leaving it partly filled

@@ -1099,7 +1099,8 @@ fn standing_storage_gets_the_street_its_door_faces_paved_then_lit() {
     // A paved road reopens: the restored ledger accepts free paving.
     crate::plugin_structures::validate(&state).expect("committed road reopens");
 
-    // Fund one post at a time: the crossing first, then the avenue.
+    // Fund one post at a time: the crossing's southeast lamp, its opposite
+    // northwest plaza lamp, then the avenue.
     let item = |name: &str| {
         state
             .registry
@@ -1108,7 +1109,7 @@ fn standing_storage_gets_the_street_its_door_faces_paved_then_lit() {
             .unwrap()
     };
     let (fence, torch) = (item("minecraft:oak_fence"), item("minecraft:torch"));
-    for (z, lamps) in [(10, 1), (19, 2)] {
+    for (x, z, lamps) in [(10, 10, 1), (6, 6, 2), (10, 19, 3)] {
         let chest = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
         chest[25] = mc_data::ItemStack::new(fence, 2);
         chest[26] = mc_data::ItemStack::new(torch, 1);
@@ -1122,12 +1123,12 @@ fn standing_storage_gets_the_street_its_door_faces_paved_then_lit() {
         plan(&mut state, id);
         let lamp = &state.settlements.get(id).unwrap().projects[0];
         assert_eq!(lamp.blueprint, layout::LAMP);
-        assert_eq!(lamp.origin, [10, 201, z], "the stretch's verge lamp column");
+        assert_eq!(lamp.origin, [x, 201, z], "the stretch's lamp column");
         assign_builder(&mut state, id);
         complete(&mut state, id, slot);
-        assert_eq!(block_name(&state, 10, 201, z), "oak_fence");
-        assert_eq!(block_name(&state, 10, 202, z), "oak_fence");
-        assert_eq!(block_name(&state, 10, 203, z), "torch");
+        assert_eq!(block_name(&state, x, 201, z), "oak_fence");
+        assert_eq!(block_name(&state, x, 202, z), "oak_fence");
+        assert_eq!(block_name(&state, x, 203, z), "torch");
         let chest = &state.block_entities[&(1, 201, 1)].slots;
         assert!(chest[25].is_empty() && chest[26].is_empty());
         crate::plugin_structures::validate(&state).expect("committed lamp post reopens");

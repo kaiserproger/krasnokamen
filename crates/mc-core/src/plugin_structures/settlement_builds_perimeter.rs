@@ -9,7 +9,7 @@ pub(super) fn kind(record: &Structure) -> Option<&str> {
         .snapshot
         .blueprint_id
         .strip_prefix("krasnokamen-settlements:")
-        .filter(|name| matches!(*name, layout::PERIMETER | layout::GATE))
+        .filter(|name| matches!(*name, layout::PERIMETER | layout::GATE | layout::LAMP))
 }
 
 fn site_block(state: &TickState, id: SettlementId, at @ [x, y, z]: [i32; 3]) -> Option<u32> {
@@ -98,7 +98,7 @@ pub(crate) fn offer(
     blueprint: &str,
     work: &layout::Work,
 ) -> Option<(String, layout::Work)> {
-    if !matches!(blueprint, layout::PERIMETER | layout::GATE) {
+    if !matches!(blueprint, layout::PERIMETER | layout::GATE | layout::LAMP) {
         return None;
     }
     let first = work.cells.first()?.at;
@@ -137,7 +137,7 @@ pub(crate) fn offer(
         return None;
     }
     let debt = repair_cells(state, record).ok()?;
-    if !debt.iter().any(|cell| cell.at == first) {
+    if blueprint != layout::LAMP && !debt.iter().any(|cell| cell.at == first) {
         return None;
     }
     let mut cells = Vec::with_capacity(debt.len());
@@ -150,13 +150,27 @@ pub(crate) fn offer(
             .iter()
             .find(|c| c.at == cell.at && c.portion == PortionKind::Build)?;
         if cell.state != wanted.state {
-            let doors = |block| interactable_door(&state.registry, block);
-            if !doors(cell.state) || !doors(wanted.state) {
-                return None;
-            }
-            let props = |block| state.registry.blocks.by_id(mc_world::BlockStateId(block));
-            if props(cell.state)?.properties != props(wanted.state)?.properties {
-                return None;
+            if blueprint == layout::LAMP {
+                let path = |block| {
+                    state
+                        .registry
+                        .blocks
+                        .by_id(mc_world::BlockStateId(block))
+                        .map(|block| block.block.id.path())
+                };
+                let (saved, wanted) = (path(cell.state)?, path(wanted.state)?);
+                if saved != wanted && !(saved.ends_with("_fence") && wanted.ends_with("_fence")) {
+                    return None;
+                }
+            } else {
+                let doors = |block| interactable_door(&state.registry, block);
+                if !doors(cell.state) || !doors(wanted.state) {
+                    return None;
+                }
+                let props = |block| state.registry.blocks.by_id(mc_world::BlockStateId(block));
+                if props(cell.state)?.properties != props(wanted.state)?.properties {
+                    return None;
+                }
             }
         }
         cells.push(PlannedCell {

@@ -65,22 +65,19 @@ fn stretches_partition_every_road_column_and_own_one_verge_lamp() {
                 }
             }
         }
-        let [x, z] = stretch.lamp;
-        assert!(lamps.insert(stretch.lamp), "shared lamp {stretch:?}");
-        if cell(ANCHOR, x, z) == Cell::Wall {
-            // A ring road's outer verge is the wall line: no lamp post there.
-            assert!(!lamp_at(ANCHOR, x, z), "{stretch:?}");
-            continue;
+        for [x, z] in lamp_columns(ANCHOR, stretch) {
+            assert!(lamps.insert([x, z]), "shared lamp {x} {z} {stretch:?}");
+            assert!(lamp_at(ANCHOR, x, z), "{stretch:?}");
+            assert!(
+                matches!(cell(ANCHOR, x, z), Cell::Verge | Cell::Plaza),
+                "{stretch:?}"
+            );
         }
-        assert!(lamp_at(ANCHOR, x, z), "{stretch:?}");
-        assert!(
-            matches!(cell(ANCHOR, x, z), Cell::Verge | Cell::Plaza),
-            "{stretch:?}"
-        );
     }
-    // The crossing at the bell owns the plaza corner lamp; stretches run eight
-    // to fourteen blocks.
+    // The crossing at the bell owns both diagonal plaza lamps; stretches run
+    // eight to fourteen blocks.
     assert!(lamps.contains(&[10, 10]));
+    assert!(lamps.contains(&[6, 6]));
     assert!(stretches.iter().all(|stretch| {
         let length = (stretch.max[0] - stretch.min[0]).max(stretch.max[1] - stretch.min[1]) + 1;
         (8..=14).contains(&length)
@@ -332,6 +329,7 @@ fn street_features_owe_work_on_the_walks_to_standing_buildings() {
     let owed = [
         (ROAD, [7, 200, 13], [9, 200, 23]),
         (LAMP, [10, 201, 10], [10, 203, 10]),
+        (LAMP, [6, 201, 6], [6, 203, 6]),
         (LAMP, [10, 201, 19], [10, 203, 19]),
         (LAMP, [10, 201, 28], [10, 203, 28]),
     ];
@@ -542,19 +540,24 @@ fn perimeter_closes_the_square_wall_line_with_a_gatehouse_on_each_road() {
     }
 }
 
-/// The three plaza corners a well may use are open plaza columns, never the
-/// crossing's lamp or a road.
+/// The plaza corners a well may use are open plaza columns. Only the bell
+/// crossing owns a lamp column there: its northwest plaza lamp opposite the
+/// southeast crossing lamp; a well built before that lamp blocks it instead.
 #[test]
 fn well_corners_are_open_plaza_squares_without_a_lamp() {
+    let mut plaza_lamps = Vec::new();
     for span in well_spans(ANCHOR) {
         assert_eq!(span.kind, WELL);
         for x in span.min[0]..=span.max[0] {
             for z in span.min[1]..=span.max[1] {
                 assert_eq!(cell(ANCHOR, x, z), Cell::Plaza, "{x} {z}");
-                assert!(!lamp_at(ANCHOR, x, z), "{x} {z}");
+                if lamp_at(ANCHOR, x, z) {
+                    plaza_lamps.push([x, z]);
+                }
             }
         }
     }
+    assert_eq!(plaza_lamps, vec![[ANCHOR[0] - 2, ANCHOR[2] - 2]]);
 }
 
 /// Owner D27.4: a player's log standing on a street column (hiding its ground)

@@ -243,33 +243,73 @@ pub(crate) fn cell(anchor: [i32; 3], x: i32, z: i32) -> Cell {
     }
 }
 
-/// The crossing's usual southeast corner would put a post in the east
-/// or south gatehouse. Use the inside corner of those same crossings.
-fn crossing_lamp(anchor: [i32; 3], x: i32, z: i32) -> [i32; 2] {
-    match (x - anchor[0], z - anchor[2]) {
-        (PERIOD, 0) => [x - 2, z + 2],
-        (0, PERIOD) => [x + 2, z - 2],
-        _ => [x + 2, z + 2],
+/// Pull a lamp column off the wall line onto the inner verge. The outer verge
+/// of a ring street is wall, with no walkable ground for a post.
+fn off_ring(anchor_coordinate: i32, candidate: i32, inner: i32) -> i32 {
+    if (candidate - anchor_coordinate).abs() == RING {
+        inner
+    } else {
+        candidate
     }
+}
+
+/// The crossing's usual southeast corner would put a post in the east or south
+/// gatehouse or on the wall line. Use the inside corner instead.
+fn crossing_lamp(anchor: [i32; 3], x: i32, z: i32) -> [i32; 2] {
+    [
+        off_ring(anchor[0], x + 2, x - 2),
+        off_ring(anchor[2], z + 2, z - 2),
+    ]
+}
+
+/// The bell crossing's second plaza lamp on the northwest corner, diagonal to
+/// its southeast crossing lamp so either street direction lights the square.
+#[must_use]
+fn plaza_lamp(anchor: [i32; 3]) -> [i32; 2] {
+    [anchor[0] - 2, anchor[2] - 2]
+}
+
+/// The lamp columns owed by one stretch: its own post and, on the bell
+/// crossing, the opposite plaza corner post.
+pub(crate) fn lamp_columns(anchor: [i32; 3], stretch: &Tile) -> impl Iterator<Item = [i32; 2]> {
+    let second = (tile(anchor, anchor[0], anchor[2]).as_ref() == Some(stretch))
+        .then_some(plaza_lamp(anchor));
+    std::iter::once(stretch.lamp).chain(second)
 }
 
 /// Lamp post columns: one corner per crossing and the regular verge posts,
 /// never on the wall line.
 #[must_use]
 pub(crate) fn lamp_at(anchor: [i32; 3], x: i32, z: i32) -> bool {
+    if on_ring(anchor, x, z) {
+        return false;
+    }
+    if [x, z] == plaza_lamp(anchor) {
+        return true;
+    }
     let (dx, dz) = (signed(x, anchor[0]), signed(z, anchor[2]));
     if dx.abs() == 2 && dz.abs() == 2 {
-        return !on_ring(anchor, x, z) && crossing_lamp(anchor, x - dx, z - dz) == [x, z];
+        return crossing_lamp(anchor, x - dx, z - dz) == [x, z];
     }
-    ((dz == 2
-        && STREET_TILES
-            .iter()
-            .any(|tile| tile.2 == dx.rem_euclid(PERIOD)))
-        || (dx == 2
-            && AVENUE_TILES
-                .iter()
-                .any(|tile| tile.2 == dz.rem_euclid(PERIOD))))
-        && !on_ring(anchor, x, z)
+    if dz.abs() == 2 {
+        let centre = z - dz;
+        if let Some(found) = tile(anchor, x, centre)
+            && found.axis == 0
+            && found.lamp == [x, z]
+        {
+            return true;
+        }
+    }
+    if dx.abs() == 2 {
+        let centre = x - dx;
+        if let Some(found) = tile(anchor, centre, z)
+            && found.axis == 1
+            && found.lamp == [x, z]
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// One road stretch with its lamp post: the structure-ledger unit of street
@@ -306,7 +346,7 @@ pub(crate) fn tile(anchor: [i32; 3], x: i32, z: i32) -> Option<Tile> {
             lamp: if first == -1 {
                 crossing_lamp(anchor, base, centre)
             } else {
-                [base + lamp, centre + 2]
+                [base + lamp, off_ring(anchor[2], centre + 2, centre - 2)]
             },
         });
     }
@@ -321,7 +361,7 @@ pub(crate) fn tile(anchor: [i32; 3], x: i32, z: i32) -> Option<Tile> {
             axis: 1,
             min: [centre - 1, base + first],
             max: [centre + 1, base + last],
-            lamp: [centre + 2, base + lamp],
+            lamp: [off_ring(anchor[0], centre + 2, centre - 2), base + lamp],
         });
     }
     None
@@ -1409,13 +1449,17 @@ impl<'a> Network<'a> {
         Some(Work { bounds, cells })
     }
 
-    /// The stretch's lamp post when it is still missing and buildable: two
-    /// oak fences and a torch on walkable verge ground beside a reached road
-    /// column. A ring road's lamp column on the wall line has no post. Species
-    /// and funding are the construction planner's choice.
+    /// The first lamp post this stretch still owes, if any.
     pub(crate) fn lamp_work(&mut self, tile: &Tile) -> Option<Work> {
+        let anchor = self.record.anchor;
+        lamp_columns(anchor, tile).find_map(|lamp| self.lamp_work_at(lamp))
+    }
+
+    /// One lamp post at `[x, z]` when it is still missing and buildable: two
+    /// oak fences and a torch on walkable verge ground beside a reached road
+    /// column. Species and funding are the construction planner's choice.
+    pub(crate) fn lamp_work_at(&mut self, [x, z]: [i32; 2]) -> Option<Work> {
         let (state, record) = (self.state, self.record);
-        let [x, z] = tile.lamp;
         let stand = stand_column(record.anchor, x, z);
         if !lamp_at(record.anchor, x, z)
             || !self.index.contains_key(&(stand[0], stand[1]))
@@ -1424,8 +1468,26 @@ impl<'a> Network<'a> {
         {
             return None;
         }
-        let Column::Ground { y, .. } = self.column(x, z, None) else {
-            return None;
+        let lamp_part = |block| {
+            block_path(state, block).is_some_and(|path| path.ends_with("_fence") || path == "torch")
+        };
+        let y = match self.column(x, z, None) {
+            Column::Ground { y, .. } => y,
+            _ => {
+                let band = construction::SITE_BAND;
+                let low = record.anchor[1] - band;
+                let high = record.anchor[1] + band + 3;
+                let lowest = (low..=high)
+                    .find(|&y| state.world.physics_block_at(x, y, z).is_some_and(lamp_part))?;
+                let mut ground = lowest - 1;
+                while vacant(state, state.world.physics_block_at(x, ground, z)?) {
+                    if ground <= low {
+                        return None;
+                    }
+                    ground -= 1;
+                }
+                ground
+            }
         };
         // A shoulder that became the dry bypass must remain passable.
         if matches!(
@@ -1435,7 +1497,9 @@ impl<'a> Network<'a> {
             return None;
         }
         let top = state.world.physics_block_at(x, y + 3, z)?;
-        if !construction::clearable(state, top) || !record.contains([x, y + 3, z]) {
+        if !(construction::clearable(state, top) || lamp_part(top))
+            || !record.contains([x, y + 3, z])
+        {
             return None;
         }
         let fence = default_state(state, "minecraft:oak_fence")?;
@@ -1445,6 +1509,9 @@ impl<'a> Network<'a> {
         for above in y + 1..=y + 3 {
             let block = state.world.physics_block_at(x, above, z)?;
             if !vacant(state, block) {
+                if !construction::clearable(state, block) && !lamp_part(block) {
+                    return None;
+                }
                 cells.push(cleared([x, above, z], air));
             }
         }
@@ -1458,11 +1525,13 @@ impl<'a> Network<'a> {
 
 /// The road column a builder stands on to set the lamp post at `(x, z)`.
 fn stand_column(anchor: [i32; 3], x: i32, z: i32) -> [i32; 2] {
-    if (z - anchor[2]).rem_euclid(PERIOD) == 2 {
-        [x, z - 1]
-    } else {
-        [x - 1, z]
+    for [dx, dz] in [[0, -1], [-1, 0], [0, 1], [1, 0]] {
+        let stand = [x + dx, z + dz];
+        if cell(anchor, stand[0], stand[1]) == Cell::Road {
+            return stand;
+        }
     }
+    [x, z - 1]
 }
 
 /// Where a builder stands for the next street or fortification cell: on the
@@ -1820,8 +1889,10 @@ pub(crate) fn street_features(
         features.extend(network.road_runs(&tile, work.as_ref()));
     }
     for tile in &served {
-        if let Some(work) = network.lamp_work(tile) {
-            features.push((LAMP, work.bounds));
+        for lamp in lamp_columns(record.anchor, tile) {
+            if let Some(work) = network.lamp_work_at(lamp) {
+                features.push((LAMP, work.bounds));
+            }
         }
     }
     features
@@ -1867,10 +1938,12 @@ pub(crate) fn report(state: &TickState, record: &SettlementRecord) -> String {
         if network.road_work(tile).is_none() {
             paved += 1;
         }
-        if lamp_standing(state, record, tile.lamp[0], tile.lamp[1]) {
-            lamps += 1;
-        } else if network.lamp_work(tile).is_some() {
-            buildable += 1;
+        for lamp in lamp_columns(record.anchor, tile) {
+            if lamp_standing(state, record, lamp[0], lamp[1]) {
+                lamps += 1;
+            } else if network.lamp_work_at(lamp).is_some() {
+                buildable += 1;
+            }
         }
     }
     let standing: Vec<&Building> = record

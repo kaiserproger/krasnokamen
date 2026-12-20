@@ -1,4 +1,6 @@
-use super::tests::{attempt, complete, fixture, fund, open_plan, request_started};
+use super::tests::{
+    attempt, complete, fixture, fund, open_plan, plan_until_project, request_started,
+};
 use super::*;
 use crate::settlements::allocator::tests::block;
 use crate::settlements::buildings::{Building, BuildingId, BuildingKind};
@@ -441,4 +443,327 @@ fn a_reached_road_is_not_a_blocked_storage_door_and_the_landing_is_repaired() {
             .is_none()
     );
     assert_eq!(state.world.block_at(x, floor + 2, z), Some(wall));
+}
+
+fn block_name(state: &TickState, x: i32, y: i32, z: i32) -> String {
+    let block = state.world.physics_block_at(x, y, z).expect("loaded block");
+    state
+        .registry
+        .blocks
+        .by_id(mc_world::BlockStateId(block))
+        .expect("known block")
+        .block
+        .id
+        .path()
+        .to_owned()
+}
+
+fn flat_stone(state: &mut TickState) {
+    state
+        .world
+        .ensure_blocking(&rustc_hash::FxHashMap::from_iter((0..=3).flat_map(|x| {
+            (0..=3).map(move |z| (crate::boundary::ChunkPos { x, z }, 0))
+        })));
+    let stone = state.registry.states.stone;
+    let air = state.registry.states.air;
+    for x in 0..=48 {
+        for z in 0..=48 {
+            state.world.set_block(x, 200, z, stone);
+            for y in 201..=206 {
+                if (x, z, y) != (1, 1, 201) {
+                    state.world.set_block(x, y, z, air);
+                }
+            }
+        }
+    }
+    state.world.fold_overlay();
+}
+
+fn house_at(state: &mut TickState, id: SettlementId, min: [i32; 3], max: [i32; 3]) {
+    let town = state.settlements.get_mut(id).unwrap();
+    town.building_sequence += 1;
+    let house = BuildingId((id.0 << 32) | town.building_sequence);
+    town.buildings.insert(
+        house,
+        Building {
+            id: house,
+            settlement: id,
+            kind: BuildingKind::House,
+            level: 1,
+            bounds: ScriptWorldBounds::new(min, max).unwrap(),
+            work_points: Vec::new(),
+            revision: 1,
+            natural_zone: false,
+        },
+    );
+}
+
+#[test]
+fn served_streets_light_road_plaza_and_entrance_cells_through_the_night() {
+    let (mut state, id, builder) = fixture();
+    flat_stone(&mut state);
+    open_plan(&mut state);
+    // One house faces the avenue; the other two front the south and east ring
+    // roads, whose outer verge is the wall line. The last fronts the east
+    // street at the ring crossing, so that intersection is served too.
+    house_at(&mut state, id, [11, 200, 20], [15, 204, 24]);
+    house_at(&mut state, id, [20, 200, 29], [24, 204, 33]);
+    house_at(&mut state, id, [29, 200, 20], [33, 204, 24]);
+    house_at(&mut state, id, [42, 200, 11], [44, 204, 15]);
+    stock(&mut state, "minecraft:oak_fence", 2, 64);
+    stock(&mut state, "minecraft:torch", 3, 32);
+    let mut lamps = Vec::new();
+    for _ in 0..64 {
+        let Some(site) = street(&state, id) else {
+            break;
+        };
+        if site.project.blueprint == layout::LAMP {
+            lamps.push(site.project.origin);
+        } else {
+            assert_eq!(
+                site.project.blueprint,
+                layout::ROAD,
+                "flat streets need no grade"
+            );
+        }
+        assert!(begin_cells(
+            &mut state,
+            site.project,
+            site.bounds,
+            site.cells
+        ));
+        state
+            .entities
+            .row_mut(builder)
+            .villager
+            .as_mut()
+            .unwrap()
+            .data
+            .profession = Profession::Builder;
+        state.entities.set_pos(builder, [1.5, 201.0, 2.5]);
+        complete(&mut state, id, builder);
+    }
+    assert!(street(&state, id).is_none(), "all owed street work is done");
+    assert!(
+        lamps.contains(&[6, 201, 6]),
+        "the plaza's opposite corner post is owed: {lamps:?}"
+    );
+    assert!(
+        lamps.contains(&[19, 201, 34]),
+        "the south ring stretch's post moved to the inner verge: {lamps:?}"
+    );
+    assert!(
+        lamps.contains(&[34, 201, 19]),
+        "the east ring stretch's post moved to the inner verge: {lamps:?}"
+    );
+
+    state.world.fold_overlay();
+    state.day_time = 18_000;
+    let record = state.settlements.get(id).unwrap();
+    let anchor = record.anchor;
+    let network = layout::Network::walk(&state, record);
+    let served = network.served();
+    let light = |x, y, z| state.world.light_at(x, y, z).expect("loaded light").1;
+    for tile in &served {
+        for x in tile.min[0]..=tile.max[0] {
+            for z in tile.min[1]..=tile.max[1] {
+                if layout::cell(anchor, x, z) != layout::Cell::Road {
+                    continue;
+                }
+                assert!(light(x, 201, z) > 0, "dark served road at {x} 201 {z}");
+            }
+        }
+    }
+    let air = state.registry.states.air;
+    let plaza = layout::PLAZA;
+    for x in anchor[0] - plaza..=anchor[0] + plaza {
+        for z in anchor[2] - plaza..=anchor[2] + plaza {
+            if layout::cell(anchor, x, z) == layout::Cell::Plaza
+                && state.world.block_at(x, 201, z) == Some(air)
+            {
+                assert!(light(x, 201, z) > 0, "dark plaza cell at {x} 201 {z}");
+            }
+        }
+    }
+    let entrances: Vec<[i32; 3]> = (20..=24)
+        .map(|z| [10, 201, z])
+        .chain((20..=24).map(|x| [x, 201, 34]))
+        .chain((20..=24).map(|z| [34, 201, z]))
+        .chain((42..=44).map(|x| [x, 201, 10]))
+        .collect();
+    for [x, y, z] in entrances {
+        assert_eq!(
+            state.world.block_at(x, y, z),
+            Some(air),
+            "free landing {x} {z}"
+        );
+        assert!(light(x, y, z) > 0, "dark entrance landing at {x} {y} {z}");
+    }
+}
+
+#[test]
+fn a_removed_lamp_is_repaired_on_its_handle_with_the_saved_species() {
+    let (mut state, id, builder) = fixture();
+    flat_stone(&mut state);
+    open_plan(&mut state);
+    house_at(&mut state, id, [11, 200, 20], [15, 204, 24]);
+    stock(&mut state, "minecraft:birch_fence", 2, 16);
+    stock(&mut state, "minecraft:torch", 3, 8);
+    let mut handle = None;
+    let mut origins = Vec::new();
+    for _ in 0..8 {
+        let Some(site) = street(&state, id) else {
+            break;
+        };
+        assert_eq!(site.project.blueprint, layout::LAMP);
+        origins.push(site.project.origin);
+        assert!(begin_cells(
+            &mut state,
+            site.project,
+            site.bounds,
+            site.cells
+        ));
+        if handle.is_none() {
+            handle = Some(
+                state.settlements.get(id).unwrap().projects[0]
+                    .structure
+                    .clone(),
+            );
+        }
+        state
+            .entities
+            .row_mut(builder)
+            .villager
+            .as_mut()
+            .unwrap()
+            .data
+            .profession = Profession::Builder;
+        state.entities.set_pos(builder, [1.5, 201.0, 2.5]);
+        complete(&mut state, id, builder);
+    }
+    let handle = handle.expect("the avenue owes lights");
+    assert_eq!(origins.first(), Some(&[10, 201, 10]));
+    assert!(origins.contains(&[6, 201, 6]), "{origins:?}");
+    assert!(origins.contains(&[10, 201, 19]), "{origins:?}");
+    assert!(street(&state, id).is_none(), "all owed lamps stand");
+    assert_eq!(block_name(&state, 10, 201, 10), "birch_fence");
+    assert_eq!(block_name(&state, 10, 202, 10), "birch_fence");
+    assert_eq!(block_name(&state, 10, 203, 10), "torch");
+    let paid = executor::status(&state, id, &handle).unwrap();
+
+    let air = state.registry.states.air;
+    for y in 201..=203 {
+        state.world.set_block(10, y, 10, air);
+    }
+    state.world.fold_overlay();
+    let item = |name: &str| {
+        state
+            .registry
+            .items
+            .id_of(&mc_data::Identifier::parse(name).unwrap())
+            .unwrap()
+    };
+    let oak = item("minecraft:oak_fence");
+    let birch = item("minecraft:birch_fence");
+    let torch = item("minecraft:torch");
+    {
+        let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+        slots.fill(mc_data::ItemStack::EMPTY);
+        slots[0] = mc_data::ItemStack::new(oak, 4);
+        slots[1] = mc_data::ItemStack::new(birch, 4);
+        slots[2] = mc_data::ItemStack::new(torch, 2);
+    }
+    let site = street(&state, id).expect("the missing paid lamp is offered for repair");
+    assert_eq!(site.project.blueprint, layout::LAMP);
+    assert_eq!(
+        site.project.structure, handle,
+        "repair keeps the original handle"
+    );
+    assert_eq!(site.project.origin, [10, 201, 10]);
+    let bill = cell_bill(&state, &site.cells).unwrap();
+    assert_eq!(bill.len(), 2, "{bill:?}");
+    assert!(
+        bill.contains(&(birch, 2)) && bill.contains(&(torch, 1)),
+        "{bill:?}"
+    );
+    assert!(!bill.iter().any(|(item, _)| *item == oak), "{bill:?}");
+
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .data
+        .profession = Profession::Builder;
+    state.entities.set_pos(builder, [1.5, 201.0, 2.5]);
+    plan_until_project(&mut state, id);
+    assert_eq!(state.settlements.get(id).unwrap().projects.len(), 1);
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].structure,
+        handle
+    );
+    for _ in 0..64 {
+        plan(&mut state, id);
+    }
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects.len(),
+        1,
+        "an active repair is not duplicated"
+    );
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .data
+        .profession = Profession::Builder;
+    state.entities.set_pos(builder, [1.5, 201.0, 2.5]);
+    complete(&mut state, id, builder);
+    assert_eq!(block_name(&state, 10, 201, 10), "birch_fence");
+    assert_eq!(block_name(&state, 10, 202, 10), "birch_fence");
+    assert_eq!(block_name(&state, 10, 203, 10), "torch");
+    let stocks = |state: &TickState| {
+        let slots = &state.block_entities[&(1, 201, 1)].slots;
+        let count = |item| {
+            slots
+                .iter()
+                .filter(|s| s.item_id == item)
+                .map(|s| s.count)
+                .sum::<i32>()
+        };
+        (count(oak), count(birch), count(torch))
+    };
+    assert_eq!(stocks(&state), (4, 2, 1), "saved species charged once");
+    let done = executor::status(&state, id, &handle).unwrap();
+    assert_eq!(done.state, mc_script::ScriptStructureState::Committed);
+    assert!(done.watermark > paid.watermark);
+    crate::plugin_structures::validate(&state).unwrap();
+    assert!(street(&state, id).is_none(), "repaired lamp stays standing");
+
+    // Losing only the torch repairs only the torch on the same handle; the
+    // saved fences remain untouched and unpaid.
+    state.world.set_block(10, 203, 10, air);
+    state.world.fold_overlay();
+    let site = street(&state, id).expect("a missing torch is owed a repair");
+    assert_eq!(site.project.structure, handle);
+    assert_eq!(cell_bill(&state, &site.cells).unwrap(), vec![(torch, 1)]);
+    state
+        .entities
+        .row_mut(builder)
+        .villager
+        .as_mut()
+        .unwrap()
+        .data
+        .profession = Profession::Builder;
+    state.entities.set_pos(builder, [1.5, 201.0, 2.5]);
+    plan_until_project(&mut state, id);
+    complete(&mut state, id, builder);
+    assert_eq!(block_name(&state, 10, 201, 10), "birch_fence");
+    assert_eq!(block_name(&state, 10, 202, 10), "birch_fence");
+    assert_eq!(block_name(&state, 10, 203, 10), "torch");
+    assert_eq!(stocks(&state), (4, 2, 0), "only the torch is charged");
+    crate::plugin_structures::validate(&state).unwrap();
+    assert!(street(&state, id).is_none());
 }

@@ -1588,19 +1588,44 @@ fn street_site(
         }
     }
     for tile in &served {
-        if let Some(mut work) = network.lamp_work(tile)
-            && !executor::area_held(state, work.bounds)
-            && let Some(bill) = cell_bill(state, &work.cells)
-            // A lamp never funds itself out of an active project's materials.
-            && jointly_fundable(state, record.id, &bill)
-            && let Some(species) = select_species(state, &bill, images, false)
-            && apply_species(state, &mut work.cells, species).is_some()
-        {
-            return Some(FundedSite {
-                project: project(layout::LAMP, work.bounds, 0),
-                bounds: work.bounds,
-                cells: work.cells,
-            });
+        for lamp in layout::lamp_columns(record.anchor, tile) {
+            let Some(mut work) = network.lamp_work_at(lamp) else {
+                continue;
+            };
+            if executor::area_held(state, work.bounds) {
+                if let Some((handle, repair)) =
+                    executor::perimeter::offer(state, record.id, layout::LAMP, &work)
+                    && let Some(bill) = cell_bill(state, &repair.cells)
+                    && let Some(joint) = joint_requirement(state, record.id)
+                    && super::construction_crafting::can_fund(
+                        state,
+                        &with_joint(bill, &joint),
+                        images,
+                    )
+                {
+                    return Some(FundedSite {
+                        project: Project {
+                            structure: handle,
+                            ..project(layout::LAMP, repair.bounds, 0)
+                        },
+                        bounds: repair.bounds,
+                        cells: repair.cells,
+                    });
+                }
+                continue;
+            }
+            if let Some(bill) = cell_bill(state, &work.cells)
+                // A lamp never funds itself out of an active project's materials.
+                && jointly_fundable(state, record.id, &bill)
+                && let Some(species) = select_species(state, &bill, images, false)
+                && apply_species(state, &mut work.cells, species).is_some()
+            {
+                return Some(FundedSite {
+                    project: project(layout::LAMP, work.bounds, 0),
+                    bounds: work.bounds,
+                    cells: work.cells,
+                });
+            }
         }
     }
     None
@@ -1873,10 +1898,7 @@ fn plan_pass_observed(
     let Some(site) = street_site(state, record, &images) else {
         finish!("no_admissible_project", false);
     };
-    finish!(
-        "infrastructure",
-        begin_cells(state, site.project, site.bounds, site.cells)
-    )
+    finish!("infrastructure", fortification::start(state, site))
 }
 
 #[path = "construction_fortification.rs"]
