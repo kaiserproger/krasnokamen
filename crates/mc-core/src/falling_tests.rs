@@ -52,6 +52,61 @@ fn setup() -> (TickState, BlockPos) {
 }
 
 #[test]
+fn overlapping_edits_start_each_stack_bottom_up_before_the_cascade_tail() {
+    let (mut state, origin) = setup();
+    let at = |x, y| BlockPos {
+        x: origin.x + x,
+        y: origin.y + y,
+        ..origin
+    };
+    let sand = state.registry.states.sand;
+    let air = state.registry.states.air;
+    let stone = state.registry.states.stone;
+    for x in [0, 2, 4] {
+        for y in -1..=2 {
+            let p = at(x, y);
+            let block = if y >= 0 {
+                sand
+            } else if x == 2 {
+                stone
+            } else {
+                air
+            };
+            state.world.set_block(p.x, p.y, p.z, block);
+        }
+    }
+    let mut writes = vec![
+        (at(4, 0), sand),
+        (at(2, -1), stone),
+        (at(0, -1), air),
+        (at(4, -1), air),
+        (at(0, 0), sand),
+    ];
+    let mut spawned = Vec::new();
+    start(&mut state, &mut writes, &mut spawned);
+    let expected = [at(0, 0), at(0, 1), at(4, 0), at(4, 1), at(0, 2), at(4, 2)];
+    let falling = spawned
+        .iter()
+        .map(|&id| {
+            let slot = state.entities.slot_of(id).unwrap();
+            let image = state.entities.row(slot).falling.unwrap();
+            (state.entities.pos(slot), image.block_state)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        falling,
+        expected.map(|p| ([p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5], sand))
+    );
+    for p in expected {
+        assert_eq!(state.world.block_at(p.x, p.y, p.z), Some(air));
+    }
+    for y in 0..=2 {
+        let p = at(2, y);
+        assert_eq!(state.world.block_at(p.x, p.y, p.z), Some(sand));
+    }
+}
+
+#[test]
 fn dripstone_losing_its_ceiling_falls_as_a_column_and_releases_the_other_tip() {
     use crate::crafter::tests::block;
 

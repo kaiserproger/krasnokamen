@@ -113,22 +113,32 @@ pub(crate) fn start(
     writes: &mut Vec<(BlockPos, u32)>,
     spawned: &mut Vec<EntityId>,
 ) {
-    let cells = writes
-        .iter()
-        .flat_map(|(pos, _)| {
-            [
-                *pos,
-                BlockPos {
-                    y: pos.y + 1,
-                    ..*pos
-                },
-                BlockPos {
-                    y: pos.y - 1,
-                    ..*pos
-                },
-            ]
-        })
-        .collect();
+    // Starting a fall can expose another source, but cannot create one:
+    // it leaves air/water or splits the opposite, standing dripstone tip.
+    // Filter only by block kind here. Support and protection are live reads
+    // in start_cells, including rechecks below a departing ceiling.
+    let mut inert = [state.registry.states.air; 16];
+    let mut cells = Vec::new();
+    for &(pos, _) in writes.iter() {
+        for y in [pos.y - 1, pos.y, pos.y + 1] {
+            let Some(id) = state.world.block_at(pos.x, y, pos.z) else {
+                continue;
+            };
+            let cached = &mut inert[id as usize & 15];
+            if *cached != id {
+                if gravity(&state.registry.blocks, id) {
+                    cells.push(BlockPos { y, ..pos });
+                } else {
+                    *cached = id;
+                }
+            }
+        }
+    }
+    if cells.is_empty() {
+        return;
+    }
+    cells.sort_unstable_by_key(|pos| (pos.x, pos.z, pos.y));
+    cells.dedup();
     start_cells(state, cells, writes, spawned);
 }
 
@@ -156,8 +166,6 @@ fn start_cells(
     else {
         return;
     };
-    cells.sort_by_key(|pos| (pos.x, pos.z, pos.y));
-    cells.dedup();
     let mut index = 0;
     while index < cells.len() {
         let pos = cells[index];
