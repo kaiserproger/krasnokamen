@@ -193,6 +193,117 @@ fn wire_light(chunk: &Chunk) -> LightData {
     light
 }
 
+// Apply the decoded packet as a receiver: unspecified slots keep their old
+// values, while explicit empty slots are zero. Check both the reconstructed
+// full image and that no unchanged slot was retransmitted.
+fn assert_delta(old: &LightData, patch: &LightData, new: &LightData) {
+    fn layers(data: &LightData, sky: bool) -> Vec<Option<&[u8]>> {
+        const DARK: [u8; LightData::LIGHT_LAYER_BYTES] = [0; LightData::LIGHT_LAYER_BYTES];
+        let (present, empty, arrays) = if sky {
+            (&data.sky_y_mask, &data.empty_sky_y_mask, &data.sky_updates)
+        } else {
+            (
+                &data.block_y_mask,
+                &data.empty_block_y_mask,
+                &data.block_updates,
+            )
+        };
+        assert!(present.len() <= 1 && empty.len() <= 1);
+        let present = present.first().copied().unwrap_or(0);
+        let empty = empty.first().copied().unwrap_or(0);
+        assert_eq!(present & empty, 0);
+        assert_eq!((present | empty) >> mc_world::wire::WIRE_LIGHT_SECTIONS, 0);
+        assert_eq!(present.count_ones() as usize, arrays.len());
+        let mut arrays = arrays.iter();
+        (0..mc_world::wire::WIRE_LIGHT_SECTIONS)
+            .map(|slot| {
+                if present & (1 << slot) != 0 {
+                    Some(arrays.next().unwrap().as_slice())
+                } else if empty & (1 << slot) != 0 {
+                    Some(DARK.as_slice())
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+    for sky in [false, true] {
+        let previous = layers(old, sky);
+        let expected = layers(new, sky);
+        let updates = layers(patch, sky);
+        for (slot, change) in updates.into_iter().enumerate() {
+            assert_eq!(
+                change.is_some(),
+                previous[slot] != expected[slot],
+                "sky={sky} slot={slot}"
+            );
+            assert_eq!(
+                change.or(previous[slot]),
+                expected[slot],
+                "sky={sky} slot={slot}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sparse_sky_and_block_updates_replace_and_clear_only_their_layers() {
+    let mut base = (*FIXTURES.dark[0]).clone();
+    base.section_lights[0].block = Some(LightSection::uniform(0x11));
+    let mut next = base.clone();
+    next.section_lights[0].block = Some(LightSection::uniform(0));
+    next.section_lights[5].sky = Some(LightSection::uniform(0));
+    next.section_lights[18].sky = Some(LightSection::uniform(0x77));
+    next.section_lights[23].block = Some(LightSection::uniform(0x33));
+    let mut baseline = LightBaseline::default();
+    baseline.record((0, 0), &base, 1);
+    for (revision, before, after) in [(2, &base, &next), (3, &next, &base)] {
+        let mut packets = Vec::new();
+        let mut credit = WorldCredit::frames(1);
+        assert!(baseline.update(
+            (0, 0),
+            after,
+            revision,
+            ConnectionId(7),
+            &mut packets,
+            &mut credit
+        ));
+        assert_eq!(credit.frames, 0);
+        let sent = updates(&packets);
+        assert_eq!(sent.len(), 1);
+        assert_delta(&wire_light(before), &sent[0].light, &wire_light(after));
+    }
+}
+
+#[test]
+fn refused_light_frame_requires_full_geometry_before_more_deltas() {
+    let mut client = viewer();
+    let mut cache = ChunkPacketCache::new();
+    load(&output(&FIXTURES.dark, 1, None), &mut client, &mut cache);
+    let placed = output(&FIXTURES.lit, 2, Some(FIXTURES.torch));
+    let packets = plan_viewer(&placed, &mut client, 1, &cache);
+    let rejected = packets
+        .iter()
+        .position(|p| p.id == LightUpdate::ID)
+        .unwrap();
+    client.world_frame_unsent(rejected);
+    client.world_credit = 0;
+    assert!(updates(&plan_viewer(&quiet(&placed), &mut client, 1, &cache)).is_empty());
+    client.world_credit = 8;
+    load(&quiet(&placed), &mut client, &mut cache);
+    let off = output(&FIXTURES.dark, 3, Some(0));
+    let sent = updates(&plan_viewer(&off, &mut client, 1, &cache));
+    assert_eq!(sent.len(), 2);
+    for update in sent {
+        let i = update.chunk_x as usize;
+        assert_delta(
+            &wire_light(&FIXTURES.lit[i]),
+            &update.light,
+            &wire_light(&FIXTURES.dark[i]),
+        );
+    }
+}
+
 fn block_nibble(light: &LightData, x: usize, y: i32, z: usize) -> u8 {
     let local_y = (y + 64) as usize;
     let slot = local_y / 16 + 1;
@@ -291,7 +402,11 @@ fn viewer_light_baseline_shares_nibble_storage_until_snapshot_mutation() {
         &mut packets,
         &mut WorldCredit::frames(1),
     );
-    assert_eq!(updates(&packets)[0].light, wire_light(&next));
+    assert_delta(
+        &wire_light(source),
+        &updates(&packets)[0].light,
+        &wire_light(&next),
+    );
     baseline.update(
         (0, 0),
         &next,
@@ -361,7 +476,11 @@ fn viewer_light_baseline_diffs_a_chunk_only_when_its_revision_moves() {
         &mut WorldCredit::frames(1),
     );
     assert_eq!(updates(&packets).len(), 1);
-    assert_eq!(updates(&packets)[0].light, wire_light(&next));
+    assert_delta(
+        &wire_light(source),
+        &updates(&packets)[0].light,
+        &wire_light(&next),
+    );
 }
 
 #[test]
@@ -393,8 +512,13 @@ fn torch_placement_and_removal_publish_blocks_and_neighbour_light_without_full_c
     );
     let light = updates(&packets);
     assert_eq!(light.len(), 2);
-    assert_eq!(light[0].light, wire_light(&FIXTURES.lit[0]));
-    assert_eq!(light[1].light, wire_light(&FIXTURES.lit[1]));
+    for (i, update) in light.iter().enumerate() {
+        assert_delta(
+            &wire_light(&FIXTURES.dark[i]),
+            &update.light,
+            &wire_light(&FIXTURES.lit[i]),
+        );
+    }
     assert!(updates(&plan_viewer(&quiet(&placed), &mut viewer, 1, &cache)).is_empty());
     let removed = output(&FIXTURES.dark, 3, Some(0));
     let packets = plan_viewer(&removed, &mut viewer, 1, &cache);
@@ -406,9 +530,13 @@ fn torch_placement_and_removal_publish_blocks_and_neighbour_light_without_full_c
     );
     let light = updates(&packets);
     assert_eq!(light.len(), 2);
-    for update in light {
+    for (i, update) in light.iter().enumerate() {
         assert!(update.light.block_y_mask.is_empty());
-        assert_eq!(update.light.empty_block_y_mask, vec![(1_i64 << 26) - 1]);
+        assert_delta(
+            &wire_light(&FIXTURES.lit[i]),
+            &update.light,
+            &wire_light(&FIXTURES.dark[i]),
+        );
         assert!(update.light.block_updates.is_empty());
     }
 }
@@ -495,6 +623,7 @@ fn continuing_wall_clears_the_temporary_light_around_both_missing_ends() {
     let levels = |world: &ChunkWorld| [0, 8, 15].map(|z| world.light_at(16, 64, z).unwrap().1);
     assert_eq!(levels(&world), [3, 0, 4]);
     for (i, pos) in ends.into_iter().enumerate() {
+        let old = wire_light(world.chunk(ChunkPos { x: 1, z: 0 }).unwrap());
         wanted.insert(pos, 0);
         assert_eq!(world.ensure(&wanted), [pos]);
         let expected = if i == 0 { [0, 0, 4] } else { [0; 3] };
@@ -506,9 +635,10 @@ fn continuing_wall_clears_the_temporary_light_around_both_missing_ends() {
             .into_iter()
             .find(|u| (u.chunk_x, u.chunk_z) == (1, 0))
             .expect("the already visible east chunk needs a light correction");
-        assert_eq!(
-            change.light,
-            wire_light(world.chunk(ChunkPos { x: 1, z: 0 }).unwrap())
+        assert_delta(
+            &old,
+            &change.light,
+            &wire_light(world.chunk(ChunkPos { x: 1, z: 0 }).unwrap()),
         );
     }
 }
@@ -674,7 +804,12 @@ fn door_light_crosses_sections_and_chunks_once_even_with_deferred_credit() {
     assert_eq!(clears.len(), 2);
     for clear in clears {
         assert!(clear.light.block_y_mask.is_empty());
-        assert_eq!(clear.light.empty_block_y_mask, vec![(1_i64 << 26) - 1]);
+        let i = clear.chunk_x as usize;
+        assert_delta(
+            &wire_light(&closed.snapshot.chunks[i].chunk),
+            &clear.light,
+            &wire_light(&off.snapshot.chunks[i].chunk),
+        );
     }
 }
 
@@ -715,9 +850,10 @@ fn credit_debt_survives_quiet_ticks_and_uses_latest_baked_arrays() {
     let neighbour = updates(&plan_viewer(&latest, &mut viewer, 1, &cache));
     assert_eq!(neighbour.len(), 1);
     assert_eq!(neighbour[0].chunk_x, 1);
-    assert_eq!(
-        neighbour[0].light,
-        wire_light(&latest.snapshot.chunks[1].chunk)
+    assert_delta(
+        &wire_light(&FIXTURES.dark[1]),
+        &neighbour[0].light,
+        &wire_light(&latest.snapshot.chunks[1].chunk),
     );
     assert!(updates(&plan_viewer(&latest, &mut viewer, 1, &cache)).is_empty());
 }

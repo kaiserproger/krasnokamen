@@ -1,6 +1,6 @@
 //! Authoritative baked-light transport and per-viewer reconciliation.
 //!
-//! Both chunk loads and incremental updates use the world's one wire encoder.
+//! Loads and repairs carry full light. Updates replace only changed layers.
 //! A baseline owns only section descriptors; their nibble allocations remain
 //! shared (COW). It advances only after a packet fits the world queue, so a
 //! deferred update is encoded from the newest snapshot, including zero masks
@@ -32,6 +32,52 @@ pub(crate) fn chunk_light(chunk: &Chunk) -> LightData {
         sky_updates: wire.sky_updates,
         block_updates: wire.block_updates,
     }
+}
+
+/// Slot zero and the slab above the column are constant for the lifetime of
+/// a held chunk. An omitted bit retains the receiver's layer; an empty bit
+/// clears it. Never expand unchanged COW sections or infer an unknown base.
+fn changed_light(sent: &[SectionLight], chunk: &Chunk) -> LightData {
+    let current = &chunk.section_lights;
+    if sent.len() != current.len() || current.len() != chunk.geometry().section_count() {
+        return chunk_light(chunk);
+    }
+    let mut light = LightData::empty();
+    let mut masks = [0_i64; 4];
+    for (index, (before, after)) in sent.iter().zip(current).enumerate() {
+        let bit = 1_i64 << (index + 1);
+        for (channel, old, new, updates) in [
+            (0, &before.sky, &after.sky, &mut light.sky_updates),
+            (1, &before.block, &after.block, &mut light.block_updates),
+        ] {
+            if channel == 0 && !chunk.has_skylight {
+                continue;
+            }
+            let (Some(old), Some(new)) = (old, new) else {
+                return chunk_light(chunk);
+            };
+            if old == new {
+                continue;
+            }
+            if new.is_zero() {
+                masks[channel + 2] |= bit;
+            } else {
+                masks[channel] |= bit;
+                updates.push(new.to_vec());
+            }
+        }
+    }
+    for (mask, output) in masks.into_iter().zip([
+        &mut light.sky_y_mask,
+        &mut light.block_y_mask,
+        &mut light.empty_sky_y_mask,
+        &mut light.empty_block_y_mask,
+    ]) {
+        if mask != 0 {
+            output.push(mask);
+        }
+    }
+    light
 }
 
 #[derive(Debug, Default)]
@@ -114,7 +160,7 @@ impl LightBaseline {
                 &LightUpdate {
                     chunk_x: pos.0,
                     chunk_z: pos.1,
-                    light: chunk_light(chunk),
+                    light: changed_light(&state.sent, chunk),
                 },
             );
         }) {
