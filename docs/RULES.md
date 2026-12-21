@@ -39,6 +39,7 @@ and [pitfalls](PITFALLS.md).
   equal-work/digest proof, and never make an overall TPS claim from a
   microbenchmark. The earlier requirement of no regression in any mode is
   overridden. (owner via DER, 2026-12-21 17:57 UTC+7)
+- Raise the raw fluid flow admission limit to 8192 and test it (owner, 2026-12-21). Water work may optimize water or even reduce its detail when needed; check the honest behavior and cost, and never present reduced detail as semantic equivalence or make a Friends/deploy decision from a synthetic run. (owner via DER, 2026-12-21)
 - Develop for a playable fresh native4 world. Prove saves and restarts,
   measured performance without skipping work, and core gameplay. Report
   critical defects. Preserving the previous world is not a condition of
