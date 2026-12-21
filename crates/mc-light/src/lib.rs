@@ -221,6 +221,15 @@ impl LightEngine {
             let cell = self.admission_queue.pop_front().unwrap();
             self.admission_queue.push_back(cell); // Still marked for addition.
             let old = admission_light(&slots, cell, layout);
+            // No incoming face can exceed a full emitter. Keep it as a
+            // source for the refill; do not infer emission from saved light.
+            if sky == 0
+                && old.1 == 15
+                && admission_block(&slots, cell, layout).and_then(|id| self.table.emission(id.0))
+                    == Some(15)
+            {
+                continue;
+            }
             let peers = admission_neighbours(&slots, cell, layout);
             // A level of one never survives the receiving cost. Intrinsic
             // sky already wins regardless of the incoming faces.
@@ -790,8 +799,13 @@ fn seed_admission(
                         // virtual air. Recheck the resident receiver even at
                         // level one, which cannot illuminate its missing peer.
                         seed(layout.base(index) + ly * 256 + z * 16 + x);
+                        // Without sky, virtual air starts dark and has no
+                        // source to lose. Every real ingress is seeded above;
+                        // an actual improvement queues the virtual cell in
+                        // the normal refill, including paths around corners.
                         if (check_pair || level > 1)
                             && let Some(peer) = peer
+                            && (slot.outside_sky != 0 || slots[peer].chunk.is_some())
                         {
                             seed(layout.base(peer) + ly * 256 + peer_z * 16 + peer_x);
                         }

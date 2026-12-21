@@ -694,6 +694,47 @@ fn admission_uniform_new_chunk_receives_cached_diagonal_emitter_through_air() {
 }
 
 #[test]
+fn no_sky_cached_corner_emitter_reaches_diagonal_after_last_opening_moves() {
+    let geometry = mc_world::ChunkGeometry::new(-16, 32).unwrap();
+    let diagonal = ChunkPos { x: 1, z: 1 };
+    let south = ChunkPos { x: 0, z: 1 };
+    let dark = |pos, state| {
+        let mut chunk = admission_air(pos, geometry, state);
+        chunk.has_skylight = false;
+        chunk
+    };
+    let mut engine = admission_engine();
+    let mut chunks = FxHashMap::default();
+    let mut source = dark(CENTRE, 1);
+    source.set_block(15, -1, 15, BlockStateId(3));
+    chunks.insert(CENTRE, admission_chunk(&mut engine, source));
+    assert_admission_matches_oracle(&mut engine, &mut chunks, &[CENTRE]);
+    chunks.insert(diagonal, admission_chunk(&mut engine, dark(diagonal, 0)));
+    chunks.insert(EAST, admission_chunk(&mut engine, dark(EAST, 1)));
+    assert_admission_matches_oracle(&mut engine, &mut chunks, &[EAST, diagonal]);
+    assert_eq!(engine.cache.get(diagonal).unwrap().block_at(0, -1, 0), 13);
+    chunks.insert(south, admission_chunk(&mut engine, dark(south, 1)));
+    assert_admission_matches_oracle(&mut engine, &mut chunks, &[south]);
+    assert_eq!(engine.cache.get(diagonal).unwrap().block_at(0, -1, 0), 0);
+    chunks.remove(&EAST);
+    engine.remove(EAST);
+    for (pos, light) in engine.admit(&chunks, &[]) {
+        let expected = mc_world::light::compute_chunk_light_in(
+            &mut engine.workspace,
+            super::neighbours(&chunks, pos),
+            &engine.table,
+        );
+        assert_eq!(light, expected, "eviction at {pos:?}");
+        Arc::make_mut(chunks.get_mut(&pos).unwrap()).set_baked_light(&light);
+    }
+    let target = engine.cache.get(diagonal).unwrap();
+    assert_eq!(target.block_at(0, -1, 0), 13);
+    assert_eq!(target.block_at(0, 0, 0), 12);
+    assert_eq!(target.sky_at(0, 0, 0), 0);
+    assert_eq!(engine.full_recomputes, 0);
+}
+
+#[test]
 fn blocking_bulk_uses_full_oracle_then_returns_to_incremental_admission() {
     let geometry = mc_world::ChunkGeometry::new(-16, 32).unwrap();
     let mut engine = admission_engine();
