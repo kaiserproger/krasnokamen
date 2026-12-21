@@ -4,6 +4,24 @@
 use super::*;
 use std::sync::atomic::Ordering;
 
+// One sorted demand snapshot, two independent consumers. Only the next
+// loader drain can supply another ready result, and recent hits can only
+// become resident or failed during this pass. Never retain either cursor
+// across calls to ensure, even if the tickets appear unchanged.
+struct AdmissionPass<'a> {
+    admit: &'a [(i32, ChunkPos)],
+    dispatch: &'a [(i32, ChunkPos)],
+}
+
+impl<'a> AdmissionPass<'a> {
+    fn new(missing: &'a [(i32, ChunkPos)]) -> Self {
+        Self {
+            admit: missing,
+            dispatch: missing,
+        }
+    }
+}
+
 impl ChunkWorld {
     /// Join finished off-tick loads for wanted chunks and request the
     /// missing ones, lowest priority value first (`want` maps position →
@@ -138,12 +156,13 @@ impl ChunkWorld {
         #[cfg(target_os = "linux")]
         let cpu_start = phase_start.map(|_| admission_thread_cpu_us());
         let missing = self.admission_candidates(want);
+        let mut pass = AdmissionPass::new(&missing);
         let mut loaded = Vec::new();
         let mut limit = self.admission_limit();
         let mut batch_start = admission_start;
         let admission_end = loop {
             let previous = loaded.len();
-            self.admit_ready_into(want, &missing, limit, false, &mut loaded);
+            self.admit_ready_into(want, &mut pass, limit, false, &mut loaded);
             self.relight_admitted(&loaded[previous..], false);
             let batch_end = now();
             let admitted = loaded.len() - previous;
@@ -249,7 +268,13 @@ impl ChunkWorld {
     pub(super) fn admit_ready(&mut self, want: &HashMap<ChunkPos, i32>) -> Vec<ChunkPos> {
         let missing = self.admission_candidates(want);
         let mut loaded = Vec::new();
-        self.admit_ready_into(want, &missing, usize::MAX, true, &mut loaded);
+        self.admit_ready_into(
+            want,
+            &mut AdmissionPass::new(&missing),
+            usize::MAX,
+            true,
+            &mut loaded,
+        );
         loaded
     }
 
@@ -311,16 +336,16 @@ impl ChunkWorld {
     fn admit_ready_into(
         &mut self,
         want: &HashMap<ChunkPos, i32>,
-        missing: &[(i32, ChunkPos)],
+        pass: &mut AdmissionPass<'_>,
         limit: usize,
         ordered: bool,
         loaded: &mut Vec<ChunkPos>,
     ) {
         let previous = loaded.len();
-        for (_, pos) in missing {
-            if loaded.len() - previous == limit {
-                break;
-            }
+        while loaded.len() - previous < limit
+            && let Some(((_, pos), tail)) = pass.admit.split_first()
+        {
+            pass.admit = tail;
             if self.chunks.contains_key(pos) || self.failed.contains_key(pos) {
                 continue;
             }
@@ -370,12 +395,15 @@ impl ChunkWorld {
         }
         // Ready, running and queued jobs share one bound. Recent hits wait in
         // their existing bounded cache and never dispatch another load.
-        for &(_, pos) in missing {
+        // On backpressure, leave the first unsent job at the front: another
+        // light batch in this same tick can make room for it.
+        while let Some((&(_, pos), tail)) = pass.dispatch.split_first() {
             if self.chunks.contains_key(&pos)
                 || self.in_flight.contains_key(&pos)
                 || self.failed.contains_key(&pos)
                 || self.recent.chunks.contains_key(&pos)
             {
+                pass.dispatch = tail;
                 continue;
             }
             let ticket = self.next_ticket + 1;
@@ -398,6 +426,7 @@ impl ChunkWorld {
             self.fortresses.measure_dispatch(pos, ticket);
             self.next_ticket = ticket;
             self.in_flight.insert(pos, ticket);
+            pass.dispatch = tail;
         }
     }
 

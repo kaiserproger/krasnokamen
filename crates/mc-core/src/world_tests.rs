@@ -1307,6 +1307,52 @@ fn tick_admission_spends_actual_slack_and_stops_after_an_overrun() {
 }
 
 #[test]
+fn tick_admission_revisits_a_pending_head_only_after_the_next_drain() {
+    let mut world = test_world(None);
+    let positions = std::array::from_fn::<_, 6, _>(|i| mc_world::ChunkPos {
+        x: 4 * i as i32 - 12,
+        z: -1,
+    });
+    let want = positions
+        .iter()
+        .enumerate()
+        .map(|(rank, &p)| (p, rank as i32))
+        .collect();
+    // Leave the nearest position unrequested. The first batch must still
+    // dispatch it, while later batches can consume all the existing hits.
+    for i in (1..positions.len()).rev() {
+        let p = positions[i];
+        let result = world.source.load_or_generate(p).unwrap();
+        if i % 2 == 0 {
+            world.next_ticket += 1;
+            let ticket = world.next_ticket;
+            world.in_flight.insert(p, ticket);
+            world.ready.push((p, ticket, Ok(result)));
+        } else {
+            world.recent.insert(p, Arc::new(result.0));
+        }
+    }
+    let start = std::time::Instant::now();
+    let reservations = Arc::new(AtomicU64::new(0));
+    world.begin_admission_tick(start + std::time::Duration::from_secs(1), &reservations);
+    assert_eq!(world.ensure_with_clock(&want, || start), positions[1..]);
+    assert!(world.in_flight.contains_key(&positions[0]));
+    assert!(world.chunk(positions[0]).is_none());
+    let prior: Vec<_> = positions[1..]
+        .iter()
+        .map(|p| world.chunk_revision(p.x, p.z))
+        .collect();
+    world.wait_for_ready_for_test(positions[0]);
+    world.begin_admission_tick(start + std::time::Duration::from_secs(1), &reservations);
+    assert_eq!(world.ensure_with_clock(&want, || start), [positions[0]]);
+    assert!(world.ready.is_empty() && world.in_flight.is_empty());
+    for (p, revision) in positions[1..].iter().zip(prior) {
+        assert!(world.chunk(*p).is_some());
+        assert_eq!(world.chunk_revision(p.x, p.z), revision);
+    }
+}
+
+#[test]
 fn tick_admission_slack_keeps_the_whole_chunk_queue_bound() {
     let mut world = test_world(None);
     let reservations = Arc::new(AtomicU64::new(0));
@@ -1448,6 +1494,47 @@ fn blocking_admission_preserves_a_new_head_ahead_of_a_full_ready_window() {
     assert!(loaded.iter().all(|p| world.chunk(*p).is_some()));
     assert!(world.in_flight.is_empty() && world.ready.is_empty());
     assert_eq!(world.loader.pending(), 0);
+}
+
+#[test]
+fn tick_admission_retries_the_unsent_head_when_a_ready_slot_opens_in_the_same_tick() {
+    use std::time::{Duration, Instant};
+    let mut world = test_world(None);
+    let recent = mc_world::ChunkPos { x: -1, z: 0 };
+    let first = mc_world::ChunkPos { x: 0, z: 0 };
+    let unsent = mc_world::ChunkPos { x: -2, z: 0 };
+    let mut want = HashMap::default();
+    want.insert(recent, 0);
+    want.insert(unsent, 1);
+    let (chunk, _) = world.source.load_or_generate(recent).unwrap();
+    world.recent.insert(recent, Arc::new(chunk));
+    for x in 0..mc_chunk_loader::READY_LOADS_MAX as i32 {
+        let pos = mc_world::ChunkPos { x, z: 0 };
+        let result = world.source.load_or_generate(pos).unwrap();
+        world.next_ticket += 1;
+        let ticket = world.next_ticket;
+        world.in_flight.insert(pos, ticket);
+        world.ready.push((pos, ticket, Ok(result)));
+        want.insert(pos, x + 2);
+    }
+    // First batch: a recent hit leaves the ready window full. Second
+    // batch: a ready hit lets this same pass send the skipped request.
+    let start = Instant::now();
+    let reservations = Arc::new(AtomicU64::new(0));
+    world.begin_admission_tick(start + Duration::from_millis(20), &reservations);
+    let mut clock = [0, 1, 25].into_iter();
+    let loaded = world.ensure_with_clock(&want, || {
+        start + Duration::from_millis(clock.next().unwrap())
+    });
+    assert_eq!(loaded, [recent, first]);
+    assert!(world.in_flight.contains_key(&unsent));
+    assert_eq!(
+        world.ready.len() + world.loader.pending(),
+        mc_chunk_loader::READY_LOADS_MAX
+    );
+    world.ensure_blocking(&want);
+    assert!(world.chunk(unsent).is_some());
+    assert!(world.in_flight.is_empty() && world.ready.is_empty());
 }
 
 #[test]
