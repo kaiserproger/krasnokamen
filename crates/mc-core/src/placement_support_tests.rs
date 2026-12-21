@@ -1,6 +1,101 @@
 use crate::boundary::BlockPos;
 
 #[test]
+fn repeated_water_above_a_removed_floor_cannot_hide_an_unsupported_torch() {
+    use crate::crafter::tests::{block, fixture, stack};
+    let (mut state, _) = fixture(None);
+    state.registry = std::sync::Arc::new(crate::tick_tests::full_registry());
+    let torch = block(&state, "torch", &[]);
+    // Force the wet cells and the torch into the same bucket, not just
+    // the same direction. Only the torch depends on its floor.
+    let water = state
+        .registry
+        .states
+        .water_levels
+        .into_iter()
+        .find(|&id| id % 16 == torch % 16)
+        .unwrap();
+    let air = state.registry.states.air;
+    let stone = state.registry.states.stone;
+    let above = |x| BlockPos { x, y: 201, z: 3 };
+    let floor = |x| BlockPos { y: 200, ..above(x) };
+    for (x, block) in [(3, torch), (6, water), (9, water)] {
+        state.world.set_block(x, 200, 3, stone);
+        state.world.set_block(x, 201, 3, block);
+    }
+    state.world.fold_overlay();
+    // LIFO: first wet cell, repeated wet state, then the torch.
+    let mut writes = vec![(floor(3), air), (floor(6), air), (floor(9), air)];
+    for &(p, id) in &writes {
+        state.world.set_block(p.x, p.y, p.z, id);
+    }
+    let mut spawned = Vec::new();
+    crate::tick::pop_unsupported(&mut state, &mut writes, &mut spawned);
+    assert_eq!(
+        &writes[3..],
+        &[(above(3), air)],
+        "torch must break after the wet neighbours"
+    );
+    state.world.fold_overlay();
+    assert_eq!(
+        [3, 6, 9].map(|x| state.world.block_at(x, 201, 3)),
+        [Some(air), Some(water), Some(water)]
+    );
+    let [id] = spawned[..] else {
+        panic!("expected one torch drop: {spawned:?}")
+    };
+    let slot = state.entities.slot_of(id).unwrap();
+    assert_eq!(
+        state.entities.row(slot).item.as_ref().unwrap().full_stack(),
+        stack(&state, "torch", 1)
+    );
+}
+
+#[test]
+fn side_update_then_mixed_floors_pop_only_the_unsupported_torches_in_order() {
+    use crate::crafter::tests::{block, fixture};
+    let (mut state, _) = fixture(None);
+    state.registry = std::sync::Arc::new(crate::tick_tests::full_registry());
+    let torch = block(&state, "torch", &[]);
+    let air = state.registry.states.air;
+    let dirt = state.registry.states.dirt;
+    let at = |x| BlockPos { x, y: 201, z: 3 };
+    let floor = |x| BlockPos { y: 200, ..at(x) };
+    for x in [3, 6, 9] {
+        state.world.set_block(x, 201, 3, torch);
+    }
+    state.world.fold_overlay();
+    // The frontier is a stack: unrelated side first, then a still-valid
+    // floor, then two missing floors under the very same block state.
+    let mut writes = vec![
+        (floor(3), air),
+        (floor(9), air),
+        (floor(6), dirt),
+        (at(10), dirt),
+    ];
+    for &(p, id) in &writes {
+        state.world.set_block(p.x, p.y, p.z, id);
+    }
+    let mut spawned = Vec::new();
+    crate::tick::pop_unsupported(&mut state, &mut writes, &mut spawned);
+    assert_eq!(&writes[4..], &[(at(9), air), (at(3), air)]);
+    state.world.fold_overlay();
+    assert_eq!(
+        [3, 6, 9].map(|x| state.world.block_at(x, 201, 3)),
+        [Some(air), Some(torch), Some(air)]
+    );
+    let item = crate::crafter::tests::stack(&state, "torch", 1);
+    assert_eq!(spawned.len(), 2);
+    for id in spawned {
+        let slot = state.entities.slot_of(id).unwrap();
+        assert_eq!(
+            state.entities.row(slot).item.as_ref().unwrap().full_stack(),
+            item
+        );
+    }
+}
+
+#[test]
 fn common_attachment_support_removal_matrix() {
     use crate::crafter::tests::{block, fixture};
     use mc_nbt::Tag;

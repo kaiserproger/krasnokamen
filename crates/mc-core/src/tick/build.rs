@@ -48,6 +48,10 @@ pub(crate) fn pop_unsupported(
     }
     let air = state.registry.states.air;
     let block_tags = mc_placement::BlockTagCache::new(&state.registry.tags);
+    // Only the attachment direction depends purely on state and registry.
+    // Remember exact negative answers by neighbour lane for this scan. A
+    // matching direction must still read the current support after each pop.
+    let mut unrelated = [[air; 16]; 6];
     let mut frontier: Vec<BlockPos> = writes.iter().map(|(pos, _)| *pos).collect();
     while let Some(changed) = frontier.pop() {
         let neighbours = [
@@ -63,11 +67,12 @@ pub(crate) fn pop_unsupported(
             y: changed.y + step[1],
             z: changed.z + step[2],
         });
-        for pos in neighbours {
+        for (pos, lane) in neighbours.into_iter().zip(&mut unrelated) {
             let Some(current) = state.world.block_at(pos.x, pos.y, pos.z) else {
                 continue;
             };
-            if current == air {
+            let slot = current as usize % lane.len();
+            if current == air || lane[slot] == current {
                 continue;
             }
             if !mc_placement::support_changed_cached(
@@ -76,7 +81,11 @@ pub(crate) fn pop_unsupported(
                 pos,
                 current,
                 changed,
-            ) || mc_placement::supported_cached(
+            ) {
+                lane[slot] = current;
+                continue;
+            }
+            if mc_placement::supported_cached(
                 &state.registry.blocks,
                 &block_tags,
                 pos,
