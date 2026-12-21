@@ -88,12 +88,12 @@ pub(crate) fn settle_neighbors(
 /// Called for each settled block write; cascades through unsupported columns.
 pub(crate) fn neighbor_updates(
     state: &mut TickState,
-    changed: BlockPos,
+    mut changed: BlockPos,
     writes: &mut Vec<(BlockPos, u32)>,
     spawned: &mut Vec<EntityId>,
 ) {
-    let mut pending = vec![changed];
-    while let Some(changed) = pending.pop() {
+    let mut pending = Vec::new();
+    loop {
         let changed_id = state.world.block_at(changed.x, changed.y, changed.z);
         if let Some(id) = changed_id {
             crate::leaves::schedule(state, changed, id);
@@ -106,6 +106,13 @@ pub(crate) fn neighbor_updates(
             let Some(id) = state.world.block_at(at.x, at.y, at.z) else {
                 continue;
             };
+            // Air and bare water have no attachment, crop or shape of their
+            // own. Only skip the neighbour, never the change that woke it:
+            // adjacent lava must still react. Waterlogged blocks are not water IDs.
+            let states = &state.registry.states;
+            if id == states.air || states.water_levels.contains(&id) {
+                continue;
+            }
             crate::leaves::schedule(state, at, id);
             if at.y < changed.y {
                 crate::farming::soil::cover_changed(state, at, id, changed, writes);
@@ -169,5 +176,9 @@ pub(crate) fn neighbor_updates(
                 writes.push((at, new));
             }
         }
+        let Some(next) = pending.pop() else {
+            break;
+        };
+        changed = next;
     }
 }
