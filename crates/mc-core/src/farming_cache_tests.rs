@@ -591,7 +591,7 @@ fn sample_before(state: &mut TickState, speed: u32) -> Vec<Change> {
                     let kind = registry.farming.kind(id);
                     if kind.ticks() {
                         let settled = matches!(kind, Kind::Grass | Kind::Mycelium)
-                            .then(|| grass(world, registry, at, &mut Roll::new(roll.seed())));
+                            .then(|| grass(world, registry, id, at, &mut Roll::new(roll.seed())));
                         hits.push(OldHit {
                             at,
                             id,

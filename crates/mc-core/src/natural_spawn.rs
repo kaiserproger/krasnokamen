@@ -996,19 +996,25 @@ fn weighted_entry<'a>(
     None
 }
 
-/// The weight pass already resolves every entry. On a fully supported table
-/// the draw can walk the original slice without a second registry search.
-fn roll_spawn<'a>(
-    registry: &'a crate::registry::CoreRegistry,
-    entries: &'a [mc_data::biomes::BiomeSpawnEntry],
-    rng: &mut Rng,
-) -> Option<&'a mc_data::biomes::BiomeSpawnEntry> {
+fn supported_total(
+    registry: &crate::registry::CoreRegistry,
+    entries: &[mc_data::biomes::BiomeSpawnEntry],
+) -> (u64, usize) {
     let mut total = 0;
     let mut supported = 0;
     for entry in supported_entries(registry, entries) {
         total += u64::from(entry.weight);
         supported += 1;
     }
+    (total, supported)
+}
+
+fn roll_spawn_with_support<'a>(
+    registry: &'a crate::registry::CoreRegistry,
+    entries: &'a [mc_data::biomes::BiomeSpawnEntry],
+    (total, supported): (u64, usize),
+    rng: &mut Rng,
+) -> Option<&'a mc_data::biomes::BiomeSpawnEntry> {
     if total == 0 {
         return None;
     }
@@ -1018,6 +1024,18 @@ fn roll_spawn<'a>(
     } else {
         choose_spawn(registry, entries, roll)
     }
+}
+
+/// The weight pass already resolves every entry. On a fully supported table
+/// the draw can walk the original slice without a second registry search.
+#[cfg(test)]
+fn roll_spawn<'a>(
+    registry: &'a crate::registry::CoreRegistry,
+    entries: &'a [mc_data::biomes::BiomeSpawnEntry],
+    rng: &mut Rng,
+) -> Option<&'a mc_data::biomes::BiomeSpawnEntry> {
+    let support = supported_total(registry, entries);
+    roll_spawn_with_support(registry, entries, support, rng)
 }
 
 struct PackEntries<'a> {
@@ -1038,19 +1056,42 @@ impl PackEntries<'_> {
 }
 
 fn entries_at(state: &TickState, x: i32, y: i32, z: i32, category: MobCategory) -> PackEntries<'_> {
+    entries_at_with_registry(state, &state.registry, x, y, z, category)
+}
+
+fn entries_at_with_registry<'a>(
+    state: &TickState,
+    registry: &'a crate::registry::CoreRegistry,
+    x: i32,
+    y: i32,
+    z: i32,
+    category: MobCategory,
+) -> PackEntries<'a> {
     let Some(biome) = state.world.biome_at(x, y, z) else {
         return PackEntries {
             list: &[],
             fortress: false,
         };
     };
+    entries_at_biome(state, registry, biome, x, y, z, category)
+}
+
+fn entries_at_biome<'a>(
+    state: &TickState,
+    registry: &'a crate::registry::CoreRegistry,
+    biome: &mc_data::Identifier,
+    x: i32,
+    y: i32,
+    z: i32,
+    category: MobCategory,
+) -> PackEntries<'a> {
     if category == MobCategory::Monster && state.dimension == crate::dimensions::Dimension::Nether {
         match state.world.fortresses.contains(x, y, z, || {
-            state.world.block_at(x, y - 1, z) == Some(state.registry.fortress.bricks)
+            state.world.block_at(x, y - 1, z) == Some(registry.fortress.bricks)
         }) {
             Some(true) => {
                 return PackEntries {
-                    list: &state.registry.fortress.monsters,
+                    list: &registry.fortress.monsters,
                     fortress: true,
                 };
             }
@@ -1064,8 +1105,7 @@ fn entries_at(state: &TickState, x: i32, y: i32, z: i32, category: MobCategory) 
         }
     }
     PackEntries {
-        list: state
-            .registry
+        list: registry
             .biome_spawns
             .exact_entries(biome, category_key(category)),
         fortress: false,
@@ -1423,6 +1463,28 @@ fn spawn_group_in_column(
 fn spawn_group_at(
     state: &mut TickState,
     players: &[[f64; 3]],
+    origin: [i32; 3],
+    category: MobCategory,
+    room: usize,
+    rng: &mut Rng,
+    changes: &mut ChangeSet,
+) -> usize {
+    let registry = std::sync::Arc::clone(&state.registry);
+    let entries =
+        entries_at_with_registry(state, &registry, origin[0], origin[1], origin[2], category);
+    let support = supported_total(&registry, entries.list);
+    spawn_group_at_resolved(
+        state, &registry, entries, support, players, origin, category, room, rng, changes,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_group_at_resolved<'a>(
+    state: &mut TickState,
+    registry: &'a crate::registry::CoreRegistry,
+    entries: PackEntries<'a>,
+    support: (u64, usize),
+    players: &[[f64; 3]],
     [origin_x, height, origin_z]: [i32; 3],
     category: MobCategory,
     room: usize,
@@ -1431,15 +1493,13 @@ fn spawn_group_at(
 ) -> usize {
     debug_assert_eq!(state.spawn_census.tick, Some(state.tick));
     debug_assert_eq!(state.spawn_census.local_counts.len(), players.len());
-    let entries = entries_at(state, origin_x, height, origin_z, category);
     let from_fortress = entries.fortress;
-    let Some(entry) = roll_spawn(&state.registry, entries.list, rng) else {
+    let Some(entry) = roll_spawn_with_support(registry, entries.list, support, rng) else {
         return 0;
     };
-    let Some(type_id) = state.registry.entity_types.id_of(&entry.entity_type) else {
+    let Some(type_id) = registry.entity_types.id_of(&entry.entity_type) else {
         return 0;
     };
-    let registry = std::sync::Arc::clone(&state.registry);
     let Some(blueprint) = registry.blueprint(type_id) else {
         return 0;
     };

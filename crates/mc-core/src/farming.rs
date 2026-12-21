@@ -1145,7 +1145,7 @@ fn sample_chunk(
             if matches!(kind, Kind::Grass | Kind::Mycelium) {
                 // Only the sampled cell can use the section fast path. Grass
                 // reads above and across seams through the full world overlay.
-                if let Some(outcome) = grass(world, registry, at, &mut roll) {
+                if let Some(outcome) = grass(world, registry, id, at, &mut roll) {
                     hits.push(Hit::Settled(Change {
                         at,
                         was: id,
@@ -1224,7 +1224,7 @@ fn tick_cell(
     let outcome = match kind {
         Kind::Crop => crop(state, at, id, roll),
         Kind::Farmland => Some(Outcome::Irrigate),
-        Kind::Grass | Kind::Mycelium => grass(&state.world, &state.registry, at, roll),
+        Kind::Grass | Kind::Mycelium => grass(&state.world, &state.registry, id, at, roll),
         Kind::Ice | Kind::Snow => {
             let light = state
                 .world
@@ -1467,6 +1467,7 @@ pub(crate) fn covered_farmland(state: &TickState, at: BlockPos, id: u32) -> bool
 fn grass(
     world: &crate::world::ChunkWorld,
     registry: &crate::registry::CoreRegistry,
+    source: u32,
     at: BlockPos,
     roll: &mut Roll,
 ) -> Option<Outcome> {
@@ -1484,7 +1485,6 @@ fn grass(
     {
         return None;
     }
-    let source = world.block_at(at.x, at.y, at.z)?;
     let mut cells = Vec::new();
     for _ in 0..4 {
         let target = BlockPos {

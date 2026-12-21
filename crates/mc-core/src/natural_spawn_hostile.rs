@@ -17,12 +17,21 @@ pub(super) fn run(
     debug_assert_eq!(state.spawn_census.tick, Some(state.tick));
     debug_assert_eq!(state.spawn_census.local_counts.len(), players.len());
     let edits = overlay_columns(state);
+    // One registry clone and biome-table cache for the whole pass: spawning
+    // entities never replaces the registry or its biome spawn rules.
+    let registry = std::sync::Arc::clone(&state.registry);
+    let registry_ref: &crate::registry::CoreRegistry = &registry;
+    let mut biome_spawns: FxHashMap<mc_data::Identifier, BiomeSpawnCache<'_>> =
+        FxHashMap::default();
     // Stable player/chunk order. A chunk inside an earlier observer's square
     // was visited there (eligibility and the 128-block check do not depend on
     // the observer), so a visited set replaces re-testing every earlier player
     // for each of the 289 chunks of every observer.
-    let mut visited: FxHashSet<(i32, i32)> = FxHashSet::default();
-    visited.reserve(state.spawn_census.eligible.len());
+    // One observer visits every column at most once, so skip the set then.
+    let mut visited: Option<FxHashSet<(i32, i32)>> = (players.len() > 1).then(FxHashSet::default);
+    if let Some(visited) = visited.as_mut() {
+        visited.reserve(state.spawn_census.eligible.len());
+    }
     for player in players {
         let cell = chunk_of(*player);
         for x in cell.0 - 8..=cell.0 + 8 {
@@ -32,7 +41,9 @@ pub(super) fn run(
                     return;
                 }
                 if !state.spawn_census.eligible.contains(&(x, z))
-                    || !visited.insert((x, z))
+                    || visited
+                        .as_mut()
+                        .is_some_and(|visited| !visited.insert((x, z)))
                     || !players.iter().any(|p| {
                         (p[0] - f64::from(x * 16 + 8)).powi(2)
                             + (p[2] - f64::from(z * 16 + 8)).powi(2)
@@ -41,12 +52,43 @@ pub(super) fn run(
                 {
                     continue;
                 }
-                let x = x * 16 + rng.below(16) as i32;
-                let z = z * 16 + rng.below(16) as i32;
-                let mask = edits.get(&(x, z)).copied().unwrap_or(0);
-                if let Some(y) = height_with_edits(state, x, z, mask, rng) {
-                    spawn_group_at(state, players, [x, y, z], category, room, rng, changes);
-                }
+                let resolved = {
+                    let chunk = state.world.chunk(mc_world::ChunkPos { x, z });
+                    let geometry = chunk.map(|chunk| chunk.geometry());
+                    let x = x * 16 + rng.below(16) as i32;
+                    let z = z * 16 + rng.below(16) as i32;
+                    let mask = edits.get(&(x, z)).copied().unwrap_or(0);
+                    let lookup =
+                        height_with_edits_resolved(state, chunk, geometry, x, z, mask, rng)
+                            .and_then(|height| {
+                                resolve_origin_entries(
+                                    state,
+                                    registry_ref,
+                                    chunk,
+                                    geometry,
+                                    [x, height, z],
+                                    category,
+                                    &mut biome_spawns,
+                                )
+                                .map(|(entries, support)| (height, entries, support))
+                            });
+                    (x, z, lookup)
+                };
+                let (x, z, Some((y, entries, support))) = resolved else {
+                    continue;
+                };
+                spawn_group_at_resolved(
+                    state,
+                    registry_ref,
+                    entries,
+                    support,
+                    players,
+                    [x, y, z],
+                    category,
+                    room,
+                    rng,
+                    changes,
+                );
             }
         }
     }
@@ -70,15 +112,34 @@ pub(super) fn overlay_columns(state: &TickState) -> FxHashMap<(i32, i32), u32> {
 /// Skip air-only palettes except in the exact 16-cell spans with edits.
 /// There, `block_at` takes precedence even over a missing resident chunk:
 /// an overlay can supply the very top, but a gap ends the walk.
+#[cfg(test)]
 pub(super) fn column_top(state: &TickState, x: i32, z: i32, max_y: i32, edits: u32) -> Option<i32> {
-    let materials = &state.registry.materials;
-    let is_air = |id: u32| materials.classify(id) == BlockMaterial::Air;
-    let min_y = state.dimension.geometry().min_y();
-    let mut top = max_y - 1;
     let chunk = state.world.chunk(mc_world::ChunkPos {
         x: x.div_euclid(16),
         z: z.div_euclid(16),
     });
+    let geometry = chunk.map(|chunk| chunk.geometry());
+    column_top_resolved(state, chunk, geometry, x, z, max_y, edits)
+}
+
+struct BiomeSpawnCache<'a> {
+    entries: &'a [mc_data::biomes::BiomeSpawnEntry],
+    supported: (u64, usize),
+}
+
+fn column_top_resolved(
+    state: &TickState,
+    chunk: Option<&mc_world::Chunk>,
+    geometry: Option<mc_world::ChunkGeometry>,
+    x: i32,
+    z: i32,
+    max_y: i32,
+    edits: u32,
+) -> Option<i32> {
+    let materials = &state.registry.materials;
+    let is_air = |id: u32| materials.classify(id) == BlockMaterial::Air;
+    let min_y = state.dimension.geometry().min_y();
+    let mut top = max_y - 1;
     let (lx, lz) = (x.rem_euclid(16) as u8, z.rem_euclid(16) as u8);
     while top >= min_y {
         let base = top - top.rem_euclid(16);
@@ -90,7 +151,7 @@ pub(super) fn column_top(state: &TickState, x: i32, z: i32, max_y: i32, edits: u
             }
         } else {
             let chunk = chunk?;
-            let (index, _) = chunk.geometry().world_y_to_section(top)?;
+            let (index, _) = geometry?.world_y_to_section(top)?;
             let section = &chunk.sections[index];
             let all_air = section.palette().map_or_else(
                 || is_air(section.get(0, 0, 0).0),
@@ -107,6 +168,67 @@ pub(super) fn column_top(state: &TickState, x: i32, z: i32, max_y: i32, edits: u
         top = base - 1;
     }
     None
+}
+
+fn biome_in_chunk(
+    chunk: &mc_world::Chunk,
+    geometry: mc_world::ChunkGeometry,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> Option<&mc_data::Identifier> {
+    if !(geometry.min_y()..geometry.max_y()).contains(&y) {
+        return None;
+    }
+    let section = ((y - geometry.min_y()) / 16) as usize;
+    Some(chunk.biomes.get(section)?.get(
+        (x.rem_euclid(16) / 4) as u8,
+        (y.rem_euclid(16) / 4) as u8,
+        (z.rem_euclid(16) / 4) as u8,
+    ))
+}
+
+fn resolve_origin_entries<'a>(
+    state: &TickState,
+    registry: &'a crate::registry::CoreRegistry,
+    chunk: Option<&mc_world::Chunk>,
+    geometry: Option<mc_world::ChunkGeometry>,
+    origin: [i32; 3],
+    category: MobCategory,
+    cache: &mut FxHashMap<mc_data::Identifier, BiomeSpawnCache<'a>>,
+) -> Option<(PackEntries<'a>, (u64, usize))> {
+    let [x, y, z] = origin;
+    let chunk = chunk?;
+    let biome = biome_in_chunk(chunk, geometry?, x, y, z)?;
+    let (list, support) = if category == MobCategory::Monster
+        && state.dimension == crate::dimensions::Dimension::Nether
+    {
+        let entries = entries_at_biome(state, registry, biome, x, y, z, category);
+        let support = supported_total(registry, entries.list);
+        return Some((entries, support));
+    } else if let Some(cached) = cache.get(biome.as_str()) {
+        (cached.entries, cached.supported)
+    } else {
+        let list = registry
+            .biome_spawns
+            .exact_entries(biome, category_key(category));
+        let support = supported_total(registry, list);
+        cache.insert(
+            biome.clone(),
+            BiomeSpawnCache {
+                entries: list,
+                supported: support,
+            },
+        );
+        (list, support)
+    };
+    Some((
+        PackEntries {
+            list,
+            fortress: false,
+        },
+        support,
+    ))
 }
 
 pub(super) fn height(state: &TickState, x: i32, z: i32, rng: &mut Rng) -> Option<i32> {
@@ -130,6 +252,23 @@ pub(super) fn height_with_edits(
     edits: u32,
     rng: &mut Rng,
 ) -> Option<i32> {
+    let chunk = state.world.chunk(mc_world::ChunkPos {
+        x: x.div_euclid(16),
+        z: z.div_euclid(16),
+    });
+    let geometry = chunk.map(|chunk| chunk.geometry());
+    height_with_edits_resolved(state, chunk, geometry, x, z, edits, rng)
+}
+
+fn height_with_edits_resolved(
+    state: &TickState,
+    chunk: Option<&mc_world::Chunk>,
+    chunk_geometry: Option<mc_world::ChunkGeometry>,
+    x: i32,
+    z: i32,
+    edits: u32,
+    rng: &mut Rng,
+) -> Option<i32> {
     let geometry = state.dimension.geometry();
     // Include solid blocks and unsupported air in the sample space, rather than
     // reservoir-sampling only successful floors (which floods exposed surfaces).
@@ -138,7 +277,7 @@ pub(super) fn height_with_edits(
     } else {
         geometry.max_y()
     };
-    let top = column_top(state, x, z, max_y, edits)?;
+    let top = column_top_resolved(state, chunk, chunk_geometry, x, z, max_y, edits)?;
     let ceiling = (top + 1).min(max_y - 1);
     Some(geometry.min_y() + rng.below((ceiling - geometry.min_y() + 1) as u64) as i32)
 }
