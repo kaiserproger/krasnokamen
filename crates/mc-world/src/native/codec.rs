@@ -19,7 +19,7 @@ const DENSE: u8 = 2;
 pub(super) fn encode(tag: &Tag) -> Result<Vec<u8>, NativeError> {
     super::checkpoint_validation::nbt(tag)?;
     let mut bytes = Vec::new();
-    mc_nbt::write_named(&mut bytes, "", tag)?;
+    mc_nbt::write_named_document(&mut bytes, "", tag)?;
     if bytes.len() > MAX_RECORD_BYTES {
         return Err(NativeError::Invalid("native record exceeds byte budget"));
     }
@@ -32,7 +32,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Tag, NativeError> {
     }
     let plain = super::pack::unpack(bytes, MAX_RECORD_BYTES)?;
     let mut cursor = plain.as_ref();
-    let (_, tag) = mc_nbt::read_named(&mut cursor)?;
+    let (_, tag) = mc_nbt::read_named_document(&mut cursor)?;
     if !cursor.is_empty() {
         return Err(NativeError::Invalid("trailing native NBT bytes"));
     }

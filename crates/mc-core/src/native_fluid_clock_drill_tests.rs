@@ -654,4 +654,162 @@ fn dense_native_save_reopens_131097() {
 #[test]
 fn dense_native_admission_reads_110000() {
     dense_native_roundtrip(110_000);
+    dense_saved_column_roundtrip(110_000);
+}
+
+fn dense_saved_column_roundtrip(count: usize) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut drill = Drill::open(CoreConfig::new(dir.path().to_owned(), 24));
+    let hot = ChunkPos { x: 3, z: -9 };
+    drill.state.tick_control.set_frozen(true);
+    let fluids = [
+        mc_data::Identifier::parse("minecraft:water").unwrap(),
+        mc_data::Identifier::parse("minecraft:flowing_water").unwrap(),
+    ];
+    let stone_id = mc_world::BlockStateId(crate::crafter::tests::block(&drill.state, "stone", &[]));
+    let mut saved = mc_world::Chunk::empty(
+        hot,
+        mc_world::BlockStateId(drill.state.registry.states.air),
+        mc_data::Identifier::parse("minecraft:plains").unwrap(),
+    );
+    saved.status = "minecraft:full".into();
+    saved.set_block(0, 90, 0, stone_id).unwrap();
+    let mut local = Vec::with_capacity(count);
+    for i in 0..count {
+        let cell = i % 1024;
+        let pos = BlockPos {
+            x: 48 + (cell % 16) as i32,
+            y: 100 + (cell / 256) as i32,
+            z: -144 + (cell / 16 % 16) as i32,
+        };
+        local.push((
+            pos,
+            fluids[cell % 2].clone(),
+            20 + (i / 1024) as u64,
+            (cell % 3) as i32 - 1,
+        ));
+    }
+    saved.load_scheduled_fluid_ticks(
+        local
+            .iter()
+            .enumerate()
+            .map(|(i, (pos, fluid, delay, priority))| {
+                mc_world::ScheduledFluidTick::from_storage(
+                    *pos,
+                    fluid.clone(),
+                    *delay,
+                    *priority,
+                    i as u64,
+                )
+            })
+            .collect(),
+    );
+    {
+        let registry = &drill.state.registry;
+        crate::native_checkpoint::tests::fixture_store(&drill.config)
+            .unwrap()
+            .import_chunk(0, &saved, &registry.blocks, &registry.items)
+            .unwrap();
+    }
+    let watcher = BlockPos {
+        x: 17,
+        y: 152,
+        z: -143,
+    };
+    hold(&mut drill, 2);
+    assert!(drill.state.fluid_ticks.schedule(watcher, &fluids[0], 5, -1));
+    drill.run(&[]).unwrap();
+    hold(&mut drill, 2);
+    drill.checkpoint();
+    hold(&mut drill, 2);
+    assert!(drill.state.fluid_ticks.schedule(
+        BlockPos {
+            x: 33,
+            y: 160,
+            z: -143
+        },
+        &fluids[1],
+        5,
+        -1,
+    ));
+    drill.run(&[]).unwrap();
+    hold(&mut drill, 2);
+    drill.writer.as_mut().unwrap().flush().unwrap();
+    let mut reopened = drill.crash();
+    let before = reopened.state.fluid_ticks.image();
+    assert_eq!(before.due.len(), 2, "checkpoint and WAL additions");
+    let base = reopened.state.tick;
+    pin(&mut reopened.state, "dense-native", hot);
+    assert!(
+        reopened.state.world.has_chunk(hot.x, hot.z),
+        "saved dense column failed admission: {:?}",
+        reopened.state.world.load_error(hot)
+    );
+    assert_eq!(
+        reopened.state.world.block_at(48, 90, -144),
+        Some(stone_id.0)
+    );
+    assert_eq!(
+        reopened
+            .state
+            .world
+            .chunk(hot)
+            .unwrap()
+            .scheduled_fluid_ticks()
+            .len(),
+        count
+    );
+    let after = reopened.state.fluid_ticks.image();
+    assert_eq!(
+        after.due.len(),
+        count + 2,
+        "missing or duplicated hydrated rows"
+    );
+    let mut got: Vec<_> = after
+        .due
+        .iter()
+        .map(|row| {
+            (
+                row.pos,
+                row.fluid.clone(),
+                row.deadline,
+                row.priority,
+                row.sequence,
+            )
+        })
+        .collect();
+    got.sort_unstable();
+    for row in &before.due {
+        let row = (
+            row.pos,
+            row.fluid.clone(),
+            row.deadline,
+            row.priority,
+            row.sequence,
+        );
+        assert!(got.contains(&row), "lost pre-admission row {row:?}");
+        got.remove(got.binary_search(&row).unwrap());
+    }
+    let mut want: Vec<_> = local
+        .iter()
+        .map(|(pos, fluid, delay, priority)| {
+            (
+                [pos.x, pos.y, pos.z],
+                fluid.clone(),
+                base + *delay,
+                *priority,
+            )
+        })
+        .collect();
+    want.sort_unstable();
+    let mut got_local: Vec<_> = got
+        .into_iter()
+        .map(|(pos, fluid, deadline, priority, _)| (pos, fluid, deadline, priority))
+        .collect();
+    got_local.sort_unstable();
+    assert_eq!(got_local, want);
+    let mut sequences: Vec<_> = after.due.iter().map(|row| row.sequence).collect();
+    sequences.sort_unstable();
+    sequences.dedup();
+    assert_eq!(sequences.len(), after.due.len(), "duplicate sequence");
 }
