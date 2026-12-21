@@ -40,6 +40,7 @@ and [pitfalls](PITFALLS.md).
   microbenchmark. The earlier requirement of no regression in any mode is
   overridden. (owner via DER, 2026-12-21 17:57 UTC+7)
 - Raise the raw fluid flow admission limit to 8192 and test it (owner, 2026-12-21). Water work may optimize water or even reduce its detail when needed; check the honest behavior and cost, and never present reduced detail as semantic equivalence or make a Friends/deploy decision from a synthetic run. (owner via DER, 2026-12-21)
+- Owner reorder (2026-12-22, via DER): do **3** first — finish the unfinished main-thread parallelism (apply / dependent physics / neighbours / journal preparation); then **4** — architecturally remove unnecessary block traversals, entity-environment, lighting and chunk-activity work; then water — cut the number and cost of water updates/calculations, with cheaper algorithms of slightly lower quality or, at worst, rewrite water. Reduced water detail/quality is explicitly authorized for that later water phase; do not present it as semantic equivalence. This supersedes the 8192-first water priority. (owner via DER, 2026-12-22)
 - Develop for a playable fresh native4 world. Prove saves and restarts,
   measured performance without skipping work, and core gameplay. Report
   critical defects. Preserving the previous world is not a condition of
