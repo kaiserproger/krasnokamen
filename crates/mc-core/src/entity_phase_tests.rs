@@ -2475,8 +2475,112 @@ fn zombie_rest_keeps_daylight_water_and_support_reactions() {
 }
 
 #[test]
+fn retained_target_wakes_dwell_on_and_between_decisions_without_writing_a_stamp() {
+    let (mut state, slot) = resting_mob("minecraft:zombie");
+    state.day_time = 14_000;
+    let kind = state
+        .registry
+        .entity_types
+        .id_of(&mc_data::Identifier::parse("minecraft:skeleton").unwrap())
+        .unwrap();
+    let attacker = state.spawn_mob(kind, [12.5, 101.0, 8.5], 20.0);
+    state.entities.prepare_motion_hints(&state.registry);
+    let body = state.entities.body(slot);
+    let actor = body.id;
+    let far = MOB_FAR_PERIOD as u8;
+    let flags = state.entities.motion_flags(slot);
+    let speed = state.entities.row(slot).speed;
+    state.tick = (1..=120)
+        .find(|&tick| {
+            !motion_thinks(tick, flags, far)
+                && mc_entity_motion::wander(body.movement, actor.0, tick, speed) == [0.0; 3]
+        })
+        .unwrap();
+    let check = |state: &TickState, period, proofs: &RestProofs| {
+        let mut view = PrepView::of(state);
+        view.rest_proofs = Some(proofs);
+        let mut fluid = fresh_fluid_cache(&view);
+        early_entity_rest(
+            &view,
+            slot,
+            period,
+            state.entity_phase_revision,
+            true,
+            !crate::hostile::has_live_targets(state),
+            &mut fluid,
+        )
+    };
+    let mut warm = RestProofs::default();
+    warm.begin(state.entities.len(), state.world.revision_now());
+    assert!(check(&state, far, &warm));
+    assert_eq!(
+        warm.get(slot),
+        Some((0, 0)),
+        "non-decision must not use the idle proof"
+    );
+    assert!(check(&state, 1, &warm));
+    let stamp = warm.get(slot).unwrap();
+    assert_ne!(stamp.0, 0);
+    crate::hostile::retaliate(&mut state, slot, attacker);
+    crate::hostile::refresh_targets(&mut state);
+    assert_eq!(state.hostile.targets[&actor].id, attacker);
+    assert!(state.entities.body(slot).hurt_at().is_none());
+    let mut fresh = RestProofs::default();
+    fresh.begin(state.entities.len(), state.world.revision_now());
+    assert!(
+        !check(&state, far, &fresh),
+        "retained target must wake a non-decision row"
+    );
+    assert!(
+        !check(&state, 1, &fresh),
+        "retained target must wake a decision row"
+    );
+    assert_eq!(fresh.get(slot), Some((0, 0)));
+    assert!(!check(&state, 1, &warm));
+    assert_eq!(warm.get(slot), Some(stamp));
+}
+
+fn check_dwell_swim_probe(state: &mut TickState, slot: EntitySlot, wet: bool) {
+    state.entities.prepare_motion_hints(&state.registry);
+    let body = state.entities.body(slot);
+    let speed = state.entities.row(slot).speed;
+    if !wet {
+        state.tick = (1..=120)
+            .find(|&tick| {
+                mc_entity_motion::wander(body.movement, body.id.0, tick, speed) == [0.0; 3]
+            })
+            .unwrap();
+    }
+    assert_eq!(
+        mc_entity_motion::wander(body.movement, body.id.0, state.tick, speed),
+        [0.0; 3]
+    );
+    let view = PrepView::of(state);
+    let mut fluid = fresh_fluid_cache(&view);
+    let runs = || REST_PHYSICS_PROOFS.with(std::cell::Cell::get);
+    let before = runs();
+    // Force a decision without a memo: only the dry body reaches full physics.
+    let rests = early_entity_rest(
+        &view,
+        slot,
+        1,
+        state.entity_phase_revision,
+        true,
+        !crate::hostile::has_live_targets(state),
+        &mut fluid,
+    );
+    assert_eq!(
+        runs() - before,
+        usize::from(!wet),
+        "swim probe must reject before full physics: wet={wet}"
+    );
+    assert_eq!(rests, !wet);
+}
+
+#[test]
 fn fluid_rest_gate_rechecks_after_a_folded_water_write() {
-    let (mut state, _) = resting_cow();
+    let (mut state, slot) = resting_cow();
+    check_dwell_swim_probe(&mut state, slot, false);
     let _ = run_entity_phase(&mut state, true);
     assert_eq!(state.entity_phase_scratch.writes.capacity(), 0);
     for y in 101..=102 {
@@ -2484,6 +2588,7 @@ fn fluid_rest_gate_rechecks_after_a_folded_water_write() {
     }
     state.world.fold_overlay();
     state.entity_phase_revision = state.world.revision_now();
+    check_dwell_swim_probe(&mut state, slot, true);
     let _ = run_entity_phase(&mut state, true);
     assert!(
         state.entity_phase_scratch.writes.capacity() > 0,
@@ -2493,7 +2598,8 @@ fn fluid_rest_gate_rechecks_after_a_folded_water_write() {
 
 #[test]
 fn fluid_rest_gate_rechecks_under_an_unfolded_overlay_write() {
-    let (mut state, _) = resting_cow();
+    let (mut state, slot) = resting_cow();
+    check_dwell_swim_probe(&mut state, slot, false);
     // Warm the empty-overlay palette memo on the dry cow section.
     let _ = run_entity_phase(&mut state, true);
     assert_eq!(state.entity_phase_scratch.writes.capacity(), 0);
@@ -2527,6 +2633,7 @@ fn fluid_rest_gate_rechecks_under_an_unfolded_overlay_write() {
     );
     state.entity_phase_revision = state.world.revision_now();
     assert!(state.world.chunk_revision(0, 0) <= state.entity_phase_revision);
+    check_dwell_swim_probe(&mut state, slot, true);
     let _ = run_entity_phase(&mut state, true);
     assert!(
         state.entity_phase_scratch.writes.capacity() > 0,

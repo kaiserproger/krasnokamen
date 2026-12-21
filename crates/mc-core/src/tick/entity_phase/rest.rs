@@ -151,6 +151,48 @@ pub(in crate::tick) fn early_entity_rest(
             return false;
         }
     }
+    // Reject known movement before sampling the whole fluid box. A retained
+    // target or recent hit wakes even a non-decision row.
+    if view.hostile.targets.contains_key(&body.id)
+        || body
+            .hurt_at()
+            .is_some_and(|at| view.tick.saturating_sub(at) < 100)
+    {
+        return false;
+    }
+    let decision = !battle && think;
+    if decision {
+        // Food and adult positions may change without a terrain revision.
+        if let EntityKind::Mob { type_id } = body.kind
+            && view.registry.blueprint(type_id).is_some_and(|blueprint| {
+                (blueprint.capabilities.temptable && view.has_tempting_items)
+                    || (blueprint.capabilities.follows_adults
+                        && !crate::entity_life::adult(view.entities.row(slot)))
+            })
+        {
+            return false;
+        }
+        // Between hops a slime keeps horizontal velocity: the ordinary
+        // wander step must still have zero drive before proving a no-op.
+        if mc_entity_motion::wander(
+            body.movement,
+            body.id.0,
+            view.tick,
+            view.entities.row(slot).speed,
+        ) != [0.0; 3]
+        {
+            return false;
+        }
+    } else if !unchanged_entity_footprint(
+        view.positions[slot.0 as usize],
+        body.half_width,
+        |cx, cz| view.world.chunk_revision(cx, cz),
+        view.world.pending_block_chunks(),
+        unchanged_since,
+    ) {
+        return false;
+    }
+    // A motion stamp is not a proof of dry feet. Probe before any memo hit.
     if let EntityKind::Mob { type_id } = body.kind
         && view
             .registry
@@ -184,39 +226,7 @@ pub(in crate::tick) fn early_entity_rest(
             return false;
         }
     }
-    if view.hostile.targets.contains_key(&body.id)
-        || body
-            .hurt_at()
-            .is_some_and(|at| view.tick.saturating_sub(at) < 100)
-    {
-        return false;
-    }
-    if !battle
-        && think
-        && let EntityKind::Mob { type_id } = body.kind
-        && view.registry.blueprint(type_id).is_some_and(|blueprint| {
-            (blueprint.capabilities.temptable && view.has_tempting_items)
-                || (blueprint.capabilities.follows_adults
-                    && !crate::entity_life::adult(view.entities.row(slot)))
-        })
-    {
-        // Player food and adult positions may change inside the same chunk.
-        // Decision ticks must observe them even when geometry is unchanged.
-        return false;
-    }
-    let motion_rests = if !battle && think {
-        // The proof samples current geometry, so unrelated edits anywhere in
-        // the footprint's chunk need not reject an otherwise exact no-op.
-        idle_rest_proved(view, slot, flags, animal)
-    } else {
-        unchanged_entity_footprint(
-            view.positions[slot.0 as usize],
-            body.half_width,
-            |cx, cz| view.world.chunk_revision(cx, cz),
-            view.world.pending_block_chunks(),
-            unchanged_since,
-        )
-    };
+    let motion_rests = !decision || idle_rest_proved(view, slot, flags, animal);
     motion_rests && (!animal || livestock::rests(view, slot, rotation))
 }
 
@@ -299,19 +309,6 @@ fn idle_rest_proved(view: &PrepView, slot: EntitySlot, flags: u16, animal: bool)
     else {
         return idle_wander_motion_unchanged(view, slot, animal);
     };
-    // The slime driver steers through `wander_heading`; `wander` is the same
-    // walker's next step, and between hops the hop block leaves the horizontal
-    // velocity alone (`mc_entity_motion::step`), so a non-zero `wander` here is exactly
-    // a non-zero horizontal drive.
-    if mc_entity_motion::wander(
-        body.movement,
-        body.id.0,
-        view.tick,
-        view.entities.row(slot).speed,
-    ) != [0.0; 3]
-    {
-        return false;
-    }
     let key = rest_proof_key(view, slot, flags);
     let pos = view.positions[index];
     let pending = view.world.pending_block_chunks();
@@ -337,20 +334,22 @@ fn idle_rest_proved(view: &PrepView, slot: EntitySlot, flags: u16, animal: bool)
 
 #[cfg(test)]
 thread_local! {
-    /// Full physics proofs run on this thread (memo hits do not count).
+    /// Full proofs after the zero-drive gate; no walk refusals or memo hits.
     pub(in crate::tick) static REST_PHYSICS_PROOFS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// The caller has ruled out wander drive, including for uncached rows.
 /// Keep the same physics, breathing and effect integration as `step_entity`.
 /// In particular, an imported on-ground flag is not itself a support proof.
 fn idle_wander_motion_unchanged(view: &PrepView, slot: EntitySlot, animal: bool) -> bool {
-    #[cfg(test)]
-    REST_PHYSICS_PROOFS.with(|runs| runs.set(runs.get() + 1));
     let body = &view.bodies[slot.0 as usize];
     let row = view.entities.row(slot);
-    if mc_entity_motion::wander(body.movement, body.id.0, view.tick, row.speed) != [0.0; 3] {
-        return false;
-    }
+    debug_assert_eq!(
+        mc_entity_motion::wander(body.movement, body.id.0, view.tick, row.speed),
+        [0.0; 3]
+    );
+    #[cfg(test)]
+    REST_PHYSICS_PROOFS.with(|runs| runs.set(runs.get() + 1));
     let pos = view.positions[slot.0 as usize];
     let vel = view.velocities[slot.0 as usize];
     let rotation = view.rotations[slot.0 as usize];
