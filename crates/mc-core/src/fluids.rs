@@ -399,7 +399,10 @@ pub(crate) fn schedule_quiet_weather(
     // A tile holds 4x4x4 cells. Evicting a tag merely repeats a lookup; the
     // queue still owns exact identity, ordering and all previous deadlines.
     let frame = now(state);
-    let mut tiles = [([0; 3], 0u64); 128];
+    // Four ways retain colliding tiles while keeping the cache bounded.
+    // Round-robin replacement only affects repeated lookups, never ordering.
+    let mut tiles = [[([0; 3], 0u64); 4]; 32];
+    let mut next = [0usize; 32];
     for (pos, _) in writes {
         if quiet.remove(pos) {
             continue;
@@ -408,16 +411,20 @@ pub(crate) fn schedule_quiet_weather(
             let cell = offset(*pos, step);
             let BlockPos { x, y, z } = cell;
             let key = [x >> 2, y >> 2, z >> 2];
-            let slot = (key[0] ^ key[1].wrapping_mul(11) ^ key[2].wrapping_mul(43)) as usize & 127;
+            let slot = (key[0] ^ key[1].wrapping_mul(11) ^ key[2].wrapping_mul(43)) as usize & 31;
             let bit = 1u64 << ((x & 3) | ((y & 3) << 2) | ((z & 3) << 4));
-            let (tag, seen) = &mut tiles[slot];
-            if *tag != key {
-                *tag = key;
-                *seen = bit;
-            } else if *seen & bit != 0 {
-                continue;
-            } else {
+            let ways = &mut tiles[slot];
+            if let Some((_, seen)) = ways
+                .iter_mut()
+                .find(|(tag, seen)| *seen != 0 && *tag == key)
+            {
+                if *seen & bit != 0 {
+                    continue;
+                }
                 *seen |= bit;
+            } else {
+                ways[next[slot]] = (key, bit);
+                next[slot] = (next[slot] + 1) & 3;
             }
             schedule_cell(state, cell, frame);
         }

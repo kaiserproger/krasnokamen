@@ -104,6 +104,133 @@ fn total(stock: &[u16]) -> u32 {
 }
 
 #[test]
+fn wake_cache_matches_sequential_wakes_and_journal() {
+    fn fixture() -> TickState {
+        let mut state = test_state();
+        let columns: Vec<_> = [-33, -32, -1, 0, 31, 32, 63, 64]
+            .into_iter()
+            .flat_map(|x| [-1, 0].map(move |z| crate::boundary::ChunkPos { x, z }))
+            .collect();
+        state
+            .world
+            .ensure_blocking(&columns.iter().map(|&p| (p, 0)).collect());
+        state
+            .world
+            .set_active_chunks(columns.into_iter().collect(), state.tick);
+        for (i, x) in [-512, 0, 512, 1024].into_iter().enumerate() {
+            let pos = BlockPos { x, y: Y, z: 1 };
+            let block = match i {
+                0 => state.registry.states.water,
+                1 => state.registry.states.water_levels[1],
+                2 => state.registry.states.lava_levels[0],
+                _ => state.registry.states.lava_levels[2],
+            };
+            state.world.set_block(pos.x, pos.y, pos.z, block);
+            let adjacent = cell(pos, [0, 1, 0]);
+            state.world.set_block(
+                adjacent.x,
+                adjacent.y,
+                adjacent.z,
+                state.registry.states.water,
+            );
+        }
+        let film = BlockPos { x: -1, y: Y, z: 1 };
+        state
+            .world
+            .set_block(film.x, film.y, film.z, state.registry.states.air);
+        state.world.hydro.cells.put(
+            film,
+            Some(hydro::Remainder {
+                kind: Fluid::Water,
+                q: 1,
+            }),
+        );
+        let water = mc_data::Identifier::parse("minecraft:water").unwrap();
+        let already = BlockPos {
+            x: 0,
+            y: Y + 1,
+            z: 1,
+        };
+        state.fluid_ticks.schedule(already, &water, 2, -2);
+        state.fluid_ticks.schedule(already, &water, 17, 3);
+        state
+    }
+
+    fn sequential(state: &mut TickState, writes: &[(BlockPos, u32)], quiet: &[BlockPos]) {
+        let mut quiet: rustc_hash::FxHashSet<_> = quiet.iter().copied().collect();
+        for (pos, _) in writes {
+            if !quiet.remove(pos) {
+                crate::fluids::schedule_around(state, *pos);
+            }
+        }
+    }
+
+    fn compare(candidate: &mut TickState, reference: &mut TickState) {
+        assert_eq!(candidate.fluid_ticks.image(), reference.fluid_ticks.image());
+        let mut actual = Vec::new();
+        let mut expected = Vec::new();
+        candidate.fluid_ticks.journal(&mut actual, 100, 3).unwrap();
+        reference
+            .fluid_ticks
+            .journal(&mut expected, 100, 3)
+            .unwrap();
+        match (actual.as_slice(), expected.as_slice()) {
+            (
+                [crate::journal::JournalEntry::FluidTicks { delta: a }],
+                [crate::journal::JournalEntry::FluidTicks { delta: b }],
+            ) => assert_eq!(a, b),
+            ([], []) => {}
+            _ => panic!("different fluid journal entries"),
+        }
+    }
+
+    let mut candidate = fixture();
+    let mut reference = fixture();
+    let centres = [-512, 0, 512, 1024].map(|x| BlockPos { x, y: Y, z: 1 });
+    let film = BlockPos { x: -1, y: Y, z: 1 };
+    let mut writes = Vec::new();
+    for _ in 0..3 {
+        for pos in centres {
+            writes.push((pos, 0));
+            writes.push((cell(pos, [0, 1, 0]), 0));
+        }
+    }
+    // The first occurrence is quiet; the later occurrence is a real wake.
+    writes.insert(0, (film, 0));
+    writes.push((film, 0));
+    crate::fluids::schedule_quiet_weather(&mut candidate, &writes, &[film]);
+    sequential(&mut reference, &writes, &[film]);
+    compare(&mut candidate, &mut reference);
+    let image = candidate.fluid_ticks.image();
+    assert!(
+        image.due.iter().any(|row| {
+            row.pos == [film.x, film.y, film.z] && row.fluid.path() == "flowing_water"
+        })
+    );
+    for pos in centres {
+        assert!(image.due.iter().any(|row| row.pos == [pos.x, pos.y, pos.z]));
+    }
+
+    // The same position can acquire a different identity and a later deadline.
+    for state in [&mut candidate, &mut reference] {
+        let pos = centres[0];
+        state
+            .world
+            .set_block(pos.x, pos.y, pos.z, state.registry.states.water_levels[1]);
+        state.tick += 1;
+    }
+    crate::fluids::schedule_quiet_weather(&mut candidate, &writes, &[]);
+    sequential(&mut reference, &writes, &[]);
+    compare(&mut candidate, &mut reference);
+    let image = candidate.fluid_ticks.image();
+    assert!(image.due.iter().any(|row| {
+        row.pos == [centres[0].x, Y, centres[0].z]
+            && row.fluid.path() == "flowing_water"
+            && row.deadline == 6
+    }));
+}
+
+#[test]
 fn overlapping_wakes_preserve_quiet_occurrences_order_and_later_deadlines() {
     let mut state = test_state();
     let right = BlockPos { x: 0, y: Y, z: 3 };
