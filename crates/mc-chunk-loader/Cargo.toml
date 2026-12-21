@@ -12,6 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+crossbeam-deque.workspace = true
 mc-data = { path = "../mc-data" }
 mc-light = { path = "../mc-light" }
 mc-physics = { path = "../mc-physics" }

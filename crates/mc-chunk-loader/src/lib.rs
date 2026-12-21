@@ -3,16 +3,15 @@
 //! input step).
 //!
 //! Workers share the native store's read-only access and immutable inputs;
-//! each worker owns its job channel. Results return over the tick-owned
-//! channel. Every request carries a ticket (revision); the tick accepts it
-//! only while it is current for that position, so superseded or unwanted loads
-//! are simply discarded on arrival instead of being cancelled in place.
+//! they pull the next job from one bounded demand window. The tick can recall
+//! unstarted work; completed work still requires a matching ticket and demand.
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
+use crossbeam_deque::{Injector, Steal};
 use mc_world::native::{NativeError, NativeStore};
 use mc_world::structure_starts::NativeStart;
 use mc_world::{BlockRegistry, Chunk, ChunkGenerator, ChunkPos};
@@ -189,9 +188,6 @@ impl ChunkSource {
     }
 }
 
-/// Requests queued per worker beyond the one it is producing.
-const JOBS_PER_WORKER: usize = 1;
-
 /// Bound all produced-but-unadmitted chunks plus queued/running jobs. Admission
 /// passes its ready count back to dispatch, so draining the channel cannot
 /// accidentally remove backpressure.
@@ -272,12 +268,52 @@ struct Survey {
     done: oneshot::Receiver<std::thread::Result<()>>,
 }
 
+/// One producer. Only `post` adds work and charges it against READY_LOADS_MAX.
+/// A survey repairs an already resident column, so it precedes speculation.
+struct Work {
+    loads: Injector<Job>,
+    survey: Injector<Job>,
+    closed: AtomicBool,
+    idle: Box<[AtomicBool]>,
+}
+
+impl Work {
+    fn new(workers: usize) -> Self {
+        Self {
+            loads: Injector::new(),
+            survey: Injector::new(),
+            closed: AtomicBool::new(false),
+            idle: (0..workers).map(|_| AtomicBool::new(false)).collect(),
+        }
+    }
+
+    fn next(&self, index: usize) -> Option<Job> {
+        while !self.closed.load(Ordering::Acquire) {
+            match self.survey.steal().or_else(|| self.loads.steal()) {
+                Steal::Success(job) => return Some(job),
+                Steal::Retry => continue,
+                Steal::Empty => {
+                    // Advertise before rechecking. A wake between this
+                    // check and park leaves a token, not a lost request.
+                    self.idle[index].store(true, Ordering::SeqCst);
+                    if self.survey.is_empty()
+                        && self.loads.is_empty()
+                        && !self.closed.load(Ordering::Acquire)
+                    {
+                        std::thread::park();
+                    }
+                    self.idle[index].store(false, Ordering::SeqCst);
+                }
+            }
+        }
+        None
+    }
+}
+
 /// Fixed pool of chunk workers with one producer of jobs and one consumer of
 /// results, used by both the live world and offline pregeneration.
 pub struct ChunkLoader {
-    /// Per-worker bounded job queues: the bound, not bookkeeping, keeps at
-    /// most [`JOBS_PER_WORKER`] requests queued at a worker.
-    jobs: Vec<mpsc::SyncSender<Job>>,
+    jobs: Arc<Work>,
     next_worker: usize,
     done: tokio::sync::mpsc::UnboundedReceiver<Loaded>,
     pending: usize,
@@ -289,17 +325,17 @@ pub struct ChunkLoader {
 impl ChunkLoader {
     pub fn spawn(source: Arc<ChunkSource>, workers: usize) -> Self {
         let (done_tx, done) = tokio::sync::mpsc::unbounded_channel();
-        let mut jobs = Vec::new();
+        let jobs = Arc::new(Work::new(workers.max(1)));
         let mut handles = Vec::new();
         for index in 0..workers.max(1) {
-            let (job_tx, job_rx) = mpsc::sync_channel::<Job>(JOBS_PER_WORKER);
+            let jobs = Arc::clone(&jobs);
             let source = Arc::clone(&source);
             let done_tx = done_tx.clone();
             handles.push(
                 std::thread::Builder::new()
                     .name(format!("chunk-load-{index}"))
                     .spawn(move || {
-                        for mut job in job_rx {
+                        while let Some(mut job) = jobs.next(index) {
                             if let Some(done) = job.survey.take() {
                                 let _ = done.send(catch_unwind(AssertUnwindSafe(|| {
                                     job.read_starts(&source)
@@ -315,7 +351,6 @@ impl ChunkLoader {
                     })
                     .expect("spawn chunk loader thread"),
             );
-            jobs.push(job_tx);
         }
         Self {
             jobs,
@@ -328,8 +363,8 @@ impl ChunkLoader {
         }
     }
 
-    /// Hand one request to the first worker with queue room, starting after
-    /// the last one used. Never blocks; `false` when every queue is full.
+    /// Publish one request without waiting for a worker or its next tick.
+    /// `false` means the shared outstanding-work bound has been reached.
     pub fn try_submit(&mut self, pos: ChunkPos, ticket: u64, ready: usize) -> bool {
         self.try_submit_with_starts(pos, ticket, ready, Vec::new())
     }
@@ -420,26 +455,43 @@ impl ChunkLoader {
         Some((pos, ticket))
     }
 
-    fn post(&mut self, mut job: Job, ready: usize) -> bool {
+    fn post(&mut self, job: Job, ready: usize) -> bool {
         if (!self.native && !job.starts.is_empty())
             || self.pending + ready + usize::from(self.surveying()) >= READY_LOADS_MAX
         {
             return false;
         }
-        let workers = self.jobs.len();
-        for offset in 0..workers {
-            let worker = (self.next_worker + offset) % workers;
-            match self.jobs[worker].try_send(job) {
-                Ok(()) => {
-                    self.next_worker = worker + 1;
-                    return true;
-                }
-                Err(
-                    mpsc::TrySendError::Full(rejected) | mpsc::TrySendError::Disconnected(rejected),
-                ) => job = rejected,
+        if job.survey.is_some() {
+            self.jobs.survey.push(job);
+        } else {
+            self.jobs.loads.push(job);
+        }
+        for _ in 0..self.workers.len() {
+            let index = self.next_worker;
+            self.next_worker = (index + 1) % self.workers.len();
+            if self.jobs.idle[index].swap(false, Ordering::SeqCst) {
+                self.workers[index].thread().unpark();
+                break;
             }
         }
-        false
+        true
+    }
+
+    /// Withdraw unclaimed loads for a changed route. A concurrent claimant
+    /// owns its ticket until completion. Never wait for workers or surveys.
+    pub fn recall_queued(&mut self, mut release: impl FnMut(ChunkPos, u64)) {
+        // A competing worker may win the head. Bound the entire operation
+        // by the original outstanding count, including any racing claims.
+        for _ in 0..self.pending {
+            match self.jobs.loads.steal() {
+                Steal::Empty => break,
+                Steal::Retry => continue,
+                Steal::Success(job) => {
+                    self.pending -= 1;
+                    release(job.pos, job.ticket);
+                }
+            }
+        }
     }
 
     /// Finished loads since the last call; never blocks.
@@ -478,8 +530,11 @@ fn unwrap_loaded(
 
 impl Drop for ChunkLoader {
     fn drop(&mut self) {
-        // Closing every job channel ends each worker after its current job.
-        self.jobs.clear();
+        // Do not start the abandoned tail during shutdown.
+        self.jobs.closed.store(true, Ordering::Release);
+        for worker in &self.workers {
+            worker.thread().unpark();
+        }
         self.done.close();
         for worker in self.workers.drain(..) {
             let _ = worker.join();

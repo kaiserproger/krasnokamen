@@ -279,6 +279,32 @@ impl ChunkWorld {
             .map(|(pos, priority)| (*priority, *pos))
             .collect();
         missing.sort_unstable_by_key(|(priority, pos)| (*priority, pos.x, pos.z));
+        // A teleport or a newly urgent head must not sit behind the old
+        // route's speculative tail. Re-offer unstarted work in the new
+        // order below. Running jobs retain their normal completion fence.
+        if self.loader.pending() == 0 {
+            return missing;
+        }
+        let previous = self.in_flight.len();
+        self.in_flight.retain(|pos, &mut ticket| {
+            let keep = want.contains_key(pos);
+            if !keep {
+                self.fortresses.finish(*pos, ticket, false);
+            }
+            keep
+        });
+        if previous != self.in_flight.len()
+            || missing.first().is_some_and(|(_, p)| {
+                !self.in_flight.contains_key(p) && !self.recent.chunks.contains_key(p)
+            })
+        {
+            self.loader.recall_queued(|pos, ticket| {
+                if self.in_flight.get(&pos) == Some(&ticket) {
+                    self.in_flight.remove(&pos);
+                }
+                self.fortresses.finish(pos, ticket, false);
+            });
+        }
         missing
     }
 

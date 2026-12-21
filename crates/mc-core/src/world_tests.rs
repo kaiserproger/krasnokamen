@@ -1349,6 +1349,83 @@ fn tick_admission_drops_unwanted_superseded_and_duplicate_ready_entries() {
 }
 
 #[test]
+fn teleport_replaces_waiting_route_without_publishing_the_running_column() {
+    use mc_world::{ChunkGenerator, ChunkPos};
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+    struct Terrain {
+        inner: mc_worldgen::TerrainGenerator,
+        started: mpsc::Sender<ChunkPos>,
+        resume: Mutex<mpsc::Receiver<()>>,
+    }
+    impl ChunkGenerator for Terrain {
+        fn generate(&self, pos: ChunkPos) -> mc_world::Chunk {
+            self.started.send(pos).unwrap();
+            if pos.x == 0 {
+                self.resume
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(30))
+                    .unwrap();
+            }
+            self.inner.generate(pos)
+        }
+    }
+    let (started, seen) = mpsc::channel();
+    let (resume, blocked) = mpsc::channel();
+    let registry = crate::registry::CoreRegistry::load(Some(&world_root())).unwrap();
+    let terrain = Terrain {
+        inner: mc_worldgen::TerrainGenerator::new(42, Arc::clone(&registry.blocks)),
+        started,
+        resume: Mutex::new(blocked),
+    };
+    let mut world = ChunkWorld::new(
+        42,
+        Arc::new(terrain),
+        &registry,
+        mc_world::BlockStateId(registry.states.air),
+        [0, 64, 0],
+        mc_world::OVERWORLD_GEOMETRY,
+    );
+    world.loader = mc_chunk_loader::ChunkLoader::spawn(Arc::clone(&world.source), 1);
+    let old: HashMap<_, _> = (0..32).map(|x| (ChunkPos { x, z: 0 }, x)).collect();
+    let head = ChunkPos { x: 0, z: 0 };
+    assert!(world.ensure(&old).is_empty());
+    assert_eq!(seen.recv_timeout(Duration::from_secs(30)).unwrap(), head);
+    let destination = ChunkPos { x: 256, z: -256 };
+    let fresh = wants(&[destination]);
+    assert!(world.ensure(&fresh).is_empty());
+    resume.send(()).unwrap();
+    assert_eq!(world.ensure_blocking(&fresh), [destination]);
+    assert_eq!(seen.try_iter().collect::<Vec<_>>(), [destination]);
+    assert!(world.chunk(destination).is_some() && world.chunk(head).is_none());
+    assert_eq!(world.loader.pending(), 0);
+}
+
+#[test]
+fn one_worker_finishes_a_route_prefix_without_waiting_for_another_tick() {
+    let mut world = test_world(None);
+    world.loader = mc_chunk_loader::ChunkLoader::spawn(Arc::clone(&world.source), 1);
+    let route: Vec<_> = (0..12).map(|x| mc_world::ChunkPos { x, z: -1 }).collect();
+    let want: HashMap<_, _> = route
+        .iter()
+        .enumerate()
+        .map(|(i, &pos)| (pos, i as i32))
+        .collect();
+    assert!(world.ensure(&want).is_empty());
+    assert_eq!(world.loader.pending(), route.len());
+    for &pos in &route {
+        let (actual, ticket, image) = world.loader.recv();
+        assert_eq!(actual, pos);
+        assert_eq!(image.as_ref().unwrap().0.pos, pos);
+        world.ready.push((pos, ticket, image));
+    }
+    assert_eq!(world.ensure_blocking(&want), route);
+    assert!(world.in_flight.is_empty() && world.ready.is_empty());
+    assert!(route.iter().all(|&pos| world.chunk(pos).is_some()));
+}
+
+#[test]
 fn blocking_admission_preserves_a_new_head_ahead_of_a_full_ready_window() {
     let mut world = test_world(None);
     let mut want = HashMap::default();

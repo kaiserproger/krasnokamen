@@ -1927,6 +1927,7 @@ dependencies = [
 name = "mc-chunk-loader"
 version = "1.0.0-rc.5"
 dependencies = [
+ "crossbeam-deque",
  "mc-data",
  "mc-light",
  "mc-physics",
