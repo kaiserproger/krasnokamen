@@ -947,8 +947,7 @@ fn forward_slide(
     for axis in [first, 1 - first] {
         let other = 1 - axis;
         let length = heading[axis].abs();
-        if drive[axis] * heading[axis] <= 0.0 || heading[other] == 0.0 || length > f64::from(AROUND)
-        {
+        if drive[axis] * heading[axis] <= 0.0 || heading[other] == 0.0 {
             continue;
         }
         let mut way = [0.0; 2];
@@ -959,8 +958,9 @@ fn forward_slide(
         corner[2 * axis] += heading[axis];
         let mut onward = [0.0; 2];
         onward[other] = heading[other].signum();
-        if crossable(world, registry, corner, half_width, onward)
-            && (0..length.ceil() as i32).all(|offset| {
+        let reachable = length <= f64::from(AROUND);
+        if (!reachable || crossable(world, registry, corner, half_width, onward))
+            && (0..length.min(f64::from(AROUND)).ceil() as i32).all(|offset| {
                 let mut at = pos;
                 at[2 * axis] += f64::from(offset) * way[axis];
                 crossable(world, registry, at, half_width, way)

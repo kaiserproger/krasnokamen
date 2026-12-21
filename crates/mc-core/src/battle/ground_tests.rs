@@ -1925,3 +1925,40 @@ fn foot_follows_wall_to_a_reachable_end_without_reversing_across_diagonal() {
     );
     assert_eq!(reversals, 0, "foot reversed against the wall");
 }
+
+/// A far goal behind a wall must slide along the wall toward it instead of
+/// turning back to the nearer end behind the foot.
+#[test]
+fn foot_slides_along_a_wall_toward_a_far_goal_instead_of_reversing() {
+    let mut state = relief_fixture();
+    let (grass, air, stone) = (
+        state.registry.states.grass_block,
+        state.registry.states.air,
+        state.registry.states.stone,
+    );
+    for x in 0..=25 {
+        for z in 0..=25 {
+            state.world.set_block(x, 63, z, grass);
+            for y in 64..=70 {
+                state.world.set_block(x, y, z, air);
+            }
+        }
+    }
+    for x in 10..=20 {
+        for y in 64..=66 {
+            state.world.set_block(x, y, 12, stone);
+        }
+    }
+    state.world.fold_overlay();
+    let (world, registry) = (&state.world, &state.registry);
+    let pos = [18.0, 64.0, 11.5];
+    let goal = [2.0, 64.0, 16.0];
+    let heading = [goal[0] - pos[0], goal[2] - pos[2]];
+    let length = mc_physics::mth::length2(heading[0], heading[1]);
+    let drive = heading.map(|v| v / length * (0.079 / mc_physics::TICK_SECONDS));
+    let out = deflect_foot(world, registry, pos, 0.3, drive, heading, 1.0);
+    assert!(
+        out[0] < 0.0,
+        "the foot turned away from a far goal behind the wall: {out:?}"
+    );
+}
