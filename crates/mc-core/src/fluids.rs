@@ -385,12 +385,42 @@ pub(crate) fn schedule_quiet_weather(
     writes: &[(BlockPos, u32)],
     quiet: &[BlockPos],
 ) {
+    if writes.len() < 2 {
+        if let Some(&(pos, _)) = writes.first()
+            && !quiet.contains(&pos)
+        {
+            schedule_around(state, pos);
+        }
+        return;
+    }
     let mut quiet: FxHashSet<BlockPos> = quiet.iter().copied().collect();
+    // Only this final pass has a fixed block/film image and clock. Within it
+    // every later visit to a cell requests exactly the same scheduled row.
+    // A tile holds 4x4x4 cells. Evicting a tag merely repeats a lookup; the
+    // queue still owns exact identity, ordering and all previous deadlines.
+    let frame = now(state);
+    let mut tiles = [([0; 3], 0u64); 128];
     for (pos, _) in writes {
         if quiet.remove(pos) {
             continue;
         }
-        schedule_around(state, *pos);
+        for step in WAKE_STEPS {
+            let cell = offset(*pos, step);
+            let BlockPos { x, y, z } = cell;
+            let key = [x >> 2, y >> 2, z >> 2];
+            let slot = (key[0] ^ key[1].wrapping_mul(11) ^ key[2].wrapping_mul(43)) as usize & 127;
+            let bit = 1u64 << ((x & 3) | ((y & 3) << 2) | ((z & 3) << 4));
+            let (tag, seen) = &mut tiles[slot];
+            if *tag != key {
+                *tag = key;
+                *seen = bit;
+            } else if *seen & bit != 0 {
+                continue;
+            } else {
+                *seen |= bit;
+            }
+            schedule_cell(state, cell, frame);
+        }
     }
 }
 
@@ -418,17 +448,19 @@ pub(crate) fn scheduled_fluid_with_block(
     contained(state, block)
 }
 
+const WAKE_STEPS: [[i32; 3]; 7] = [
+    [0, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+];
+
 pub(crate) fn schedule_around(state: &mut TickState, pos: BlockPos) {
     let frame = now(state);
-    for step in [
-        [0, 0, 0],
-        [0, 1, 0],
-        [0, -1, 0],
-        [1, 0, 0],
-        [-1, 0, 0],
-        [0, 0, 1],
-        [0, 0, -1],
-    ] {
+    for step in WAKE_STEPS {
         schedule_cell(state, offset(pos, step), frame);
     }
 }

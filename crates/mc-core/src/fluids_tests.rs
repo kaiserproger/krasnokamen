@@ -104,6 +104,62 @@ fn total(stock: &[u16]) -> u32 {
 }
 
 #[test]
+fn overlapping_wakes_preserve_quiet_occurrences_order_and_later_deadlines() {
+    let mut state = test_state();
+    let right = BlockPos { x: 0, y: Y, z: 3 };
+    let left = cell(right, [-1, 0, 0]);
+    let above = cell(right, [0, 1, 0]);
+    let far = cell(right, [512, 0, 0]);
+    let quiet = cell(right, [8, 0, 0]);
+    let late = cell(right, [12, 0, 0]);
+    let columns: Vec<_> = [-1, 0, 32]
+        .into_iter()
+        .map(|x| crate::boundary::ChunkPos { x, z: 0 })
+        .collect();
+    state
+        .world
+        .ensure_blocking(&columns.iter().map(|&p| (p, 0)).collect());
+    state
+        .world
+        .set_active_chunks(columns.into_iter().collect(), state.tick);
+    let source = state.registry.states.water;
+    let flow = state.registry.states.water_levels[1];
+    for pos in [right, left, above, far, quiet, late] {
+        state.world.set_block(pos.x, pos.y, pos.z, source);
+    }
+    // The side neighbour at negative X overlaps the first wake. The distant
+    // column must not be mistaken for it. A quiet occurrence is not a visit.
+    let writes = [right, quiet, late, far, left, right, late].map(|p| (p, source));
+    crate::fluids::schedule_quiet_weather(&mut state, &writes, &[quiet, late]);
+    state.world.set_block(right.x, right.y, right.z, flow);
+    crate::fluids::schedule_quiet_weather(&mut state, &[(right, flow), (right, flow)], &[]);
+    state.tick += 1;
+    crate::fluids::schedule_quiet_weather(&mut state, &[(quiet, source)], &[quiet]);
+    crate::fluids::schedule_quiet_weather(&mut state, &[(right, flow)], &[]);
+    let mut q = crate::fluids::FluidTicks::from_image(state.fluid_ticks.image(), None);
+    let first = q.drain(5, &state.world, 32, 0);
+    assert!(
+        first
+            .iter()
+            .map(|r| r.pos)
+            .eq([right, above, left, far, late, right].map(|p| [p.x, p.y, p.z]))
+    );
+    assert!(first.iter().take(5).all(|row| !row.flowing));
+    assert!(first[5].flowing);
+    let second = q.drain(6, &state.world, 32, 0);
+    assert!(
+        second
+            .iter()
+            .map(|r| (r.pos, r.sequence))
+            .eq([right, above, left]
+                .into_iter()
+                .enumerate()
+                .map(|(i, p)| ([p.x, p.y, p.z], 6 + i as u64)))
+    );
+    assert_eq!(q.pending_count(), 0);
+}
+
+#[test]
 fn water_spreads_seven_blocks_and_recedes_without_its_source() {
     let (mut state, _, centre) = setup();
     let s = state.registry.states;
