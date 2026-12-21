@@ -146,6 +146,77 @@ fn block_only_reloads_and_overlay_commit_rebuild_the_same_draw() {
 }
 
 #[test]
+fn committed_crops_survive_separate_checkpoint_acks_while_random_ticks_are_off() {
+    use crate::world::world_tests::{native_store, write_capture};
+
+    let directory = tempfile::tempdir().unwrap();
+    let (fixture, _) = setup();
+    let pos = ChunkPos { x: -3, z: -7 };
+    let air = fixture.registry.states.air;
+    let wheat = block(&fixture, "wheat", &[("age", "2")]);
+    let geometry = fixture.world.geometry();
+    let mut world = crate::world::ChunkWorld::new_native(
+        42,
+        native_store(directory.path(), &fixture.registry),
+        0,
+        fixture.world.generator(),
+        &fixture.registry,
+        BlockStateId(air),
+        [0, Y, 0],
+        geometry,
+    );
+    world.ensure_blocking(&[(pos, 0)].into_iter().collect());
+    world.take_generated().unwrap().fill_generated().unwrap();
+    world.set_active_chunks([pos].into_iter().collect(), 1);
+    let mut state = TickState::new(fixture.registry.clone(), world, 2, 512);
+    let targets = [0, geometry.section_count() - 1].map(|index| {
+        let mut roll = Roll::new(hash(&[
+            state.world.seed() as u64,
+            state.tick,
+            pos.x as u64,
+            pos.z as u64,
+            index as u64,
+            0,
+        ]));
+        BlockPos {
+            x: pos.x * 16 + roll.below(16) as i32,
+            y: geometry.min_y() + index as i32 * 16 + roll.below(16) as i32,
+            z: pos.z * 16 + roll.below(16) as i32,
+        }
+    });
+    assert!(sample(&mut state, 1, 0).is_empty());
+    for at in targets {
+        state.world.set_block(at.x, at.y, at.z, wheat);
+        state.world.fold_overlay();
+        let capture = state.world.capture_dirty(&Default::default());
+        let written = write_capture(&capture).unwrap();
+        assert!(written.iter().any(|(chunk, _)| *chunk == pos));
+        state.world.mark_flushed(&written);
+        assert!(sample(&mut state, 0, 0).is_empty());
+    }
+    state
+        .gamerules
+        .insert("random_tick_speed".into(), "1".into());
+    let mut writes = Vec::new();
+    let mut spawned = Vec::new();
+    run(&mut state, &mut writes, &mut spawned);
+    assert_eq!(
+        writes,
+        targets.map(|at| (at, air)),
+        "both unsupported crops pop"
+    );
+    assert_eq!(spawned.len(), 2);
+    for id in spawned {
+        let slot = state.entities.slot_of(id).unwrap();
+        let item = state.entities.row(slot).item.as_ref().unwrap();
+        let name = state.registry.items.name_of(item.item_id).unwrap();
+        assert_eq!((name.path(), item.count), ("wheat_seeds", 1));
+    }
+    state.world.fold_overlay();
+    assert!(sample(&mut state, 1, 0).is_empty());
+}
+
+#[test]
 fn competing_stems_across_block_only_boundary_keep_the_first_resident_plan() {
     let (mut state, _) = setup();
     let wet = block(&state, "farmland", &[("moisture", "7")]);
@@ -611,9 +682,16 @@ fn sample_before(state: &mut TickState, speed: u32) -> Vec<Change> {
     } else {
         active.iter().map(visit).collect()
     };
-    for (_, fresh) in &visited {
+    for (slot, (_, fresh)) in visited.iter().enumerate() {
         if let Some((pos, revision, mask)) = fresh {
-            state.farm_sections.chunks.insert(*pos, (*revision, *mask));
+            state.farm_sections.chunks.insert(
+                *pos,
+                CachedMask {
+                    revision: *revision,
+                    mask: *mask,
+                    slot,
+                },
+            );
         }
     }
     for hit in visited.into_iter().flat_map(|(hits, _)| hits) {
@@ -1250,7 +1328,7 @@ fn sample_cpu_micro() {
                     .farm_sections
                     .chunks
                     .values()
-                    .map(|(_, mask)| 3 * mask.sections.count_ones())
+                    .map(|cached| 3 * cached.mask.sections.count_ones())
                     .sum::<u32>();
                 digest.update(tick.to_le_bytes());
                 for change in describe(&out) {

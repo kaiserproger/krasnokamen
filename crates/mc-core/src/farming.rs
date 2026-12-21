@@ -233,17 +233,22 @@ fn packed_bands(indices: &mc_world::PackedBitArray, possible: impl Fn(u64) -> bo
 }
 
 /// Palette eligibility is derived from committed chunks, not the tick overlay.
-/// World-unique chunk revisions invalidate every section conservatively on
-/// edits and reloads; unchanged chunks never rescan their palettes.
+/// Stable lanes consume committed section deltas. After membership changes,
+/// only an exact chunk revision can restore a mask to its new lane.
 #[derive(Default)]
 pub(crate) struct FarmSections {
-    chunks: FxHashMap<ChunkPos, (u64, TickMask)>,
+    chunks: FxHashMap<ChunkPos, CachedMask>,
     active_revision: Option<u64>,
     active_chunks: Vec<ChunkPos>,
-    /// Batch masks follow active traversal order at this world revision.
-    mask_revision: Option<u64>,
     ticking_sections: usize,
     batches: Vec<Batch>,
+}
+
+struct CachedMask {
+    revision: u64,
+    mask: TickMask,
+    /// Index in the last active projection that included this position.
+    slot: usize,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -256,6 +261,27 @@ struct TickMask {
     bands: [u64; u32::BITS as usize],
 }
 
+impl TickMask {
+    fn refresh(&mut self, farming: &FarmStates, chunk: &Chunk, mut dirty: u32) {
+        self.sections &= !dirty;
+        self.lava_only &= !dirty;
+        self.filtered &= !dirty;
+        while dirty != 0 {
+            let index = dirty.trailing_zeros() as usize;
+            dirty &= dirty - 1;
+            self.bands[index] = 0;
+            if let Some((bands, lava_only)) = farming.tick_bands(&chunk.sections[index]) {
+                self.sections |= 1 << index;
+                self.lava_only |= u32::from(lava_only) << index;
+                if bands != u64::MAX {
+                    self.filtered |= 1 << index;
+                    self.bands[index] = bands;
+                }
+            }
+        }
+    }
+}
+
 impl FarmSections {
     fn refresh_active(&mut self, world: &crate::world::ChunkWorld) {
         let revision = world.active_revision();
@@ -264,7 +290,6 @@ impl FarmSections {
         }
         // Membership changes also fence eviction/reload and chunk-map order.
         // Keep the original chunk traversal order for overlapping plant plans.
-        self.mask_revision = None;
         // Revisions fence reloads even without eager eviction. Bound the
         // cache by residency without probing every cached position on moves.
         if self.chunks.len() > world.resident_count() {
@@ -280,28 +305,34 @@ impl FarmSections {
         self.active_revision = Some(revision);
     }
 
+    #[cfg(test)]
     fn compute(farming: &FarmStates, chunk: &Chunk) -> TickMask {
-        debug_assert_eq!(chunk.sections.len(), chunk.geometry().section_count());
         let mut mask = TickMask::default();
-        for (index, section) in chunk.sections.iter().enumerate() {
-            if let Some((bands, lava_only)) = farming.tick_bands(section) {
-                mask.sections |= 1 << index;
-                mask.lava_only |= u32::from(lava_only) << index;
-                if bands != u64::MAX {
-                    mask.filtered |= 1 << index;
-                    mask.bands[index] = bands;
-                }
+        mask.refresh(farming, chunk, (1 << chunk.sections.len()) - 1);
+        mask
+    }
+
+    /// Reuse the revision cache to scatter only real changes into batch lanes.
+    /// Inactive residents may still have a slot from an earlier projection.
+    fn scatter(&mut self, edits: &FxHashMap<ChunkPos, u32>) -> usize {
+        let mut count = 0;
+        for (pos, &bits) in edits {
+            if let Some(&CachedMask { slot, .. }) = self.chunks.get(pos)
+                && self.active_chunks.get(slot) == Some(pos)
+            {
+                self.batches[slot / BATCH_CHUNKS].dirty[slot % BATCH_CHUNKS] = bits;
+                count += bits.count_ones() as usize;
             }
         }
-        mask
+        count
     }
 
     /// The cached eligibility of `pos` when it was computed at `revision`.
     fn cached(&self, pos: ChunkPos, revision: u64) -> Option<&TickMask> {
         self.chunks
             .get(&pos)
-            .filter(|(cached, _)| *cached == revision)
-            .map(|(_, mask)| mask)
+            .filter(|cached| cached.revision == revision)
+            .map(|cached| &cached.mask)
     }
 
     /// Serial reference lookup used by the cache and equivalence tests.
@@ -311,14 +342,16 @@ impl FarmSections {
             x: chunk.pos.x,
             z: chunk.pos.z,
         };
-        let cached = self
-            .chunks
-            .entry(pos)
-            .or_insert_with(|| (u64::MAX, TickMask::default()));
-        if cached.0 != revision {
-            *cached = (revision, Self::compute(farming, chunk));
+        let cached = self.chunks.entry(pos).or_insert_with(|| CachedMask {
+            revision: u64::MAX,
+            mask: TickMask::default(),
+            slot: 0,
+        });
+        if cached.revision != revision {
+            cached.revision = revision;
+            cached.mask = Self::compute(farming, chunk);
         }
-        cached.1.sections
+        cached.mask.sections
     }
 }
 
@@ -961,6 +994,7 @@ const MAX_RETAINED_HITS: usize = 2048;
 #[derive(Default)]
 struct Batch {
     masks: [TickMask; BATCH_CHUNKS],
+    dirty: [u32; BATCH_CHUNKS],
     ticking_sections: usize,
     hits: Vec<Hit>,
     /// Publish changed lanes without staging another copy of the band masks.
@@ -989,12 +1023,27 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
     state.farm_sections.refresh_active(world);
     if state.farm_sections.active_chunks.is_empty() {
         state.farm_sections.batches.clear();
+        state.farm_sections.ticking_sections = 0;
+        state.world.finish_farm_sample();
         return changes;
     }
-    let revision = world.revision_now();
-    let previous = state.farm_sections.mask_revision;
-    let unchanged = previous == Some(revision);
-    if unchanged && state.farm_sections.ticking_sections == 0 {
+    let edits = world
+        .farm_edits()
+        .filter(|_| !state.farm_sections.batches.is_empty());
+    let stable = edits.is_some();
+    let dirty = if let Some(edits) = edits {
+        state.farm_sections.scatter(edits)
+    } else {
+        let sections = &mut state.farm_sections;
+        for (slot, pos) in sections.active_chunks.iter().enumerate() {
+            if let Some(cached) = sections.chunks.get_mut(pos) {
+                cached.slot = slot;
+            }
+        }
+        0
+    };
+    if stable && dirty == 0 && state.farm_sections.ticking_sections == 0 {
+        state.world.finish_farm_sample();
         return changes;
     }
     let mut batches = std::mem::take(&mut state.farm_sections.batches);
@@ -1012,35 +1061,37 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
             *overlays.entry(pos).or_default() |= 1 << index;
         }
     }
+    let all_sections = (1_u32 << geometry.section_count()) - 1;
     let tick_prefix = hash(&[world.seed() as u64, state.tick]);
     let lava_columns = crate::fire::lava_columns(state);
     let visit = |(positions, batch): (&[ChunkPos], &mut Batch)| {
-        if unchanged && batch.ticking_sections == 0 {
+        if stable && batch.ticking_sections == 0 && (dirty == 0 || batch.dirty == [0; BATCH_CHUNKS])
+        {
             return;
         }
         batch.ticking_sections = 0;
         for (lane, &pos) in positions.iter().enumerate() {
-            // Stable membership keeps lane identities. Every committed edit
-            // after the previous pass has a strictly newer chunk revision.
             let mask = &mut batch.masks[lane];
-            let current = if unchanged {
-                revision
+            let refresh = if !stable {
+                let current = world.chunk_revision(pos.x, pos.z);
+                if let Some(cached) = sections.cached(pos, current) {
+                    *mask = *cached;
+                    None
+                } else {
+                    Some((current, all_sections))
+                }
+            } else if dirty == 0 || batch.dirty[lane] == 0 {
+                None
             } else {
-                world.chunk_revision(pos.x, pos.z)
+                let bits = std::mem::take(&mut batch.dirty[lane]);
+                Some((world.chunk_revision(pos.x, pos.z), bits))
             };
-            let mut stale = previous.is_none_or(|last| current > last);
-            if previous.is_none()
-                && let Some(cached) = sections.cached(pos, current)
-            {
-                *mask = *cached;
-                stale = false;
-            }
-            if !stale && mask.sections == 0 {
+            if refresh.is_none() && mask.sections == 0 {
                 continue;
             }
             let chunk = world.chunk(pos).expect("cached active resident chunk");
-            if stale {
-                *mask = FarmSections::compute(&registry.farming, chunk);
+            if let Some((current, dirty)) = refresh {
+                mask.refresh(&registry.farming, chunk, dirty);
                 batch.fresh.push((pos, current, lane));
             }
             if mask.sections != 0 {
@@ -1063,7 +1114,8 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
     batches.resize_with(active.len().div_ceil(BATCH_CHUNKS), Batch::default);
     // Sparse projections can have far fewer draws than active chunks.
     if active.len() >= min_parallel
-        && (!unchanged || sections.ticking_sections.saturating_mul(speed as usize) >= min_parallel)
+        && (!stable
+            || (sections.ticking_sections + dirty).saturating_mul(speed as usize) >= min_parallel)
     {
         active
             .par_chunks(BATCH_CHUNKS)
@@ -1077,15 +1129,18 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
     }
     // Each range owns its output slot. Replay in chunk/section/draw order,
     // independent of which worker finished first.
-    state.farm_sections.mask_revision = Some(revision);
     state.farm_sections.ticking_sections = 0;
-    for batch in &mut batches {
+    for (index, batch) in batches.iter_mut().enumerate() {
         state.farm_sections.ticking_sections += batch.ticking_sections;
         for (pos, revision, lane) in batch.fresh.drain(..) {
-            state
-                .farm_sections
-                .chunks
-                .insert(pos, (revision, batch.masks[lane]));
+            state.farm_sections.chunks.insert(
+                pos,
+                CachedMask {
+                    revision,
+                    mask: batch.masks[lane],
+                    slot: index * BATCH_CHUNKS + lane,
+                },
+            );
         }
         for hit in batch.hits.drain(..) {
             match hit {
@@ -1100,6 +1155,7 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
         }
     }
     state.farm_sections.batches = batches;
+    state.world.finish_farm_sample();
     changes
 }
 

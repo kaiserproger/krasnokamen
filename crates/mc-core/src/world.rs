@@ -77,6 +77,11 @@ pub struct ChunkWorld {
     /// for any other reason (light, ticks, block entities, clocks) has no
     /// entry. Cleared with `dirty` by [`Self::mark_flushed`].
     dirty_sections: HashMap<ChunkPos, u32>,
+    /// Committed block deltas for the last sampled membership. A checkpoint
+    /// ACK cannot consume these. A membership change forces a full refresh,
+    /// so even with random ticks disabled this is bounded by one resident set.
+    farm_membership: Option<u64>,
+    farm_edits: HashMap<ChunkPos, u32>,
     /// Chunks with block-entity storage changes whose chunk is not
     /// resident (container edited while its chunk was evicted, or the
     /// chunk was never resident). The next checkpoint capture makes them
@@ -633,6 +638,8 @@ impl ChunkWorld {
             block_entity_dirty: HashSet::default(),
             checkpoint_comparator_sources: HashSet::default(),
             dirty_sections: HashMap::default(),
+            farm_membership: None,
+            farm_edits: HashMap::default(),
             inhabited_time: HashMap::default(),
             inhabited_tick: 0,
             inhabited_active: Vec::new(),
@@ -1105,6 +1112,16 @@ impl ChunkWorld {
         self.active_revision
     }
 
+    /// None fences admissions, eviction, reload and changes in traversal order.
+    pub(crate) fn farm_edits(&self) -> Option<&HashMap<ChunkPos, u32>> {
+        (self.farm_membership == Some(self.active_revision)).then_some(&self.farm_edits)
+    }
+
+    pub(crate) fn finish_farm_sample(&mut self) {
+        self.farm_edits.clear();
+        self.farm_membership = Some(self.active_revision);
+    }
+
     /// Whether the dirty-block overlay is empty (cache fast path).
     #[must_use]
     pub fn overlay_is_empty(&self) -> bool {
@@ -1513,6 +1530,9 @@ impl ChunkWorld {
             Arc::make_mut(chunk).set_block(lx, y, lz, BlockStateId(state));
             if let Some((section, _)) = chunk.geometry().world_y_to_section(y) {
                 *self.dirty_sections.entry(pos).or_default() |= 1 << section;
+                if self.farm_membership == Some(self.active_revision) {
+                    *self.farm_edits.entry(pos).or_default() |= 1 << section;
+                }
             }
             self.dirty.insert(pos);
             revised.insert(pos);
