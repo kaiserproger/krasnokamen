@@ -469,6 +469,37 @@ fn repeater_delay_and_side_lock_are_authoritative() {
     assert_eq!(value(&s, diode, "powered"), "false");
 }
 #[test]
+fn unrelated_sides_do_not_hide_later_observer_fronts_in_the_same_batch() {
+    let mut s = state();
+    let observers = [3, 7, 11].map(|x| {
+        place(
+            &mut s,
+            x,
+            200,
+            5,
+            "observer",
+            &[("facing", "east"), ("powered", "false")],
+        )
+    });
+    let mut writes = Vec::new();
+    for p in observers {
+        writes.push(pending_write(&mut s, p.x, 200, 6, "water", &[]));
+    }
+    for p in [observers[2], observers[0]] {
+        writes.push(pending_write(&mut s, p.x + 1, 200, 5, "water", &[]));
+    }
+    neighbours(&mut s, &writes);
+    s.world.fold_overlay();
+    let powered = |state: &TickState| observers.map(|p| value(state, p, "powered") == "true");
+    advance(&mut s, 2);
+    assert_eq!(powered(&s), [false; 3]);
+    advance(&mut s, 1);
+    assert_eq!(powered(&s), [true, false, true]);
+    advance(&mut s, 2);
+    assert_eq!(powered(&s), [false; 3]);
+}
+
+#[test]
 fn observer_watches_front_pulses_back_once() {
     let mut s = state();
     let observer = place(

@@ -390,6 +390,10 @@ fn wake_consumer(state: &mut TickState, pos: BlockPos) {
 }
 
 pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
+    // Only remember states with no hook, reaction or relay in this registry.
+    // Always reread the cell: earlier TNT and dripleaf effects can change it.
+    // A missed direction (observer, button, comparator) is not a passive state.
+    let mut passive = [None; 32];
     for (pos, written) in writes {
         rails::wake_diagonals(state, *pos);
         // The extra hop through a conducting neighbour models vanilla's
@@ -398,10 +402,8 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
         // stayed retracted in vanilla when a passive block was written above
         // the block in front of a quasi-powered sticky piston).
         let previous = state.world.stored_block_at(pos.x, pos.y, pos.z);
-        let current = state
-            .world
-            .block_at(pos.x, pos.y, pos.z)
-            .unwrap_or(*written);
+        let live = state.world.block_at(pos.x, pos.y, pos.z);
+        let current = live.unwrap_or(*written);
         if previous.is_some_and(|id| state.registry.carrier_blocks.redstone_conductor(id))
             && !state.registry.carrier_blocks.redstone_conductor(current)
         {
@@ -411,10 +413,20 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
             let Some(cell) = offset(*pos, d) else {
                 continue;
             };
-            let Some(mut state_id) = state.world.block_at(cell.x, cell.y, cell.z) else {
+            // The centre is first and removing a cable only changes its index.
+            let observed = if cell == *pos {
+                live
+            } else {
+                state.world.block_at(cell.x, cell.y, cell.z)
+            };
+            let Some(mut state_id) = observed else {
                 continue;
             };
-            let (fire, egg, tnt, drip) = {
+            let cached = &mut passive[state_id as usize & 31];
+            if *cached == Some(state_id) {
+                continue;
+            }
+            let (fire, egg, tnt, drip, command) = {
                 let Some(block) = state.registry.blocks.by_id(BlockStateId(state_id)) else {
                     continue;
                 };
@@ -423,6 +435,8 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
                     matches!(block.block.id.path(), "sniffer_egg" | "frogspawn"),
                     block.block.id.as_str() == mc_data::blocks::TNT,
                     block.block.id.as_str() == mc_data::blocks::BIG_DRIPLEAF,
+                    state.enable_command_block
+                        && crate::command_blocks::is_block(block.block.id.path()),
                 )
             };
             if fire {
@@ -445,15 +459,15 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
                 };
                 state_id = current;
             }
-            if state.enable_command_block {
+            if command {
                 crate::command_blocks::changed(state, cell);
             }
-            if state
+            let frosted = state
                 .registry
                 .blocks
                 .by_id(BlockStateId(state_id))
-                .is_some_and(|block| block.block.id == *FROSTED_ICE_ID)
-            {
+                .is_some_and(|block| block.block.id == *FROSTED_ICE_ID);
+            if frosted {
                 crate::enchantment_locations::changed_with_id(state, cell, state_id);
             }
             let Some(block) = state.registry.blocks.by_id(BlockStateId(state_id)) else {
@@ -463,9 +477,10 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
                 schedule_cell(state, cell, 1, 0);
                 continue;
             }
+            let path = block.block.id.path();
+            let reactive = reactive(path);
             let reaction = {
-                let path = block.block.id.path();
-                if !reactive(path) {
+                if !reactive {
                     None
                 } else if path == "observer" {
                     if prop(block, "powered") == Some("true")
@@ -514,6 +529,8 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
                         wake_consumer(state, consumer);
                     }
                 }
+            } else if !reactive && !fire && !egg && !tnt && !drip && !command && !frosted {
+                *cached = Some(state_id);
             }
             if let Some((delay, priority)) = reaction {
                 schedule_cell(state, cell, delay, priority);
