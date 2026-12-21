@@ -90,6 +90,53 @@ impl MotionPose {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+enum MotionSpan {
+    Existing,
+    Travel,
+}
+
+// Each scan visits one HashMap entry per wire id and emits at most one pose.
+// The spans are independent: the same id can legitimately occur in both.
+fn order_motion_span(rows: &mut [JournalEntry], span: MotionSpan) {
+    let key = |row: &JournalEntry| match row {
+        JournalEntry::ItemMotion { id, .. } if matches!(span, MotionSpan::Existing) => {
+            Some((*id, 0u8))
+        }
+        JournalEntry::EntityMotion { id, .. } => Some((*id, 1)),
+        _ => None,
+    };
+    let invalid = rows.iter().position(|row| key(row).is_none());
+    debug_assert!(
+        invalid.is_none(),
+        "unexpected record in {span:?} motion span at {invalid:?}"
+    );
+    if let Some(index) = invalid {
+        tracing::error!(
+            ?span,
+            index,
+            "unexpected WAL record; preserving motion span emission order"
+        );
+        return;
+    }
+    rows.sort_unstable_by_key(key);
+    let duplicate = rows.windows(2).find_map(|pair| {
+        let (id, _) = key(&pair[0])?;
+        (key(&pair[1])?.0 == id).then_some(id)
+    });
+    debug_assert!(
+        duplicate.is_none(),
+        "duplicate wire id in {span:?} motion span: {duplicate:?}"
+    );
+    if let Some(id) = duplicate {
+        tracing::error!(
+            ?span,
+            id,
+            "duplicate WAL motion id; retaining all poses in id and variant order"
+        );
+    }
+}
+
 /// Last full `Entity` image fields of one body: the base its compact
 /// `EntityAppearance`/`ProjectileFlight` records are a delta of. The appearance
 /// is an `Arc` clone of the row's own allocation, so a baseline costs no pixel
@@ -414,6 +461,7 @@ pub(crate) fn entity_images(
         }
     }
     let images_start = std::time::Instant::now();
+    let motion_start = entries.len();
     for (&id, previous) in &mut state.journal_scan.motion {
         let Some(slot) = state.entities.slot_of_any(id) else {
             continue;
@@ -441,6 +489,7 @@ pub(crate) fn entity_images(
             full.push(id);
         }
     }
+    order_motion_span(&mut entries[motion_start..], MotionSpan::Existing);
     for uuid in crate::settlements::charter::travellers(&state.settlements) {
         if let Some(slot) = state.entities.slot_of_uuid(uuid) {
             let id = state.entities.body(slot).id;
@@ -603,6 +652,7 @@ pub(crate) fn entity_images(
     // An ordinary mob's full image keeps its checkpoint pose in the same
     // chunk. Follow it with the authoritative pose, including the first
     // observation and an immediate dismount on the first tick after recovery.
+    let travel_start = entries.len();
     state.journal_scan.travel.retain(|&id, (previous, active)| {
         let Some(slot) = state.entities.slot_of(id) else {
             return false;
@@ -614,6 +664,7 @@ pub(crate) fn entity_images(
         }
         std::mem::take(active)
     });
+    order_motion_span(&mut entries[travel_start..], MotionSpan::Travel);
     let compare_start = std::time::Instant::now();
     let mut candidates = touched;
     candidates.append(&mut state.journal_scan.clock_recheck);
