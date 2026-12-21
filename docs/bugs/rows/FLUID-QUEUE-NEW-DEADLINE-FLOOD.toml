@@ -1,0 +1,14 @@
+[[bug]]
+id = "FLUID-QUEUE-NEW-DEADLINE-FLOOD"
+title = "Stationary fluid queues grow hundreds of thousands of new water deadlines, leave most overdue and inflate WAL"
+area = "gameplay"
+severity = "blocker"
+status = "open"
+source = "DERFeed185/wal21/adapter/stat1-feed/result.json SHA256 a37a7c8cfaf729a8d58ce476f4ca902e9ceb3e4fc0c22460423910f5fac5cce3: fresh c58b+185, seed 813, view/sim 10, after three teleports and 6 s stabilization one stationary client, 122 complete frames T767-T888 in 6.094 s, 0 misses, 20.02 game TPS. Of 82,792,367 WAL bytes FluidTicks is 62,271,742 (75.2%) and Hydro 14,792,644 (17.9%). 591,386 new water deadlines, all deadline=tick+5; 300,688 consumed, covered/retired=0, net +290,698; at T888 290,450 new deadlines still have deadline <888. 537,475 (90.9%) were created while the same (XYZ, family, flowing, priority) already had a waiting entry; at T888 319,811 open new entries map to 31,395 keys, up to 57 deadlines on one key; 568,556 due inside T772..888 against full limit 344,448. Profiles and CRC frames retained in DERFeed185/wal21/adapter/stat1-feed/{frames,events.jsonl,profile.json}. This is distinct from FLUID-QUEUE-WAL-REPEATS-UNCHANGED-DEADLINES, which recorded identical unchanged rows."
+repro = "manual"
+regression = []
+failing_first = "reported"
+repro_check = [
+  "On a generic fresh world seed 813 with view/sim 10, after three teleports and 6 s stationary single client, retain complete frames, CRC and WAL totals. Measure new, consumed and net deadlines, due backlog, waiting-key multiplicity, and FluidTicks/Hydro WAL bytes. Preserve wall timing and the client view so this is not mistaken for CPU capacity.",
+  "Keep the durable format, due/priority/sequence order, coverage/cold/deferred/retirement and observable fluid outcomes (flow, source, wash/hydro, protection removal, neighbor edits, unload/reload and replay). Coalescing or dropping redundant deadlines needs an old-vs-new differential proving the dropped work is unobservable; find the caller that schedules while a key is already waiting before changing queue semantics.",
+]
