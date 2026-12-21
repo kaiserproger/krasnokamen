@@ -33,6 +33,12 @@ and [pitfalls](PITFALLS.md).
   and fallow in the background within the tools share. Integrate proven
   detectors into the existing code-health check with a baseline, diff and
   actionable JSON diagnostics. (2026-12-16)
+- Accept an optimization when it gives a reproducible improvement on at least
+  one comparable scenario and preserves correctness, even if another measured
+  mode regresses; show every regression, its exact magnitude and the
+  equal-work/digest proof, and never make an overall TPS claim from a
+  microbenchmark. The earlier requirement of no regression in any mode is
+  overridden. (owner via DER, 2026-12-21 17:57 UTC+7)
 - Develop for a playable fresh native4 world. Prove saves and restarts,
   measured performance without skipping work, and core gameplay. Report
   critical defects. Preserving the previous world is not a condition of
