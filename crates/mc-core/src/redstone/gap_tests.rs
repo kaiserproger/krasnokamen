@@ -271,6 +271,48 @@ fn gap_daylight_detector_requires_local_sky_and_overworld() {
 }
 
 #[test]
+fn diagonal_rail_wakes_follow_the_overlay_across_seams_before_and_after_hydration() {
+    for hydrated in [false, true] {
+        let mut s = state();
+        s.world.ensure_blocking(
+            &[
+                (ChunkPos { x: 0, z: 0 }, 0),
+                (ChunkPos { x: -1, z: 0 }, 0),
+                (ChunkPos { x: 0, z: -1 }, 0),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        if hydrated {
+            hydrate(&mut s);
+        }
+        // North and west are in other chunks; y=207 is in the section below.
+        // The old rail is gone, and a reactive neighbour is not itself a rail.
+        place(&mut s, 1, 207, 0, "rail", &[]);
+        pending_write(&mut s, 1, 207, 0, "air", &[]);
+        pending_write(&mut s, 1, 209, 0, "redstone_lamp", &[]);
+        let wanted = [
+            (0, 207, -1, "rail"),
+            (0, 209, -1, "powered_rail"),
+            (0, 207, 1, "detector_rail"),
+            (-1, 209, 0, "activator_rail"),
+        ]
+        .map(|(x, y, z, name)| (pending_write(&mut s, x, y, z, name, &[]).0, name));
+        let centre = pending_write(&mut s, 0, 208, 0, "water", &[]);
+        neighbours(&mut s, &[centre, centre]);
+        assert!(s.block_ticks.drain_ready(s.tick, 8, |_| true).is_empty());
+        let due = s.block_ticks.drain_ready(s.tick + 1, 8, |_| true);
+        assert_eq!(
+            due.iter()
+                .map(|t| (t.pos, t.block.path()))
+                .collect::<Vec<_>>(),
+            wanted,
+            "hydrated={hydrated}"
+        );
+    }
+}
+
+#[test]
 fn gap_rail_shapes_follow_neighbors_and_slopes() {
     let mut s = state();
     let west = place(&mut s, 3, 200, 4, "rail", &[]);

@@ -185,8 +185,16 @@ pub(super) fn reshape(state: &mut TickState, writes: &mut Vec<(BlockPos, u32)>, 
 pub(super) fn wake_diagonals(state: &mut TickState, pos: BlockPos) {
     for (_, d) in super::blocks::HORIZONTAL {
         for dy in [-1, 1] {
+            // Every rail is reactive. Only an explicit negative from hydration
+            // rules it out: commands can wake a cell before the first scan.
             if let Some(cell) = offset(pos, (d.0, dy, d.2))
-                && at(state, cell).is_some_and(|b| is_rail(b.block.id.path()))
+                && let Some(id) = state.world.block_at(cell.x, cell.y, cell.z)
+                && state.redstone.scan_states.get(id as usize) != Some(&false)
+                && state
+                    .registry
+                    .blocks
+                    .by_id(mc_world::BlockStateId(id))
+                    .is_some_and(|b| is_rail(b.block.id.path()))
             {
                 super::schedule_cell(state, cell, 1, 0);
             }
