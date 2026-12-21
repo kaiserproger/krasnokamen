@@ -1152,12 +1152,13 @@ impl ChunkWorld {
     /// neighbour propagation uses this as the pre-write state of a changed cell.
     #[must_use]
     pub(crate) fn stored_block_at(&self, x: i32, y: i32, z: i32) -> Option<u32> {
+        // Floor division/remainder by 16: arithmetic shift and low nibble.
         let chunk = self.chunks.get(&ChunkPos {
-            x: x.div_euclid(16),
-            z: z.div_euclid(16),
+            x: x >> 4,
+            z: z >> 4,
         })?;
         chunk
-            .get_block(x.rem_euclid(16) as u8, y, z.rem_euclid(16) as u8)
+            .get_block((x & 15) as u8, y, (z & 15) as u8)
             .map(|id| id.0)
     }
 

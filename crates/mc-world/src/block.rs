@@ -178,6 +178,7 @@ impl BlockRegistry {
     }
 
     #[must_use]
+    #[inline]
     pub fn by_id(&self, id: BlockStateId) -> Option<&BlockState> {
         self.by_id.get(id.0 as usize).map(Arc::as_ref)
     }

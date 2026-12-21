@@ -79,7 +79,7 @@ impl ChunkSection {
     }
 
     #[must_use]
-    #[inline]
+    #[inline(always)]
     pub fn get(&self, x: u8, y: u8, z: u8) -> BlockStateId {
         let idx = cell_index(x, y, z);
         match &self.storage {
@@ -279,6 +279,7 @@ fn promote_from_single(current: BlockStateId, new: BlockStateId, idx: usize) -> 
     BlockStorage::Indirect(Arc::new(IndirectStorage { palette, indices }))
 }
 
+#[inline]
 fn cell_index(x: u8, y: u8, z: u8) -> usize {
     debug_assert!((x as usize) < SECTION_DIM);
     debug_assert!((y as usize) < SECTION_DIM);
