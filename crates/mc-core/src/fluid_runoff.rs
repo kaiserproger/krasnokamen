@@ -79,11 +79,6 @@ struct Outlet {
 }
 
 impl Outlet {
-    fn at(s: &TickState, from: Cell, pos: BlockPos, kind: Fluid) -> Option<Self> {
-        let block = s.world.block_at(pos.x, pos.y, pos.z)?;
-        Self::at_with_block(s, from, pos, kind, block)
-    }
-
     fn at_with_block(
         s: &TickState,
         from: Cell,
@@ -286,14 +281,19 @@ impl Runoff {
                 continue;
             };
             let below = offset(pos, DOWN);
-            if source.q < LAYER
-                || self.used.contains(&below)
-                || !hydro::active_in_column(s, below)
-                || descent_to(s, pos, below, kind).is_some()
+            if source.q < LAYER || self.used.contains(&below) {
+                continue;
+            }
+            let Some(below_block) = s.world.block_at(below.x, below.y, below.z) else {
+                continue;
+            };
+            if !hydro::active_in_column_with_block(s, below, below_block)
+                || descent_to_with_block(s, pos, below, kind, below_block).is_some()
             {
                 continue;
             }
-            let pressurised = kind == Fluid::Water && Self::has_head(s, pos, below);
+            let pressurised =
+                kind == Fluid::Water && Self::has_head_with_block(s, pos, below, below_block);
             // Start no earlier than the first pressure query. A transfer
             // (including q-only), a spent pipe or a reserved pool leaves
             // used cells for the rest of this wave: never reuse across one.
@@ -490,7 +490,14 @@ impl Runoff {
     }
 
     fn has_head(s: &TickState, p: BlockPos, below: BlockPos) -> bool {
-        hydro::free(s, below, Fluid::Water) == Some(BUCKET) && Self::surface(s, p)
+        s.world
+            .block_at(below.x, below.y, below.z)
+            .is_some_and(|block| Self::has_head_with_block(s, p, below, block))
+    }
+
+    fn has_head_with_block(s: &TickState, p: BlockPos, below: BlockPos, below_block: u32) -> bool {
+        hydro::free_with_block(s, below, Fluid::Water, below_block) == Some(BUCKET)
+            && Self::surface(s, p)
     }
 
     fn surface(s: &TickState, p: BlockPos) -> bool {
@@ -537,10 +544,12 @@ impl Runoff {
             let above = offset(p, UP);
             // Each shared bit names one full pipe in this very search.
             // It cannot receive a payment from below.
-            let [x, y, z] = axes(above);
+            let [x, y, z] = axes(p);
+            let vertical = xs[x] & zs[z];
+            let up_free = vertical & ys[(y + 1) % WIDTH] == 0;
             if mask.is_none()
                 && above != source.pos
-                && xs[x] & ys[y] & zs[z] == 0
+                && up_free
                 && let Some(to) = self.pipe_cell(s, p, above)
                 && to.q < BUCKET
             {
@@ -561,23 +570,26 @@ impl Runoff {
                     return Some((to, q));
                 }
             }
-            if depth + 1 < MAX_HEAD {
-                for (i, dir) in DIRECTIONS.into_iter().enumerate() {
-                    if tail == WINDOW {
-                        break;
+            if depth + 1 < MAX_HEAD && tail < WINDOW {
+                // Opposite faces share a line of FIFO bits. The six targets are
+                // distinct, so inserting one cannot close another in this row.
+                let east_west = ys[y] & zs[z];
+                let north_south = xs[x] & ys[y];
+                let free = u8::from(vertical & ys[(y + WIDTH - 1) % WIDTH] == 0)
+                    | (u8::from(east_west & xs[(x + 1) % WIDTH] == 0) << 1)
+                    | (u8::from(east_west & xs[(x + WIDTH - 1) % WIDTH] == 0) << 2)
+                    | (u8::from(north_south & zs[(z + 1) % WIDTH] == 0) << 3)
+                    | (u8::from(north_south & zs[(z + WIDTH - 1) % WIDTH] == 0) << 4)
+                    | (u8::from(up_free && above.y < source.pos.y) << 5);
+                let mut pending = free & mask.unwrap_or(u8::MAX);
+                while pending != 0 && tail < WINDOW {
+                    let n = offset(p, DIRECTIONS[pending.trailing_zeros() as usize]);
+                    pending &= pending - 1;
+                    if mask.is_none() && self.pipe_cell(s, p, n).is_none_or(|cell| cell.q != BUCKET)
+                    {
+                        continue;
                     }
-                    let n = offset(p, dir);
                     let [x, y, z] = axes(n);
-                    if n.y >= source.pos.y || xs[x] & ys[y] & zs[z] != 0 {
-                        continue;
-                    }
-                    let full = match mask {
-                        Some(bits) => bits & (1 << i) != 0,
-                        None => self.pipe_cell(s, p, n).is_some_and(|cell| cell.q == BUCKET),
-                    };
-                    if !full {
-                        continue;
-                    }
                     let bit = 1u64 << tail;
                     xs[x] |= bit;
                     ys[y] |= bit;
@@ -600,11 +612,22 @@ fn descent(s: &TickState, p: BlockPos, kind: Fluid) -> Option<Outlet> {
     if !vessel_active_with_block(s, below, block) {
         return None;
     }
-    Outlet::at_with_block(s, Cell { pos: p, q: BUCKET }, below, kind, block)
+    descent_to_with_block(s, p, below, kind, block)
 }
 
 fn descent_to(s: &TickState, p: BlockPos, below: BlockPos, kind: Fluid) -> Option<Outlet> {
-    Outlet::at(s, Cell { pos: p, q: BUCKET }, below, kind)
+    let block = s.world.block_at(below.x, below.y, below.z)?;
+    descent_to_with_block(s, p, below, kind, block)
+}
+
+fn descent_to_with_block(
+    s: &TickState,
+    p: BlockPos,
+    below: BlockPos,
+    kind: Fluid,
+    block: u32,
+) -> Option<Outlet> {
+    Outlet::at_with_block(s, Cell { pos: p, q: BUCKET }, below, kind, block)
 }
 
 /// Equalization kernel. Columns are in wet-front order; the owner handles
