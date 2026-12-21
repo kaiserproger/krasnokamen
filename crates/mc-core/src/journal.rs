@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use crate::boundary::{BlockPos, ChunkPos};
 use crate::config::CoreError;
 use mc_domain::EntityId;
+mod encode;
 pub mod fluid_ticks;
 pub mod hydro;
 mod player_nbt;
@@ -886,71 +887,7 @@ impl JournalWriter {
                 "injected journal append failure".to_owned(),
             ));
         }
-        let mut payload = String::new();
-        for entry in entries {
-            if let JournalEntry::Entity {
-                villager: Some(state),
-                ..
-            } = entry
-            {
-                crate::villager::persistence::validate_state(state)
-                    .map_err(|error| CoreError::Storage(error.to_string()))?;
-            }
-            if let JournalEntry::Entity {
-                projectile: Some(state),
-                pos,
-                vel,
-                yaw,
-                pitch,
-                ..
-            } = entry
-            {
-                crate::projectiles::persistence::validate_state(state)
-                    .map_err(|error| CoreError::Storage(error.to_owned()))?;
-                if pos.iter().chain(vel.iter()).any(|value| !value.is_finite())
-                    || !yaw.is_finite()
-                    || !pitch.is_finite()
-                {
-                    return Err(CoreError::Storage("nonfinite projectile motion".into()));
-                }
-            }
-            match entry {
-                JournalEntry::EntityAppearance { health, .. } => {
-                    if !health.is_finite() {
-                        return Err(CoreError::Storage("nonfinite entity health".into()));
-                    }
-                }
-                JournalEntry::ProjectileFlight {
-                    health,
-                    pos,
-                    vel,
-                    yaw,
-                    pitch,
-                    state,
-                    ..
-                } => {
-                    if !health.is_finite()
-                        || pos.iter().chain(vel.iter()).any(|value| !value.is_finite())
-                        || !yaw.is_finite()
-                        || !pitch.is_finite()
-                    {
-                        return Err(CoreError::Storage(
-                            "nonfinite projectile flight post-image".into(),
-                        ));
-                    }
-                    if let Some(state) = state {
-                        crate::projectiles::persistence::validate_state(state)
-                            .map_err(|error| CoreError::Storage(error.to_owned()))?;
-                    }
-                }
-                _ => {}
-            }
-            payload.push_str(
-                &serde_json::to_string(entry).map_err(|err| CoreError::Storage(err.to_string()))?,
-            );
-            payload.push('\n');
-        }
-        let frame = frame_batch(tick_lo, tick_hi, payload.as_bytes(), self.identity)?;
+        let frame = encode::batch(tick_lo, tick_hi, entries, self.identity)?;
         let name = format!("batch-{tick_lo:020}-{tick_hi:020}.bin");
         let tmp = self.dir.join(format!("{name}.tmp"));
         let final_path = self.dir.join(&name);
@@ -1557,11 +1494,8 @@ pub struct CheckpointManifest {
     pub gamerules: BTreeMap<String, String>,
 }
 
-/// Frame one batch payload:
-/// `[magic][version][store][branch][palette][tick_lo][tick_hi][len][crc32][payload]`.
-///
-/// [`JournalWriter::append`] is the only production writer; fixtures (the hot
-/// backup tests) use this instead of hand-rolling bytes that would not decode.
+/// Frame an arbitrary test payload, including intentionally malformed records.
+#[cfg(test)]
 pub(crate) fn frame_batch(
     tick_lo: u64,
     tick_hi: u64,
@@ -1569,20 +1503,9 @@ pub(crate) fn frame_batch(
     identity: WalIdentity,
 ) -> Result<Vec<u8>, CoreError> {
     let mut frame = Vec::with_capacity(HEADER_LEN + payload.len());
-    frame.extend_from_slice(&BATCH_MAGIC.to_le_bytes());
-    frame.extend_from_slice(&BATCH_VERSION.to_le_bytes());
-    frame.extend_from_slice(&identity.store);
-    frame.extend_from_slice(&identity.branch);
-    frame.extend_from_slice(&identity.palette);
-    frame.extend_from_slice(&tick_lo.to_le_bytes());
-    frame.extend_from_slice(&tick_hi.to_le_bytes());
-    frame.extend_from_slice(
-        &u32::try_from(payload.len())
-            .map_err(|_| CoreError::Storage("batch too large".to_owned()))?
-            .to_le_bytes(),
-    );
-    frame.extend_from_slice(&crc32fast::hash(payload).to_le_bytes());
+    frame.resize(HEADER_LEN, 0);
     frame.extend_from_slice(payload);
+    encode::seal(&mut frame, tick_lo, tick_hi, identity)?;
     Ok(frame)
 }
 
