@@ -166,35 +166,39 @@ impl FarmStates {
         self.kind(state) == Kind::Farmland
     }
 
-    /// One bit per four consecutive Z rows at a given Y. `Some(0)` is still
+    /// One bit per four consecutive Z rows at a given Y, plus whether lava
+    /// is the only ticking kind. A zero band mask is still
     /// eligible: a palette can retain an unused ticking slot, and a pending
     /// write can put a ticking block anywhere in that section.
-    fn tick_bands(&self, section: &ChunkSection) -> Option<u64> {
+    fn tick_bands(&self, section: &ChunkSection) -> Option<(u64, bool)> {
         if section.is_empty() {
             return None;
         }
         let (Some(palette), Some(indices)) = (section.palette(), section.indices()) else {
             let kind = self.kind(section.get(0, 0, 0).0);
-            return kind.ticks().then_some(u64::MAX);
+            return kind.ticks().then_some((u64::MAX, kind == Kind::Lava));
         };
-        let mut slots = palette
-            .iter()
-            .enumerate()
-            .filter_map(|(i, id)| self.kind(id.0).ticks().then_some(i as u64));
-        let first = slots.next()?;
+        let mut slots = palette.iter().enumerate().filter_map(|(i, id)| {
+            let kind = self.kind(id.0);
+            kind.ticks().then_some((i as u64, kind))
+        });
+        let (first, kind) = slots.next()?;
+        let mut lava_only = kind == Kind::Lava;
         let bits = u32::from(indices.bits_per_entry());
         let lane = (1_u64 << bits) - 1;
         // Keep only bits shared by every ticking palette index. If none
         // agree, we can still rule out all-zero words when slot zero is inert.
         let mut common = lane;
-        for slot in slots {
+        for (slot, kind) in slots.by_ref() {
+            lava_only &= kind == Kind::Lava;
             common &= !(first ^ slot);
             if common == 0 {
-                return Some(if first == 0 {
+                let bands = if first == 0 {
                     u64::MAX
                 } else {
                     packed_bands(indices, |word| word != 0)
-                });
+                };
+                return Some((bands, lava_only && slots.all(|(_, k)| k == Kind::Lava)));
             }
         }
 
@@ -205,10 +209,11 @@ impl FarmStates {
         let high = low << (bits - 1);
         let target = low * first;
         let check = low * common;
-        Some(packed_bands(indices, |word| {
+        let bands = packed_bands(indices, |word| {
             let diff = (word ^ target) & check;
             diff.wrapping_sub(low) & !diff & high != 0
-        }))
+        });
+        Some((bands, lava_only))
     }
 }
 
@@ -244,6 +249,7 @@ pub(crate) struct FarmSections {
 #[derive(Clone, Copy, Default)]
 struct TickMask {
     sections: u32,
+    lava_only: u32,
     /// Dense sections never need a band lookup.
     filtered: u32,
     /// Conservative 64-cell candidates, only for committed reads.
@@ -278,8 +284,9 @@ impl FarmSections {
         debug_assert_eq!(chunk.sections.len(), chunk.geometry().section_count());
         let mut mask = TickMask::default();
         for (index, section) in chunk.sections.iter().enumerate() {
-            if let Some(bands) = farming.tick_bands(section) {
+            if let Some((bands, lava_only)) = farming.tick_bands(section) {
                 mask.sections |= 1 << index;
+                mask.lava_only |= u32::from(lava_only) << index;
                 if bands != u64::MAX {
                     mask.filtered |= 1 << index;
                     mask.bands[index] = bands;
@@ -1006,6 +1013,7 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
         }
     }
     let tick_prefix = hash(&[world.seed() as u64, state.tick]);
+    let lava_columns = crate::fire::lava_columns(state);
     let visit = |(positions, batch): (&[ChunkPos], &mut Batch)| {
         if unchanged && batch.ticking_sections == 0 {
             return;
@@ -1042,6 +1050,7 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
                     world,
                     registry,
                     overlay,
+                    lava_columns(pos),
                     tick_prefix,
                     speed,
                     chunk,
@@ -1099,6 +1108,7 @@ fn sample_chunk(
     world: &crate::world::ChunkWorld,
     registry: &crate::registry::CoreRegistry,
     overlay: u32,
+    lava_possible: bool,
     tick_prefix: u64,
     speed: u32,
     chunk: &Chunk,
@@ -1106,6 +1116,11 @@ fn sample_chunk(
     hits: &mut Vec<Hit>,
 ) {
     let mut ticking = mask.sections;
+    // The cached eligibility and batch counts must survive player motion.
+    // Pending edits can introduce another kind anywhere in a section.
+    if !lava_possible {
+        ticking &= !mask.lava_only | overlay;
+    }
     let filtered = mask.filtered & !overlay;
     // Same six-part hash fold, each shared prefix computed just once.
     let chunk_prefix = mix(mix(tick_prefix ^ chunk.pos.x as u64) ^ chunk.pos.z as u64);
@@ -1138,7 +1153,7 @@ fn sample_chunk(
                 section.get(x, y, z).0
             };
             let kind = registry.farming.kind(id);
-            if !kind.ticks() {
+            if !kind.ticks() || (kind == Kind::Lava && !lava_possible) {
                 continue;
             }
             let at = position();

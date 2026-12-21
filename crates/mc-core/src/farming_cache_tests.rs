@@ -676,6 +676,7 @@ fn every_sample_keeps_coordinates_order_and_next_roll_across_sections() {
             &state.world,
             &state.registry,
             0,
+            crate::fire::lava_columns(&state)(pos),
             hash(&[seed, tick]),
             speed,
             &chunk,
@@ -866,6 +867,63 @@ fn default_draws_pop_unsupported_crops_in_order_before_and_after_overlay_fold() 
     let mut writes = Vec::new();
     run(&mut state, &mut writes, &mut Vec::new());
     assert_eq!(writes, [(b, air), (c, air)]);
+}
+
+#[test]
+fn lava_motion_and_overlay_keep_ordered_ignitions_and_crop_drops() {
+    use crate::commands::GameMode;
+    let (mut state, player) = setup();
+    let slot = state.entities.slot_of(player).unwrap();
+    let pos = ChunkPos { x: -1, z: 0 };
+    state
+        .world
+        .set_active_chunks([pos].into_iter().collect(), 0);
+    let planks = block(&state, "oak_planks", &[]);
+    let lava = state.registry.states.lava_levels[0];
+    let wheat = block(&state, "wheat", &[("age", "0")]);
+    for x in -2..=0 {
+        for z in 6..=8 {
+            state
+                .world
+                .set_block(x, Y + 4, z, if (x, z) == (-1, 7) { lava } else { planks });
+        }
+    }
+    state.world.fold_overlay();
+    let check = |state: &mut TickState, ignite: bool, pop: bool| {
+        let expected = sample_reference(state, 65536);
+        assert_eq!(
+            expected
+                .iter()
+                .any(|c| matches!(c.outcome, Outcome::Lava(_))),
+            ignite
+        );
+        assert_eq!(
+            expected.iter().any(|c| matches!(c.outcome, Outcome::Pop)),
+            pop
+        );
+        for threshold in [0, usize::MAX] {
+            assert_eq!(
+                describe(&sample(state, 65536, threshold)),
+                describe(&expected)
+            );
+        }
+    };
+    let rule = "fire_spread_radius_around_player";
+    state.gamerules.insert(rule.into(), "1".into());
+    state.entities.set_pos(slot, [0.0, f64::from(Y + 4), 7.0]);
+    check(&mut state, false, false);
+    // Unchanged blocks: moving just inside must reactivate the lava.
+    state.entities.set_pos(slot, [-0.01, f64::from(Y + 4), 7.0]);
+    check(&mut state, true, false);
+    state.players.get_mut(&player).unwrap().game_mode = GameMode::Spectator;
+    check(&mut state, false, false);
+    state.gamerules.insert(rule.into(), "-1".into());
+    check(&mut state, true, false);
+    state.gamerules.insert(rule.into(), "0".into());
+    state.world.set_block(-6, Y + 6, 8, wheat);
+    check(&mut state, false, true);
+    state.world.fold_overlay();
+    check(&mut state, false, true);
 }
 
 // A surface at the last cell of a section. Its cover and plant support

@@ -365,23 +365,61 @@ fn near_rain(state: &TickState, pos: BlockPos) -> bool {
                 .any(|next| raining_at(state, next)))
 }
 
-fn spread_enabled(state: &TickState, pos: BlockPos) -> bool {
-    let radius = crate::command_rules::integer(
+fn spread_radius(state: &TickState) -> i32 {
+    crate::command_rules::integer(
         state,
         crate::command_rules::IntRule::FIRE_SPREAD_RADIUS_AROUND_PLAYER,
-    );
+    )
+}
+
+fn spread_players(state: &TickState) -> impl Iterator<Item = [f64; 3]> + '_ {
+    state.players.iter().filter_map(|(entity, player)| {
+        if player.spectator() {
+            return None;
+        }
+        Some(state.entities.pos(state.entities.slot_of(*entity)?))
+    })
+}
+
+/// Conservative lower bound for all lava draws in a column. The distance
+/// between the two XZ boxes cannot exceed any player's 3D distance to a
+/// sampled block. Rebuild each pass: motion does not change block revisions.
+pub(crate) fn lava_columns(
+    state: &TickState,
+) -> impl Fn(crate::boundary::ChunkPos) -> bool + use<> {
+    let radius = spread_radius(state);
+    let mut min_x = f64::INFINITY;
+    let mut min_z = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_z = f64::NEG_INFINITY;
+    if radius > 0 {
+        for [x, _, z] in spread_players(state) {
+            min_x = min_x.min(x);
+            min_z = min_z.min(z);
+            max_x = max_x.max(x);
+            max_z = max_z.max(z);
+        }
+    }
+    let squared = f64::from(radius) * f64::from(radius);
+    move |chunk: crate::boundary::ChunkPos| {
+        if radius == -1 {
+            return true;
+        }
+        let x = f64::from(chunk.x) * 16.0;
+        let z = f64::from(chunk.z) * 16.0;
+        let dx = (min_x - (x + 15.0)).max(x - max_x).max(0.0);
+        let dz = (min_z - (z + 15.0)).max(z - max_z).max(0.0);
+        dx * dx + dz * dz < squared
+    }
+}
+
+fn spread_enabled(state: &TickState, pos: BlockPos) -> bool {
+    let radius = spread_radius(state);
     if radius == -1 {
         return true;
     }
     let radius_squared = f64::from(radius) * f64::from(radius);
-    state.players.iter().any(|(entity, player)| {
-        if player.spectator() {
-            return false;
-        }
-        let Some(slot) = state.entities.slot_of(*entity) else {
-            return false;
-        };
-        let point = state.entities.pos(slot);
+    spread_players(state).any(|point| {
         let dx = point[0] - f64::from(pos.x);
         let dy = point[1] - f64::from(pos.y);
         let dz = point[2] - f64::from(pos.z);
