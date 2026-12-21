@@ -29,7 +29,7 @@ import wtlib as w  # noqa: E402
 
 KINDS = {
     "server": {"repo": "core", "package": "mc-edge", "bin": "krasnokamen", "env": "KRASNOKAMEN_SERVER_BINARY"},
-    "client": {"repo": "client", "package": "krasnokamen-client", "bin": "krasnokamen-client", "env": "KRASNOKAMEN_CLIENT_BINARY"},
+    "client": {"repo": "client", "package": "solaris-client", "bin": "solaris-client", "env": "KRASNOKAMEN_CLIENT_BINARY"},
     "bots": {"repo": "core", "package": "mc-test-harness", "bin": "player-scale-bots", "env": "KRASNOKAMEN_BOTS_BINARY"},
     # The release mc-core lib test executable (`cargo test --release --no-run`), for a frozen
     # workload such as core::checkpoint_cost_bench::checkpoint_cost_ladder under `mem-run -x`:
@@ -79,8 +79,8 @@ def check_tree(top: Path, kind: str) -> None:
         raise w.ToolError(f"{top} is not a core Krasnokamen tree (no crates/mc-core)")
     if kind == "client":
         manifest = top / "Cargo.toml"
-        if not manifest.is_file() or 'name = "krasnokamen-client"' not in manifest.read_text():
-            raise w.ToolError(f"{top} is not a krasnokamen-client tree; omit --client for the server")
+        if not manifest.is_file() or 'name = "solaris-client"' not in manifest.read_text():
+            raise w.ToolError(f"{top} is not a solaris-client tree; omit --client for the server")
 
 
 def provenance(top: Path) -> dict:
