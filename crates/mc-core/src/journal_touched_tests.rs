@@ -669,6 +669,158 @@ fn block_entity_images_follow_container_custody_marks() {
     assert!(!state.journaled_block_entities.contains_key(&cell));
 }
 
+#[test]
+fn block_entity_wal_matches_owned_comparison_through_owner_replacement() {
+    use crate::journal::WalIdentity;
+    use mc_data::ItemStack;
+
+    let mut state = fixture();
+    let (mut output, _, _) = crate::tick::run_tick(&mut state, &[]);
+    let cell = (8, 65, 8);
+    let pos = [cell.0, cell.1, cell.2];
+    let recipe = "minecraft:iron_ingot_from_smelting_raw_iron";
+    let initial = BlockEntityState {
+        slots: vec![ItemStack::new(1, 1), ItemStack::EMPTY, ItemStack::EMPTY],
+        furnace: Some(mc_inventory::furnace::FurnaceState {
+            lit_remaining: 8,
+            lit_total: 80,
+            cook_progress: 20,
+            cook_total: 200,
+            recipes_used: Arc::new([(recipe.to_owned(), 1)].into()),
+        }),
+    };
+    let actual_dir = tempfile::tempdir().unwrap();
+    let old_dir = tempfile::tempdir().unwrap();
+    let mut actual = JournalWriter::open(actual_dir.path(), 1, WalIdentity::fixture()).unwrap();
+    let mut old = JournalWriter::open(old_dir.path(), 1, WalIdentity::fixture()).unwrap();
+    let mut baseline = None;
+    let mut cleared_furnace = None;
+    const RESTORE_FURNACE: usize = 10;
+    const REPLACE_OWNER: usize = 11;
+    for (phase, record_count) in [1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 2, 1]
+        .into_iter()
+        .enumerate()
+    {
+        match phase {
+            0 => {
+                state.block_entities.insert(cell, initial.clone());
+            }
+            1 | 3..=7 => {
+                let furnace = state
+                    .block_entities
+                    .get_mut(&cell)
+                    .unwrap()
+                    .furnace
+                    .as_mut()
+                    .unwrap();
+                match phase {
+                    // Equal contents under different Arc identity still elide the image.
+                    1 => furnace.recipes_used = Arc::new((*furnace.recipes_used).clone()),
+                    3 => furnace.lit_remaining = 7,
+                    4 => furnace.lit_total = 90,
+                    5 => furnace.cook_progress = 21,
+                    6 => furnace.cook_total = 100,
+                    7 => {
+                        Arc::make_mut(&mut furnace.recipes_used).insert(recipe.to_owned(), 2);
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            2 => state.block_entities.get_mut(&cell).unwrap().slots[0].count = 2,
+            8 => {
+                cleared_furnace = state.block_entities.get_mut(&cell).unwrap().furnace.take();
+            }
+            9 => {
+                // Mark the slot-only owner touched again without changing its image.
+                let _ = state.block_entities.get_mut(&cell).unwrap();
+            }
+            RESTORE_FURNACE => {
+                state.block_entities.get_mut(&cell).unwrap().furnace =
+                    Some(cleared_furnace.take().unwrap());
+            }
+            REPLACE_OWNER | 12 => {
+                let removed = state.block_entities.remove(&cell).unwrap();
+                state.block_entity_removed.push(cell);
+                if phase == REPLACE_OWNER {
+                    // A replacement with a byte-identical image still needs a
+                    // fresh post-image after the old owner's tombstone.
+                    state.block_entities.insert(cell, removed);
+                }
+            }
+            _ => unreachable!(),
+        }
+
+        let tick = output.tick;
+        let mut expected = Vec::new();
+        if phase >= REPLACE_OWNER {
+            baseline = None;
+            expected.push(JournalEntry::RemoveBlockEntity { pos, tick });
+        }
+        // Reference: construct an owned image before comparing, as on the base.
+        if let Some(live) = state.block_entities.get(&cell) {
+            let image = (live.slots.clone(), live.furnace_image());
+            if baseline.as_ref() != Some(&image) {
+                expected.push(JournalEntry::BlockEntity {
+                    pos,
+                    slots: image.0.clone(),
+                    furnace: image.1.clone(),
+                    tick,
+                });
+                baseline = Some(image);
+            }
+        }
+        assert_eq!(expected.len(), record_count);
+        let storage: Vec<_> = journal_entries_for_tick(&mut state, &output)
+            .unwrap()
+            .into_iter()
+            .filter(|entry| {
+                matches!(
+                    entry,
+                    JournalEntry::BlockEntity { .. } | JournalEntry::RemoveBlockEntity { .. }
+                )
+            })
+            .collect();
+        actual.append(tick, tick, &storage).unwrap();
+        old.append(tick, tick, &expected).unwrap();
+        let frame = format!("journal/batch-{tick:020}-{tick:020}.bin");
+        assert_eq!(
+            std::fs::read(actual_dir.path().join(&frame)).unwrap(),
+            std::fs::read(old_dir.path().join(frame)).unwrap(),
+            "ordered encoded storage records at phase {phase}"
+        );
+        output.tick += 1;
+    }
+    actual.flush().unwrap();
+    let batches =
+        crate::journal::read_complete_batches_after_test(&actual_dir.path().join("journal"), 0)
+            .unwrap();
+    let (removed, installed) = batches.split_last().unwrap();
+    let (cleared, restored) = installed.split_at(RESTORE_FURNACE);
+    let without_furnace = replay_batches(Replay::default(), cleared);
+    let image = &without_furnace.block_entities[&cell];
+    assert_eq!(
+        image.slots,
+        [ItemStack::new(1, 2), ItemStack::EMPTY, ItemStack::EMPTY]
+    );
+    assert!(image.furnace.is_none());
+    let recovered = replay_batches(without_furnace, restored);
+    let image = &recovered.block_entities[&cell];
+    assert_eq!(image.slots[0].count, 2);
+    let furnace = image.furnace.as_ref().unwrap();
+    assert_eq!(
+        [
+            furnace.lit_remaining,
+            furnace.lit_total,
+            furnace.cook_progress,
+            furnace.cook_total
+        ],
+        [7, 90, 21, 100]
+    );
+    assert_eq!(furnace.recipes_used.get(recipe), Some(&2));
+    let recovered = replay_batches(recovered, std::slice::from_ref(removed));
+    assert!(!recovered.block_entities.contains_key(&cell));
+}
+
 /// kill -9 after a population ran with touched-only journaling: reopening
 /// the WAL reproduces every villager and generic entity image exactly.
 #[test]

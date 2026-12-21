@@ -445,6 +445,29 @@ pub(super) fn player_journal_entry(
     }
 }
 
+fn furnace_image_matches(
+    live: Option<&mc_inventory::furnace::FurnaceState>,
+    baseline: Option<&crate::journal::FurnaceImage>,
+) -> bool {
+    match (live, baseline) {
+        (None, None) => true,
+        (
+            Some(live),
+            Some(crate::journal::FurnaceImage {
+                lit_remaining,
+                lit_total,
+                cook_progress,
+                cook_total,
+                recipes_used,
+            }),
+        ) => {
+            live.properties() == [*lit_remaining, *lit_total, *cook_progress, *cook_total]
+                && &live.recipes_used == recipes_used
+        }
+        _ => false,
+    }
+}
+
 /// Build journal entries for one committed tick (absolute post-images).
 pub(crate) fn journal_entries_for_tick(
     state: &mut TickState,
@@ -621,10 +644,13 @@ fn journal_dimension(
             state.journaled_block_entities.remove(&cell);
             continue;
         };
-        let image = (live.slots.clone(), live.furnace_image());
-        if state.journaled_block_entities.get(&cell) == Some(&image) {
+        if let Some((slots, furnace)) = state.journaled_block_entities.get(&cell)
+            && furnace_image_matches(live.furnace.as_ref(), furnace.as_ref())
+            && &live.slots == slots
+        {
             continue;
         }
+        let image = (live.slots.clone(), live.furnace_image());
         entries.push(JournalEntry::BlockEntity {
             pos: [cell.0, cell.1, cell.2],
             slots: image.0.clone(),
