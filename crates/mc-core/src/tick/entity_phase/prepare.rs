@@ -53,6 +53,11 @@ pub(in crate::tick) fn prepare_rows(
     view.rest_proofs = env.rest_proofs;
     view.passive = env.passive;
     laps.lap("view");
+    // While any overlay write is staged, exact fluid probes read the overlay
+    // and every palette gate fails open. Skip the per-part cache reset there
+    // rather than scanning the overlay once per admission part; an empty
+    // overlay makes reset an O(1) clear.
+    let overlay_empty = view.world.overlay_is_empty();
     if parallel {
         use rayon::prelude::*;
         let PrepChunk {
@@ -72,6 +77,9 @@ pub(in crate::tick) fn prepare_rows(
             part.kept.clear();
             part.specials.clear();
             part.resting.clear();
+            if overlay_empty {
+                part.fluid.reset(view.world);
+            }
         }
         periods
             .par_chunks(PREP_CHUNK)
@@ -86,6 +94,7 @@ pub(in crate::tick) fn prepare_rows(
                             base + offset,
                             period,
                             env,
+                            &mut part.fluid,
                             &mut part.specials,
                             &mut part.resting,
                         )
@@ -122,6 +131,9 @@ pub(in crate::tick) fn prepare_rows(
         );
         laps.lap("read_rows");
     } else {
+        if overlay_empty {
+            out.fluid.reset(view.world);
+        }
         for (index, &period) in periods.iter().enumerate() {
             if period != 0 {
                 prepare_slot(&view, index, period, env, out);
@@ -267,6 +279,8 @@ pub(in crate::tick) struct PrepChunk {
     /// One admission buffer set per [`PREP_CHUNK`] of the parallel pass,
     /// pooled in the phase scratch (kept after the concat).
     pub(in crate::tick) parts: Vec<AdmissionPart>,
+    /// Palette memo for the fluid admission gate of this pass, reused across ticks.
+    pub(in crate::tick) fluid: crate::world::SectionMatchCache,
 }
 
 /// Admission output of one [`PREP_CHUNK`] range, pooled across ticks.
@@ -275,6 +289,7 @@ pub(in crate::tick) struct AdmissionPart {
     pub(in crate::tick) kept: Vec<(EntitySlot, u16)>,
     pub(in crate::tick) specials: Vec<(EntityId, crate::hostile::Special)>,
     pub(in crate::tick) resting: Vec<EntitySlot>,
+    pub(in crate::tick) fluid: crate::world::SectionMatchCache,
 }
 
 #[cfg(test)]
@@ -297,6 +312,7 @@ impl Default for AdmissionPart {
             kept: Vec::new(),
             specials: Vec::new(),
             resting: Vec::new(),
+            fluid: crate::world::SectionMatchCache::default(),
         }
     }
 }
@@ -363,6 +379,7 @@ pub(in crate::tick) fn admit_slot(
     index: usize,
     period: u8,
     env: &PrepEnv,
+    fluid: &mut crate::world::SectionMatchCache,
     specials: &mut Vec<(EntityId, crate::hostile::Special)>,
     resting: &mut Vec<EntitySlot>,
 ) -> Option<(EntitySlot, u16)> {
@@ -403,6 +420,7 @@ pub(in crate::tick) fn admit_slot(
                     EntityKind::Mob { type_id }
                         if view.registry.blueprint(type_id).is_some_and(|bp| bp.capabilities.hunts_villagers)
                 )),
+        fluid,
     ) {
         resting.push(slot);
         return None;
@@ -418,21 +436,22 @@ pub(in crate::tick) fn prepare_slot(
     env: &PrepEnv,
     out: &mut PrepChunk,
 ) {
-    let Some((slot, flags)) = admit_slot(
-        view,
-        index,
-        period,
-        env,
-        &mut out.specials,
-        &mut out.resting,
-    ) else {
+    let PrepChunk {
+        rows,
+        specials,
+        resting,
+        rare,
+        fluid,
+        ..
+    } = out;
+    let Some((slot, flags)) = admit_slot(view, index, period, env, fluid, specials, resting) else {
         return;
     };
-    let (row, rare) = read_row(view, slot, flags, period, &RarePrep::default());
-    if rare {
-        out.rare.push(out.rows.len());
+    let (row, needs_rare) = read_row(view, slot, flags, period, &RarePrep::default());
+    if needs_rare {
+        rare.push(rows.len());
     }
-    out.rows.push(row);
+    rows.push(row);
 }
 
 /// The worker snapshot of one admitted slot, and whether the row needs the

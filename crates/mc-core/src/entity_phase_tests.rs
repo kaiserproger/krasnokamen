@@ -47,6 +47,12 @@ fn resting_cow() -> (TickState, EntitySlot) {
     resting_mob("minecraft:cow")
 }
 
+fn fresh_fluid_cache(view: &PrepView<'_>) -> crate::world::SectionMatchCache {
+    let mut cache = crate::world::SectionMatchCache::default();
+    cache.reset(view.world);
+    cache
+}
+
 #[path = "horse_look_tests.rs"]
 mod horse_look_tests;
 
@@ -1693,6 +1699,7 @@ fn idle_wander_decision_rest_matches_full_step_for_two_episodes() {
             let passive = passive_follow::Context::new(&state, &grid);
             let mut view = PrepView::of(&state);
             view.passive = Some(&passive);
+            let mut fluid = fresh_fluid_cache(&view);
             if early_entity_rest(
                 &view,
                 slot,
@@ -1700,6 +1707,7 @@ fn idle_wander_decision_rest_matches_full_step_for_two_episodes() {
                 state.entity_phase_revision,
                 true,
                 !crate::hostile::has_live_targets(&state),
+                &mut fluid,
             ) {
                 rested_decisions += 1;
             }
@@ -1977,13 +1985,16 @@ fn idle_wander_decision_proof_keeps_air_support_and_goal_changes_live() {
         .unwrap();
     state.entities.prepare_motion_hints(&state.registry);
     let can_rest = |state: &TickState| {
+        let view = PrepView::of(state);
+        let mut fluid = fresh_fluid_cache(&view);
         early_entity_rest(
-            &PrepView::of(state),
+            &view,
             slot,
             1,
             state.entity_phase_revision,
             true,
             !crate::hostile::has_live_targets(state),
+            &mut fluid,
         )
     };
     assert!(can_rest(&state));
@@ -2075,25 +2086,29 @@ fn idle_cow_ignores_non_food_but_wakes_for_food_in_either_hand() {
             mc_data::ItemStack::new(dirt, 1);
         let view = PrepView::of(&state);
         assert!(!view.has_tempting_items);
+        let mut fluid = fresh_fluid_cache(&view);
         assert!(early_entity_rest(
             &view,
             slot,
             1,
             state.entity_phase_revision,
             true,
-            true
+            true,
+            &mut fluid
         ));
         state.players.get_mut(&player).unwrap().inventory.slots[index] =
             mc_data::ItemStack::new(wheat, 1);
         let view = PrepView::of(&state);
         assert!(view.has_tempting_items);
+        let mut fluid = fresh_fluid_cache(&view);
         assert!(!early_entity_rest(
             &view,
             slot,
             1,
             state.entity_phase_revision,
             true,
-            true
+            true,
+            &mut fluid
         ));
         state.players.get_mut(&player).unwrap().inventory.slots[index] =
             mc_data::ItemStack::new(dirt, 1);
@@ -2121,14 +2136,32 @@ fn early_rest_refuses_a_settling_head_at_every_activation_period() {
     state.entities.prepare_motion_hints(&state.registry);
     for period in [1, 2, 4] {
         let view = PrepView::of(&state);
+        let mut fluid = fresh_fluid_cache(&view);
         assert!(
-            early_entity_rest(&view, slot, period, state.entity_phase_revision, true, true),
+            early_entity_rest(
+                &view,
+                slot,
+                period,
+                state.entity_phase_revision,
+                true,
+                true,
+                &mut fluid
+            ),
             "settled body rests at period {period}"
         );
         state.entities.set_facing(slot, [40.0, 0.0, 60.0]);
         let view = PrepView::of(&state);
+        let mut fluid = fresh_fluid_cache(&view);
         assert!(
-            !early_entity_rest(&view, slot, period, state.entity_phase_revision, true, true),
+            !early_entity_rest(
+                &view,
+                slot,
+                period,
+                state.entity_phase_revision,
+                true,
+                true,
+                &mut fluid
+            ),
             "a settling head wakes the body at period {period}"
         );
         state.entities.set_rot(slot, 40.0, 0.0);
@@ -2158,6 +2191,7 @@ fn targetless_chaser_decision_rest_keeps_all_target_classes_live() {
             .unwrap();
         state.entities.prepare_motion_hints(&state.registry);
         let view = PrepView::of(&state);
+        let mut fluid = fresh_fluid_cache(&view);
         let targetless_rest = matches!(
             species,
             "minecraft:skeleton"
@@ -2167,12 +2201,28 @@ fn targetless_chaser_decision_rest_keeps_all_target_classes_live() {
                 | "minecraft:zombie_villager"
         );
         assert_eq!(
-            early_entity_rest(&view, slot, 1, state.entity_phase_revision, true, true),
+            early_entity_rest(
+                &view,
+                slot,
+                1,
+                state.entity_phase_revision,
+                true,
+                true,
+                &mut fluid
+            ),
             targetless_rest,
             "{species}"
         );
         assert!(
-            !early_entity_rest(&view, slot, 1, state.entity_phase_revision, true, false),
+            !early_entity_rest(
+                &view,
+                slot,
+                1,
+                state.entity_phase_revision,
+                true,
+                false,
+                &mut fluid
+            ),
             "a live player target wakes {species}"
         );
     }
@@ -2198,17 +2248,21 @@ fn idle_zombie() -> (TickState, EntitySlot) {
 
 fn phase_admitted(state: &mut TickState, slot: EntitySlot, period: u8) -> bool {
     state.entities.prepare_motion_hints(&state.registry);
+    let view = PrepView::of(state);
+    let env = PrepEnv {
+        targets_empty: !crate::hostile::has_live_targets(state),
+        villagers_empty: resident_villager_targets(&state.entities).is_empty(),
+        unchanged_since: state.entity_phase_revision,
+        rest_proofs: None,
+        passive: None,
+    };
+    let mut fluid = fresh_fluid_cache(&view);
     admit_slot(
-        &PrepView::of(state),
+        &view,
         slot.0 as usize,
         period,
-        &PrepEnv {
-            targets_empty: !crate::hostile::has_live_targets(state),
-            villagers_empty: resident_villager_targets(&state.entities).is_empty(),
-            unchanged_since: state.entity_phase_revision,
-            rest_proofs: None,
-            passive: None,
-        },
+        &env,
+        &mut fluid,
         &mut Vec::new(),
         &mut Vec::new(),
     )
@@ -2418,6 +2472,66 @@ fn zombie_rest_keeps_daylight_water_and_support_reactions() {
             assert!(expected.pos[1] < 101.0, "removed support causes a fall");
         }
     }
+}
+
+#[test]
+fn fluid_rest_gate_rechecks_after_a_folded_water_write() {
+    let (mut state, _) = resting_cow();
+    let _ = run_entity_phase(&mut state, true);
+    assert_eq!(state.entity_phase_scratch.writes.capacity(), 0);
+    for y in 101..=102 {
+        state.world.set_block(8, y, 8, state.registry.states.water);
+    }
+    state.world.fold_overlay();
+    state.entity_phase_revision = state.world.revision_now();
+    let _ = run_entity_phase(&mut state, true);
+    assert!(
+        state.entity_phase_scratch.writes.capacity() > 0,
+        "folded water must invalidate the dry fluid palette result"
+    );
+}
+
+#[test]
+fn fluid_rest_gate_rechecks_under_an_unfolded_overlay_write() {
+    let (mut state, _) = resting_cow();
+    // Warm the empty-overlay palette memo on the dry cow section.
+    let _ = run_entity_phase(&mut state, true);
+    assert_eq!(state.entity_phase_scratch.writes.capacity(), 0);
+    for y in 101..=102 {
+        state.world.set_block(8, y, 8, state.registry.states.water);
+    }
+    state.world.fold_overlay();
+    assert_eq!(
+        state.world.block_at(8, 101, 8),
+        Some(state.registry.states.water)
+    );
+    assert!(state.world.overlay_is_empty());
+    // Leave the only pending edit in the neighboring chunk outside the cow's
+    // footprint, then align the revision so footprint proof alone permits
+    // rest. A stale dry palette memo would otherwise skip the exact probe.
+    state
+        .world
+        .set_block(17, 101, 8, state.registry.states.water);
+    assert!(!state.world.overlay_is_empty());
+    assert!(
+        state
+            .world
+            .pending_block_chunks()
+            .contains(&ChunkPos { x: 1, z: 0 })
+    );
+    assert!(
+        !state
+            .world
+            .pending_block_chunks()
+            .contains(&ChunkPos { x: 0, z: 0 })
+    );
+    state.entity_phase_revision = state.world.revision_now();
+    assert!(state.world.chunk_revision(0, 0) <= state.entity_phase_revision);
+    let _ = run_entity_phase(&mut state, true);
+    assert!(
+        state.entity_phase_scratch.writes.capacity() > 0,
+        "stale dry palette memo must not hide folded water under a neighboring pending write"
+    );
 }
 
 #[test]
@@ -2982,6 +3096,7 @@ fn rest_proof_memo_skips_repeats_and_yields_to_geometry_and_state_changes() {
         proofs.begin(state.entities.len(), state.world.revision_now());
         let mut view = PrepView::of(state);
         view.rest_proofs = Some(&proofs);
+        let mut fluid = fresh_fluid_cache(&view);
         early_entity_rest(
             &view,
             slot,
@@ -2989,6 +3104,7 @@ fn rest_proof_memo_skips_repeats_and_yields_to_geometry_and_state_changes() {
             state.entity_phase_revision,
             true,
             !crate::hostile::has_live_targets(state),
+            &mut fluid,
         )
     };
     let before = runs();

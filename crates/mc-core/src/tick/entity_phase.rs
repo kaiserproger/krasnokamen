@@ -68,6 +68,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         mut resting,
         mut pushes,
         mut parts,
+        mut fluid,
         coreperf: _,
         mut rest_proofs,
         mut land_goals,
@@ -185,6 +186,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         rare: Vec::new(),
         summary: PrepSummary::default(),
         parts: std::mem::take(&mut parts),
+        fluid,
     };
     // Even a motionless observer can be a player-grid consumer. Share the
     // same target order and access rules between rest admission and steps.
@@ -214,6 +216,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         specials,
         resting,
         parts,
+        fluid,
         ..
     } = prepared;
     if let (Some(index), Some(counts)) = (perf_index, &mut perf_counts) {
@@ -265,6 +268,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
             resting,
             pushes,
             parts,
+            fluid,
             coreperf,
             rest_proofs,
             arms,
@@ -694,6 +698,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         resting,
         pushes,
         parts,
+        fluid,
         coreperf,
         rest_proofs,
         land_goals,

@@ -159,6 +159,8 @@ pub(in crate::tick) struct EntityPhaseScratch {
     /// Per-chunk admission buffers of the parallel prepare pass, kept between
     /// ticks so a repeated tick allocates none of them.
     pub(super) parts: Vec<AdmissionPart>,
+    /// Palette memo for the serial fluid admission gate, reused tick to tick.
+    pub(super) fluid: crate::world::SectionMatchCache,
     pub(in crate::tick) coreperf: Option<std::sync::Arc<crate::boundary::CorePerfTick>>,
     pub(super) rest_proofs: RestProofs,
     pub(super) land_goals: land_route::Goals,

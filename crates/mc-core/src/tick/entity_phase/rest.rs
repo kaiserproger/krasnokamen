@@ -62,6 +62,7 @@ pub(in crate::tick) fn early_entity_rest(
     unchanged_since: u64,
     special_idle: bool,
     targets_empty: bool,
+    fluid: &mut crate::world::SectionMatchCache,
 ) -> bool {
     let flags = view.entities.motion_flags(slot);
     // The rotation the skipped step would write must be the stored one. A
@@ -156,6 +157,13 @@ pub(in crate::tick) fn early_entity_rest(
             .blueprint(type_id)
             .is_some_and(|bp| bp.capabilities.floats_in_fluid)
         && !view.entities.row(slot).controls.no_ai
+        && body_box_may_hold_fluid(
+            view,
+            view.positions[slot.0 as usize],
+            body.half_width,
+            body.height,
+            fluid,
+        )
     {
         let pos = view.positions[slot.0 as usize];
         let reader = view.world.physics_reader();
@@ -210,6 +218,35 @@ pub(in crate::tick) fn early_entity_rest(
         )
     };
     motion_rests && (!animal || livestock::rests(view, slot, rotation))
+}
+
+/// Whether any cell of the conservative body box can hold a fluid state in
+/// this read-only pass. A staged overlay or missing column fails open to the
+/// exact fluid probe; the palette memo is only used on an empty overlay.
+fn body_box_may_hold_fluid(
+    view: &PrepView,
+    pos: [f64; 3],
+    half_width: f64,
+    height: f64,
+    fluid: &mut crate::world::SectionMatchCache,
+) -> bool {
+    if !view.world.overlay_is_empty() {
+        return true;
+    }
+    let min = (
+        mc_physics::mth::floor_i32(pos[0] - half_width),
+        mc_physics::mth::floor_i32(pos[1]),
+        mc_physics::mth::floor_i32(pos[2] - half_width),
+    );
+    let max = (
+        mc_physics::mth::floor_i32(pos[0] + half_width),
+        mc_physics::mth::floor_i32(pos[1] + height),
+        mc_physics::mth::floor_i32(pos[2] + half_width),
+    );
+    view.world
+        .may_hold_matching_state_cached(min, max, fluid, |state| {
+            view.registry.materials.classify(state.0).is_fluid()
+        })
 }
 
 /// Every input of the idle motion step except the blocks and the tick, folded

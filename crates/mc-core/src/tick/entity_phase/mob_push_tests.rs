@@ -286,13 +286,17 @@ fn wake_between_worker_rows_keeps_first_drop_tick_and_dry_route() {
         .find(|&tick| !livestock::awake(second, tick, state.entities.rot(woken)))
         .unwrap();
     state.entities.prepare_motion_hints(&state.registry);
+    let view = PrepView::of(&state);
+    let mut fluid = crate::world::SectionMatchCache::default();
+    fluid.reset(view.world);
     assert!(early_entity_rest(
-        &PrepView::of(&state),
+        &view,
         woken,
         1,
         state.entity_phase_revision,
         true,
         false,
+        &mut fluid,
     ));
     let connection = state.players[&actor].connection;
     let (out, _, _) = run_tick(

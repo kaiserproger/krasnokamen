@@ -12,6 +12,9 @@ thread_local! {
     pub(super) static COUNTS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 fn scene(players: u64) -> TickState {
+    scene_of(players, "minecraft:zombie")
+}
+fn scene_of(players: u64, species: &str) -> TickState {
     let registry = Arc::new(CoreRegistry::load(None).expect("registry"));
     let world = crate::horde_bench::flat_world(&registry);
     let mut state = TickState::new(registry, world, 2, 512);
@@ -53,7 +56,7 @@ fn scene(players: u64) -> TickState {
     let kind = state
         .registry
         .entity_types
-        .id_of(&mc_data::Identifier::parse("minecraft:zombie").unwrap())
+        .id_of(&mc_data::Identifier::parse(species).unwrap())
         .unwrap();
     for index in 0..1000 {
         let id = state.spawn_mob(
@@ -70,6 +73,10 @@ fn scene(players: u64) -> TickState {
     }
     state.entity_phase_revision = state.world.revision_now();
     state
+}
+
+fn cow_scene(players: u64) -> TickState {
+    scene_of(players, "minecraft:cow")
 }
 
 #[test]
@@ -130,5 +137,66 @@ fn sensors_release_entity_phase_dense_and_quiet() {
             "SENSORS_MEDIAN players={players} mobs=1000 entity_phase_ms={:.6}",
             samples[1] / 600.0
         );
+    }
+}
+
+#[test]
+#[ignore = "release timing only under Main's GO and mem-run -x -p"]
+fn resting_cows_release_entity_phase_dense_and_quiet() {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap();
+    for players in [20, 0] {
+        let mut samples = Vec::new();
+        let mut digests = Vec::new();
+        for sample in 0..3 {
+            let mut state = cow_scene(players);
+            pool.install(|| {
+                for _ in 0..120 {
+                    state.tick += 1;
+                    let _ = run_entity_phase(&mut state, true);
+                }
+            });
+            let start = std::time::Instant::now();
+            pool.install(|| {
+                for _ in 0..600 {
+                    state.tick += 1;
+                    std::hint::black_box(run_entity_phase(&mut state, true));
+                }
+            });
+            let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(state.entities.len(), 1000 + players as usize);
+            assert!(state.entities.slots().all(|slot| {
+                let chunk = state.entities.chunk_of(slot);
+                state.world.is_active_position(chunk.x, chunk.z)
+            }));
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            for slot in state.entities.slots() {
+                let body = state.entities.body(slot);
+                body.id.0.hash(&mut hasher);
+                state.entities.pos(slot).map(f64::to_bits).hash(&mut hasher);
+                state.entities.vel(slot).map(f64::to_bits).hash(&mut hasher);
+                state.entities.rot(slot).map(f32::to_bits).hash(&mut hasher);
+                state.entities.ground(slot).hash(&mut hasher);
+                state.entities.motion_flags(slot).hash(&mut hasher);
+                body.pickup_delay.hash(&mut hasher);
+                body.attack_cooldown.hash(&mut hasher);
+                state.entities.row(slot).controls.no_ai.hash(&mut hasher);
+            }
+            let digest = hasher.finish();
+            digests.push(digest);
+            samples.push(elapsed);
+            eprintln!(
+                "RESTING_COWS_TIME players={players} mobs=1000 sample={sample} entity_phase_600_ticks_ms={elapsed:.6} digest={digest:016x}"
+            );
+        }
+        samples.sort_by(f64::total_cmp);
+        eprintln!(
+            "RESTING_COWS_MEDIAN players={players} mobs=1000 entity_phase_ms={:.6}",
+            samples[1] / 600.0
+        );
+        eprintln!("RESTING_COWS_DIGESTS players={players} {digests:?}");
     }
 }
