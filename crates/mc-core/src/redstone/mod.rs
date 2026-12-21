@@ -360,16 +360,31 @@ fn strong_relay(
 
 /// Signal changes are not physical writes: do not pulse observers or arm buttons.
 fn wake_consumer(state: &mut TickState, pos: BlockPos) {
-    crate::tnt::changed(state, pos);
-    big_dripleaf::changed(state, pos);
-    if at(state, pos).is_some_and(|block| {
+    let Some(id) = state.world.block_at(pos.x, pos.y, pos.z) else {
+        return;
+    };
+    let (tnt, drip, schedule) = {
+        let Some(block) = state.registry.blocks.by_id(BlockStateId(id)) else {
+            return;
+        };
         let path = block.block.id.path();
-        state.registry.carrier_blocks.redstone_conductor(block.id.0)
-            || (reactive(path)
-                && path != "observer"
-                && !path.ends_with("_button")
-                && !path.ends_with("lightning_rod"))
-    }) {
+        (
+            block.block.id.as_str() == "minecraft:tnt",
+            block.block.id.as_str() == mc_data::blocks::BIG_DRIPLEAF,
+            state.registry.carrier_blocks.redstone_conductor(block.id.0)
+                || (reactive(path)
+                    && path != "observer"
+                    && !path.ends_with("_button")
+                    && !path.ends_with("lightning_rod")),
+        )
+    };
+    if tnt {
+        crate::tnt::changed(state, pos);
+    }
+    if drip {
+        big_dripleaf::changed(state, pos);
+    }
+    if schedule {
         schedule_cell(state, pos, 1, 0);
     }
 }
@@ -477,28 +492,27 @@ pub(crate) fn neighbours(state: &mut TickState, writes: &[(BlockPos, u32)]) {
             };
             if conducts(block) {
                 let relay = cell == *pos || strong_relay(state, *pos, current, previous, cell);
-                for direction in NEIGHBOURS {
-                    let Some(consumer) = offset(cell, direction) else {
-                        continue;
-                    };
-                    if !relay {
-                        // Analog inputs and item frames can change without
-                        // emitting strong power. Wake only the comparator
-                        // looking through this conductor at the changed cell.
-                        if at(state, consumer).is_some_and(|block| {
+                if !relay {
+                    // Analog inputs and item frames can change without
+                    // emitting strong power. Wake only the comparator
+                    // looking through this conductor at the changed cell.
+                    let delta = (cell.x - pos.x, cell.y - pos.y, cell.z - pos.z);
+                    if let Some(consumer) = offset(cell, delta)
+                        && at(state, consumer).is_some_and(|block| {
                             block.block.id.path() == "comparator"
-                                && prop(block, "facing")
-                                    .and_then(facing_delta)
-                                    .is_some_and(|d| {
-                                        offset(consumer, d) == Some(cell)
-                                            && offset(cell, d) == Some(*pos)
-                                    })
-                        }) {
-                            schedule_cell(state, consumer, 1, 0);
-                        }
-                        continue;
+                                && prop(block, "facing").and_then(facing_delta)
+                                    == Some((-delta.0, -delta.1, -delta.2))
+                        })
+                    {
+                        schedule_cell(state, consumer, 1, 0);
                     }
-                    wake_consumer(state, consumer);
+                } else {
+                    for direction in NEIGHBOURS {
+                        let Some(consumer) = offset(cell, direction) else {
+                            continue;
+                        };
+                        wake_consumer(state, consumer);
+                    }
                 }
             }
             if let Some((delay, priority)) = reaction {
@@ -649,11 +663,21 @@ fn refresh_signals(state: &mut TickState, writes: &[(BlockPos, u32)], wake: &mut
     state.open_containers.drain_dirty_into(&mut dirty);
     // Shape changes/removal can split a pair: include potential previous halves,
     // even though they no longer resolve as a pair in the post-write world.
-    for &(pos, _) in writes {
-        dirty.push((pos.x, pos.y, pos.z));
-        for d in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)] {
-            if let Some(cell) = offset(pos, d) {
-                dirty.push((cell.x, cell.y, cell.z));
+    {
+        let entities = &state.block_entities;
+        let signals = &state.redstone.signals;
+        let mut consider = |x: i32, y: i32, z: i32| {
+            let cell = (x, y, z);
+            if entities.contains_key(&cell) || signals.contains_key(&cell) {
+                dirty.push(cell);
+            }
+        };
+        for &(pos, _) in writes {
+            consider(pos.x, pos.y, pos.z);
+            for d in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)] {
+                if let Some(cell) = offset(pos, d) {
+                    consider(cell.x, cell.y, cell.z);
+                }
             }
         }
     }

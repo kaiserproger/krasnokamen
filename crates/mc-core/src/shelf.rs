@@ -14,7 +14,22 @@ fn at(state: &TickState, pos: BlockPos) -> Option<&mc_world::BlockState> {
     ))
 }
 pub(crate) fn is_shelf(name: &str) -> bool {
-    BlockEntityKind::for_block(name) == Some(BlockEntityKind::Shelf)
+    matches!(
+        name,
+        "acacia_shelf"
+            | "bamboo_shelf"
+            | "birch_shelf"
+            | "cherry_shelf"
+            | "crimson_shelf"
+            | "dark_oak_shelf"
+            | "jungle_shelf"
+            | "mangrove_shelf"
+            | "oak_shelf"
+            | "pale_oak_shelf"
+            | "poplar_shelf"
+            | "spruce_shelf"
+            | "warped_shelf"
+    )
 }
 fn prop<'a>(block: &'a mc_world::BlockState, name: &str) -> Option<&'a str> {
     block
