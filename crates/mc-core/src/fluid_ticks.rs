@@ -3,38 +3,75 @@ use super::Fluid;
 use mc_data::Identifier;
 use mc_world::native::fluid_queue::FluidTickImage;
 use mc_world::{BlockPos, ChunkPos, ScheduledFluidTick};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
-use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Arc;
 
+#[path = "fluid_ticks/column.rs"]
+mod column;
+use column::{Column, Visit};
+
 type Order = (u64, i32, u64);
-type Column = BTreeMap<Order, DueTick>;
 
 type Identity = (BlockPos, Fluid, bool, u64, i32);
+type WordKey = (u64, u64, u64);
 
-// A wave mostly inserts one deadline and retires a few earlier ones. Grow
-// the exact membership index in independent parts, never the ordering tree.
+// Membership only: each set bit still has its own ordered row in by_chunk.
+// Split spatially so one deadline wave does not grow a single large table.
 #[derive(Debug, Default)]
-struct Scheduled([FxHashSet<Identity>; 16]);
+struct Scheduled {
+    words: [FxHashMap<WordKey, u64>; 16],
+    len: usize,
+}
 
 impl Scheduled {
-    fn bucket(&mut self, deadline: u64) -> &mut FxHashSet<Identity> {
-        &mut self.0[deadline as usize % 16]
+    fn address((pos, kind, flowing, deadline, priority): Identity) -> (usize, WordKey, u64) {
+        let part = ((pos.x ^ pos.y ^ pos.z) & 15) as usize;
+        // Preserve all 32 bits of each signed input. The low six deadline
+        // bits select the bit in the value, leaving room for both fluid tags.
+        let pair = |hi: i32, lo: i32| ((hi as u64) << 32) | u64::from(lo as u32);
+        let family = match kind {
+            Fluid::Water => 0,
+            Fluid::Lava => 2,
+        };
+        let key = (
+            pair(pos.x, pos.z),
+            pair(pos.y, priority),
+            (deadline & !63) | family | u64::from(flowing),
+        );
+        (part, key, 1 << (deadline & 63))
     }
 
     fn insert(&mut self, key: Identity) -> bool {
-        self.bucket(key.3).insert(key)
+        let (part, key, bit) = Self::address(key);
+        let word = self.words[part].entry(key).or_default();
+        if *word & bit != 0 {
+            return false;
+        }
+        *word |= bit;
+        self.len += 1;
+        true
     }
 
     fn remove(&mut self, key: &Identity) {
-        self.bucket(key.3).remove(key);
+        let (part, key, bit) = Self::address(*key);
+        let std::collections::hash_map::Entry::Occupied(mut entry) = self.words[part].entry(key)
+        else {
+            unreachable!("missing fluid membership word")
+        };
+        let word = entry.get_mut();
+        debug_assert_ne!(*word & bit, 0);
+        *word &= !bit;
+        if *word == 0 {
+            entry.remove();
+        }
+        self.len -= 1;
     }
 
     fn len(&self) -> usize {
-        self.0.iter().map(FxHashSet::len).sum()
+        self.len
     }
 }
 
@@ -192,6 +229,10 @@ pub(crate) struct DueTick {
 }
 
 impl DueTick {
+    fn order(&self) -> Order {
+        (self.deadline, self.priority, self.sequence)
+    }
+
     fn fluid(&self) -> &'static Identifier {
         self.kind.tick_id(u8::from(self.flowing))
     }
@@ -279,7 +320,7 @@ impl FluidTickCapture {
     pub(crate) fn image(&self) -> FluidTicksImage {
         let head = |i: usize, end| {
             let row = &self.rows[i];
-            Reverse(((row.deadline, row.priority, row.sequence), i, end))
+            Reverse((row.order(), i, end))
         };
         let mut heads: BinaryHeap<_> = self
             .columns
@@ -397,8 +438,8 @@ impl FluidTicks {
                     count,
                     orders
                         .into_iter()
-                        .flat_map(|column| column.keys())
-                        .map(|order| order.2),
+                        .flat_map(Column::values)
+                        .map(|row| row.sequence),
                 )
             {
                 queue.checkpoint_dirty.insert(*key, queue.drain_epoch);
@@ -431,15 +472,11 @@ impl FluidTicks {
     }
 
     fn insert_tick(&mut self, pos: BlockPos, tick: DueTick, key: [i32; 2]) {
-        let order = (tick.deadline, tick.priority, tick.sequence);
         let column = self.by_chunk.entry(key).or_default();
-        if column
-            .first_key_value()
-            .is_none_or(|(&first, _)| order < first)
-        {
+        if column.first().is_none_or(|first| tick.order() < first) {
             self.active_revision = None;
         }
-        column.insert(order, tick);
+        column.insert(tick);
         *self.positions.entry(pos).or_insert(0) += 1;
     }
 
@@ -543,7 +580,7 @@ impl FluidTicks {
         self.heads
             .extend(world.active_positions().filter_map(|pos| {
                 let key = [pos.x, pos.z];
-                let (&first, _) = self.by_chunk.get(&key)?.first_key_value()?;
+                let first = self.by_chunk.get(&key)?.first()?;
                 world
                     .is_block_active(pos.x, pos.z)
                     .then_some(Reverse((first, key)))
@@ -573,48 +610,33 @@ impl FluidTicks {
         let limit = MAX_PER_TICK.min(base_limit + extra);
         let overdue = BASE_BATCH + extra;
         while ticks.len() < limit && self.active_due(now) {
-            let Reverse((mut order, key)) = self.heads.pop().expect("active fluid head");
+            let Reverse((order, key)) = self.heads.pop().expect("active fluid head");
             // Only this column can win until the next competitor's complete
             // (deadline, priority, sequence) key. Rejoin the heap at that cut.
             let competitor = self.heads.peek().map(|Reverse((other, _))| *other);
             let column = self.by_chunk.get_mut(&key).expect("indexed fluid column");
             let start = ticks.len();
             let mut capped = false;
-            loop {
-                let std::collections::btree_map::Entry::Occupied(entry) = column.entry(order)
-                else {
-                    unreachable!("indexed fluid order missing from column");
-                };
-                let [x, y, z] = entry.get().pos;
-                if world.block_at(x, y, z).is_none() {
+            let next = column.drain_from(order, &mut ticks, |row, count| {
+                let [x, y, z] = row.pos;
+                if count == limit
+                    || row.deadline > now
+                    || competitor.is_some_and(|other| row.order() > other)
+                {
+                    Visit::Stop
+                } else if world.block_at(x, y, z).is_none() {
                     // Overlay edits can restore this row without an activation change.
                     self.active_revision = None;
-                } else if order.0 < now && ticks.len() == overdue {
-                    self.heads.push(Reverse((order, key)));
+                    Visit::Skip
+                } else if row.deadline < now && count == overdue {
                     capped = true;
-                    break;
+                    Visit::Stop
                 } else {
-                    ticks.push(entry.remove());
+                    Visit::Take
                 }
-                let next = column.first_key_value().and_then(|(&first, _)| {
-                    if first > order {
-                        Some(first)
-                    } else {
-                        column
-                            .range((Excluded(order), Unbounded))
-                            .next()
-                            .map(|(&k, _)| k)
-                    }
-                });
-                let Some(next) = next else { break };
-                if ticks.len() == limit
-                    || next.0 > now
-                    || competitor.is_some_and(|other| next > other)
-                {
-                    self.heads.push(Reverse((next, key)));
-                    break;
-                }
-                order = next;
+            });
+            if let Some(next) = next {
+                self.heads.push(Reverse((next, key)));
             }
             if column.is_empty() {
                 self.by_chunk.remove(&key);

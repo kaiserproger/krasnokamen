@@ -111,6 +111,53 @@ fn a_column_run_yields_to_the_next_priority_and_tied_sequence() {
 }
 
 #[test]
+fn holes_and_returns_resume_in_order_across_sequence_pages_and_columns() {
+    let mut w = world(&[HOT, NEIGHBOUR]);
+    w.set_active_chunks([HOT, NEIGHBOUR].into_iter().collect(), 9);
+    let mut q = FluidTicks::default();
+    let mut hidden = Vec::new();
+    for i in 0..140 {
+        let other = matches!(i, 11 | 62 | 63 | 66 | 127 | 132);
+        let mut p = cell(if other { NEIGHBOUR } else { HOT }, i);
+        if matches!(i, 0 | 64 | 128) {
+            p.y = 320;
+            hidden.push(p);
+        }
+        assert!(q.schedule(p, Fluid::Water.tick_id(0), 8, if i == 139 { -1 } else { 0 }));
+    }
+    let mut image = q.image();
+    image.due.reverse();
+    let mut restored = FluidTicks::from_image(image, None);
+    let first = restored.drain(9, &w, 67, 0);
+    assert!(
+        first
+            .iter()
+            .map(|row| row.sequence)
+            .eq([139].into_iter().chain(1..64).chain(65..68))
+    );
+    for row in first
+        .into_iter()
+        .rev()
+        .filter(|r| matches!(r.sequence, 2 | 62 | 65))
+    {
+        restored.defer(row);
+    }
+    let revision = w.active_revision();
+    for p in hidden {
+        w.set_block(p.x, p.y, p.z, w.block_at(0, 0, 0).unwrap());
+    }
+    assert_eq!(revision, w.active_revision());
+    let remainder = restored.drain(9, &w, 140, 0);
+    assert!(
+        remainder
+            .iter()
+            .map(|row| row.sequence)
+            .eq([0, 2, 62, 64, 65].into_iter().chain(68..139))
+    );
+    assert_eq!(restored.pending_count(), 0);
+}
+
+#[test]
 fn skipped_head_returns_before_the_next_readable_row_without_readmission() {
     let mut w = world(&[HOT]);
     let mut q = FluidTicks::default();
@@ -441,6 +488,70 @@ fn native_and_imported_level_seven_backlog_survives_checkpoint_then_wal_reopen()
 }
 
 #[test]
+fn cold_coordinates_and_signed_priorities_do_not_alias_after_reopen() {
+    let mut q = FluidTicks::default();
+    let water = Fluid::Water.tick_id(0);
+    let at = BlockPos {
+        x: -1,
+        y: -64,
+        z: -1,
+    };
+    let cells = [
+        at,
+        BlockPos { x: i32::MAX, ..at },
+        BlockPos { z: i32::MAX, ..at },
+        BlockPos { y: 4032, ..at },
+        BlockPos {
+            x: -1 - (1 << 26),
+            ..at
+        },
+        BlockPos {
+            z: -1 - (1 << 26),
+            ..at
+        },
+    ];
+    for pos in cells {
+        for priority in [i32::MIN, 0, i32::MAX, -1] {
+            assert!(q.schedule(pos, water, u64::MAX - 1, priority));
+        }
+    }
+    let image = q.image();
+    image.validate().unwrap();
+    let mut reopened = FluidTicks::from_image(image, None);
+    for pos in cells {
+        assert!(!reopened.schedule(pos, water, u64::MAX - 1, -1));
+        assert!(reopened.schedule(pos, water, u64::MAX - 65, -1));
+    }
+    let saved = reopened.image();
+    assert!(
+        saved
+            .due
+            .iter()
+            .take(cells.len())
+            .map(|r| r.pos)
+            .eq(cells.map(|p| [p.x, p.y, p.z]))
+    );
+    for (group, priority) in
+        saved.due[cells.len()..]
+            .chunks_exact(cells.len())
+            .zip([i32::MIN, -1, 0, i32::MAX])
+    {
+        assert!(
+            group
+                .iter()
+                .all(|r| r.priority == priority && r.deadline == u64::MAX - 1)
+        );
+        assert!(
+            group
+                .iter()
+                .map(|r| r.pos)
+                .eq(cells.map(|p| [p.x, p.y, p.z]))
+        );
+    }
+    assert_eq!(saved.due.len(), cells.len() * 5);
+}
+
+#[test]
 fn a_later_deadline_on_the_same_cell_survives_reopen_and_return() {
     let w = world(&[HOT]);
     let p = cell(HOT, 7);
@@ -518,6 +629,50 @@ fn invisible_film_and_named_flow_share_one_deadline_but_not_the_source_tick() {
         (next_deadline, 0, before.next_sequence)
     );
     assert_eq!(after.next_sequence, before.next_sequence + 1);
+}
+
+#[test]
+fn one_cell_keeps_each_deadline_across_return_replacement_and_reopen() {
+    let w = world(&[HOT]);
+    let mut q = FluidTicks::default();
+    let p = cell(HOT, 7);
+    let water = Fluid::Water.tick_id(0);
+    let times = [0, 63, 64, 126, 127, 128, u64::MAX];
+    for t in times {
+        assert!(q.schedule(p, water, t, 0));
+    }
+    assert!(q.schedule(p, water, 63, -1));
+    assert!(q.schedule(p, Fluid::Water.tick_id(7), 63, 0));
+    assert!(q.schedule(p, Fluid::Lava.tick_id(0), 63, 0));
+    let old = q.drain(63, &w, 1, 0).pop().unwrap();
+    assert_eq!(old.deadline, 0);
+    assert_eq!(q.pending_count(), 9);
+    q.defer(old);
+    for t in times {
+        assert!(!q.schedule(p, water, t, 0));
+    }
+    assert_eq!(q.pending_count(), 10);
+    let first = q.drain(64, &w, 10, 0);
+    assert!(first.iter().map(|r| r.sequence).eq([0, 7, 1, 8, 9, 2]));
+    assert_eq!(q.pending_count(), 4);
+    assert!(q.schedule(p, water, 63, 0));
+    assert!(!q.schedule(p, water, 127, 0));
+    let image = q.image();
+    image.validate().unwrap();
+    let mut reopened = FluidTicks::from_image(image, None);
+    assert_eq!(reopened.pending_count(), 5);
+    assert!(!reopened.schedule(p, water, u64::MAX, 0));
+    let tail = reopened.drain(u64::MAX, &w, 10, 0);
+    assert!(tail.iter().map(|r| (r.deadline, r.sequence)).eq([
+        (63, 10),
+        (126, 3),
+        (127, 4),
+        (128, 5),
+        (u64::MAX, 6),
+    ]));
+    assert_eq!(reopened.pending_count(), 0);
+    assert!(reopened.schedule(p, water, 127, 0));
+    assert_eq!(reopened.drain(127, &w, 1, 0)[0].sequence, 11);
 }
 
 #[test]
