@@ -221,11 +221,11 @@ impl PhysicsReader<'_> {
             return Some(Some(*state));
         }
         let pos = ChunkPos {
-            x: x.div_euclid(16),
-            z: z.div_euclid(16),
+            x: x >> 4,
+            z: z >> 4,
         };
-        let lx = x.rem_euclid(16) as u8;
-        let lz = z.rem_euclid(16) as u8;
+        let lx = (x & 15) as u8;
+        let lz = (z & 15) as u8;
         // Fast path: same chunk and same 16-high section as a previous read.
         // The borrowed section plus its base Y identifies the cell exactly,
         // so this skips the chunk-map lookup and `world_y_to_section`.

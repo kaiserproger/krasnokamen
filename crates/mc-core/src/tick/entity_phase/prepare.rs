@@ -17,6 +17,9 @@ pub(in crate::tick) fn resident_villager_targets(
         if !body.alive {
             continue;
         }
+        if entities.clean_has_villager(slot) == Some(false) {
+            continue;
+        }
         let Some(villager) = entities.row(slot).villager.as_ref() else {
             continue;
         };
