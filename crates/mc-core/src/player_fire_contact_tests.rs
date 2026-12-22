@@ -177,6 +177,55 @@ fn lava_bypasses_partial_contact_and_open_fire_does_not_shorten_its_timer() {
 }
 
 #[test]
+fn open_fire_regeneration_uses_the_same_contact_tick_and_next_tick_debit() {
+    let (mut state, player, pos) = flat_player_fixture();
+    let slot = state.entities.slot_of(player).unwrap();
+    state.entities.row_mut(slot).protected_until = 0;
+    place(&mut state, pos, "fire", &[]);
+    for contact in 1..=10 {
+        run_tick(&mut state, &[]);
+        let vitals = &state.players[&player].vitals;
+        if contact < 10 {
+            assert_eq!(
+                (vitals.health, vitals.food, vitals.saturation),
+                (19.0, 20, 5.0),
+                "contact {contact}"
+            );
+            assert!(
+                (vitals.exhaustion - 0.1).abs() < 0.0001,
+                "contact {contact}: {}",
+                vitals.exhaustion
+            );
+        } else {
+            assert!(
+                (vitals.health - 19.833_334).abs() < 0.0001,
+                "contact {contact}: {}",
+                vitals.health
+            );
+            assert_eq!((vitals.food, vitals.saturation), (20, 5.0));
+            assert!(
+                (vitals.exhaustion - 5.1).abs() < 0.0001,
+                "contact {contact}: {}",
+                vitals.exhaustion
+            );
+        }
+    }
+    run_tick(&mut state, &[]);
+    let vitals = &state.players[&player].vitals;
+    assert!(
+        (vitals.health - 18.833_334).abs() < 0.0001,
+        "next tick health {}",
+        vitals.health
+    );
+    assert_eq!((vitals.food, vitals.saturation), (20, 4.0));
+    assert!(
+        (vitals.exhaustion - 1.2).abs() < 0.0001,
+        "next tick exhaustion {}",
+        vitals.exhaustion
+    );
+}
+
+#[test]
 fn active_fire_renews_without_a_new_warmup_or_a_second_hit() {
     for prior in [1, 159, 160, u32::MAX] {
         let (mut state, player, pos) = flat_player_fixture();
