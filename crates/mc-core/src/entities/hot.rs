@@ -18,6 +18,7 @@ const HOT_LEASH: u16 = 1 << 6;
 const HOT_RIDERS: u16 = 1 << 7;
 const HOT_SPECIAL: u16 = 1 << 8;
 const HOT_NEEDS_COLD: u16 = 1 << 9;
+const HOT_CONVERTING: u16 = 1 << 10;
 
 /// Derived cold-row scalars of one slot, refreshed only for dirty slots in
 /// [`EntityStore::prepare_motion_hints`]. The cold row stays the authority: the
@@ -87,6 +88,13 @@ impl HotRow {
         if special {
             bits |= HOT_SPECIAL;
         }
+        if row
+            .villager
+            .as_ref()
+            .is_some_and(|villager| villager.conversion_time.is_some())
+        {
+            bits |= HOT_CONVERTING;
+        }
         if special
             || riders
             || tamed
@@ -144,6 +152,9 @@ impl HotRow {
     pub(crate) fn has_villager(&self) -> bool {
         self.bits & HOT_VILLAGER != 0
     }
+    pub(crate) fn converting(&self) -> bool {
+        self.bits & HOT_CONVERTING != 0
+    }
     pub(crate) fn sitting(&self) -> bool {
         self.bits & HOT_SITTING != 0
     }
@@ -172,6 +183,13 @@ impl EntityStore {
     pub(crate) fn clean_has_villager(&self, slot: EntitySlot) -> Option<bool> {
         let index = slot.0 as usize;
         (!self.dirty_flag[index]).then(|| self.hot[index].has_villager())
+    }
+
+    /// Clean villager target eligibility without a cold-row read.
+    pub(crate) fn clean_villager_target(&self, slot: EntitySlot) -> Option<bool> {
+        let index = slot.0 as usize;
+        (!self.dirty_flag[index])
+            .then(|| self.hot[index].has_villager() && !self.hot[index].converting())
     }
 
     /// Derived cold scalars of one slot. A clean slot's column must equal its
