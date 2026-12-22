@@ -287,6 +287,13 @@ impl<'a> TargetGrid<'a> {
             return self.table.iter().any(accepts);
         }
         let (cx, cz) = cell(from);
+        if let Some(batch) = self.batches.get(&(cx, cz))
+            && batch.radius == radius
+        {
+            return self.candidates[batch.start..batch.start + batch.len]
+                .iter()
+                .any(|&index| accepts(&self.table[index as usize]));
+        }
         for dz in -radius..=radius {
             for dx in -radius..=radius {
                 let Some(&(start, len)) = self.cells.get(&(cx + dx, cz + dz)) else {

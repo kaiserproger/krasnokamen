@@ -60,19 +60,13 @@ fn old_run_with(
     if observers.is_empty() {
         state.spawn_census.observer_table = observers;
         state.spawn_census.observer_positions = positions;
-        despawn(
-            state,
-            &mc_target_grid::TargetGrid::linear(&[]),
-            &mut rng,
-            changes,
-            admitted,
-            min_parallel,
-        );
+        let mut grid = mc_target_grid::TargetGrid::linear(&[]);
+        despawn(state, &mut grid, &mut rng, changes, admitted, min_parallel);
         return;
     }
     observers.sort_unstable_by_key(|(id, _)| id.0);
-    let grid = mc_target_grid::TargetGrid::for_consumers(&observers, state.entities.len());
-    despawn(state, &grid, &mut rng, changes, admitted, min_parallel);
+    let mut grid = mc_target_grid::TargetGrid::for_consumers(&observers, state.entities.len());
+    despawn(state, &mut grid, &mut rng, changes, admitted, min_parallel);
 
     // The disabled-spawn path only needs burn/graze: keep the position
     // projection (and its census/spawn consumers) out of it entirely.

@@ -340,6 +340,53 @@ fn batched_cells_match_unbatched_selection_and_class_ties() {
 }
 
 #[test]
+fn batched_existence_matches_unbatched_visit_order() {
+    let mut rng = Rng(0x5EED_BA75);
+    let targets = layout(&mut rng, 1, 300, 256, 2);
+    let plain = TargetGrid::indexed(&targets);
+    let mut batched = TargetGrid::indexed(&targets);
+    let queries: Vec<_> = (0..400)
+        .map(|_| {
+            (
+                [rng.coord(288, 1) + 0.5, 1.0, rng.coord(288, 1) + 0.5],
+                32.0,
+            )
+        })
+        .collect();
+    batched.batch(queries.iter().copied());
+    let dist_sq = |from: [f64; 3], at: [f64; 3]| {
+        (from[0] - at[0]).powi(2) + (from[1] - at[1]).powi(2) + (from[2] - at[2]).powi(2)
+    };
+    for &(from, reach) in &queries {
+        let accepts = |(_, pos): &Target| dist_sq(from, *pos) <= reach * reach;
+        let mut plain_seen = Vec::new();
+        let expected = plain.any(from, reach, |target| {
+            plain_seen.push(target.0);
+            accepts(target)
+        });
+        let mut batched_seen = Vec::new();
+        let actual = batched.any(from, reach, |target| {
+            batched_seen.push(target.0);
+            accepts(target)
+        });
+        assert_eq!(actual, expected);
+        assert_eq!(batched_seen, plain_seen);
+        let mut plain_seen = Vec::new();
+        let expected = plain.any(from, 7.0, |target| {
+            plain_seen.push(target.0);
+            dist_sq(from, target.1) <= 49.0
+        });
+        let mut batched_seen = Vec::new();
+        let actual = batched.any(from, 7.0, |target| {
+            batched_seen.push(target.0);
+            dist_sq(from, target.1) <= 49.0
+        });
+        assert_eq!(actual, expected);
+        assert_eq!(batched_seen, plain_seen);
+    }
+}
+
+#[test]
 fn dense_and_quiet_cells_count_broad_phase_queries() {
     let players: Vec<_> = (0..20)
         .map(|id| {

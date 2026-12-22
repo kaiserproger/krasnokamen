@@ -473,19 +473,13 @@ fn run_with(
     if observers.is_empty() {
         state.spawn_census.observer_table = observers;
         state.spawn_census.observer_positions = positions;
-        despawn(
-            state,
-            &mc_target_grid::TargetGrid::linear(&[]),
-            &mut rng,
-            changes,
-            admitted,
-            min_parallel,
-        );
+        let mut grid = mc_target_grid::TargetGrid::linear(&[]);
+        despawn(state, &mut grid, &mut rng, changes, admitted, min_parallel);
         return;
     }
     observers.sort_unstable_by_key(|(id, _)| id.0);
-    let grid = mc_target_grid::TargetGrid::for_consumers(&observers, state.entities.len());
-    despawn(state, &grid, &mut rng, changes, admitted, min_parallel);
+    let mut grid = mc_target_grid::TargetGrid::for_consumers(&observers, state.entities.len());
+    despawn(state, &mut grid, &mut rng, changes, admitted, min_parallel);
 
     // The disabled-spawn path only needs burn/graze: keep the position
     // projection (and its census/spawn consumers) out of it entirely.
@@ -707,7 +701,7 @@ fn nearest_sq(players: &[[f64; 3]], pos: [f64; 3]) -> f64 {
 
 fn despawn(
     state: &mut TickState,
-    players: &mc_target_grid::TargetGrid<'_>,
+    players: &mut mc_target_grid::TargetGrid<'_>,
     rng: &mut Rng,
     changes: &mut ChangeSet,
     admitted: Option<Admitted>,
@@ -752,6 +746,17 @@ fn despawn(
     // Both filters yield ascending slots. Reuse the admission buffer; no
     // compaction occurs between selection and the end of this loop.
     gone.clear();
+    players.batch(candidates.iter().filter_map(|&slot| {
+        let body = state.entities.body(slot);
+        if matches!(body.kind, EntityKind::Item { .. }) {
+            return None;
+        }
+        let category = category_in(&state.registry, body);
+        (!peaceful_difficulty || category != MobCategory::Monster).then_some((
+            state.entities.pos(slot),
+            f64::from(category.no_despawn_distance()),
+        ))
+    }));
     for slot in candidates {
         let body = state.entities.body(slot);
         if matches!(body.kind, EntityKind::Item { .. }) {
