@@ -104,3 +104,101 @@ pub(in crate::dashboard) fn archive_at_capacity(cpu: &CpuReport) {
         final_bytes
     );
 }
+
+#[test]
+fn manual_and_timer_stop_fail_visibly_when_the_final_report_is_unsaved() {
+    for (label, options, pre_stop) in [
+        ("manual stop", Options::default(), true),
+        (
+            "timer expiry",
+            Options {
+                seconds: Some(1),
+                min_tick_ms: 0,
+            },
+            false,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("profiles");
+        let mut dashboard = DashboardState::new(DashboardWorld {
+            name: "test".into(),
+            motd: String::new(),
+            seed: 0,
+            view_distance: 4,
+            simulation_distance: 3,
+            max_players: 20,
+        });
+        dashboard.enable_profiler("capture", root.clone());
+        let dashboard = Arc::new(dashboard);
+        let profiler = dashboard.profiler.as_ref().unwrap();
+        let wall = WallReport {
+            unit: "ns",
+            rows: Vec::new(),
+            notes: Vec::new(),
+            ticks: 0,
+            observed_ticks: 0,
+            dropped_ticks: 0,
+            first_tick: None,
+            last_tick: None,
+            min_tick_us: 0,
+        };
+        profiler
+            .publish(Report {
+                id: 1,
+                options: Options::default(),
+                complete: false,
+                saved: 1,
+                cpu_gap_us: 0,
+                elapsed_ms: 1,
+                started_unix_ms: 1,
+                health: Health::read(&dashboard),
+                cpu: None,
+                wall: Some(&wall),
+                cpu_error: None,
+                wall_error: None,
+            })
+            .unwrap();
+        let archived = Session::restore(&root).unwrap().report.unwrap();
+        let staging = fs::File::create(root.join(".tmpcapacity")).unwrap();
+        staging.set_len(23).unwrap();
+        let used: u64 = fs::read_dir(&root)
+            .unwrap()
+            .map(|entry| entry.unwrap().metadata().unwrap().len())
+            .sum();
+        staging.set_len((1 << 30) - used + 22).unwrap();
+        let (stop, receiver) = mpsc::sync_channel(1);
+        if pre_stop {
+            stop.send(()).unwrap();
+        }
+        capture(Arc::downgrade(&dashboard), receiver, options, 2);
+        let session = profiler.session.lock();
+        assert!(matches!(session.state, Phase::Failed), "{label}");
+        assert!(
+            session
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("Report not saved")),
+            "{label}: {:?}",
+            session.error
+        );
+        assert!(
+            session
+                .archive_error
+                .as_deref()
+                .is_some_and(|error| error.contains("full")),
+            "{label}: {:?}",
+            session.archive_error
+        );
+        let report: serde_json::Value =
+            serde_json::from_slice(session.report.as_ref().unwrap()).unwrap();
+        assert_eq!(report["complete"], true, "{label}");
+        assert_eq!(report["saved"], 0, "{label}");
+        assert_eq!(
+            Session::restore(&root).unwrap().report.unwrap(),
+            archived,
+            "{label}"
+        );
+        drop(session);
+        drop(stop);
+    }
+}
