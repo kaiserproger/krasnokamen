@@ -97,16 +97,14 @@ pub(super) fn pose_after_blocks(
     state: &TickState,
     slot: EntitySlot,
     since: u64,
+    awaiting_teleport: bool,
 ) -> Option<PlayerPose> {
-    let body = state.entities.body(slot);
     let appearance = &state.entities.row(slot).appearance;
-    if appearance.pose == 0
-        && state.world.overlay_is_empty()
-        && state.players[&body.id].awaiting_teleport.is_none()
-    {
+    if appearance.pose == 0 && state.world.overlay_is_empty() && awaiting_teleport {
         if state.world.revision_now() == since {
             return None;
         }
+        let body = state.entities.body(slot);
         let [x, _, z] = state.entities.pos(slot);
         let columns = |v: f64| {
             ((v - body.half_width).floor() as i32).div_euclid(16)
@@ -929,7 +927,7 @@ pub(super) fn tick_players(
                 );
             }
         }
-        elytra::tick(state, entity);
+        elytra::tick(state, entity, slot);
         update_player_swimming(state, entity, slot);
         // Vanilla LivingEntity.tick calls updateUsingItem after movement and
         // before item-use countdown; the kinetic contact snapshot sees the

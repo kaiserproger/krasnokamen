@@ -162,8 +162,27 @@ pub(super) fn land(state: &mut TickState, entity: EntityId) {
     }
 }
 
-pub(super) fn tick(state: &mut TickState, entity: EntityId) {
-    refresh(state, entity);
+pub(super) fn tick(state: &mut TickState, entity: EntityId, slot: EntitySlot) {
+    if state
+        .players
+        .get(&entity)
+        .is_some_and(|player| player.fall_flying)
+    {
+        if !can_continue(state, entity, slot) {
+            set(state, entity, slot, false);
+            return;
+        }
+        if state.entities.row(slot).appearance.shared_flags & FALL_FLYING == 0 {
+            // Rejoin restores vanilla FallFlying, but entity presentation is fresh.
+            set(state, entity, slot, true);
+        }
+    } else if state.entities.row(slot).appearance.shared_flags & FALL_FLYING != 0 {
+        // Respawn resets player state before this tick's presentation refresh.
+        set(state, entity, slot, false);
+        return;
+    } else {
+        return;
+    }
     let Some(player) = state
         .players
         .get_mut(&entity)

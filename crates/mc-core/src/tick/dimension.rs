@@ -636,7 +636,12 @@ fn run_dimension_tick_inner<'a>(
         };
         let mut changed = player.project_equipment(&mut state.entities, slot);
         if !state.session_locked(player.connection)
-            && let Some(change) = pose_after_blocks(state, slot, pose_revision)
+            && let Some(change) = pose_after_blocks(
+                state,
+                slot,
+                pose_revision,
+                player.awaiting_teleport.is_none(),
+            )
         {
             change.apply(&mut state.entities, slot);
             changed = true;
