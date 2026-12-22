@@ -126,6 +126,37 @@ fn daylight_zombie_acquires_and_damages_a_player_eight_blocks_away() {
     );
 }
 
+#[test]
+fn target_cache_revalidates_after_slot_compaction() {
+    let (mut state, player, centre) = setup(8.0);
+    state.day_time = 18_000;
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    state.difficulty = mc_survival::Difficulty::Normal;
+    let filler = state.spawn_mob(
+        state.registry.cow_type_id,
+        [centre[0] + 5.0, centre[1], centre[2] + 5.0],
+        0.0,
+    );
+    let zombie = state.spawn_mob(type_id(&state, "minecraft:zombie"), centre, 20.0);
+    let slot = state.entities.slot_of(zombie).unwrap();
+    std::sync::Arc::make_mut(&mut state.entities.row_mut(slot).appearance).equipment[5] = None;
+    run_tick(&mut state, &[]);
+    assert_eq!(state.hostile.targets[&zombie].id, player);
+    let before = state.entities.slot_of(zombie).unwrap();
+    state.remove_entity(state.entities.slot_of(filler).unwrap());
+    assert_ne!(
+        state.entities.slot_of(zombie).unwrap(),
+        before,
+        "removal must move the trailing zombie slot"
+    );
+    crate::hostile::refresh_targets(&mut state);
+    assert_eq!(
+        state.hostile.targets.get(&zombie).map(|memory| memory.id),
+        Some(player),
+        "stale cached slots must fall back to the live id index"
+    );
+}
+
 fn health(state: &TickState, player: EntityId) -> f32 {
     state.players[&player].vitals.health
 }

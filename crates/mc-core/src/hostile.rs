@@ -104,6 +104,8 @@ pub(crate) struct ChaseTarget {
     pub last_seen: [f64; 3],
     pub distance: f64,
     unseen: u16,
+    actor_slot: Option<EntitySlot>,
+    target_slot: Option<EntitySlot>,
     pub(crate) zombie: Option<crate::piglin::anger::ZombieGoal>,
     wolf_goal: Option<wolves::Goal>,
 }
@@ -115,6 +117,8 @@ impl ChaseTarget {
             last_seen,
             distance,
             unseen: 0,
+            actor_slot: None,
+            target_slot: None,
             zombie: None,
             wolf_goal: None,
         }
@@ -279,9 +283,14 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
     targets.retain(|&actor, memory| {
         let target = memory.id;
         let keep = (|| {
-            let Some(slot) = state.entities.slot_of(actor) else {
+            let Some(slot) = memory
+                .actor_slot
+                .and_then(|cached| state.entities.live_slot_of(cached, actor))
+                .or_else(|| state.entities.slot_of(actor))
+            else {
                 return false;
             };
+            memory.actor_slot = Some(slot);
             let actor_body = state.entities.body(slot);
             let actor_row = state.entities.row(slot);
             let EntityKind::Mob { type_id } = actor_body.kind else {
@@ -325,9 +334,14 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
             {
                 return false;
             }
-            let Some(victim) = state.entities.slot_of(target) else {
+            let Some(victim) = memory
+                .target_slot
+                .and_then(|cached| state.entities.live_slot_of(cached, target))
+                .or_else(|| state.entities.slot_of(target))
+            else {
                 return false;
             };
+            memory.target_slot = Some(victim);
             let victim_body = state.entities.body(victim);
             let victim_row = state.entities.row(victim);
             if actor == target

@@ -1129,6 +1129,15 @@ impl EntityStore {
         (body.id == id && body.alive).then_some(slot)
     }
 
+    /// Validate a cached slot against the same live identity rules as
+    /// [`Self::slot_of`], avoiding the id index lookup when compaction has not
+    /// moved the row.
+    #[inline]
+    pub(crate) fn live_slot_of(&self, slot: EntitySlot, id: EntityId) -> Option<EntitySlot> {
+        let body = self.bodies.get(slot.0 as usize)?;
+        (body.id == id && body.alive).then_some(slot)
+    }
+
     /// Existing-row lookup regardless of `alive`: dead entities stay
     /// addressable for respawn, death-drop persistence and removal.
     pub(crate) fn slot_of_any(&self, id: EntityId) -> Option<EntitySlot> {
