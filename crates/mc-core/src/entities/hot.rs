@@ -270,11 +270,9 @@ impl EntityStore {
                 }
                 _ => None,
             };
-            let special = motion_gate::effective_special(
-                body,
-                row,
-                type_id.and_then(|id| registry.blueprint_special(id)),
-            );
+            let special = blueprint
+                .and_then(|_| type_id)
+                .and_then(|id| registry.blueprint_special(id));
             let melee_chase = type_id.is_some_and(|id| {
                 blueprint.is_some()
                     && registry.blueprint_has_goal(id, mc_blueprint::GoalKind::MeleeChase)
@@ -291,7 +289,8 @@ impl EntityStore {
                 melee_chase,
             );
             let hot = HotRow::of(row, body, flags);
-            let swell_metadata_neutral = crate::hostile::swell_metadata_neutral(row);
+            let swell_metadata_neutral = !matches!(special, Some(crate::hostile::Special::Swell))
+                || crate::hostile::swell_metadata_neutral(row);
             self.flags[index] = flags;
             self.hints[index] = MotionHint {
                 special,

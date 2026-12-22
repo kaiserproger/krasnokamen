@@ -29,19 +29,6 @@ fn motion_owned(body: &Body, row: &ColdRow) -> bool {
         && !matches!(body.kind, EntityKind::ExperienceOrb { .. })
 }
 
-/// Blueprint special visible to motion gating: living mobs without NoAI only
-/// (a corpse runs no AI).
-pub(super) fn effective_special(
-    body: &Body,
-    row: &ColdRow,
-    special: Option<crate::hostile::Special>,
-) -> Option<crate::hostile::Special> {
-    if !matches!(body.kind, EntityKind::Mob { .. }) || !body.alive || row.controls.no_ai {
-        return None;
-    }
-    special
-}
-
 fn motion_rest_base(
     entities: &EntityStore,
     body: &Body,
