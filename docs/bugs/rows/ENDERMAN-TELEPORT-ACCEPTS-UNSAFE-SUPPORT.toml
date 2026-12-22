@@ -12,3 +12,4 @@ regression = [
 ]
 failing_first = "reported"
 repro_check = "In the Nether keep the destination and body clearance fixed while varying the support between stone, magma and bedrock. Require a dry stone control to succeed. Observe both chosen-candidate results and a real arrow encounter over a continuous bedrock plane. Check position at transfer before later movement and do not confuse a different valid destination with acceptance of the rejected one."
+fix_commit = "6c090cce0583c77858b8067b85bce9c7fa00cdec"

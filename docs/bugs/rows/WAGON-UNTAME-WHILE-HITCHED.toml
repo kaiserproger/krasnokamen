@@ -11,3 +11,4 @@ regression = [
   "cargo:mc-core:vehicles::tests::carriage::claims::a_hitched_animal_cannot_be_untamed_by_a_data_edit",
 ]
 repro_check = "Try clearing Tame on the hitched donkey. Require refusal, then reopen with the same hitch. Unhitch and repeat the edit; it must now succeed."
+fix_commit = "be46c3db0541f53b1f0bdfd71b3d6d8bd9b7c437"
