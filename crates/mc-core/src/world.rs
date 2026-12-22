@@ -361,6 +361,9 @@ pub(crate) fn section_matches(
     section: &ChunkSection,
     matches: &mut impl FnMut(BlockStateId) -> bool,
 ) -> bool {
+    if let Some(state) = section.uniform_state() {
+        return matches(state);
+    }
     if let Some(palette) = section.palette() {
         palette.iter().copied().any(matches)
     } else {
@@ -483,7 +486,9 @@ impl ChunkWorld {
         };
         if x0 == x1 && z0 == z1 {
             // Most bodies sit inside one chunk: one lookup, no iterator nest.
-            return quiet(x0, z0);
+            let pos = ChunkPos { x: x0, z: z0 };
+            return !(overlay && cache.overlay_chunks.contains(&pos))
+                && self.wire_revisions.get(&pos).copied().unwrap_or(u64::MAX) <= since;
         }
         (x0..=x1).all(|cx| (z0..=z1).all(|cz| quiet(cx, cz)))
     }
@@ -1253,10 +1258,11 @@ impl ChunkWorld {
         let max_cz = max.2.div_euclid(16);
         // Bound chunk iteration: extreme block spans still visit only their
         // covered columns; per-column geometry clipping bounds section work.
+        let has_overlay = !overlay_chunks.is_empty();
         for cx in min_cx..=max_cx {
             for cz in min_cz..=max_cz {
                 let pos = ChunkPos { x: cx, z: cz };
-                if overlay_chunks.contains(&pos) {
+                if has_overlay && overlay_chunks.contains(&pos) {
                     return true;
                 }
                 let Some(chunk) = self.chunks.get(&pos) else {

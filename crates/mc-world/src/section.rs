@@ -224,6 +224,16 @@ impl ChunkSection {
         }
     }
 
+    /// The state filling every cell, or `None` when the section is indirect.
+    #[must_use]
+    #[inline(always)]
+    pub fn uniform_state(&self) -> Option<BlockStateId> {
+        match &self.storage {
+            BlockStorage::Single(state) => Some(*state),
+            BlockStorage::Indirect(_) => None,
+        }
+    }
+
     /// Copy of this section with `cells` (`x`, `y`, `z`, state) replaced and
     /// the palette trimmed to the states some cell still holds: the wire
     /// palette must not name a state the replacement removed everywhere

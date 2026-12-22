@@ -234,6 +234,24 @@ static LIVING_BY_TYPE: LazyLock<[bool; mc_data::entity_types::ENTITY_TYPE_COUNT]
 
 type ContactCells = ((i32, i32, i32), (i32, i32, i32), [[i32; 3]; 3]);
 
+static EYE_HEIGHT: LazyLock<[Option<(f64, f64)>; mc_data::entity_types::ENTITY_TYPE_COUNT]> =
+    LazyLock::new(|| {
+        let mut eyes = [None; mc_data::entity_types::ENTITY_TYPE_COUNT];
+        for (index, slot) in eyes.iter_mut().enumerate() {
+            if let Some(contract) =
+                mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(index as u32)
+            {
+                let dimensions = mc_data::entity_types::canonical_dimensions(contract);
+                if dimensions.height > 0.0
+                    && let Some(eye) = dimensions.eye_height
+                {
+                    *slot = Some((eye, dimensions.height));
+                }
+            }
+        }
+        eyes
+    });
+
 /// Vanilla `Entity.getEyeHeight` above the feet: explicit pose or baby eyes
 /// where applicable, otherwise the type's eyes scaled to the live body height.
 #[inline]
@@ -251,19 +269,11 @@ pub(crate) fn eye_height(kind: crate::entities::EntityKind, pose: u8, height: f6
         }
         crate::entities::EntityKind::Mob { type_id }
         | crate::entities::EntityKind::Item { type_id }
-        | crate::entities::EntityKind::ExperienceOrb { type_id } => {
-            mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(
-                mc_blueprint::wire_type_id(type_id),
-            )
-            .map(mc_data::entity_types::canonical_dimensions)
-            .filter(|dimensions| dimensions.height > 0.0)
-            .and_then(|dimensions| {
-                dimensions
-                    .eye_height
-                    .map(|eye| eye * height / dimensions.height)
-            })
-            .unwrap_or(0.9 * height)
-        }
+        | crate::entities::EntityKind::ExperienceOrb { type_id } => EYE_HEIGHT
+            .get(mc_blueprint::wire_type_id(type_id) as usize)
+            .copied()
+            .flatten()
+            .map_or(0.9 * height, |(eye, base)| eye * height / base),
     }
 }
 
@@ -657,13 +667,13 @@ fn exactly_clear(
 ) -> bool {
     let (world, hazard, registry) = (pass.world, pass.hazard, pass.registry);
     let suffocates = |id: u32| registry.light.suffocating(id) == Some(true);
+    let flags = &registry.hazard_flags;
     let eye_gate = world.may_hold_matching_state_shared(
         (eye_min[0], eye_min[1], eye_min[2]),
         (eye_max[0], eye_max[1], eye_max[2]),
         hazard,
         |seen| suffocates(seen.0),
     );
-    let flags = &registry.hazard_flags;
     let gated =
         world.may_hold_matching_state_shared((min.0, support[1], min.2), max, hazard, |seen| {
             flags.get(seen.0 as usize).copied().unwrap_or(0) != 0
