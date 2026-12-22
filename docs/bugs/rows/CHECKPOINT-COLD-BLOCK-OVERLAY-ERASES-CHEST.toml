@@ -12,3 +12,4 @@ regression = [
   "cargo:mc-core:core::native_checkpoint_crash_tests::persistence_drills::checkpoint_pipeline::cold_nether_chest_survives_changed_overlay_checkpoint",
 ]
 repro_check = "Check the two named stacks in the raw chest, stage the unloaded block write, commit the tick, checkpoint, acknowledge and prune. Compare every slot in the actual frozen image and after closing and reopening the store, before the loader can alter either light or storage."
+fix_commit = "be46c3db0541f53b1f0bdfd71b3d6d8bd9b7c437"

@@ -14,3 +14,4 @@ regression = [
 proving_assertions = { "harness:scene-shot:java-nether-bridge" = "bridge_all_supports_before_first_covering_ack" }
 failing_first = "reported"
 repro_check = "Use Java Survival in the Nether above lava. Place B on A, C on B and D on C, cross a chunk edge and step onto the new blocks. Compare one input batch with three separate ticks. Require three authoritative supports, matching client state, exactly three items spent and supported movement. A refused placement must repair prediction before cumulative acknowledgement and spend no item."
+fix_commit = "be46c3db0541f53b1f0bdfd71b3d6d8bd9b7c437"

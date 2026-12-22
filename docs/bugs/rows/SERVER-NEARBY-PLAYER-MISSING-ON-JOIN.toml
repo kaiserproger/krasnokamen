@@ -14,3 +14,4 @@ regression = [
 proving_assertions = { "harness:scene-shot:java-player-pair" = "both_join_orders_list_and_draw_one_moving_peer" }
 failing_first = "reported"
 repro_check = ["On two ordinary Java clients observe the same dimension and adjacent positions. Join in each order and leave and return with each identity. Verify both clients list and draw exactly one other player, including a moved player, and record spawn, metadata, removal and roster ordering. Compare with the preceding build.","Original additional ref harness:scene-shot:java-player-pair-plain is absent. The registered java-player-pair scenario uses the vanilla client profile."]
+fix_commit = "be46c3db0541f53b1f0bdfd71b3d6d8bd9b7c437"

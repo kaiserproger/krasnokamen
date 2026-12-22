@@ -11,3 +11,4 @@ regression = [
   "cargo:mc-core:vehicles::tests::carriage::claims::frozen_animal_death_releases_only_its_claim_before_wal_recovery",
 ]
 repro_check = "Load seven diamonds, hitch a donkey, seat a cow, freeze and kill either animal or set the passenger health to zero. Recover that tick alone over the checkpoint. Require the other binding, cargo and exact loose leads."
+fix_commit = "be46c3db0541f53b1f0bdfd71b3d6d8bd9b7c437"
