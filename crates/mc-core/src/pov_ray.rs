@@ -110,15 +110,15 @@ pub(crate) fn clip(
     None
 }
 
-pub(crate) fn unobstructed(
-    world: &crate::world::ChunkWorld,
+pub(crate) fn unobstructed_with_reader(
     registry: &crate::registry::CoreRegistry,
+    reader: &crate::world::PhysicsReader<'_>,
     eye: [f64; 3],
     target: [f64; 3],
 ) -> bool {
     let dir = std::array::from_fn(|axis| target[axis] - eye[axis]);
     cells(eye, dir, 1.0).all(|cell| {
-        let Some(block) = world.block_at(cell[0], cell[1], cell[2]) else {
+        let Some(block) = reader.resident_block_at(cell[0], cell[1], cell[2]) else {
             return false;
         };
         let shapes = &registry.collision_boxes[block as usize];

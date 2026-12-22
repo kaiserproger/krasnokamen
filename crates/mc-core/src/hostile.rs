@@ -136,6 +136,17 @@ pub(crate) fn sees(
     observer: EntitySlot,
     target: EntitySlot,
 ) -> bool {
+    let reader = world.physics_reader();
+    sees_with_reader(registry, entities, observer, target, &reader)
+}
+
+pub(crate) fn sees_with_reader(
+    registry: &crate::registry::CoreRegistry,
+    entities: &crate::entities::EntityStore,
+    observer: EntitySlot,
+    target: EntitySlot,
+    reader: &crate::world::PhysicsReader<'_>,
+) -> bool {
     let eye = |slot| {
         let body = entities.body(slot);
         let mut pos = entities.pos(slot);
@@ -146,7 +157,7 @@ pub(crate) fn sees(
         );
         pos
     };
-    crate::pov_ray::unobstructed(world, registry, eye(observer), eye(target))
+    crate::pov_ray::unobstructed_with_reader(registry, reader, eye(observer), eye(target))
 }
 
 /// SwellGoal owns MOVE while swelling, not while the remaining ticks decay.
@@ -264,6 +275,7 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
     crate::piglin::anger::sense(state);
     let mut targets = std::mem::take(&mut state.hostile.targets);
     let mut dropped = Vec::new();
+    let reader = state.world.physics_reader();
     targets.retain(|&actor, memory| {
         let target = memory.id;
         let keep = (|| {
@@ -347,7 +359,7 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
             if distance > f64::from(state.entities.row(slot).sight_range) {
                 return false;
             }
-            if sees(&state.world, &state.registry, &state.entities, slot, victim) {
+            if sees_with_reader(&state.registry, &state.entities, slot, victim, &reader) {
                 memory.last_seen = at;
                 memory.distance = distance;
                 memory.unseen = 0;
@@ -382,6 +394,7 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
         }
         keep
     });
+    drop(reader);
     wolves::select(state, &mut targets);
     state.hostile.targets = targets;
     avoidance::prepare(state, sky_darken);
