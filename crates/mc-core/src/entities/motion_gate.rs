@@ -11,7 +11,7 @@ use super::{
     MOTION_PHASE_SHIFT, MOTION_PLAYER, MOTION_QUIET_TIMERS, MOTION_REST, MOTION_SPECIAL,
     MOTION_TARGETLESS_WANDER_REST, MOTION_WANDER_REST, PICKUP_DELAY_NEVER,
 };
-use mc_blueprint::MovementClass;
+use mc_blueprint::{MobBlueprint, MovementClass};
 
 /// Exact tick native-motion gate shared with the entity phase. Corpses move
 /// only through `tick::dying` (vanilla dead bodies run no AI).
@@ -32,28 +32,23 @@ fn motion_owned(body: &Body, row: &ColdRow) -> bool {
 /// Blueprint special visible to motion gating: living mobs without NoAI only
 /// (a corpse runs no AI).
 pub(super) fn effective_special(
-    registry: &crate::registry::CoreRegistry,
     body: &Body,
     row: &ColdRow,
+    blueprint: Option<&MobBlueprint>,
 ) -> Option<crate::hostile::Special> {
-    let EntityKind::Mob { type_id } = body.kind else {
-        return None;
-    };
-    if !body.alive || row.controls.no_ai {
+    if !matches!(body.kind, EntityKind::Mob { .. }) || !body.alive || row.controls.no_ai {
         return None;
     }
-    registry
-        .blueprint(type_id)
-        .and_then(crate::hostile::special_of)
+    blueprint.and_then(crate::hostile::special_of)
 }
 
 fn motion_rest_base(
-    registry: &crate::registry::CoreRegistry,
     entities: &EntityStore,
     body: &Body,
     row: &ColdRow,
     impulse: [f64; 2],
     special: Option<crate::hostile::Special>,
+    blueprint: Option<&MobBlueprint>,
 ) -> bool {
     if !body.alive
         || !matches!(body.kind, EntityKind::Mob { .. })
@@ -67,10 +62,7 @@ fn motion_rest_base(
     {
         return false;
     }
-    let EntityKind::Mob { type_id } = body.kind else {
-        return false;
-    };
-    let Some(blueprint) = registry.blueprint(type_id) else {
+    let Some(blueprint) = blueprint else {
         return false;
     };
     if blueprint.goals.is_empty()
@@ -110,9 +102,9 @@ fn motion_life(body: &Body, row: &ColdRow, tadpole: Option<u32>) -> bool {
 }
 
 pub(super) fn motion_flags_for(
-    registry: &crate::registry::CoreRegistry,
     entities: &EntityStore,
     slot: EntitySlot,
+    blueprint: Option<&MobBlueprint>,
     special: Option<crate::hostile::Special>,
     chicken: Option<u32>,
     tadpole: Option<u32>,
@@ -134,11 +126,11 @@ pub(super) fn motion_flags_for(
     if special.is_some() {
         flags |= MOTION_SPECIAL;
     }
-    if motion_rest_base(registry, entities, body, row, impulse, special) {
+    if motion_rest_base(entities, body, row, impulse, special, blueprint) {
         flags |= MOTION_REST;
         // No alternate movement goal, standing override, breeding or panic.
         if let EntityKind::Mob { type_id } = body.kind
-            && let Some(blueprint) = registry.blueprint(type_id)
+            && let Some(blueprint) = blueprint
             && !matches!(
                 crate::piglin::name(type_id),
                 "minecraft:hoglin" | "minecraft:piglin"
@@ -175,8 +167,8 @@ pub(super) fn motion_flags_for(
     if body.alive
         && !row.controls.no_ai
         && row.loot.can_pick_up_loot
-        && matches!(body.kind, EntityKind::Mob { type_id }
-            if registry.blueprint(type_id).is_some_and(|bp| bp.capabilities.equipment_pickup))
+        && matches!(body.kind, EntityKind::Mob { .. })
+        && blueprint.is_some_and(|bp| bp.capabilities.equipment_pickup)
     {
         flags |= MOTION_ITEM_COLLECTOR;
     }

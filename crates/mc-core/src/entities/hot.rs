@@ -208,9 +208,16 @@ impl EntityStore {
                 continue;
             }
             self.dirty_flag[index] = false;
-            let special = motion_gate::effective_special(registry, body, &self.cold[index]);
+            let row = &self.cold[index];
+            let blueprint = match body.kind {
+                EntityKind::Mob { type_id } if body.alive && !row.controls.no_ai => {
+                    registry.blueprint(type_id)
+                }
+                _ => None,
+            };
+            let special = motion_gate::effective_special(body, row, blueprint);
             let flags =
-                motion_gate::motion_flags_for(registry, self, slot, special, chicken, tadpole);
+                motion_gate::motion_flags_for(self, slot, blueprint, special, chicken, tadpole);
             let hot = HotRow::of(&self.cold[index], body, flags);
             self.flags[index] = flags;
             self.hints[index] = MotionHint {
