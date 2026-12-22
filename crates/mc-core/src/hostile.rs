@@ -291,10 +291,10 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
                 return false; // BattleState is the sole battle target owner.
             }
             let from = state.entities.pos(slot);
-            if !state.world.is_active(
-                (from[0].floor() as i32).div_euclid(16),
-                (from[2].floor() as i32).div_euclid(16),
-            ) {
+            if !state
+                .world
+                .is_active((from[0].floor() as i32) >> 4, (from[2].floor() as i32) >> 4)
+            {
                 // Neither sense nor spend simulated memory in a cold chunk.
                 return true;
             }
@@ -565,10 +565,9 @@ pub(crate) fn run(
                 return false;
             }
             let pos = state.entities.pos(slot);
-            state.world.is_active(
-                (pos[0].floor() as i32).div_euclid(16),
-                (pos[2].floor() as i32).div_euclid(16),
-            )
+            state
+                .world
+                .is_active((pos[0].floor() as i32) >> 4, (pos[2].floor() as i32) >> 4)
         });
         if !active {
             continue;

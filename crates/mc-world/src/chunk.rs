@@ -95,10 +95,7 @@ impl ChunkGeometry {
             return None;
         }
         let local = (y - self.min_y) as u32;
-        Some((
-            (local / SECTION_DIM as u32) as usize,
-            (local % SECTION_DIM as u32) as u8,
-        ))
+        Some(((local >> 4) as usize, (local & 15) as u8))
     }
 }
 

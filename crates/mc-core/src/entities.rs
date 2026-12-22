@@ -358,13 +358,13 @@ pub(crate) fn tick_pickup_delay(delay: u32) -> u32 {
 impl EntityStore {
     fn brain_chunk(pos: [f64; 3]) -> ChunkPos {
         ChunkPos {
-            x: mc_physics::mth::floor_i32(pos[0]).div_euclid(16),
-            z: mc_physics::mth::floor_i32(pos[2]).div_euclid(16),
+            x: mc_physics::mth::floor_i32(pos[0]) >> 4,
+            z: mc_physics::mth::floor_i32(pos[2]) >> 4,
         }
     }
 
     fn section_y(y: f64) -> i32 {
-        mc_physics::mth::floor_i32(y).div_euclid(16)
+        mc_physics::mth::floor_i32(y) >> 4
     }
 
     fn enter_item_section(&mut self, id: EntityId) {
@@ -665,8 +665,8 @@ impl EntityStore {
                 return None;
             }
             if !active(
-                mc_physics::mth::floor_i32(pos[0]).div_euclid(16),
-                mc_physics::mth::floor_i32(pos[2]).div_euclid(16),
+                mc_physics::mth::floor_i32(pos[0]) >> 4,
+                mc_physics::mth::floor_i32(pos[2]) >> 4,
             ) {
                 return None;
             }

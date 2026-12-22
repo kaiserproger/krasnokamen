@@ -285,7 +285,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     laps.lap("golem_targets");
     let world = &state.world;
     let registry = &state.registry;
-    let chunk_loaded = |x: i32, z: i32| world.has_chunk(x.div_euclid(16), z.div_euclid(16));
+    let chunk_loaded = |x: i32, z: i32| world.has_chunk(x >> 4, z >> 4);
     let tick = state.tick;
     let chunk_revision = |cx: i32, cz: i32| world.chunk_revision(cx, cz);
     let dolphin_toys: Vec<[f64; 3]> = if has_dolphin {

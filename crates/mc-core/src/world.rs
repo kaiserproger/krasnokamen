@@ -456,9 +456,9 @@ impl ChunkWorld {
         if min.0 > max.0 || min.1 > max.1 || min.2 > max.2 {
             return false;
         }
-        let x = min.0.div_euclid(16);
-        let z = min.2.div_euclid(16);
-        if max.0.div_euclid(16) != x || max.2.div_euclid(16) != z {
+        let x = min.0 >> 4;
+        let z = min.2 >> 4;
+        if max.0 >> 4 != x || max.2 >> 4 != z {
             return false;
         }
         let chunk = ChunkPos { x, z };
@@ -475,8 +475,8 @@ impl ChunkWorld {
         since: u64,
         cache: &SectionMatchCache,
     ) -> bool {
-        let (x0, x1) = (min.0.div_euclid(16), max.0.div_euclid(16));
-        let (z0, z1) = (min.2.div_euclid(16), max.2.div_euclid(16));
+        let (x0, x1) = (min.0 >> 4, max.0 >> 4);
+        let (z0, z1) = (min.2 >> 4, max.2 >> 4);
         // Empty overlay (the common case) needs no per-chunk overlay probe.
         let overlay = !cache.overlay_chunks.is_empty();
         let quiet = |cx: i32, cz: i32| {
@@ -1252,10 +1252,10 @@ impl ChunkWorld {
         if min.0 > max.0 || min.1 > max.1 || min.2 > max.2 {
             return false;
         }
-        let min_cx = min.0.div_euclid(16);
-        let max_cx = max.0.div_euclid(16);
-        let min_cz = min.2.div_euclid(16);
-        let max_cz = max.2.div_euclid(16);
+        let min_cx = min.0 >> 4;
+        let max_cx = max.0 >> 4;
+        let min_cz = min.2 >> 4;
+        let max_cz = max.2 >> 4;
         // Bound chunk iteration: extreme block spans still visit only their
         // covered columns; per-column geometry clipping bounds section work.
         let has_overlay = !overlay_chunks.is_empty();
@@ -1274,8 +1274,8 @@ impl ChunkWorld {
                 if lo > hi {
                     continue;
                 }
-                let lo_idx = ((lo - geometry.min_y()) / 16) as usize;
-                let hi_idx = ((hi - geometry.min_y()) / 16) as usize;
+                let lo_idx = ((lo - geometry.min_y()) >> 4) as usize;
+                let hi_idx = ((hi - geometry.min_y()) >> 4) as usize;
                 for (offset, section) in chunk.sections[lo_idx..=hi_idx].iter().enumerate() {
                     if probe((pos, lo_idx + offset), section) {
                         return true;

@@ -167,10 +167,9 @@ pub(crate) fn hurt_by_water(state: &mut TickState) {
         let body = state.entities.body(slot);
         let pos = state.entities.pos(slot);
         if !body.alive
-            || !state.world.is_active(
-                floor_i32(pos[0]).div_euclid(16),
-                floor_i32(pos[2]).div_euclid(16),
-            )
+            || !state
+                .world
+                .is_active(floor_i32(pos[0]) >> 4, floor_i32(pos[2]) >> 4)
         {
             continue;
         }
@@ -628,10 +627,10 @@ fn contact_reader(
 ) -> impl Fn(i32, i32, i32) -> Option<u32> + Copy + '_ {
     let borrowed = if multi_cell && world.overlay_is_empty() {
         let column = crate::boundary::ChunkPos {
-            x: min.0.div_euclid(16),
-            z: min.2.div_euclid(16),
+            x: min.0 >> 4,
+            z: min.2 >> 4,
         };
-        let same = |x: i32, z: i32| x.div_euclid(16) == column.x && z.div_euclid(16) == column.z;
+        let same = |x: i32, z: i32| x >> 4 == column.x && z >> 4 == column.z;
         (same(max.0, max.2)
             && same(support[0], support[2])
             && same(eye_min[0], eye_min[2])
@@ -643,7 +642,7 @@ fn contact_reader(
     };
     move |x: i32, y: i32, z: i32| match borrowed {
         Some(chunk) => chunk
-            .get_block(x.rem_euclid(16) as u8, y, z.rem_euclid(16) as u8)
+            .get_block((x & 15) as u8, y, (z & 15) as u8)
             .map(|id| id.0),
         None => world.block_at(x, y, z),
     }
@@ -773,9 +772,7 @@ fn classify_contact(pass: &Pass, index: usize, memo: &mut Option<Memo>) -> Optio
     } else {
         ([floor_i32(pos[0]), floor_i32(pos[2])], false)
     };
-    if !living
-        || (!known_active && !world.is_active(foot_xz[0].div_euclid(16), foot_xz[1].div_euclid(16)))
-    {
+    if !living || (!known_active && !world.is_active(foot_xz[0] >> 4, foot_xz[1] >> 4)) {
         *memo = None;
         return Some(Verdict::FeetOnly);
     }
@@ -1177,10 +1174,7 @@ fn scan_row(state: &mut TickState, scratch: &mut Scratch, intents: &mut Vec<Inte
     let mut immune = false;
     // Leave may precede the active-centre refresh. An accepted crossing
     // still counts, but an unavailable chunk isn't proof of a dry tick.
-    let active = prior.flags != 0
-        || state
-            .world
-            .is_active(foot_xz[0].div_euclid(16), foot_xz[1].div_euclid(16));
+    let active = prior.flags != 0 || state.world.is_active(foot_xz[0] >> 4, foot_xz[1] >> 4);
     let mut fire_contact_ticks = 0;
     // Non-players keep `moving = true`; only players have player-map rows.
     if is_player && let Some(player) = state.players.get_mut(&entity) {
