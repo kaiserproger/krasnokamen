@@ -282,10 +282,12 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
             let Some(slot) = state.entities.slot_of(actor) else {
                 return false;
             };
-            let EntityKind::Mob { type_id } = state.entities.body(slot).kind else {
+            let actor_body = state.entities.body(slot);
+            let actor_row = state.entities.row(slot);
+            let EntityKind::Mob { type_id } = actor_body.kind else {
                 return false;
             };
-            if crate::battle::battle_row(state.entities.body(slot).faction) {
+            if crate::battle::battle_row(actor_body.faction) {
                 return false; // BattleState is the sole battle target owner.
             }
             let from = state.entities.pos(slot);
@@ -300,11 +302,9 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
                 return false;
             };
             if (!memory.wolf_pursuit() && !retains_target(blueprint))
-                || state.entities.row(slot).controls.no_ai
+                || actor_row.controls.no_ai
                 || (blueprint.capabilities.dark_aggro_only
-                    && !state
-                        .entities
-                        .row(slot)
+                    && !actor_row
                         .last_player_hit
                         .is_some_and(|(_, tick)| state.tick.saturating_sub(tick) < 100)
                     && {
@@ -328,23 +328,25 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
             let Some(victim) = state.entities.slot_of(target) else {
                 return false;
             };
+            let victim_body = state.entities.body(victim);
+            let victim_row = state.entities.row(victim);
             if actor == target
-                || state.entities.row(victim).health <= 0.0
-                || crate::axolotl::playing_dead(state.entities.row(victim))
+                || victim_row.health <= 0.0
+                || crate::axolotl::playing_dead(victim_row)
                 || memory
                     .wolf_goal
                     .is_some_and(|goal| !wolves::valid(state, slot, victim, goal))
             {
                 return false;
             }
-            if matches!(state.entities.body(victim).kind, EntityKind::Player { .. }) {
+            if matches!(victim_body.kind, EntityKind::Player { .. }) {
                 let Some(player) = state.players.get(&target) else {
                     return false;
                 };
                 if !admits_target(player)
                     || state.session_locked(player.connection)
                     || matches!(
-                        state.entities.row(slot).special_mob.as_deref(),
+                        actor_row.special_mob.as_deref(),
                         Some(crate::special_mobs::Retained::PlayerIronGolem)
                     )
                 {
@@ -356,7 +358,7 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
             }
             let at = state.entities.pos(victim);
             let distance = mc_target_grid::distance(from, at);
-            if distance > f64::from(state.entities.row(slot).sight_range) {
+            if distance > f64::from(actor_row.sight_range) {
                 return false;
             }
             if sees_with_reader(&state.registry, &state.entities, slot, victim, &reader) {

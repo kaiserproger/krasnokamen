@@ -117,19 +117,47 @@ pub(crate) fn unobstructed_with_reader(
     target: [f64; 3],
 ) -> bool {
     let dir = std::array::from_fn(|axis| target[axis] - eye[axis]);
-    cells(eye, dir, 1.0).all(|cell| {
+    let mut cell = eye.map(|value| value.floor() as i32);
+    let mut steps = [0; 3];
+    let mut next = [f64::INFINITY; 3];
+    let mut delta = [f64::INFINITY; 3];
+    for axis in 0..3 {
+        if dir[axis] > 0.0 {
+            steps[axis] = 1;
+            next[axis] = (f64::from(cell[axis]) + 1.0 - eye[axis]) / dir[axis];
+            delta[axis] = 1.0 / dir[axis];
+        } else if dir[axis] < 0.0 {
+            steps[axis] = -1;
+            next[axis] = (f64::from(cell[axis]) - eye[axis]) / dir[axis];
+            delta[axis] = 1.0 / -dir[axis];
+        }
+    }
+    loop {
         let Some(block) = reader.resident_block_at(cell[0], cell[1], cell[2]) else {
             return false;
         };
         let shapes = &registry.collision_boxes[block as usize];
-        if shapes.is_empty() {
+        if !shapes.is_empty() {
+            let local = std::array::from_fn(|axis| eye[axis] - f64::from(cell[axis]));
+            for shape in shapes {
+                if clip_box(local, dir, shape.as_blocks(), 1.0).is_some() {
+                    return false;
+                }
+            }
+        }
+        let axis = if next[0] < next[1] {
+            if next[0] < next[2] { 0 } else { 2 }
+        } else if next[1] < next[2] {
+            1
+        } else {
+            2
+        };
+        if next[axis] > 1.0 {
             return true;
         }
-        let local = std::array::from_fn(|axis| eye[axis] - f64::from(cell[axis]));
-        shapes
-            .iter()
-            .all(|shape| clip_box(local, dir, shape.as_blocks(), 1.0).is_none())
-    })
+        cell[axis] += steps[axis];
+        next[axis] += delta[axis];
+    }
 }
 
 fn cells(eye: [f64; 3], dir: [f64; 3], reach: f64) -> impl Iterator<Item = [i32; 3]> {
