@@ -11,21 +11,28 @@ use super::*;
 pub(in crate::tick) fn resident_villager_targets(
     entities: &EntityStore,
 ) -> Vec<(EntityId, [f64; 3])> {
-    let mut slots = Vec::new();
+    let resident_entries: usize = entities
+        .villager_chunks()
+        .values()
+        .map(|ids| ids.len())
+        .sum();
+    let mut slots = Vec::with_capacity(resident_entries);
     entities.resident_slots_sorted(&mut slots);
-    slots
-        .into_iter()
-        .filter(|&slot| {
-            let body = entities.body(slot);
-            body.alive
-                && entities
-                    .row(slot)
-                    .villager
-                    .as_ref()
-                    .is_some_and(|v| v.conversion_time.is_none())
-        })
-        .map(|slot| (entities.body(slot).id, entities.pos(slot)))
-        .collect()
+    let mut targets = Vec::with_capacity(slots.len());
+    for slot in slots {
+        let body = entities.body(slot);
+        if !body.alive {
+            continue;
+        }
+        let Some(villager) = entities.row(slot).villager.as_ref() else {
+            continue;
+        };
+        if villager.conversion_time.is_some() {
+            continue;
+        }
+        targets.push((body.id, entities.pos(slot)));
+    }
+    targets
 }
 
 /// Prepare every admitted slot (`periods[slot] != 0`) into `out`, in slot
