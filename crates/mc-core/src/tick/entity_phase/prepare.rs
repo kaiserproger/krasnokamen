@@ -11,7 +11,7 @@ use super::*;
 pub(in crate::tick) fn resident_villager_targets(
     entities: &EntityStore,
 ) -> Vec<(EntityId, [f64; 3])> {
-    let mut targets = Vec::with_capacity(entities.len());
+    let mut targets = Vec::new();
     for slot in entities.slots() {
         let body = entities.body(slot);
         if !body.alive {
