@@ -13,12 +13,18 @@ pub(crate) fn run(state: &mut TickState, intents: &mut Vec<Intent>) {
     // order for frost-walker intents and soul-speed wear/outbox publication.
     let mut slots = std::mem::take(&mut state.serial_entity_slots);
     slots.clear();
-    slots.extend(
-        state
-            .players
-            .keys()
-            .filter_map(|id| state.entities.slot_of(*id)),
-    );
+    for (id, player) in &state.players {
+        let boots = &player.inventory.slots[36];
+        if level(boots, "soul_speed") == 0
+            && level(boots, "frost_walker") == 0
+            && !player.soul_speed_active
+        {
+            continue;
+        }
+        if let Some(slot) = state.entities.slot_of(*id) {
+            slots.push(slot);
+        }
+    }
     slots.sort_unstable_by_key(|slot| slot.0);
     run_slots(state, intents, slots.iter().copied());
     slots.clear();
