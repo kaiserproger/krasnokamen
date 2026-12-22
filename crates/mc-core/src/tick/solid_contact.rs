@@ -225,8 +225,19 @@ fn resolve(
         entities.player_slots().for_each(visit);
     } else {
         let chunk = |n| mth::floor_i32(n).div_euclid(16);
-        for z in chunk(min_z - margin)..=chunk(max_z + margin) {
-            for x in chunk(min_x - margin)..=chunk(max_x + margin) {
+        let (x0, x1) = (chunk(min_x - margin), chunk(max_x + margin));
+        let (z0, z1) = (chunk(min_z - margin), chunk(max_z + margin));
+        // A nonplayer can hit only players. Reject the entire sweep or keep
+        // the original visit order, including repeated type-transition IDs.
+        if !player
+            && !flight
+            && !(z0..=z1)
+                .any(|z| (x0..=x1).any(|x| entities.has_player_in_chunk(ChunkPos { x, z })))
+        {
+            return to;
+        }
+        for z in z0..=z1 {
+            for x in x0..=x1 {
                 entities.for_each_slot_in_chunk(ChunkPos { x, z }, &mut visit);
             }
         }

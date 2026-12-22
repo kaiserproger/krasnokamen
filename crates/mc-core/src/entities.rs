@@ -18,6 +18,7 @@ pub(crate) use hot::HotRow;
 pub(crate) use hot::take_cold_row_reads;
 use {mc_blueprint::MovementClass, mc_domain::EntityId};
 
+mod chunk_index;
 mod hot;
 mod motion;
 mod motion_gate;
@@ -196,6 +197,8 @@ pub struct EntityStore {
     mob_members: rustc_hash::FxHashMap<u32, std::collections::BTreeSet<EntitySlot>>,
     /// Exact kind lanes, including dead rows; independent of lazy motion flags.
     player_members: std::collections::BTreeSet<EntitySlot>,
+    /// All Player rows, regardless of contact eligibility. Absent means empty.
+    player_chunk_counts: rustc_hash::FxHashMap<ChunkPos, usize>,
     item_members: std::collections::BTreeSet<EntitySlot>,
     /// Java visits items in the order they entered their current section.
     /// This transient order survives dense compaction but not removal/reload.
@@ -410,33 +413,6 @@ impl EntityStore {
         }
         if resident {
             self.brain_changes.insert(id);
-        }
-    }
-
-    fn index_brain_body(
-        &mut self,
-        id: EntityId,
-        kind: EntityKind,
-        pos: [f64; 3],
-        insert: bool,
-        slot: EntitySlot,
-    ) {
-        self.census_changes.mark(slot);
-        let resident = Self::resident_kind(kind);
-        self.entity_changed(id, resident, slot);
-        let index = if resident {
-            &mut self.villager_chunks
-        } else {
-            &mut self.sensor_chunks
-        };
-        let chunk = Self::brain_chunk(pos);
-        if insert {
-            index.entry(chunk).or_default().insert(id);
-        } else if let Some(ids) = index.get_mut(&chunk) {
-            ids.remove(&id);
-            if ids.is_empty() {
-                index.remove(&chunk);
-            }
         }
     }
 
@@ -1956,6 +1932,10 @@ impl EntityStore {
             }
             (_, EntityKind::Item { .. }) => self.enter_item_section(id),
             _ => {}
+        }
+        let player = matches!(kind, EntityKind::Player { .. });
+        if player != matches!(previous, EntityKind::Player { .. }) {
+            self.change_player_chunk(self.chunk_of(slot), player);
         }
         self.unindex_tick_members(slot, previous);
         self.body_mut(slot).kind = kind;

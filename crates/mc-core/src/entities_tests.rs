@@ -1158,6 +1158,95 @@ fn motion_writeback_and_resident_index_micro() {
     );
 }
 
+#[test]
+fn player_chunk_counts_follow_live_bodies_across_compaction_and_transfer() {
+    let check = |store: &EntityStore| {
+        let mut expected = rustc_hash::FxHashMap::<ChunkPos, usize>::default();
+        let mut players = Vec::new();
+        for slot in store.slots() {
+            if matches!(store.body(slot).kind, EntityKind::Player { .. }) {
+                players.push(slot);
+                let [x, _, z] = store.pos(slot);
+                let chunk = ChunkPos {
+                    x: (x / 16.0).floor() as i32,
+                    z: (z / 16.0).floor() as i32,
+                };
+                *expected.entry(chunk).or_default() += 1;
+            }
+        }
+        assert_eq!(store.player_slots().collect::<Vec<_>>(), players);
+        assert_eq!(store.player_chunk_counts, expected);
+    };
+    let player = |id| EntityKind::Player {
+        connection: mc_domain::ConnectionId(id),
+    };
+    let mob = EntityKind::Mob { type_id: 7 };
+    let mut a = EntityStore::default();
+    let mut b = EntityStore::default();
+    for (id, kind, x) in [
+        (5, player(5), -0.25),
+        (4, mob, 32.0),
+        (3, player(3), -16.0),
+        (2, player(2), 48.5),
+        (1, player(1), 16.0),
+    ] {
+        a.spawn(
+            EntityId(id),
+            Uuid::from_u128(id as u128),
+            kind,
+            wire_fields([x, 64.0, -0.5]),
+        );
+        check(&a);
+    }
+    a.body_mut(EntitySlot(0)).alive = false;
+    a.set_pos(EntitySlot(0), [-2.0, 65.0, -0.5]);
+    check(&a);
+    a.set_pos(EntitySlot(0), [0.0, 65.0, -0.5]);
+    check(&a);
+    a.apply_motion_result(
+        EntitySlot(2),
+        &MotionResult {
+            pos: [-16.01, 64.0, 0.0],
+            vel: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            ground: true,
+            horizontal_impulse: [0.0; 2],
+            air_supply: 300,
+            attack_cooldown: None,
+        },
+    );
+    check(&a);
+    a.remove(EntitySlot(1)); // Last player replaces a nonplayer.
+    check(&a);
+    let moved = a.transfer_to(EntitySlot(1), &mut b, [64.0, 64.0, 32.0], [0.0; 2]);
+    check(&a); // A different player now owns the hole, in a different chunk.
+    check(&b);
+    a.set_kind(EntitySlot(1), mob);
+    check(&a);
+    a.set_kind(EntitySlot(1), player(9));
+    check(&a);
+    a.set_kind(EntitySlot(1), player(10));
+    check(&a);
+    let back = b.transfer_to(moved, &mut a, [48.5, 64.0, -0.5], [0.0; 2]);
+    check(&a);
+    check(&b);
+    a.remove(back);
+    check(&a);
+    a.spawn(
+        EntityId(1),
+        Uuid::from_u128(1),
+        player(1),
+        wire_fields([0.0; 3]),
+    );
+    check(&a);
+    while !a.is_empty() {
+        a.remove(EntitySlot(0));
+        check(&a);
+    }
+}
+
 fn assert_tick_membership_oracle(store: &EntityStore) {
     // Independent full scans retain the pre-optimization definition and order.
     for type_id in [0, 7, 30, 999, u32::MAX] {

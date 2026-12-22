@@ -214,6 +214,55 @@ fn blocked_step_cannot_lift_the_mover_onto_an_unreached_slab() {
 }
 
 #[test]
+fn mob_contact_tracks_player_arrival_and_departure_across_a_chunk_in_one_tick() {
+    let (mut state, actor, [x, y, z]) = flat_player_fixture();
+    let joins: Vec<_> = (2..=8)
+        .map(|id| PlayerInput::Join {
+            connection: ConnectionId(id),
+            uuid: uuid::Uuid::from_u128(id.into()),
+            name: format!("guest{id}"),
+            permission_level: 0,
+        })
+        .collect();
+    run_tick(&mut state, &joins);
+    assert_eq!(state.players.len(), 8);
+    let edge = (x / 16.0).round() * 16.0;
+    let far = [edge + 48.5, y, z];
+    for s in state.entities.player_slots().collect::<Vec<_>>() {
+        state.entities.set_pos(s, far);
+    }
+    let player = state.entities.slot_of(actor).unwrap();
+    let start = [edge - 0.5, y + 8.0, z];
+    let mob = spawn(&mut state, "villager", start);
+    let mob = state.entities.slot_of(mob).unwrap();
+    let target = [edge + 0.25, start[1], z];
+    let approach = |state: &TickState| {
+        let mut pos = target;
+        let mut velocity = [15.0, 0.0, 0.0];
+        let mut impulse = [2.0, 0.0];
+        crate::tick::solid_contact::limit_mob(
+            state,
+            mob,
+            None,
+            false,
+            &mut pos,
+            &mut velocity,
+            &mut impulse,
+        );
+        (pos, velocity[0], impulse[0])
+    };
+    assert_eq!(approach(&state), (target, 15.0, 2.0));
+    let near = [edge + 0.5, start[1], z];
+    state.entities.set_pos(player, near);
+    let (pos, vx, kick) = approach(&state);
+    let gap = state.entities.body(player).half_width + state.entities.body(mob).half_width;
+    assert!((near[0] - pos[0] - gap).abs() < 1e-7);
+    assert_eq!((vx, kick), (0.0, 0.0));
+    state.entities.set_pos(player, far);
+    assert_eq!(approach(&state), (target, 15.0, 2.0));
+}
+
+#[test]
 fn incoming_mob_stops_at_player_without_repeated_impulse_and_resumes() {
     let (mut state, actor, [x, y, z]) = flat_player_fixture();
     let slot = state.entities.slot_of(actor).unwrap();
