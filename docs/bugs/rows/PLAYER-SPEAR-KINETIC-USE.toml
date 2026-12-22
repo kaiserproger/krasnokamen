@@ -7,5 +7,6 @@ status = "open"
 repro = "client"
 failing_first = "reported"
 source = "Friends owner, Java 26.3, T5a a31fdb6197c8. X24Java/t5a-1/java-spear-hold/scenario.json: 16 of 74 comparisons failed. Both clients sent UseItem and ReleaseUseItem. Only stock published the active hand and reduced the moving trial's target from 10 HP to 4 HP; at rest both targets stayed at 10 HP. PLAYER-SPEAR-JAB-DROPPED-AT-DECODE covers a separate STAB action."
-regression = []
+regression = ["cargo:mc-core:tick_tests::spear_kinetic_tests::spear_kinetic_use_delays_contact_damage_and_wears_weapon", "cargo:mc-core:tick_tests::spear_kinetic_tests::spear_kinetic_use_at_rest_and_blocked_or_protected_targets_do_not_damage", "cargo:mc-core:tick_tests::spear_kinetic_tests::spear_kinetic_use_repeats_after_contact_cooldown_and_supports_offhand", "cargo:mc-core:tick_tests::spear_kinetic_tests::spear_use_publishes_active_hand_and_release_hotbar_swap_cancel"]
 repro_check = "Compare a single hold and release for each item against Java 26.3, standing and sprinting. Observe server hand flags, accepted movement, target health, item count and durability. A local pose is not proof. Cover delay, repeat contacts, swap, release and protected or obstructed targets; keep the discrete jab separate."
+fix_commit = "cd0c91f88165ead378a59041a1d214e8f7367b85"
