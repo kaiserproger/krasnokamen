@@ -18,12 +18,7 @@ pub(crate) fn cancel_external_writes(state: &mut TickState) {
             z: z.div_euclid(16),
         });
     }
-    if state.entities.touched_ids().is_empty()
-        || !state
-            .entities
-            .slots()
-            .any(|slot| matches!(state.entities.body(slot).kind, EntityKind::Item { .. }))
-    {
+    if state.entities.touched_ids().is_empty() || state.entities.item_slots().next().is_none() {
         return;
     }
     for id in state.entities.touched_ids() {
