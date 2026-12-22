@@ -7,5 +7,6 @@ status = "open"
 repro = "client"
 failing_first = "reported"
 source = "Friends player report, 2026-12-12, item 4. The report does not distinguish a destroyed fence or gate from a lost visual connection. This concerns player-built fencing, not settlement construction."
-regression = []
+regression = ["cargo:mc-placement:tests::fence_regression::gate_swing_preserves_fence_connections_in_both_orientations", "cargo:mc-placement:tests::fence_regression::adjacent_fence_connections_match_vanilla_support_and_exceptions", "cargo:mc-placement:tests::fence_regression::wall_bar_and_pane_connections_match_vanilla_exceptions", "cargo:mc-placement:tests::fence_regression::gate_in_wall_tracks_perpendicular_walls", "cargo:mc-placement:tests::fence_regression::placed_gate_and_wall_update_both_sides_in_both_orientations", "cargo:mc-placement:tests::fence_regression::placed_pane_and_wall_connect_and_placing_leaves_does_not_join_fence"]
 repro_check = "Build a short connected fence with a gate. Open and close the gate, then separately place a block beside and against the fence. Compare both orientations with stock Java 26.3. Record the gate and adjacent blocks, connections, collision, drops and client view before and after each action and after chunk reload."
+fix_commit = "6fab4a1fe2b1d11d50e2d0bf2a96b3dc999bdd13"
