@@ -211,6 +211,13 @@ impl PlayerState {
         self.using.map(|using| using.hand)
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_using_remaining_for_test(&mut self, remaining: u32) {
+        if let Some(using) = &mut self.using {
+            using.remaining = remaining;
+        }
+    }
+
     pub(crate) fn using_bundle(&self, rules: &ItemRules<'_>) -> bool {
         self.using.is_some_and(|using| {
             let held = &self.inventory.slots[self.held_slot(using.hand)];

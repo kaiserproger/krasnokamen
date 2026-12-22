@@ -347,3 +347,43 @@ fn spear_kinetic_use_repeats_after_contact_cooldown_and_supports_offhand() {
         Some(1)
     );
 }
+
+#[test]
+fn broken_kinetic_weapon_on_last_use_tick_clears_use_and_ticks_cooldowns() {
+    let (mut state, player, pos) = flat_player_fixture();
+    let player_slot = state.entities.slot_of(player).unwrap();
+    state.entities.set_rot(player_slot, 0.0, 15.0);
+    state.players.get_mut(&player).unwrap().sprinting = true;
+    let item = spear(&mut state, "minecraft:iron_spear");
+    let mut stack = ItemStack::new(item, 1);
+    let max = mc_data::item_semantics_26_1_2::max_damage_for_stack(
+        &state.registry.item_facts,
+        &state.registry.items,
+        &stack,
+    )
+    .expect("spear has durability");
+    stack.damage = Some(max - 1);
+    equip(&mut state, player, Hand::Main, stack);
+    let target = spawn_cow(&mut state, [pos[0], pos[1], pos[2] + 3.5], 20.0);
+    let (started, _, _) = run_tick(&mut state, &[use_input(Hand::Main)]);
+    assert_eq!(flags(&started, player) & 3, 1);
+    for _ in 1..12 {
+        run_tick(&mut state, &[]);
+    }
+    let apple = state
+        .registry
+        .items
+        .id_of(&Identifier::parse("minecraft:apple").unwrap())
+        .unwrap();
+    let player_state = state.players.get_mut(&player).unwrap();
+    player_state.item_cooldowns.insert(apple, 5);
+    player_state.set_using_remaining_for_test(1);
+    let (hit, _, _) = run_tick(
+        &mut state,
+        &[move_input([pos[0], pos[1], pos[2] + 0.5], 0.0, 15.0)],
+    );
+    assert_eq!(hits_on(&hit, player, target), 1);
+    assert!(state.players[&player].inventory.slots[0].is_empty());
+    assert!(!state.players[&player].has_active_use());
+    assert_eq!(state.players[&player].item_cooldowns.get(&apple), Some(&4));
+}

@@ -932,19 +932,12 @@ pub(super) fn tick_players(
         // Vanilla LivingEntity.tick calls updateUsingItem after movement and
         // before item-use countdown; the kinetic contact snapshot sees the
         // pre-decrement remaining ticks.
-        let (kinetic_use, bundle_in_use, consumable_debit, consumable_event) = {
+        let kinetic_use = {
             let rules = state.registry.item_rules();
             state
                 .players
                 .get(&entity)
-                .map_or((None, false, None, None), |player| {
-                    (
-                        player.kinetic_use(&rules),
-                        player.using_bundle(&rules),
-                        player.finishing_consumable_debit(),
-                        player.finishing_consumable_event(&rules),
-                    )
-                })
+                .and_then(|player| player.kinetic_use(&rules))
         };
         if let Some((hand, ticks_using)) = kinetic_use {
             crate::tick::kinetic::damage_entities(
@@ -957,6 +950,21 @@ pub(super) fn tick_players(
                 intents,
             );
         }
+        // Kinetic wear can break or replace the held stack; consumable debit and
+        // event must observe the post-contact inventory.
+        let (bundle_in_use, consumable_debit, consumable_event) = {
+            let rules = state.registry.item_rules();
+            state
+                .players
+                .get(&entity)
+                .map_or((false, None, None), |player| {
+                    (
+                        player.using_bundle(&rules),
+                        player.finishing_consumable_debit(),
+                        player.finishing_consumable_event(&rules),
+                    )
+                })
+        };
         // Eating progress.
         let consumable_refused = !bundle_in_use
             && consumable_debit.is_some_and(|debit| {
