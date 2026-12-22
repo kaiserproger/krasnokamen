@@ -153,6 +153,7 @@ pub(in crate::tick) struct EntityPhaseScratch {
     pub(super) specials: Vec<(EntityId, crate::hostile::Special)>,
     pub(super) players: Vec<(EntityId, [f64; 3])>,
     pub(super) activation: HashMap<(i32, i32), u64>,
+    pub(super) activation_grid: Vec<u8>,
     pub(super) periods: Vec<u8>,
     pub(super) resting: Vec<EntitySlot>,
     pub(super) pushes: super::mob_push::Pushes,

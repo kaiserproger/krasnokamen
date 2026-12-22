@@ -898,7 +898,65 @@ pub(in crate::tick) fn read_row_from_cold(
 pub(super) fn mark_activation_periods(
     players: &[(EntityId, [f64; 3])],
     activation: &mut HashMap<(i32, i32), u64>,
+    grid: &mut Vec<u8>,
 ) {
+    if players.is_empty() {
+        return;
+    }
+    let mut min_x = i32::MAX;
+    let mut max_x = i32::MIN;
+    let mut min_z = i32::MAX;
+    let mut max_z = i32::MIN;
+    for (_, pos) in players {
+        let cx = mc_physics::mth::floor_i32(pos[0]).div_euclid(16);
+        let cz = mc_physics::mth::floor_i32(pos[2]).div_euclid(16);
+        min_x = min_x.min(cx);
+        max_x = max_x.max(cx);
+        min_z = min_z.min(cz);
+        max_z = max_z.max(cz);
+    }
+    let span = MOB_MID_CHUNKS;
+    let width = i64::from(max_x) - i64::from(min_x) + 1 + 2 * i64::from(span);
+    let height = i64::from(max_z) - i64::from(min_z) + 1 + 2 * i64::from(span);
+    let base_x = min_x - span;
+    let base_z = min_z - span;
+    if let Some(area) = width
+        .checked_mul(height)
+        .and_then(|area| usize::try_from(area).ok())
+        && area <= 16_384
+    {
+        let width = width as usize;
+        grid.clear();
+        grid.resize(area, 0);
+        for (_, pos) in players {
+            let cx = mc_physics::mth::floor_i32(pos[0]).div_euclid(16) - base_x;
+            let cz = mc_physics::mth::floor_i32(pos[2]).div_euclid(16) - base_z;
+            for dz in -MOB_MID_CHUNKS..=MOB_MID_CHUNKS {
+                let row = (cz + dz) as usize * width;
+                for dx in -MOB_MID_CHUNKS..=MOB_MID_CHUNKS {
+                    let cell = &mut grid[row + (cx + dx) as usize];
+                    if dx.abs().max(dz.abs()) <= MOB_NEAR_CHUNKS {
+                        *cell = 1;
+                    } else if *cell == 0 {
+                        *cell = 2;
+                    }
+                }
+            }
+        }
+        for (row, chunk) in grid.chunks_exact(width).enumerate() {
+            for (col, &period) in chunk.iter().enumerate() {
+                if period == 0 {
+                    continue;
+                }
+                let point = (base_x + col as i32, base_z + row as i32);
+                activation
+                    .entry(point)
+                    .and_modify(|best| *best = (*best).min(u64::from(period)))
+                    .or_insert(u64::from(period));
+            }
+        }
+        return;
+    }
     for (_, pos) in players {
         let cx = mc_physics::mth::floor_i32(pos[0]).div_euclid(16);
         let cz = mc_physics::mth::floor_i32(pos[2]).div_euclid(16);

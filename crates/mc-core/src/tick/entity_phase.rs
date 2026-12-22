@@ -64,6 +64,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         mut specials,
         mut players,
         mut activation,
+        mut activation_grid,
         mut periods,
         mut resting,
         mut pushes,
@@ -100,7 +101,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         }
     }
     laps.lap("player_motion");
-    mark_activation_periods(&players, &mut activation);
+    mark_activation_periods(&players, &mut activation, &mut activation_grid);
     laps.lap("activation");
     // Exact, mostly active membership lets hot flags/positions replace per-ID
     // index traversal even when a few occupied chunks are inactive.
@@ -264,6 +265,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
             specials,
             players,
             activation,
+            activation_grid,
             periods,
             resting,
             pushes,
@@ -694,6 +696,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         specials,
         players,
         activation,
+        activation_grid,
         periods,
         resting,
         pushes,

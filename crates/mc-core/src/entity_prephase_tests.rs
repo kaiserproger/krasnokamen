@@ -34,6 +34,53 @@ fn species_id_helpers_match_contract_and_blueprint_names() {
     }
 }
 
+#[test]
+fn activation_periods_dense_grid_matches_sparse_ring_union() {
+    let reference = |players: &[(EntityId, [f64; 3])]| {
+        let mut expected = HashMap::default();
+        for (_, pos) in players {
+            let cx = mc_physics::mth::floor_i32(pos[0]).div_euclid(16);
+            let cz = mc_physics::mth::floor_i32(pos[2]).div_euclid(16);
+            for dz in -MOB_MID_CHUNKS..=MOB_MID_CHUNKS {
+                for dx in -MOB_MID_CHUNKS..=MOB_MID_CHUNKS {
+                    let period = if dx.abs().max(dz.abs()) <= MOB_NEAR_CHUNKS {
+                        1
+                    } else {
+                        2
+                    };
+                    expected
+                        .entry((cx + dx, cz + dz))
+                        .and_modify(|best: &mut u64| *best = (*best).min(period))
+                        .or_insert(period);
+                }
+            }
+        }
+        expected
+    };
+
+    let cluster = [
+        (EntityId(1), [16.0, 64.0, 16.0]),
+        (EntityId(2), [48.0, 64.0, 32.0]),
+        (EntityId(3), [32.0, 64.0, 48.0]),
+        (EntityId(4), [80.0, 64.0, 80.0]),
+    ];
+    let mut dense = HashMap::default();
+    let mut grid = Vec::new();
+    mark_activation_periods(&cluster, &mut dense, &mut grid);
+    assert_eq!(dense, reference(&cluster));
+    assert!(!grid.is_empty());
+
+    let spread = [
+        (EntityId(5), [16.0, 64.0, 16.0]),
+        (EntityId(6), [1_000_000.0, 64.0, 16.0]),
+    ];
+    let mut sparse = HashMap::default();
+    let mut empty_grid = Vec::new();
+    mark_activation_periods(&spread, &mut sparse, &mut empty_grid);
+    assert_eq!(sparse, reference(&spread));
+    assert!(empty_grid.is_empty());
+}
+
 /// Native-100-like population through the real `run_tick`; phases are read from
 /// MC_CORE_PHASE_LOG output by the caller.
 /// N100_MOBS and N100_VILLAGERS override the default 104k/64 populations.
