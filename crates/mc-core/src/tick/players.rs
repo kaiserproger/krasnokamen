@@ -934,10 +934,20 @@ pub(super) fn tick_players(
         // Vanilla LivingEntity.tick calls updateUsingItem after movement and
         // before item-use countdown; the kinetic contact snapshot sees the
         // pre-decrement remaining ticks.
-        let kinetic_use = state
-            .players
-            .get(&entity)
-            .and_then(|player| player.kinetic_use(&state.registry.item_rules()));
+        let (kinetic_use, bundle_in_use, consumable_debit, consumable_event) = {
+            let rules = state.registry.item_rules();
+            state
+                .players
+                .get(&entity)
+                .map_or((None, false, None, None), |player| {
+                    (
+                        player.kinetic_use(&rules),
+                        player.using_bundle(&rules),
+                        player.finishing_consumable_debit(),
+                        player.finishing_consumable_event(&rules),
+                    )
+                })
+        };
         if let Some((hand, ticks_using)) = kinetic_use {
             crate::tick::kinetic::damage_entities(
                 state,
@@ -949,31 +959,16 @@ pub(super) fn tick_players(
                 intents,
             );
         }
-        let bundle_in_use = state
-            .players
-            .get(&entity)
-            .is_some_and(|player| player.using_bundle(&state.registry.item_rules()));
         // Eating progress.
         let consumable_refused = !bundle_in_use
-            && state
-                .players
-                .get(&entity)
-                .and_then(|player| player.finishing_consumable_debit())
-                .is_some_and(|debit| {
-                    crate::plugin_inventories::below_player_debit_floors(
-                        state,
-                        entity,
-                        &[debit],
-                        None,
-                    )
-                });
-        let consumable_event = (!consumable_refused)
-            .then(|| {
-                state.players.get(&entity).and_then(|player| {
-                    player.finishing_consumable_event(&state.registry.item_rules())
-                })
-            })
-            .flatten();
+            && consumable_debit.is_some_and(|debit| {
+                crate::plugin_inventories::below_player_debit_floors(state, entity, &[debit], None)
+            });
+        let consumable_event = if consumable_refused {
+            None
+        } else {
+            consumable_event
+        };
         let effects = if consumable_refused {
             crate::player::PlayerEffects::default()
         } else {
