@@ -1136,7 +1136,9 @@ pub fn advance(state: &mut TickState) {
     // that grew up in the loop counts), the cold row is written exactly as
     // `set_harvest_ticks` did, and laid eggs are queued in slot order. Removal
     // path: restore the chicken term of `life_clock` and the egg block here.
-    if let (Some(chicken), Some(egg)) = (chicken, egg) {
+    if let (Some(chicken), Some(egg)) = (chicken, egg)
+        && state.entities.mob_slots(chicken).next().is_some()
+    {
         let tick = state.tick;
         let world = &state.world;
         let laid = state.entities.advance_egg_clocks(
