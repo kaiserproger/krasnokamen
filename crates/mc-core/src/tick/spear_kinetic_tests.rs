@@ -348,8 +348,13 @@ fn spear_kinetic_use_repeats_after_contact_cooldown_and_supports_offhand() {
     );
 }
 
+// Artificial timing invariant: a normal iron spear has a 72_000-tick use timer
+// but damage_conditions.max_duration_ticks == 225, so remaining == 1 cannot
+// coincide with a damaging vanilla contact. Force the last-use boundary
+// directly to pin post-kinetic debit ordering for custom kinetic items whose
+// duration permits it.
 #[test]
-fn broken_kinetic_weapon_on_last_use_tick_clears_use_and_ticks_cooldowns() {
+fn kinetic_weapon_break_at_last_use_remaining_preserves_post_contact_cleanup() {
     let (mut state, player, pos) = flat_player_fixture();
     let player_slot = state.entities.slot_of(player).unwrap();
     state.entities.set_rot(player_slot, 0.0, 15.0);
@@ -378,6 +383,12 @@ fn broken_kinetic_weapon_on_last_use_tick_clears_use_and_ticks_cooldowns() {
     let player_state = state.players.get_mut(&player).unwrap();
     player_state.item_cooldowns.insert(apple, 5);
     player_state.set_using_remaining_for_test(1);
+    assert!(
+        state.players[&player]
+            .finishing_consumable_debit()
+            .is_some(),
+        "precondition: last-use tick has a pending debit before contact"
+    );
     let (hit, _, _) = run_tick(
         &mut state,
         &[move_input([pos[0], pos[1], pos[2] + 0.5], 0.0, 15.0)],
