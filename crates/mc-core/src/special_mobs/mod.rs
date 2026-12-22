@@ -259,25 +259,31 @@ pub(crate) struct Runtime {
     pub raider_targets: HashMap<EntityId, raiders::HeldTarget>,
 }
 
+pub(crate) fn is_native_goal(kind: GoalKind) -> bool {
+    matches!(
+        kind,
+        GoalKind::BlazeBurst
+            | GoalKind::SiegeShot
+            | GoalKind::Crossbow
+            | GoalKind::Alchemist
+            | GoalKind::WindCharge
+            | GoalKind::Beam
+            | GoalKind::ElderBeam
+            | GoalKind::SonicBoom
+            | GoalKind::Fangs
+            | GoalKind::HomingShot
+            | GoalKind::WitherBarrage
+            | GoalKind::FangLife
+            | GoalKind::VexLife
+    )
+}
+
 pub(crate) fn goal(blueprint: &mc_blueprint::MobBlueprint) -> Option<GoalKind> {
-    blueprint.goals.iter().map(|goal| goal.kind).find(|kind| {
-        matches!(
-            kind,
-            GoalKind::BlazeBurst
-                | GoalKind::SiegeShot
-                | GoalKind::Crossbow
-                | GoalKind::Alchemist
-                | GoalKind::WindCharge
-                | GoalKind::Beam
-                | GoalKind::ElderBeam
-                | GoalKind::SonicBoom
-                | GoalKind::Fangs
-                | GoalKind::HomingShot
-                | GoalKind::WitherBarrage
-                | GoalKind::FangLife
-                | GoalKind::VexLife
-        )
-    })
+    blueprint
+        .goals
+        .iter()
+        .map(|goal| goal.kind)
+        .find(|&kind| is_native_goal(kind))
 }
 pub(crate) fn initialize(state: &mut TickState, slot: EntitySlot, type_id: u32) {
     raiders::initialize(state, slot, type_id);

@@ -63,14 +63,31 @@ pub(crate) enum Special {
 }
 
 pub(crate) fn special_of(blueprint: &MobBlueprint) -> Option<Special> {
-    if blueprint.has_goal(GoalKind::RangedAttack) {
+    let mut native = None;
+    let mut ranged = false;
+    let mut swell = false;
+    let mut projectile = false;
+    for goal in &blueprint.goals {
+        match goal.kind {
+            GoalKind::RangedAttack => ranged = true,
+            GoalKind::Swell => swell = true,
+            GoalKind::Projectile => projectile = true,
+            kind if crate::special_mobs::is_native_goal(kind) => {
+                if native.is_none() {
+                    native = Some(kind);
+                }
+            }
+            _ => {}
+        }
+    }
+    if ranged {
         Some(Special::Ranged)
-    } else if blueprint.has_goal(GoalKind::Swell) {
+    } else if swell {
         Some(Special::Swell)
-    } else if blueprint.has_goal(GoalKind::Projectile) {
+    } else if projectile {
         Some(Special::Projectile)
     } else {
-        crate::special_mobs::goal(blueprint).map(Special::Native)
+        native.map(Special::Native)
     }
 }
 
@@ -171,11 +188,28 @@ pub struct HostileState {
 
 /// Native special brains and enderman anger own their target policy already.
 pub(crate) fn retains_target(blueprint: &MobBlueprint) -> bool {
-    !matches!(special_of(blueprint), Some(Special::Native(_)))
-        && blueprint.name != "minecraft:enderman"
-        && (blueprint.has_goal(GoalKind::MeleeChase)
-            || blueprint.has_goal(GoalKind::RangedAttack)
-            || blueprint.has_goal(GoalKind::Swell)
+    if blueprint.name == "minecraft:enderman" {
+        return false;
+    }
+    let mut melee = false;
+    let mut ranged = false;
+    let mut swell = false;
+    let mut projectile = false;
+    let mut native = false;
+    for goal in &blueprint.goals {
+        match goal.kind {
+            GoalKind::MeleeChase => melee = true,
+            GoalKind::RangedAttack => ranged = true,
+            GoalKind::Swell => swell = true,
+            GoalKind::Projectile => projectile = true,
+            kind if crate::special_mobs::is_native_goal(kind) => native = true,
+            _ => {}
+        }
+    }
+    (ranged || swell || projectile || !native)
+        && (melee
+            || ranged
+            || swell
             || matches!(
                 blueprint.name.as_str(),
                 "minecraft:llama" | "minecraft:trader_llama"
