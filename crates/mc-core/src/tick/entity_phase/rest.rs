@@ -29,6 +29,24 @@ pub(super) fn writeback(state: &mut TickState, resting: &mut Vec<EntitySlot>, mo
     }
 }
 
+fn footprint_unchanged(
+    view: &PrepView,
+    pos: [f64; 3],
+    half_width: f64,
+    unchanged_since: u64,
+) -> bool {
+    if view.world.footprint_revisions_stable_since(unchanged_since) {
+        return true;
+    }
+    unchanged_entity_footprint(
+        pos,
+        half_width,
+        |cx, cz| view.world.chunk_revision(cx, cz),
+        view.world.pending_block_chunks(),
+        unchanged_since,
+    )
+}
+
 pub(in crate::tick) fn unchanged_entity_footprint(
     pos: [f64; 3],
     half_width: f64,
@@ -183,11 +201,10 @@ pub(in crate::tick) fn early_entity_rest(
         {
             return false;
         }
-    } else if !unchanged_entity_footprint(
+    } else if !footprint_unchanged(
+        view,
         view.positions[slot.0 as usize],
         body.half_width,
-        |cx, cz| view.world.chunk_revision(cx, cz),
-        view.world.pending_block_chunks(),
         unchanged_since,
     ) {
         return false;
@@ -314,13 +331,7 @@ fn idle_rest_proved(view: &PrepView, slot: EntitySlot, flags: u16, animal: bool)
     let pending = view.world.pending_block_chunks();
     if let Some((stamped, revision)) = proofs.get(slot)
         && stamped == key
-        && unchanged_entity_footprint(
-            pos,
-            body.half_width,
-            |cx, cz| view.world.chunk_revision(cx, cz),
-            pending,
-            revision,
-        )
+        && footprint_unchanged(view, pos, body.half_width, revision)
     {
         return true;
     }

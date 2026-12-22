@@ -486,6 +486,13 @@ impl ChunkWorld {
         !self.chunks.contains_key(&chunk) && !cache.overlay_chunks.contains(&chunk)
     }
 
+    /// Fast proof for an admitted body's resident footprint: with no content
+    /// revision or staged block write since `since`, its active chunks keep
+    /// the same wire revisions.
+    pub(crate) fn footprint_revisions_stable_since(&self, since: u64) -> bool {
+        self.next_revision == since && self.touched.is_empty()
+    }
+
     /// Fast proof for a stamp taken in a known active set: with no content
     /// revision, active-set revision, or staged overlay change since then,
     /// its resident columns necessarily keep the same wire revisions.
