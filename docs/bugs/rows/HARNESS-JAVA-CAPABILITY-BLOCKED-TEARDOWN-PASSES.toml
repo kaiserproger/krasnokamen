@@ -6,6 +6,7 @@ severity = "major"
 status = "open"
 source = "DERPairJudge16/golden-boundary.json C01, outcomes.py:12-26 on 31ca7a96. Both the group and the server context emitted status=pass and passed=true after a FileNotFoundError during exit. The ordinary RuntimeError case in HARNESS-JAVA-CAPABILITY-PASSED-AFTER-STOP-FAIL remains a distinct control."
 repro = "source"
-regression = []
+regression = ["python:tools.harness.test_java_clients:JavaClientsTests.test_capability_blocked_teardown_never_passes_or_loses_observations", "python:tools.harness.test_java_matrix:MatrixTest.test_blocked_teardown_after_domain_checks_is_not_pass"]
 failing_first = "reported"
 repro_check = "In tools/harness/backends/java_matrix.py run_capabilities, observe in_play successfully, then raise FileNotFoundError on exit from each context separately. Check both the returned object and persisted result.json. Preserve observations and the error, but never a pass on a blocked exit. Also exercise MissingCapability and Blocked after Play, start failure, clean exit and ordinary RuntimeError."
+fix_commit = "44d3912e0fbae634d71f6f8cba5f1b91123a8401"
