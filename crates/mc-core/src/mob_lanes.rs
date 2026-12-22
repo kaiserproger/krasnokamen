@@ -188,21 +188,24 @@ fn visit(state: &mut TickState, rng: &mut Rng, changes: &mut ChangeSet) -> bool 
 /// The dense scan [`due_traders_by_scan`] is the oracle.
 fn due_traders(state: &TickState) -> (Vec<uuid::Uuid>, Vec<crate::entities::EntitySlot>) {
     let tick = state.tick;
-    let due_slots = state
-        .entities
-        .mob_slots_matching(|type_id| VILLAGER_KIND_TYPES.contains(&type_id))
-        .into_iter()
-        .filter(|slot| {
-            if state.entities.clean_wandering_villager(*slot) == Some(false) {
-                return false;
+    let mut due_slots = Vec::new();
+    for &kind in VILLAGER_KIND_TYPES.iter() {
+        for slot in state.entities.mob_slots(kind) {
+            if state.entities.clean_wandering_villager(slot) == Some(false) {
+                continue;
             }
-            state
+            if state
                 .entities
-                .row(*slot)
+                .row(slot)
                 .villager
                 .as_ref()
                 .is_some_and(|v| v.wandering && v.despawn_at.is_some_and(|at| at <= tick))
-        });
+            {
+                due_slots.push(slot);
+            }
+        }
+    }
+    due_slots.sort_unstable();
     let (mut removed_owners, mut gone) = (Vec::new(), Vec::new());
     for slot in due_slots {
         // Expiry is live simulation: skip resident-inactive bodies.
