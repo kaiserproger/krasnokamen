@@ -19,6 +19,10 @@
 //! and tracking together and restore the full scan; retain this unchanged scene
 //! as the A/B receipt producer, rather than bypassing ordinary run_tick phases.
 //!
+//! Mass population scenes (`mass7800`, `mass20k`: 256 covering players, 7.8k/20k
+//! mixed non-persistent mobs, `spawn_mobs=true`, `spawn_monsters=false`) keep the
+//! census and random-tick paths active; use `input_ms` and `block_ms` for those.
+//!
 //! Horde optimization boundary (`horde100`, `horde1000`: 10k zombies, 5k villagers
 //! and 100/1000 invulnerable survival players in one flat arena; `peaceful100`:
 //! the no-regression scene with 50k villagers, 20k cows and no hostile mob): chaser target
@@ -48,6 +52,8 @@ enum Scenario {
     Horde100,
     Horde1000,
     Peaceful100,
+    Mass7800,
+    Mass20k,
 }
 
 impl Scenario {
@@ -61,6 +67,8 @@ impl Scenario {
             Scenario::Horde100 => "horde-10kz-5kv-100p",
             Scenario::Horde1000 => "horde-10kz-5kv-1000p",
             Scenario::Peaceful100 => "peaceful-50kv-20kc-100p",
+            Scenario::Mass7800 => "mass-7800mobs-256p",
+            Scenario::Mass20k => "mass-20kmobs-256p",
         }
     }
 }
@@ -78,6 +86,8 @@ fn main() {
             "horde100" => Scenario::Horde100,
             "horde1000" => Scenario::Horde1000,
             "peaceful100" => Scenario::Peaceful100,
+            "mass7800" => Scenario::Mass7800,
+            "mass20k" => Scenario::Mass20k,
             _ => Scenario::Mixed,
         })
         .unwrap_or(Scenario::Mixed);
@@ -86,7 +96,12 @@ fn main() {
     // Optional third argument `cows` retains the existing all-cow scenes.
     let cows_only = !matches!(
         scenario,
-        Scenario::Containers | Scenario::Horde100 | Scenario::Horde1000 | Scenario::Peaceful100
+        Scenario::Containers
+            | Scenario::Horde100
+            | Scenario::Horde1000
+            | Scenario::Peaceful100
+            | Scenario::Mass7800
+            | Scenario::Mass20k
     ) && args.get(2).map(String::as_str) == Some("cows");
     let label = args.iter().position(|arg| arg == "--label").map(|index| {
         let value = args.get(index + 1).expect("--label requires a value");
@@ -122,6 +137,8 @@ fn main() {
         Scenario::Horde100 => run_horde(ticks, 100, scenario),
         Scenario::Horde1000 => run_horde(ticks, 1000, scenario),
         Scenario::Peaceful100 => run_horde(ticks, 100, scenario),
+        Scenario::Mass7800 => run_population(ticks, 7_800, scenario),
+        Scenario::Mass20k => run_population(ticks, 20_000, scenario),
         _ => run_scenario(scenario, ticks, cows_only),
     };
     out["label"] = serde_json::json!(label);
@@ -439,6 +456,66 @@ fn run_horde(ticks: usize, players: usize, scenario: Scenario) -> serde_json::Va
     })
 }
 
+fn run_population(ticks: usize, mobs: usize, scenario: Scenario) -> serde_json::Value {
+    const WARMUP_TICKS: usize = 30;
+    const PLAYERS: usize = 256;
+    let zombies = mobs / 5;
+    let villagers = mobs * 2 / 5;
+    let cows = mobs - zombies - villagers;
+    let mut scene =
+        mc_core::PopulationBench::new(PLAYERS, zombies, villagers, cows, &content_dir())
+            .expect("population scene");
+    for _ in 0..WARMUP_TICKS {
+        scene.tick();
+    }
+    scene.assert_population();
+    let loaded_chunks = scene.loaded_chunks();
+    let mut tick_times = Vec::with_capacity(ticks);
+    let mut input_times = Vec::with_capacity(ticks);
+    let mut block_times = Vec::with_capacity(ticks);
+    let mut phases = Vec::with_capacity(ticks);
+    let start = Instant::now();
+    for _ in 0..ticks {
+        let times = scene.tick();
+        tick_times.push(times.total_us as f64 / 1000.0);
+        input_times.push(times.input_us as f64 / 1000.0);
+        block_times.push(times.block_us as f64 / 1000.0);
+        phases.push([
+            times.entity_us as f64 / 1000.0,
+            times.merge_us as f64 / 1000.0,
+            times.block_us as f64 / 1000.0,
+            times.snapshot_us as f64 / 1000.0,
+            times.views_us as f64 / 1000.0,
+        ]);
+    }
+    let wall = start.elapsed().as_secs_f64();
+    scene.assert_population();
+    serde_json::json!({
+        "scenario": scenario.name(),
+        "scene_version": 1,
+        "runner": "direct-run_tick",
+        "timing_scope": "run_tick only; excludes pacing, journal I/O and output disposal",
+        "ticks": ticks,
+        "warmup_ticks": WARMUP_TICKS,
+        "spawn_mobs": true,
+        "spawn_monsters": false,
+        "random_tick_speed": 3,
+        "players": PLAYERS,
+        "mobs": scene.mobs(),
+        "total_entities": PLAYERS + scene.mobs(),
+        "zombies": zombies,
+        "villagers": villagers,
+        "cows": cows,
+        "loaded_chunks": loaded_chunks,
+        "wall_seconds": wall,
+        "tick_ms": tick_stats(&mut tick_times),
+        "input_ms": tick_stats(&mut input_times),
+        "block_ms": tick_stats(&mut block_times),
+        "phases": phase_stats(&phases),
+        "machine": machine_description(),
+    })
+}
+
 fn tick_stats(tick_times: &mut [f64]) -> serde_json::Value {
     tick_times.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let pct = |p: f64| {
@@ -469,7 +546,12 @@ fn seed_entities(
         Scenario::Crowded => (10_000, false),
         Scenario::Mixed => (50_000, true),
         Scenario::Moving => (100_000, true),
-        Scenario::Containers | Scenario::Horde100 | Scenario::Horde1000 | Scenario::Peaceful100 => {
+        Scenario::Containers
+        | Scenario::Horde100
+        | Scenario::Horde1000
+        | Scenario::Peaceful100
+        | Scenario::Mass7800
+        | Scenario::Mass20k => {
             unreachable!("direct-tick scenes have their own owners")
         }
     };

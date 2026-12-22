@@ -144,6 +144,7 @@ pub(crate) mod item_hazards;
 #[cfg(test)]
 mod item_identity_tests;
 pub(crate) mod item_motion;
+mod population_bench;
 // Keep the historical item-performance test namespace after the implementation
 // moved to `mc-item-perf`; the ledger names this regression path.
 #[cfg(test)]
@@ -298,6 +299,8 @@ pub use physical_defense::PhysicalImpact;
 pub use core::ContainerBench;
 #[doc(hidden)]
 pub use horde_bench::HordeBench;
+#[doc(hidden)]
+pub use population_bench::PopulationBench;
 
 /// In-crate bench/test hook: spawn `count` mobs through the tick thread.
 /// `spread` selects spread vs crowded placement.
