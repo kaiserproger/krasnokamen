@@ -486,6 +486,20 @@ impl ChunkWorld {
         !self.chunks.contains_key(&chunk) && !cache.overlay_chunks.contains(&chunk)
     }
 
+    /// Fast proof for a stamp taken in a known active set: with no content
+    /// revision, active-set revision, or staged overlay change since then,
+    /// its resident columns necessarily keep the same wire revisions.
+    pub(crate) fn contact_proof_unchanged_since(
+        &self,
+        since: u64,
+        active_revision: u64,
+        cache: &SectionMatchCache,
+    ) -> bool {
+        self.next_revision == since
+            && self.active_revision == active_revision
+            && cache.overlay_chunks.is_empty()
+    }
+
     /// Prove a previous contact-cell read is still current. Chunk revisions
     /// conservatively wake all covered sections; pending overlay edits wake
     /// before fold updates those revisions. `cache` must be reset for this pass.

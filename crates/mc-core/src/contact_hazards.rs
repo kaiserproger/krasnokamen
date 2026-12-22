@@ -428,7 +428,10 @@ fn cells_to_scan(
     let Some(stamp) = previous else {
         return Some(compute());
     };
-    let unchanged = || world.contact_unchanged_since(stamp.min, stamp.max, stamp.revision, hazard);
+    let unchanged = || {
+        world.contact_proof_unchanged_since(stamp.revision, stamp.probes.active_revision, hazard)
+            || world.contact_unchanged_since(stamp.min, stamp.max, stamp.revision, hazard)
+    };
     if stamp.position == pos && stamp.shape == shape {
         if unchanged() {
             return None;
@@ -745,7 +748,10 @@ fn classify_contact(pass: &Pass, index: usize, memo: &mut Option<Memo>) -> Optio
         && *kind == row.kind
         && *position == pos
         && *active_revision == world.active_revision()
-        && cell.is_none_or(|c| world.contact_unchanged_since(c, c, *revision, hazard))
+        && cell.is_none_or(|c| {
+            world.contact_proof_unchanged_since(*revision, *active_revision, hazard)
+                || world.contact_unchanged_since(c, c, *revision, hazard)
+        })
     {
         return None;
     }
