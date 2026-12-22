@@ -259,6 +259,8 @@ struct TickMask {
     filtered: u32,
     /// Conservative 64-cell candidates, only for committed reads.
     bands: [u64; u32::BITS as usize],
+    /// One bit per Y row covered by the candidate bands.
+    rows: [u16; u32::BITS as usize],
 }
 
 impl TickMask {
@@ -270,12 +272,14 @@ impl TickMask {
             let index = dirty.trailing_zeros() as usize;
             dirty &= dirty - 1;
             self.bands[index] = 0;
+            self.rows[index] = 0;
             if let Some((bands, lava_only)) = farming.tick_bands(&chunk.sections[index]) {
                 self.sections |= 1 << index;
                 self.lava_only |= u32::from(lava_only) << index;
                 if bands != u64::MAX {
                     self.filtered |= 1 << index;
                     self.bands[index] = bands;
+                    self.rows[index] = nonempty_rows(bands);
                 }
             }
         }
@@ -1012,6 +1016,60 @@ enum Hit {
     },
 }
 
+struct SectionSampler<'a> {
+    world: &'a crate::world::ChunkWorld,
+    registry: &'a crate::registry::CoreRegistry,
+    section: &'a ChunkSection,
+    chunk_x: i32,
+    chunk_z: i32,
+    base_y: i32,
+    edited: bool,
+    lava_possible: bool,
+    hits: &'a mut Vec<Hit>,
+}
+
+impl SectionSampler<'_> {
+    #[inline(always)]
+    fn at(&mut self, mut roll: Roll, x: u8, y: u8, z: u8) {
+        let position = || BlockPos {
+            x: self.chunk_x * 16 + i32::from(x),
+            y: self.base_y + i32::from(y),
+            z: self.chunk_z * 16 + i32::from(z),
+        };
+        let id = if self.edited {
+            let at = position();
+            self.world
+                .block_at(at.x, at.y, at.z)
+                .expect("resident sample")
+        } else {
+            self.section.get(x, y, z).0
+        };
+        let kind = self.registry.farming.kind(id);
+        if !kind.ticks() || (kind == Kind::Lava && !self.lava_possible) {
+            return;
+        }
+        let at = position();
+        if matches!(kind, Kind::Grass | Kind::Mycelium) {
+            // Only the sampled cell can use the section fast path. Grass
+            // reads above and across seams through the full world overlay.
+            if let Some(outcome) = grass(self.world, self.registry, id, at, &mut roll) {
+                self.hits.push(Hit::Settled(Change {
+                    at,
+                    was: id,
+                    outcome,
+                }));
+            }
+        } else {
+            self.hits.push(Hit::Pending {
+                at,
+                id,
+                kind,
+                roll: roll.seed(),
+            });
+        }
+    }
+}
+
 /// `speed` random cells of every eligible section. Only committed palettes
 /// decide eligibility; pending edits change reads, never the draw set.
 fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change> {
@@ -1177,6 +1235,9 @@ fn sample_chunk(
     if !lava_possible {
         ticking &= !mask.lava_only | overlay;
     }
+    if ticking == 0 {
+        return;
+    }
     let filtered = mask.filtered & !overlay;
     // Same six-part hash fold, each shared prefix computed just once.
     let chunk_prefix = mix(mix(tick_prefix ^ chunk.pos.x as u64) ^ chunk.pos.z as u64);
@@ -1189,50 +1250,62 @@ fn sample_chunk(
         let base_y = bottom + (index * SECTION_DIM) as i32;
         let edited = overlay & (1 << index) != 0;
         let filter = filtered & (1 << index) != 0;
-        for sample in 0..u64::from(speed) {
-            let mut roll = Roll::new(mix(prefix ^ sample));
-            let x = roll.below(16) as u8;
-            let y = roll.below(16) as u8;
-            let z = roll.below(16) as u8;
-            if filter && mask.bands[index] & (1 << (y * 4 + z / 4)) == 0 {
-                continue;
-            }
-            let position = || BlockPos {
-                x: chunk.pos.x * 16 + i32::from(x),
-                y: base_y + i32::from(y),
-                z: chunk.pos.z * 16 + i32::from(z),
-            };
-            let id = if edited {
-                let at = position();
-                world.block_at(at.x, at.y, at.z).expect("resident sample")
-            } else {
-                section.get(x, y, z).0
-            };
-            let kind = registry.farming.kind(id);
-            if !kind.ticks() || (kind == Kind::Lava && !lava_possible) {
-                continue;
-            }
-            let at = position();
-            if matches!(kind, Kind::Grass | Kind::Mycelium) {
-                // Only the sampled cell can use the section fast path. Grass
-                // reads above and across seams through the full world overlay.
-                if let Some(outcome) = grass(world, registry, id, at, &mut roll) {
-                    hits.push(Hit::Settled(Change {
-                        at,
-                        was: id,
-                        outcome,
-                    }));
+        let bands = if filter { mask.bands[index] } else { 0 };
+        let rows = if filter { mask.rows[index] } else { 0 };
+        // A band nibble covers all four Z quarters of one Y row. If a
+        // filtered section has no cells in a sampled row, reject it before
+        // the third draw; the roll is discarded on a miss either way.
+        let skip_rows = filter && rows != u16::MAX;
+        let mut sample = SectionSampler {
+            world,
+            registry,
+            section,
+            chunk_x: chunk.pos.x,
+            chunk_z: chunk.pos.z,
+            base_y,
+            edited,
+            lava_possible,
+            hits: &mut *hits,
+        };
+        if skip_rows {
+            for sample_index in 0..u64::from(speed) {
+                let mut roll = Roll::new(mix(prefix ^ sample_index));
+                let x = roll.below(16) as u8;
+                let y = roll.below(16) as u8;
+                if rows & (1 << y) == 0 {
+                    continue;
                 }
-            } else {
-                hits.push(Hit::Pending {
-                    at,
-                    id,
-                    kind,
-                    roll: roll.seed(),
-                });
+                let z = roll.below(16) as u8;
+                if bands & (1 << (y * 4 + z / 4)) == 0 {
+                    continue;
+                }
+                sample.at(roll, x, y, z);
+            }
+        } else {
+            for sample_index in 0..u64::from(speed) {
+                let mut roll = Roll::new(mix(prefix ^ sample_index));
+                let x = roll.below(16) as u8;
+                let y = roll.below(16) as u8;
+                let z = roll.below(16) as u8;
+                if filter && bands & (1 << (y * 4 + z / 4)) == 0 {
+                    continue;
+                }
+                sample.at(roll, x, y, z);
             }
         }
     }
+}
+
+/// One bit per possible Y row covered by the 64 candidate bands.
+fn nonempty_rows(bands: u64) -> u16 {
+    let mut rows = 0_u16;
+    let mut rest = bands;
+    while rest != 0 {
+        let row = rest.trailing_zeros() / 4;
+        rows |= 1 << row;
+        rest &= !(0xF_u64 << (row * 4));
+    }
+    rows
 }
 
 /// One live birth staged by an egg hatch: mob type, position, health.
