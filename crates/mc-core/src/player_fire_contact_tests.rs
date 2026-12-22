@@ -226,6 +226,48 @@ fn open_fire_regeneration_uses_the_same_contact_tick_and_next_tick_debit() {
 }
 
 #[test]
+fn open_fire_damage_event_precedes_the_matching_health_update() {
+    use crate::boundary::PlayerChange;
+    let (mut state, player, pos) = flat_player_fixture();
+    let slot = state.entities.slot_of(player).unwrap();
+    state.entities.row_mut(slot).protected_until = 0;
+    state.players.get_mut(&player).unwrap().vitals.food = 10;
+    place(&mut state, pos, "fire", &[]);
+    let source = mc_survival::damage_type_id("minecraft:in_fire");
+    for contact in 1..=11 {
+        let (out, drains, _) = run_tick(&mut state, &[]);
+        let has_event = out.changes.entity_events.iter().any(|event| {
+            matches!(event,
+            EntityEvent::Damage { entity, source_type_id, .. }
+                if *entity == player && *source_type_id == source)
+        });
+        assert_eq!(has_event, matches!(contact, 1 | 11), "contact {contact}");
+        let changes: Vec<_> = drains
+            .iter()
+            .filter(|(connection, _)| *connection == ConnectionId(1))
+            .flat_map(|(_, changes)| changes)
+            .collect();
+        let event_at = changes.iter().position(|change| {
+            matches!(change,
+            PlayerChange::Damage { source_type_id, .. } if *source_type_id == source)
+        });
+        let health_at = changes
+            .iter()
+            .position(|change| matches!(change, PlayerChange::Health { .. }));
+        if matches!(contact, 1 | 11) {
+            assert!(event_at.is_some(), "contact {contact}: {changes:?}");
+            assert!(health_at.is_some(), "contact {contact}: {changes:?}");
+            assert!(
+                event_at < health_at,
+                "contact {contact}: damage event must precede health: {changes:?}"
+            );
+        } else {
+            assert!(event_at.is_none(), "contact {contact}: {changes:?}");
+        }
+    }
+}
+
+#[test]
 fn active_fire_renews_without_a_new_warmup_or_a_second_hit() {
     for prior in [1, 159, 160, u32::MAX] {
         let (mut state, player, pos) = flat_player_fixture();
