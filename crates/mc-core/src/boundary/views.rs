@@ -3,13 +3,14 @@
 //! touched page once, directly from the new after-images, and leaves every
 //! previously published page untouched.
 use super::{ChunkPos, EntityView};
-use im::{OrdMap, OrdSet};
 use mc_domain::EntityId;
 use rayon::prelude::*;
 use std::sync::Arc;
 
 type Page = Vec<Option<EntityView>>;
 type ChunkKey = (i32, i32);
+type ChunkRows = Vec<(EntityId, usize)>;
+type ChunkEntry = (ChunkKey, Arc<ChunkRows>);
 
 #[derive(Debug, Clone, Default)]
 pub struct EntityViews {
@@ -18,7 +19,8 @@ pub struct EntityViews {
     rows: Arc<rustc_hash::FxHashMap<EntityId, usize>>,
     pages: Arc<Vec<Arc<Page>>>,
     free: Arc<Vec<usize>>,
-    chunks: OrdMap<ChunkKey, OrdSet<EntityId>>,
+    // Dense sorted chunk directory: one contiguous row per visible entity.
+    chunks: Arc<Vec<ChunkEntry>>,
     revision: u64,
     base_revision: u64,
     changed: Arc<Vec<EntityId>>,
@@ -31,9 +33,15 @@ impl EntityViews {
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
+    #[inline]
+    fn at_slot(&self, slot: usize) -> &EntityView {
+        self.pages[slot / ROWS_PER_PAGE][slot % ROWS_PER_PAGE]
+            .as_ref()
+            .expect("indexed wire entity")
+    }
     pub fn get(&self, id: EntityId) -> Option<&EntityView> {
         let slot = *self.rows.get(&id)?;
-        self.pages[slot / ROWS_PER_PAGE][slot % ROWS_PER_PAGE].as_ref()
+        Some(self.at_slot(slot))
     }
     pub fn revision(&self) -> u64 {
         self.revision
@@ -62,11 +70,14 @@ impl EntityViews {
         }
     }
     pub fn in_chunk(&self, pos: ChunkPos) -> impl Iterator<Item = &EntityView> {
-        self.chunks
-            .get(&(pos.x, pos.z))
-            .into_iter()
-            .flat_map(|ids| ids.iter())
-            .map(|id| self.get(*id).expect("indexed wire entity"))
+        let key = (pos.x, pos.z);
+        let rows = self
+            .chunks
+            .binary_search_by_key(&key, |(key, _)| *key)
+            .ok()
+            .map(|index| self.chunks[index].1.as_slice())
+            .unwrap_or(&[]);
+        rows.iter().map(move |&(_, slot)| self.at_slot(slot))
     }
 
     /// Publish one version from candidate identities in strictly ascending ID
@@ -232,6 +243,7 @@ impl EntityViews {
             return;
         }
         let mut changed = Vec::with_capacity(built.iter().map(|out| out.changed.len()).sum());
+        let mut moves = Vec::new();
         let pages = Arc::make_mut(&mut self.pages);
         for out in built {
             let Some(page) = out.next else { continue };
@@ -241,10 +253,9 @@ impl EntityViews {
                 pages[out.page] = page;
             }
             changed.extend(out.changed);
-            for step in out.moves {
-                apply_move(&mut self.chunks, step);
-            }
+            moves.extend(out.moves);
         }
+        apply_moves(&mut self.chunks, moves);
         self.finish(changed);
     }
 
@@ -277,6 +288,7 @@ struct Entry {
 
 struct ChunkMove {
     id: EntityId,
+    slot: usize,
     before: Option<ChunkKey>,
     after: Option<ChunkKey>,
 }
@@ -329,6 +341,7 @@ fn build_page<S: Copy>(
                 if before.is_some() {
                     moves.push(ChunkMove {
                         id: row.id,
+                        slot,
                         before,
                         after: None,
                     });
@@ -348,6 +361,7 @@ fn build_page<S: Copy>(
                 if before != Some(after) {
                     moves.push(ChunkMove {
                         id: row.id,
+                        slot,
                         before,
                         after: Some(after),
                     });
@@ -383,16 +397,50 @@ fn build_page<S: Copy>(
     }
 }
 
-fn apply_move(chunks: &mut OrdMap<ChunkKey, OrdSet<EntityId>>, step: ChunkMove) {
-    if let Some(chunk) = step.before {
-        let ids = chunks.get_mut(&chunk).expect("indexed wire chunk");
-        ids.remove(&step.id);
-        if ids.is_empty() {
-            chunks.remove(&chunk);
+fn apply_moves(chunks: &mut Arc<Vec<ChunkEntry>>, moves: Vec<ChunkMove>) {
+    if moves.is_empty() {
+        return;
+    }
+    let mut edits: rustc_hash::FxHashMap<ChunkKey, Vec<(EntityId, Option<usize>)>> =
+        rustc_hash::FxHashMap::default();
+    for step in moves {
+        if let Some(before) = step.before {
+            edits.entry(before).or_default().push((step.id, None));
+        }
+        if let Some(after) = step.after {
+            edits
+                .entry(after)
+                .or_default()
+                .push((step.id, Some(step.slot)));
         }
     }
-    if let Some(chunk) = step.after {
-        chunks.entry(chunk).or_default().insert(step.id);
+    let chunks = Arc::make_mut(chunks);
+    for (key, changes) in edits {
+        let found = chunks.binary_search_by_key(&key, |(key, _)| *key);
+        let insert_at = found.unwrap_or_else(|index| index);
+        let mut rows = match found {
+            Ok(index) => chunks[index].1.as_ref().clone(),
+            Err(_) => Vec::new(),
+        };
+        for (id, slot) in changes {
+            match (rows.binary_search_by_key(&id, |(id, _)| *id), slot) {
+                (Ok(index), Some(slot)) => rows[index].1 = slot,
+                (Ok(index), None) => {
+                    rows.remove(index);
+                }
+                (Err(index), Some(slot)) => rows.insert(index, (id, slot)),
+                (Err(_), None) => panic!("indexed wire chunk"),
+            }
+        }
+        if rows.is_empty() {
+            if found.is_ok() {
+                chunks.remove(insert_at);
+            }
+        } else if found.is_ok() {
+            chunks[insert_at].1 = Arc::new(rows);
+        } else {
+            chunks.insert(insert_at, (key, Arc::new(rows)));
+        }
     }
 }
 
@@ -443,8 +491,8 @@ impl From<Vec<EntityView>> for EntityViews {
 }
 
 pub struct EntityViewIter<'a> {
-    chunks: im::ordmap::Iter<'a, (i32, i32), OrdSet<EntityId>>,
-    current: Option<im::ordset::Iter<'a, EntityId>>,
+    chunks: std::slice::Iter<'a, ChunkEntry>,
+    current: Option<(&'a [(EntityId, usize)], usize)>,
     rows: &'a EntityViews,
     remaining: usize,
 }
@@ -452,12 +500,15 @@ impl<'a> Iterator for EntityViewIter<'a> {
     type Item = &'a EntityView;
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            if let Some(id) = self.current.as_mut().and_then(Iterator::next) {
+            if let Some((rows, index)) = self.current.as_mut()
+                && let Some(&(_, slot)) = rows.get(*index)
+            {
+                *index += 1;
                 self.remaining -= 1;
-                return Some(self.rows.get(*id).expect("indexed wire entity"));
+                return Some(self.rows.at_slot(slot));
             }
-            let (_, ids) = self.chunks.next()?;
-            self.current = Some(ids.iter());
+            let (_, rows) = self.chunks.next()?;
+            self.current = Some((rows.as_slice(), 0));
         }
     }
     fn size_hint(&self) -> (usize, Option<usize>) {

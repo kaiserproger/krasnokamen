@@ -409,6 +409,7 @@ fn build_page_reference<S: Copy>(
             if before.is_some() {
                 moves.push(ChunkMove {
                     id: row.id,
+                    slot: entry.slot,
                     before,
                     after: None,
                 });
@@ -425,6 +426,7 @@ fn build_page_reference<S: Copy>(
             if before != Some(after) {
                 moves.push(ChunkMove {
                     id: row.id,
+                    slot: entry.slot,
                     before,
                     after: Some(after),
                 });
