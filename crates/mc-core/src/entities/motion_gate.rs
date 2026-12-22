@@ -129,13 +129,11 @@ pub(super) fn motion_flags_for(
     if motion_rest_base(entities, body, row, impulse, special, blueprint) {
         flags |= MOTION_REST;
         // No alternate movement goal, standing override, breeding or panic.
-        if let EntityKind::Mob { type_id } = body.kind
-            && let Some(blueprint) = blueprint
+        if let Some(blueprint) = blueprint
             && !matches!(
-                crate::piglin::name(type_id),
-                "minecraft:hoglin" | "minecraft:piglin"
+                blueprint.name.as_str(),
+                "minecraft:hoglin" | "minecraft:piglin" | "minecraft:dolphin"
             )
-            && !crate::dolphin::is_dolphin(type_id)
         {
             let chaser = melee_chase
                 || matches!(

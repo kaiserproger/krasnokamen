@@ -239,11 +239,12 @@ impl EntityStore {
                 tadpole,
                 melee_chase,
             );
-            let hot = HotRow::of(&self.cold[index], body, flags);
+            let hot = HotRow::of(row, body, flags);
+            let swell_metadata_neutral = crate::hostile::swell_metadata_neutral(row);
             self.flags[index] = flags;
             self.hints[index] = MotionHint {
                 special,
-                swell_metadata_neutral: crate::hostile::swell_metadata_neutral(&self.cold[index]),
+                swell_metadata_neutral,
             };
             self.hot[index] = hot;
         }
