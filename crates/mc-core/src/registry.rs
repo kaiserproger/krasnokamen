@@ -988,19 +988,25 @@ impl CoreRegistry {
             .collect();
     }
 
-    /// Cached `hostile::special_of` and `MobBlueprint::has_goal` for one key.
-    pub(crate) fn blueprint_special(&self, type_id: u32) -> Option<crate::hostile::Special> {
+    /// Blueprint together with its cached special and `MeleeChase` goal bit.
+    pub(crate) fn blueprint_motion(
+        &self,
+        type_id: u32,
+    ) -> Option<(&MobBlueprint, Option<crate::hostile::Special>, bool)> {
         let at = *self.blueprint_index.get(index_slot(type_id))?;
-        self.blueprint_special.get(at as usize).copied().flatten()
-    }
-
-    pub(crate) fn blueprint_has_goal(&self, type_id: u32, kind: mc_blueprint::GoalKind) -> bool {
-        let Some(at) = self.blueprint_index.get(index_slot(type_id)).copied() else {
-            return false;
-        };
-        self.blueprint_goal_masks
-            .get(at as usize)
-            .is_some_and(|mask| mask & (1u64 << kind as u32) != 0)
+        let (id, blueprint) = self.blueprints.get(at as usize)?;
+        if *id != type_id {
+            return None;
+        }
+        Some((
+            blueprint,
+            self.blueprint_special.get(at as usize).copied().flatten(),
+            self.blueprint_goal_masks
+                .get(at as usize)
+                .is_some_and(|mask| {
+                    mask & (1u64 << mc_blueprint::GoalKind::MeleeChase as u32) != 0
+                }),
+        ))
     }
 }
 

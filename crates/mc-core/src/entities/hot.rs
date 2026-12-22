@@ -260,23 +260,17 @@ impl EntityStore {
             let body = &self.bodies[index];
             self.dirty_flag[index] = false;
             let row = &self.cold[index];
-            let type_id = match body.kind {
-                EntityKind::Mob { type_id } => Some(type_id),
-                _ => None,
-            };
-            let blueprint = match body.kind {
+            let (blueprint, special, melee_chase) = match body.kind {
                 EntityKind::Mob { type_id } if body.alive && !row.controls.no_ai => {
-                    registry.blueprint(type_id)
+                    match registry.blueprint_motion(type_id) {
+                        Some((blueprint, special, melee_chase)) => {
+                            (Some(blueprint), special, melee_chase)
+                        }
+                        None => (None, None, false),
+                    }
                 }
-                _ => None,
+                _ => (None, None, false),
             };
-            let special = blueprint
-                .and_then(|_| type_id)
-                .and_then(|id| registry.blueprint_special(id));
-            let melee_chase = type_id.is_some_and(|id| {
-                blueprint.is_some()
-                    && registry.blueprint_has_goal(id, mc_blueprint::GoalKind::MeleeChase)
-            });
             let flags = motion_gate::motion_flags_for(
                 self,
                 body,
