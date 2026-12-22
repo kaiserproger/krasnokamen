@@ -308,6 +308,79 @@ class JavaClientsTests(unittest.TestCase):
         receipt = json.loads((self.artifact / "capability-fabric_svc_pure" / "result.json").read_text())
         self.assertFalse(receipt["passed"])
 
+    def test_capability_blocked_teardown_never_passes_or_loses_observations(self) -> None:
+        from contextlib import contextmanager
+        from .backends.protocol_lifecycle import Blocked
+        from .matrix_api import MissingCapability
+
+        server = SimpleNamespace(port=25567, enabled_plugins=[])
+        session = mock.Mock()
+        observation = {"in_play": True, "state_version": 1}
+        session.call_tool.return_value = observation
+        args = SimpleNamespace(client_kind=["fabric_svc_pure"], clients=1, timeout_seconds=20,
+                               server_bin=Path("/test/server"))
+
+        @contextmanager
+        def ready_server(*_args):
+            yield server
+
+        @contextmanager
+        def ready_group(*_args):
+            yield [session]
+
+        @contextmanager
+        def start_blocked(*_args):
+            raise FileNotFoundError("publisher mod missing")
+            yield
+
+        with mock.patch.object(java_matrix, "fingerprint", return_value="server-sha"):
+            for error in (FileNotFoundError("missing exit file"),
+                          MissingCapability("capability missing after play"),
+                          Blocked("blocked after play")):
+                for where in ("group", "server"):
+                    @contextmanager
+                    def failing_group(*args, error=error, where=where):
+                        yield [session]
+                        if where == "group":
+                            raise error
+
+                    @contextmanager
+                    def failing_server(*args, error=error, where=where):
+                        yield server
+                        if where == "server":
+                            raise error
+
+                    root = self.artifact / f"{where}-{type(error).__name__}"
+                    with self.subTest(where=where, error=type(error).__name__), \
+                            mock.patch.object(java_matrix, "server_instance", failing_server), \
+                            mock.patch.object(java_matrix, "group", failing_group):
+                        result = java_matrix.run_capabilities(args, root)["fabric_svc_pure"]
+                        self.assertFalse(result["passed"])
+                        self.assertEqual(result["status"], "blocked")
+                        self.assertEqual(result["simultaneous_in_play"], 1)
+                        self.assertEqual(result["observations"], [observation])
+                        self.assertEqual(result["error"], f"{type(error).__name__}: {error}")
+                        receipt = json.loads((root / "capability-fabric_svc_pure" / "result.json").read_text())
+                        self.assertEqual(receipt, result)
+
+            root = self.artifact / "blocked-start"
+            with mock.patch.object(java_matrix, "server_instance", start_blocked), \
+                    mock.patch.object(java_matrix, "group", ready_group):
+                result = java_matrix.run_capabilities(args, root)["fabric_svc_pure"]
+            self.assertFalse(result["passed"])
+            self.assertEqual(result["status"], "blocked")
+            self.assertNotIn("observations", result)
+            self.assertEqual(result["error"], "FileNotFoundError: publisher mod missing")
+
+            root = self.artifact / "clean"
+            with mock.patch.object(java_matrix, "server_instance", ready_server), \
+                    mock.patch.object(java_matrix, "group", ready_group):
+                result = java_matrix.run_capabilities(args, root)["fabric_svc_pure"]
+            self.assertTrue(result["passed"])
+            self.assertEqual(result["status"], "pass")
+            self.assertEqual(result["observations"], [observation])
+            self.assertNotIn("error", result)
+
     def test_pure_capability_verdict_reports_failed_teardown_and_blocked_start(self) -> None:
         from contextlib import contextmanager
 

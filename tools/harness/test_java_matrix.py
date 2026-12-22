@@ -63,6 +63,36 @@ class MatrixTest(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertIn("client:select_trade", result["note"])
 
+    def test_blocked_teardown_after_domain_checks_is_not_pass(self):
+        from .backends.protocol_lifecycle import Blocked
+        for error in (FileNotFoundError("missing exit file"),
+                      MissingCapability("capability missing after checks"),
+                      Blocked("blocked after checks")):
+            for where in ("group", "server"):
+                @contextmanager
+                def failing_server(*args, error=error, where=where, **kwargs):
+                    yield SimpleNamespace(port=26200, command=Mock(), enabled_plugins=[], plugins_dir=Path(args[1]))
+                    if where == "server":
+                        raise error
+
+                @contextmanager
+                def failing_group(*args, error=error, where=where, **kwargs):
+                    yield [Mock()]
+                    if where == "group":
+                        raise error
+
+                with self.subTest(where=where, error=type(error).__name__), \
+                        tempfile.TemporaryDirectory() as directory, \
+                        patch.object(matrix, "server_instance", failing_server), \
+                        patch.object(matrix, "group", failing_group), \
+                        patch.object(matrix, "load_adapter", return_value=SimpleNamespace(exclude_plugins=())), \
+                        patch.object(matrix, "plugin_set_fingerprint", return_value="a" * 64), \
+                        patch.object(matrix, "run_subject", return_value=[{"name": "exact", "passed": True}]):
+                    result = matrix.run_cell(SimpleNamespace(timeout_seconds=30, plugin_profiles={}), row(), Path(directory))
+                self.assertEqual(result["status"], "blocked", result)
+                self.assertEqual(result["checks"], [{"name": "exact", "passed": True}])
+                self.assertEqual(result["note"], f"{type(error).__name__}: {error}")
+
     def test_stable_id_paths_are_bounded_and_contained(self):
         with tempfile.TemporaryDirectory() as directory:
             path = matrix.receipt_dir(Path(directory), "tr.some_origin:" + "x/" * 500)

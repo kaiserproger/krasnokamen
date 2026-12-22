@@ -153,7 +153,7 @@ def run_capabilities(args: argparse.Namespace, root: Path) -> dict[str, Any]:
                         raise AssertionError("not all N clients remained in Play")
                     result.update(passed=True, status="pass", simultaneous_in_play=len(states), observations=states)
         except (MissingCapability, Blocked, FileNotFoundError) as error:
-            result["error"] = f"{type(error).__name__}: {error}"
+            result.update(passed=False, status="blocked", error=f"{type(error).__name__}: {error}")
         except Exception as error:
             result.update(passed=False, status="fail", error=f"{type(error).__name__}: {error}")
         (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -191,6 +191,7 @@ def run_cell(args: argparse.Namespace, row: dict[str, Any], directory: Path) -> 
                 result["status"] = "pass" if all(check["passed"] for check in result["checks"]) else "fail"
                 result["note"] = "all exact domain checks passed" if result["status"] == "pass" else "domain oracle assertion failed"
     except (MissingCapability, Blocked, FileNotFoundError) as error:
+        result["status"] = "blocked"
         result["note"] = f"{type(error).__name__}: {error}"
     except Exception as error:
         result.update(status="fail", note=f"{type(error).__name__}: {error}")
