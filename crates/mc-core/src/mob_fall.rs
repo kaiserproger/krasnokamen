@@ -102,11 +102,7 @@ pub(crate) fn after_move(
     let drop = if dy < 0.0 { f64::from(dy as f32) } else { 0.0 };
     if !ground {
         if drop != 0.0 {
-            state
-                .entities
-                .row_mut_projected(slot)
-                .controls
-                .fall_distance -= drop;
+            state.entities.add_fall_distance(slot, -drop);
         }
         return (0.0, false);
     }

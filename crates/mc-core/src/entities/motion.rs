@@ -29,6 +29,11 @@ fn apply_motion_state(
 }
 
 impl EntityStore {
+    /// Falling changes neither the body extent nor its population class.
+    pub(crate) fn add_fall_distance(&mut self, slot: EntitySlot, distance: f64) {
+        self.projected_row(slot).controls.fall_distance += distance;
+    }
+
     pub(crate) fn crossed_step_sound(&mut self, slot: EntitySlot, travel: f32) -> bool {
         let distance = &mut self.cold[slot.0 as usize].step_sound_distance;
         *distance += travel;

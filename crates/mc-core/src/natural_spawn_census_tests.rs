@@ -100,6 +100,169 @@ fn rebuild_across_hole() {
     assert_eq!((n, rng), (old_n, old_rng));
     assert_state(&actual, &reference, &changes, &old_changes);
     assert_census(&actual, &reference);
+    // Re-read a charged row after vertical and horizontal motion within
+    // the resident chunk, and retain the just-admitted pack member once.
+    for state in [&mut actual, &mut reference] {
+        state.entities.set_pos(EntitySlot(0), [10.25, 66.0, 82.5]);
+    }
+    census(&mut actual, &OBSERVERS);
+    old_census(&mut reference, &OBSERVERS);
+    assert_census(&actual, &reference);
+}
+
+#[test]
+fn warm_census_tracks_exact_observers_and_activity_without_body_writes() {
+    let [mut actual, mut reference] = pair();
+    for state in [&mut actual, &mut reference] {
+        mob(state, "cow", [8.5, 65., 8.5]);
+    }
+    let edge = OBSERVERS[0];
+    let outside = OBSERVERS[1];
+    let across = [-136., 65., 8.];
+    for (step, players) in [
+        &[edge][..],
+        &[outside],
+        &[edge, outside],
+        &[outside, edge],
+        &[across, edge],
+        &[across, edge],
+        &[],
+        &[edge],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if step == 5 {
+            for state in [&mut actual, &mut reference] {
+                state
+                    .world
+                    .set_active_chunks([ChunkPos { x: 0, z: 0 }].into_iter().collect(), 1);
+            }
+        }
+        visits();
+        let counts = census(&mut actual, players);
+        assert_eq!(visits()[0], usize::from(step == 0), "observer step {step}");
+        assert_eq!(counts, old_census(&mut reference, players));
+        assert_census(&actual, &reference);
+        if step == 5 {
+            assert_eq!(actual.spawn_census.eligible.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn stationary_caps_match_across_a_whole_window_of_changed_cells() {
+    let mut actual = fixture();
+    let mut reference = fixture();
+    // Every changed cell is in at least one observer's local cap.
+    let players = [
+        [-56., 250., -56.],
+        [-56., 250., 72.],
+        [72., 250., -56.],
+        [72., 250., 72.],
+    ];
+    let cells = (-8..=8).flat_map(|x| (-8..=8).map(move |z| ChunkPos { x, z }));
+    let wanted = cells.clone().map(|pos| (pos, 0)).collect();
+    for state in [&mut actual, &mut reference] {
+        state.world.ensure_blocking(&wanted);
+        state
+            .world
+            .set_active_chunks(cells.clone().collect(), state.tick);
+        for pos in cells.clone() {
+            mob(
+                state,
+                "cow",
+                [f64::from(pos.x * 16 + 8), 250., f64::from(pos.z * 16 + 8)],
+            );
+        }
+    }
+    // Prime, apply 288 individual deltas, then flip all 289 cells, then
+    // change one more contribution against the rebuilt observer windows.
+    for (changes, cows) in [(0, 289), (288, 1), (289, 288), (1, 287)] {
+        for state in [&mut actual, &mut reference] {
+            for index in 0..changes {
+                let row = state.entities.row_mut(EntitySlot(index));
+                row.persistent = !row.persistent;
+            }
+        }
+        let counts = census(&mut actual, &players);
+        assert_eq!(counts[1], cows);
+        assert_eq!(counts, old_census(&mut reference, &players));
+        assert_census(&actual, &reference);
+    }
+}
+
+#[test]
+fn warm_parallel_merge_keeps_rider_claims_across_words_and_compaction() {
+    let mut actual = fixture();
+    let mut reference = fixture();
+    let players = [[8., 250., 8.], [136., 250., 8.]];
+    let destination = [24., 250., 8.];
+    let passenger = EntitySlot(63);
+    let vehicle = EntitySlot(64);
+    for state in [&mut actual, &mut reference] {
+        for _ in 0..63 {
+            mob(state, "cow", [8., 250., 8.]);
+        }
+        assert_eq!(mob(state, "zombie", destination), passenger);
+        assert_eq!(mob(state, "horse", destination), vehicle);
+        mob(state, "pig", [-8., 250., 8.]);
+        mob(state, "cow", [40., 250., 8.]);
+    }
+    for step in 0..4 {
+        for state in [&mut actual, &mut reference] {
+            if step == 1 {
+                // Merge entrants from two jobs around two old slots; the
+                // tail from the second word also replaces a first-word cow.
+                let rows = &mut state.entities;
+                rows.set_riders(vehicle, vec![rows.row(passenger).uuid]);
+                rows.set_pos(EntitySlot(0), destination);
+                rows.set_pos(EntitySlot(65), destination);
+                state.remove_entity(EntitySlot(1));
+            } else if step >= 2 {
+                // No vehicle write: only its renewed subscription can see this.
+                state.entities.body_mut(passenger).alive = step == 3;
+            }
+        }
+        let counts = census_with(&mut actual, &players, 0, 7);
+        assert_eq!(counts[1], [66, 64, 65, 64][step]);
+        assert_eq!(counts, old_census(&mut reference, &players));
+        assert_census(&actual, &reference);
+    }
+}
+
+#[test]
+fn falling_distance_dirties_checkpoint_and_motion_but_not_wire_journal_or_census() {
+    let mut state = fixture();
+    let old = [1.5, 254., 1.5];
+    let new = [1.5, 252.75, 1.5];
+    let slot = mob(&mut state, "cow", old);
+    state.entities.set_ground(slot, false);
+    let players = [[8., 250., 8.]];
+    let counts = census(&mut state, &players);
+    let rows = &mut state.entities;
+    rows.prepare_motion_hints(&state.registry);
+    rows.checkpoint_captured(state.tick);
+    rows.checkpoint_acknowledged(state.tick);
+    rows.take_touched();
+    let _ = rows.views();
+    assert_eq!(rows.dirty_ids_len_for_test(), 0);
+    assert_eq!(rows.checkpoint_changed_slots().next(), None);
+
+    // Isolate distance growth from the position write's own wire mark.
+    assert_eq!(
+        crate::mob_fall::after_move(&mut state, slot, old, new, false, false, false),
+        (0., false)
+    );
+    let rows = &state.entities;
+    assert_eq!(rows.row(slot).controls.fall_distance, 1.25);
+    assert!(rows.checkpoint_changed_slots().eq([slot]));
+    assert_eq!(rows.dirty_ids_len_for_test(), 1);
+    assert!(rows.touched_ids().is_empty());
+    assert_eq!(rows.pending_wire_changes().next(), None);
+    visits();
+    assert_eq!(census(&mut state, &players), counts);
+    assert_eq!(visits()[0], 0);
 }
 
 #[test]

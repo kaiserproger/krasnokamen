@@ -113,7 +113,7 @@ fn collection_keeps_one_spawn_scan_with_a_distant_inactive_population() {
         pair[1].entities.body_mut(slot).attack_cooldown = 40;
         cold.push((id, pair[1].entities.row(slot).uuid, p));
     }
-    let mut extra = [0; 2];
+    let mut scans_by_arm = [0; 2];
     let mut pickup_visits = [[0; 2]; 2];
     for step in 0..10 {
         let mut outputs = [None, None];
@@ -138,9 +138,15 @@ fn collection_keeps_one_spawn_scan_with_a_distant_inactive_population() {
             let [equipment, sensors] = PICKUP_VISITS.get();
             pickup_visits[arm][0] += equipment;
             pickup_visits[arm][1] += sensors;
-            extra[arm] += scans
-                .checked_sub(rows)
-                .expect("spawn must count the full population");
+            assert!(scans <= rows, "more than one population scan");
+            scans_by_arm[arm] += scans;
+            let census = &state.spawn_census;
+            if arm == 1 {
+                for pos in [CENTRE.x + 1, HALO.x] {
+                    let count = census.chunks[&(pos, 0)].entities.len();
+                    assert_eq!(count, cold.len() / 2, "cold overlap membership");
+                }
+            }
             let active = state
                 .world
                 .active_positions()
@@ -215,10 +221,11 @@ fn collection_keeps_one_spawn_scan_with_a_distant_inactive_population() {
         );
         assert!(state.entities.slot_of_any(gems).is_none());
     }
-    assert_eq!(
-        extra,
-        [0, 0],
-        "collectors walked the full spawn population again"
+    assert!(scans_by_arm[1] >= cold.len(), "initial cold admission");
+    // Removing the picked-up item may move one cold tail into its hole.
+    assert!(
+        scans_by_arm[1] <= scans_by_arm[0] + cold.len() + 1,
+        "unchanged cold rows were rescanned: {scans_by_arm:?}"
     );
     assert!(pickup_visits[0].iter().all(|&n| n > 0));
 }

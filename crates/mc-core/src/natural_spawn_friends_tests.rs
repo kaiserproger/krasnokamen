@@ -17,13 +17,13 @@ const PLAYERS: [[f64; 3]; 4] = [
 
 fn sorted_census(state: &mut TickState) -> [usize; 7] {
     state.spawn_census.begin();
-    // Keep the serial sorted reference independent of census_job and its
-    // merge: per-row residency and a biome probe for every categorized mob.
+    // Independent per-row residency and biome probe for every categorized mob.
     let entities = &state.entities;
     let mut cells = Vec::with_capacity(entities.len());
     let mut categorized = Vec::new();
     let mut max_half_width = 0.0_f64;
     for (index, body) in entities.bodies().iter().enumerate() {
+        visit(0);
         if !body.alive {
             continue;
         }
@@ -440,7 +440,15 @@ fn measure_census(states: &mut [TickState; 2], spread: bool) {
                 census(&mut states[arm], &PLAYERS)
             };
             let duration = start.elapsed();
-            assert_eq!(visits(), [ROWS, 0, 0]);
+            let [scanned, burn, graze] = visits();
+            assert_eq!((burn, graze), (0, 0));
+            if arm == 0 || (round == 0 && !spread) {
+                assert_eq!(scanned, ROWS);
+            } else if round > 0 {
+                assert_eq!(scanned, 0, "unchanged pass");
+            } else {
+                assert!(scanned > 0 && scanned <= ROWS, "redistributed bodies");
+            }
             if round != 0 {
                 elapsed[arm] += duration;
             }

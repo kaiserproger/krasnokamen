@@ -246,6 +246,10 @@ pub struct EntityStore {
     sensor_chunks: rustc_hash::FxHashMap<ChunkPos, std::collections::BTreeSet<EntityId>>,
     /// Conservative horizontal query extent. Shrinking/removal never reduces it.
     max_half_width: f64,
+    /// Slot addresses, not identities: swap-removal invalidates the hole,
+    /// and the census retires any truncated tail itself. Age, velocity and
+    /// motion inside a chunk do not affect the population projection.
+    pub(crate) census_changes: crate::natural_spawn::ChangedSlots,
     brain_revision: u64,
     /// Entity projections observe every notified write, not just resident
     /// membership. Indexing spawn/remove/transfer also notifies, including a
@@ -417,6 +421,7 @@ impl EntityStore {
         insert: bool,
         slot: EntitySlot,
     ) {
+        self.census_changes.mark(slot);
         let resident = Self::resident_kind(kind);
         self.entity_changed(id, resident, slot);
         let index = if resident {
@@ -1393,6 +1398,7 @@ impl EntityStore {
     /// Mixed hot/cold custody for one slot: same marks as [`Self::row_mut`].
     /// The split borrow keeps both columns live without aliasing.
     pub fn parts_mut(&mut self, slot: EntitySlot) -> (&mut Body, &mut ColdRow) {
+        self.census_changes.mark(slot);
         let index = slot.0 as usize;
         self.mark_motion_dirty(index);
         self.mark_touched(index);
@@ -1657,6 +1663,7 @@ impl EntityStore {
     /// Internal transactional custody; callers must publish actual durable changes
     /// through `row_mut`, while cache-only/no-op updates remain unmarked.
     pub(crate) fn row_mut_unmarked(&mut self, slot: EntitySlot) -> &mut ColdRow {
+        self.census_changes.mark(slot);
         let index = slot.0 as usize;
         self.mark_motion_dirty(index);
         &mut self.cold[index]
@@ -1666,6 +1673,11 @@ impl EntityStore {
     /// clocks, fall distance, derived flags): no journal or wire mark, but the
     /// stored checkpoint row is stale, so checkpoint custody marks it.
     pub(crate) fn row_mut_projected(&mut self, slot: EntitySlot) -> &mut ColdRow {
+        self.census_changes.mark(slot);
+        self.projected_row(slot)
+    }
+
+    fn projected_row(&mut self, slot: EntitySlot) -> &mut ColdRow {
         let index = slot.0 as usize;
         self.mark_motion_dirty(index);
         self.mark_changed(index);
@@ -1837,6 +1849,10 @@ impl EntityStore {
     /// All live slots in order.
     pub fn slots(&self) -> impl Iterator<Item = EntitySlot> {
         (0..self.bodies.len() as u32).map(EntitySlot)
+    }
+
+    pub(crate) fn mob_types(&self) -> impl Iterator<Item = u32> + '_ {
+        self.mob_members.keys().copied()
     }
 
     /// Native mob type members, including dead rows, in dense-slot order.

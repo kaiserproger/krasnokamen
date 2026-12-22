@@ -11,6 +11,9 @@ use crate::tick::TickState;
 use mc_data::entity_types::MobCategory;
 use mc_domain::EntityId;
 
+#[path = "natural_spawn_census.rs"]
+mod population;
+pub(crate) use population::ChangedSlots;
 #[path = "natural_spawn_hostile.rs"]
 mod hostile;
 #[path = "natural_spawn_patrols.rs"]
@@ -47,23 +50,19 @@ const ITEM_LIFESPAN: u32 = 6_000;
 struct SpawnChunk {
     counts: [usize; 7],
     entities: Vec<EntityId>,
+    slots: Vec<EntitySlot>,
+    entering: usize,
     active: bool,
-    /// Sampled on the first body of each rebuild, never across passes.
     resident: bool,
+    width: f64,
+    refresh: bool,
 }
 
-impl SpawnChunk {
-    fn count(&mut self, category: u8, global: &mut [usize; 7]) {
-        let index = usize::from(category);
-        self.counts[index] += 1;
-        global[index] += 1;
-    }
-}
-
-/// Rebuilt once after despawning, then updated by each append-only pack
-/// admission. Chunk vectors retain capacity; departed chunks are discarded.
+/// Updated after despawn in dense-slot order. New pack members enter the
+/// live index immediately and their cells refresh on the next pass.
 #[derive(Debug, Default)]
 pub(crate) struct SpawnCensus {
+    population: population::Population,
     chunks: FxHashMap<(i32, i32), SpawnChunk>,
     eligible: FxHashSet<(i32, i32)>,
     global: [usize; 7],
@@ -92,13 +91,19 @@ fn local_in_range(observer: [f64; 3], cell: (i32, i32)) -> bool {
 }
 
 impl SpawnCensus {
-    fn begin(&mut self) {
+    fn clear_totals(&mut self) {
         self.global.fill(0);
+        self.max_half_width = 0.0;
+        self.dimension_charges.clear();
+    }
+
+    #[cfg(test)]
+    fn begin(&mut self) {
+        self.clear_totals();
         self.eligible.clear();
         self.local_observers.clear();
         self.local_counts.clear();
-        self.max_half_width = 0.0;
-        self.dimension_charges.clear();
+        self.population = population::Population::default();
         for chunk in self.chunks.values_mut() {
             chunk.counts.fill(0);
             chunk.entities.clear();
@@ -118,6 +123,7 @@ impl SpawnCensus {
         let chunk = self.chunks.entry(cell).or_default();
         chunk.active = true;
         chunk.resident = resident;
+        chunk.refresh = true;
         chunk.entities.push(entity);
         self.max_half_width = self.max_half_width.max(half_width);
         if let Some(index) = category {
@@ -180,27 +186,6 @@ impl SpawnCensus {
                 && position[1] < other[1] + row.height
                 && other[1] < position[1] + height
         })
-    }
-
-    /// Fold live rows in slot order before any local counters are built.
-    fn append_row(
-        &mut self,
-        world: &crate::world::ChunkWorld,
-        cell: (i32, i32),
-        id: EntityId,
-        category: Option<u8>,
-    ) {
-        let chunk = self.chunks.entry(cell).or_default();
-        if !chunk.active {
-            chunk.active = true;
-            chunk.resident = world.has_chunk(cell.0, cell.1);
-        }
-        chunk.entities.push(id);
-        if chunk.resident
-            && let Some(index) = category
-        {
-            chunk.count(index, &mut self.global);
-        }
     }
 }
 
@@ -640,127 +625,6 @@ fn observe_slot(state: &mut TickState, slot: EntitySlot) {
 /// Rows per census job on the pool.
 const CENSUS_JOB_ROWS: usize = 2048;
 
-/// One census job's live rows in ascending slot order.
-struct CensusRows {
-    cells: Vec<((i32, i32), EntityId, Option<u8>)>,
-    /// Potentially charged mobs in slot order.
-    charge_candidates: Vec<EntitySlot>,
-    max_half_width: f64,
-}
-
-/// Scan in slot order. Only parallel jobs need an intermediate cell table.
-fn census_job(
-    entities: &crate::entities::EntityStore,
-    registry: &crate::registry::CoreRegistry,
-    charged: &FxHashSet<&str>,
-    rows: std::ops::Range<usize>,
-    mut emit: impl FnMut((i32, i32), EntityId, Option<u8>),
-) -> (Vec<EntitySlot>, f64) {
-    let (bodies, positions) = (entities.bodies(), entities.positions());
-    // Resolve the blueprint and hash its name once per vanilla type in this
-    // job. Custom keys must use their own blueprint, not their wire alias.
-    let mut by_type = [None; mc_data::entity_types::ENTITY_TYPE_COUNT];
-    let mut classify = |type_id| {
-        let resolve = || {
-            let blueprint = registry.blueprint(type_id)?;
-            let category = category_index(blueprint.category)?;
-            Some((category as u8, charged.contains(blueprint.name.as_str())))
-        };
-        match by_type.get_mut(type_id as usize) {
-            Some(entry) => *entry.get_or_insert_with(resolve),
-            None => resolve(),
-        }
-    };
-    let mut charge_candidates = Vec::new();
-    let mut max_half_width = 0.0_f64;
-    for index in rows {
-        let body = &bodies[index];
-        if !body.alive {
-            continue;
-        }
-        let slot = EntitySlot(index as u32);
-        let category = if let EntityKind::Mob { type_id } = body.kind
-            && let Some((category, can_charge)) = classify(type_id)
-            && !persistent(entities, entities.row(slot))
-        {
-            if can_charge {
-                charge_candidates.push(slot);
-            }
-            Some(category)
-        } else {
-            None
-        };
-        emit(chunk_of(positions[index]), body.id, category);
-        max_half_width = max_half_width.max(body.half_width);
-    }
-    (charge_candidates, max_half_width)
-}
-
-/// Rebuild the per-cell index before any pack can append a new body.
-fn census_rows(state: &mut TickState, min_parallel: usize, job_rows: usize) {
-    use rayon::prelude::*;
-
-    debug_assert!(state.spawn_census.local_observers.is_empty());
-    let rows = state.entities.len();
-    let (entities, registry) = (&state.entities, &*state.registry);
-    // Project the current rules once, not the set of spawnable species:
-    // costs may be authored independently of biome spawn tables.
-    let charged: FxHashSet<_> = registry.biome_spawns.charged_entities().collect();
-    if rows < min_parallel {
-        let census = &mut state.spawn_census;
-        let (candidates, width) = census_job(
-            entities,
-            registry,
-            &charged,
-            0..rows,
-            |cell, id, category| {
-                census.append_row(&state.world, cell, id, category);
-            },
-        );
-        census.max_half_width = width;
-        for slot in candidates {
-            crate::dimensions::spawning::observe(state, slot);
-        }
-        return;
-    }
-    let jobs: Vec<_> = (0..rows.div_ceil(job_rows))
-        .into_par_iter()
-        .map(|job| {
-            let first = job * job_rows;
-            let range = first..rows.min(first + job_rows);
-            let mut cells = Vec::with_capacity(range.len());
-            let (charge_candidates, max_half_width) =
-                census_job(entities, registry, &charged, range, |cell, id, category| {
-                    cells.push((cell, id, category));
-                });
-            CensusRows {
-                cells,
-                charge_candidates,
-                max_half_width,
-            }
-        })
-        .collect();
-    merge_census_jobs(state, &jobs);
-}
-
-fn merge_census_jobs(state: &mut TickState, jobs: &[CensusRows]) {
-    let census = &mut state.spawn_census;
-    for job in jobs {
-        census.max_half_width = census.max_half_width.max(job.max_half_width);
-        // Indexed jobs and their rows are already in slot order, including
-        // after swap-removal. Only order within each cell is observable.
-        for &(cell, id, category) in &job.cells {
-            census.append_row(&state.world, cell, id, category);
-        }
-    }
-    // The exact biome lookup also excludes nonresident positions.
-    for job in jobs {
-        for &slot in &job.charge_candidates {
-            crate::dimensions::spawning::observe(state, slot);
-        }
-    }
-}
-
 /// Build the one population census and all observer-local category counters.
 /// Direct pack callers must rebuild after changes outside their spawn pass.
 pub(crate) fn census(state: &mut TickState, players: &[[f64; 3]]) -> [usize; 7] {
@@ -775,26 +639,45 @@ fn census_with(
     min_parallel: usize,
     job_rows: usize,
 ) -> [usize; 7] {
-    state.spawn_census.begin();
-    // Build chunk totals first; do not multiply the population scan by players.
-    census_rows(state, min_parallel, job_rows);
+    population::refresh(state, min_parallel, job_rows);
     finish_census(state, players)
 }
 
 fn finish_census(state: &mut TickState, players: &[[f64; 3]]) -> [usize; 7] {
-    #[cfg(test)]
-    audit_s12_tests::visit_rows(0, state.entities.len());
-    state.spawn_census.chunks.retain(|_, chunk| chunk.active);
-    for player in players {
-        let cell = chunk_of(*player);
+    let census = &mut state.spawn_census;
+    census.chunks.retain(|_, chunk| chunk.active);
+    // Eligible columns depend only on observer chunks and the simulation
+    // fence. Local caps use exact X/Z and already include population deltas.
+    let revision = state.world.active_revision();
+    let coverage = census.population.coverage != Some(revision)
+        || players.len() != census.local_observers.len()
+        || players
+            .iter()
+            .zip(&census.local_observers)
+            .any(|(&a, &b)| chunk_of(a) != chunk_of(b));
+    if coverage {
+        census.eligible.clear();
+        census.population.coverage = Some(revision);
+    }
+    census.local_counts.resize(players.len(), [0; 7]);
+    for (i, &player) in players.iter().enumerate() {
+        let recount = census
+            .local_observers
+            .get(i)
+            .is_none_or(|old| old[0] != player[0] || old[2] != player[2]);
+        if !coverage && !recount {
+            continue;
+        }
+        let cell = chunk_of(player);
         let mut counts = [0; 7];
         for x in cell.0 - 8..=cell.0 + 8 {
             for z in cell.1 - 8..=cell.1 + 8 {
-                if state.world.is_active(x, z) {
-                    state.spawn_census.eligible.insert((x, z));
+                if coverage && state.world.is_active(x, z) {
+                    census.eligible.insert((x, z));
                 }
-                if local_in_range(*player, (x, z))
-                    && let Some(chunk) = state.spawn_census.chunks.get(&(x, z))
+                if recount
+                    && local_in_range(player, (x, z))
+                    && let Some(chunk) = census.chunks.get(&(x, z))
                 {
                     for (count, population) in counts.iter_mut().zip(&chunk.counts) {
                         *count += *population;
@@ -802,11 +685,14 @@ fn finish_census(state: &mut TickState, players: &[[f64; 3]]) -> [usize; 7] {
                 }
             }
         }
-        state.spawn_census.local_observers.push(*player);
-        state.spawn_census.local_counts.push(counts);
+        if recount {
+            census.local_counts[i] = counts;
+        }
     }
-    state.spawn_census.tick = Some(state.tick);
-    state.spawn_census.global
+    census.local_observers.clear();
+    census.local_observers.extend_from_slice(players);
+    census.tick = Some(state.tick);
+    census.global
 }
 
 fn nearest_sq(players: &[[f64; 3]], pos: [f64; 3]) -> f64 {

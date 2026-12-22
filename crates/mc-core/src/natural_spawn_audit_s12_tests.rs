@@ -573,8 +573,8 @@ fn full_census_matches_exhaustive_across_lifecycle() {
     }
 }
 
-/// Seven-row pool jobs merge to the same census as the one-pass exhaustive
-/// observer: per-cell entity order, counts, charges and extents.
+/// Force more than one mask word in the pool: compare per-cell entity
+/// order, counts, charges and extents with the exhaustive observer.
 #[test]
 fn pool_jobs_merge_to_the_exhaustive_census() {
     let mut actual = fixture();
@@ -902,6 +902,12 @@ fn transfer_and_type_change_keep_census_and_maintenance_equivalent() {
     let mut expected_destination = fixture_in(crate::dimensions::Dimension::End);
     mixed(&mut actual);
     mixed(&mut expected);
+    let observers = [[0.5, 250.0, 0.5]];
+    census(&mut actual, &observers);
+    for destination in [&mut actual_destination, &mut expected_destination] {
+        mob(destination, "pig", [5.5, 250.0, 0.5]);
+    }
+    census(&mut actual_destination, &observers);
     for (source, destination) in [
         (&mut actual, &mut actual_destination),
         (&mut expected, &mut expected_destination),
@@ -931,8 +937,8 @@ fn transfer_and_type_change_keep_census_and_maintenance_equivalent() {
         (&mut actual, &mut expected),
         (&mut actual_destination, &mut expected_destination),
     ] {
-        census(a, &[[0.5, 250.0, 0.5]]);
-        old_census(b, &[[0.5, 250.0, 0.5]]);
+        census(a, &observers);
+        old_census(b, &observers);
         assert_census(a, b);
         let mut ca = ChangeSet::default();
         let mut cb = ChangeSet::default();
@@ -942,6 +948,106 @@ fn transfer_and_type_change_keep_census_and_maintenance_equivalent() {
         old_graze(b, &mut Rng(42), &mut cb);
         assert_state(a, b, &ca, &cb);
     }
+}
+
+#[test]
+fn repeated_census_tracks_occupancy_and_row_edits_without_a_tick_boundary() {
+    let mut actual = fixture();
+    let mut reference = fixture();
+    let vehicle = EntitySlot(0);
+    let passenger = EntitySlot(1);
+    let observers = [[0.5, 250.0, 0.5]];
+    for state in [&mut actual, &mut reference] {
+        mob(state, "horse", [1.5, 250.0, 2.5]);
+        mob(state, "zombie", [4.5, 250.0, 2.5]);
+    }
+    for stage in 0..=12 {
+        for state in [&mut actual, &mut reference] {
+            let rows = &mut state.entities;
+            match stage {
+                0 => rows.set_half_width(passenger, 5.0),
+                1 => rows.set_riders(vehicle, vec![rows.row(passenger).uuid]),
+                2 => rows.body_mut(passenger).alive = false,
+                3 => rows.body_mut(passenger).alive = true,
+                4 => rows.set_riders(vehicle, vec![]),
+                5 => rows.row_mut_unmarked(vehicle).entity_life.tamed = true,
+                6 => rows.row_mut_projected(vehicle).entity_life.tamed = false,
+                7 => {
+                    Arc::make_mut(&mut rows.row_mut(vehicle).appearance).custom_name =
+                        Some("named".into())
+                }
+                8 => {
+                    Arc::make_mut(&mut rows.row_mut(vehicle).appearance).custom_name = None;
+                    rows.row_mut(vehicle).persistent = true;
+                }
+                9 => {
+                    rows.row_mut(vehicle).persistent = false;
+                    rows.set_half_width(passenger, 0.3);
+                    rows.set_pos(vehicle, [-0.01, 250.0, -16.01]);
+                }
+                10 => rows.set_pos(vehicle, [-0.02, 245.0, -17.0]),
+                11 => {
+                    state.remove_entity(vehicle);
+                    let new = mob(state, "cow", [-0.5, 250.0, 0.5]);
+                    observe_slot(state, new);
+                }
+                // The zombie moved to slot zero; drain the newborn cow at the tail.
+                12 => state.remove_entity(EntitySlot(1)),
+                _ => unreachable!(),
+            }
+        }
+        visits();
+        let result = census(&mut actual, &observers);
+        let scanned = visits()[0];
+        assert_eq!(result, old_census(&mut reference, &observers));
+        assert_census(&actual, &reference);
+        if stage == 10 {
+            assert_eq!(scanned, 0, "in-cell movement reclassified a body");
+        }
+        if stage <= 4 {
+            assert_eq!(result[1], usize::from(!matches!(stage, 1 | 3)));
+        }
+    }
+}
+
+#[test]
+fn paused_spawn_keeps_changes_until_observers_return() {
+    let mut actual = fixture();
+    let mut reference = fixture();
+    for state in [&mut actual, &mut reference] {
+        observer(state);
+        fence_active_chunks(state);
+        mob(state, "cow", [2.5, 250.0, 0.5]);
+    }
+    for (stage, (active, enabled)) in [(true, true), (true, false), (false, true), (true, true)]
+        .into_iter()
+        .enumerate()
+    {
+        for state in [&mut actual, &mut reference] {
+            state.tick = 401 + stage as u64;
+            state
+                .gamerules
+                .insert("spawn_mobs".into(), enabled.to_string());
+            state.players.values_mut().next().unwrap().game_mode = if active {
+                crate::commands::GameMode::Creative
+            } else {
+                crate::commands::GameMode::Spectator
+            };
+            if stage == 1 {
+                state.entities.set_pos(EntitySlot(1), [-2.5, 250.0, 0.5]);
+            }
+            if stage == 2 {
+                mob(state, "sheep", [-4.5, 250.0, 0.5]);
+            }
+        }
+        let mut a = ChangeSet::default();
+        let mut b = ChangeSet::default();
+        run(&mut actual, &mut a);
+        old_run_with(&mut reference, &mut b, None, MIN_PARALLEL_ROWS);
+        assert_state(&actual, &reference, &a, &b);
+        assert_census(&actual, &reference);
+    }
+    assert_eq!(actual.spawn_census.global[1], 2);
 }
 
 #[test]
