@@ -206,19 +206,15 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
     // for every dirty slot by `prepare_motion_hints`, called here so edits since
     // the entity phase are included; the flag scan yields ascending slots, the
     // old walk's order. Removal path: `mob_slots_matching` with the same tests.
+    // Keep the hint refresh unconditional (later phases rely on clean flags), but
+    // skip the collector lane walk when no ground item can be collected at all.
     state.entities.prepare_motion_hints(&state.registry);
-    let candidates: Vec<EntitySlot> = state
-        .entities
-        .motion_slots(crate::entities::MOTION_ITEM_COLLECTOR)
-        .collect();
-    if candidates.is_empty() {
-        return;
-    }
     let Some(near_items) = collectable_item_chunks(state) else {
         return;
     };
-    let collectors: Vec<_> = candidates
-        .into_iter()
+    let collectors: Vec<_> = state
+        .entities
+        .motion_slots(crate::entities::MOTION_ITEM_COLLECTOR)
         .filter(|&slot| near_items.contains(&state.entities.chunk_of(slot)))
         .map(|slot| state.entities.body(slot).id)
         .collect();
