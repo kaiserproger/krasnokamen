@@ -300,3 +300,53 @@ fn ticket_areas_expand_forced_and_pearl_tickets_but_not_generic_ones() {
         ]
     );
 }
+
+#[test]
+fn desired_chunk_priorities_match_overlapping_player_rings() {
+    let (mut state, _, _) = fixture();
+    let joins: Vec<_> = (2..=4_u64)
+        .map(|connection| PlayerInput::Join {
+            connection: ConnectionId(connection),
+            uuid: Uuid::from_u128(u128::from(connection)),
+            name: format!("overlap{connection}"),
+            permission_level: 0,
+        })
+        .collect();
+    run_tick(&mut state, &joins);
+    let centers = [(100, 100), (101, 100), (100, 101), (101, 101)];
+    for (connection, &(cx, cz)) in (1..=4_u64).zip(&centers) {
+        let id = state
+            .connections
+            .entity_of(ConnectionId(connection))
+            .expect("joined player");
+        let slot = state.entities.slot_of(id).expect("player slot");
+        state.entities.set_pos(
+            slot,
+            [f64::from(cx * 16) + 8.0, 64.0, f64::from(cz * 16) + 8.0],
+        );
+    }
+    let radius = 3;
+    let mut expected = std::collections::HashMap::new();
+    for &(cx, cz) in &centers {
+        for dz in -radius..=radius {
+            for dx in -radius..=radius {
+                let priority = dx * dx + dz * dz;
+                expected
+                    .entry(ChunkPos {
+                        x: cx + dx,
+                        z: cz + dz,
+                    })
+                    .and_modify(|best: &mut i32| *best = (*best).min(priority))
+                    .or_insert(priority);
+            }
+        }
+    }
+    let want = state.desired_chunks();
+    for (chunk, priority) in expected {
+        assert_eq!(
+            want.get(&chunk),
+            Some(&priority),
+            "desired priority at {chunk:?}"
+        );
+    }
+}

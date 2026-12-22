@@ -3,6 +3,18 @@
 
 use super::*;
 
+fn add_desired_ring(want: &mut HashMap<ChunkPos, i32>, center: ChunkPos, radius: i32) {
+    for z in center.z - radius..=center.z + radius {
+        for x in center.x - radius..=center.x + radius {
+            let (dx, dz) = (x - center.x, z - center.z);
+            let priority = dx * dx + dz * dz;
+            want.entry(ChunkPos { x, z })
+                .and_modify(|best| *best = (*best).min(priority))
+                .or_insert(priority);
+        }
+    }
+}
+
 impl TickState {
     /// Enter at the simulation radius; retain the previous set one chunk
     /// farther out so crossing a chunk boundary does not flap simulation.
@@ -122,23 +134,14 @@ impl TickState {
             self.world.resident_count() + 256,
             Default::default(),
         );
-        let mut add = |center: ChunkPos, radius: i32| {
-            for z in center.z - radius..=center.z + radius {
-                for x in center.x - radius..=center.x + radius {
-                    let (dx, dz) = (x - center.x, z - center.z);
-                    let priority = dx * dx + dz * dz;
-                    want.entry(ChunkPos { x, z })
-                        .and_modify(|best| *best = (*best).min(priority))
-                        .or_insert(priority);
-                }
-            }
-        };
         // A dragon egg waiting for its sampled target chunk is the same demand
         // one step earlier: highest priority, bounded by the record's lifetime.
-        // Collected first: `add` below holds `want` mutably.
         let egg_chunks: Vec<ChunkPos> = self.pending_egg_chunks().collect();
+        let mut sources: Vec<(ChunkPos, i32)> = Vec::with_capacity(
+            self.dimension_globals.respawn_centers.len() + self.players.len() + 16,
+        );
         for &center in &self.dimension_globals.respawn_centers {
-            add(center, 1);
+            sources.push((center, 1));
         }
         for (id, player) in &self.players {
             let Some(slot) = self.entities.slot_of_any(*id) else {
@@ -149,7 +152,7 @@ impl TickState {
                 x: (mc_physics::mth::floor_i32(pos[0])).div_euclid(16),
                 z: (mc_physics::mth::floor_i32(pos[2])).div_euclid(16),
             };
-            add(center, self.residency_radius_for(*id));
+            sources.push((center, self.residency_radius_for(*id)));
             if !self.entities.body(slot).alive {
                 let destination = player
                     .respawn_point
@@ -161,13 +164,82 @@ impl TickState {
                         self.world.world_spawn(),
                         player.respawn_point,
                     ) {
-                        add(center, 1);
+                        sources.push((center, 1));
                     }
                 }
             }
         }
         for (centre, load, _, _) in self.ticket_areas() {
-            add(centre, load);
+            sources.push((centre, load));
+        }
+        let mut min_x = i64::MAX;
+        let mut max_x = i64::MIN;
+        let mut min_z = i64::MAX;
+        let mut max_z = i64::MIN;
+        let mut cells = 0_i64;
+        let mut dense = !sources.is_empty();
+        for &(center, radius) in &sources {
+            if !(0..=4096).contains(&radius) {
+                dense = false;
+                break;
+            }
+            let radius = i64::from(radius);
+            let x = i64::from(center.x);
+            let z = i64::from(center.z);
+            min_x = min_x.min(x - radius);
+            max_x = max_x.max(x + radius);
+            min_z = min_z.min(z - radius);
+            max_z = max_z.max(z + radius);
+            let side = 2 * radius + 1;
+            cells = cells.saturating_add(side.saturating_mul(side));
+        }
+        let width = max_x.saturating_sub(min_x).saturating_add(1);
+        let height = max_z.saturating_sub(min_z).saturating_add(1);
+        let mut built = false;
+        if dense
+            && width > 0
+            && height > 0
+            && let Some(area) = width.checked_mul(height)
+            && area <= 16_384
+            && cells > area.saturating_mul(2)
+            && let (Ok(base_x), Ok(base_z)) = (i32::try_from(min_x), i32::try_from(min_z))
+        {
+            let width = width as usize;
+            let mut grid = vec![i32::MAX; area as usize];
+            for &(center, radius) in &sources {
+                let cx = center.x - base_x;
+                let cz = center.z - base_z;
+                for dz in -radius..=radius {
+                    let row = (cz + dz) as usize * width;
+                    let dz2 = dz * dz;
+                    for dx in -radius..=radius {
+                        let priority = dx * dx + dz2;
+                        let cell = &mut grid[row + (cx + dx) as usize];
+                        if priority < *cell {
+                            *cell = priority;
+                        }
+                    }
+                }
+            }
+            for (row, chunk) in grid.chunks_exact(width).enumerate() {
+                for (col, &priority) in chunk.iter().enumerate() {
+                    if priority != i32::MAX {
+                        want.insert(
+                            ChunkPos {
+                                x: base_x + col as i32,
+                                z: base_z + row as i32,
+                            },
+                            priority,
+                        );
+                    }
+                }
+            }
+            built = true;
+        }
+        if !built {
+            for &(center, radius) in &sources {
+                add_desired_ring(&mut want, center, radius);
+            }
         }
         for chunk in self.world.active_positions().chain(self.world.dirty_pins()) {
             want.entry(chunk).or_insert(i32::MAX);
