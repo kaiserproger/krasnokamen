@@ -743,12 +743,26 @@ fn every_sample_keeps_coordinates_order_and_next_roll_across_sections() {
         air,
         mc_data::Identifier::parse("minecraft:plains").unwrap(),
     );
-    let indices = [0, 1, chunk.sections.len() - 1];
+    let indices = [0, 1, 2, chunk.sections.len() - 1];
     for index in indices {
-        chunk.sections[index] = ChunkSection::filled(BlockStateId(wheat), air);
+        if index == 2 {
+            // Adjacent one-bit matches, including the final offsets in a
+            // band. Empty columns and rows skip different draws.
+            for y in (0..16).step_by(2) {
+                for x in [0, 1, 14, 15] {
+                    chunk.sections[index].set(x, y, 3, BlockStateId(wheat));
+                }
+            }
+        } else {
+            chunk.sections[index] = ChunkSection::filled(BlockStateId(wheat), air);
+        }
     }
     let mask = FarmSections::compute(&state.registry.farming, &chunk);
-    for (seed, tick, speed) in [(42, 7, 3), (u64::MAX, u64::MAX, 41)] {
+    for (seed, tick, speed) in [0, 1, 2, 3, 4, 7, 8, 9, 40, 700]
+        .into_iter()
+        .map(|speed| (42, 7, speed))
+        .chain([(u64::MAX, u64::MAX, 41)])
+    {
         let mut hits = Vec::new();
         sample_chunk(
             &state.world,
@@ -777,6 +791,17 @@ fn every_sample_keeps_coordinates_order_and_next_roll_across_sections() {
                     y: chunk.geometry().min_y() + index as i32 * 16 + roll.below(16) as i32,
                     z: pos.z * 16 + roll.below(16) as i32,
                 };
+                if chunk.sections[index]
+                    .get(
+                        expected.x.rem_euclid(16) as u8,
+                        expected.y.rem_euclid(16) as u8,
+                        expected.z.rem_euclid(16) as u8,
+                    )
+                    .0
+                    != wheat
+                {
+                    continue;
+                }
                 let Some(Hit::Pending {
                     at, id, roll: next, ..
                 }) = hits.next()

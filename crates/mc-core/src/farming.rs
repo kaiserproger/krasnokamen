@@ -170,13 +170,13 @@ impl FarmStates {
     /// is the only ticking kind. A zero band mask is still
     /// eligible: a palette can retain an unused ticking slot, and a pending
     /// write can put a ticking block anywhere in that section.
-    fn tick_bands(&self, section: &ChunkSection) -> Option<(u64, bool)> {
+    fn tick_bands(&self, section: &ChunkSection) -> Option<(Coverage, bool)> {
         if section.is_empty() {
             return None;
         }
         let (Some(palette), Some(indices)) = (section.palette(), section.indices()) else {
             let kind = self.kind(section.get(0, 0, 0).0);
-            return kind.ticks().then_some((u64::MAX, kind == Kind::Lava));
+            return kind.ticks().then_some((Coverage::FULL, kind == Kind::Lava));
         };
         let mut slots = palette.iter().enumerate().filter_map(|(i, id)| {
             let kind = self.kind(id.0);
@@ -194,42 +194,76 @@ impl FarmStates {
             common &= !(first ^ slot);
             if common == 0 {
                 let bands = if first == 0 {
-                    u64::MAX
+                    Coverage::FULL
                 } else {
-                    packed_bands(indices, |word| word != 0)
+                    packed_bands(indices, |word| word)
                 };
                 return Some((bands, lava_only && slots.all(|(_, k)| k == Kind::Lava)));
             }
         }
 
         // Repeat the comparison in each packed lane, excluding high padding.
-        // Subtracting one detects a zero lane by its high bit. A borrow into
-        // another lane is harmless: we only need ANY match in the whole word.
+        // Set the high bit on each zero lane, not just the first one.
+        // Adding within the low bits avoids carries between adjacent lanes.
         let low = (u64::MAX >> (64 % bits)) / lane;
         let high = low << (bits - 1);
+        let lower = high - low;
         let target = low * first;
         let check = low * common;
         let bands = packed_bands(indices, |word| {
             let diff = (word ^ target) & check;
-            diff.wrapping_sub(low) & !diff & high != 0
+            !(((diff & lower) + lower) | diff) & high
         });
         Some((bands, lava_only))
     }
 }
 
+/// Two projections of YZX: the 64-cell band and the offset within it.
+/// Their product can include extra cells, but never excludes a live match.
+#[derive(Clone, Copy, Default)]
+struct Coverage {
+    bands: u64,
+    offsets: u64,
+}
+
+impl Coverage {
+    const FULL: Self = Self {
+        bands: u64::MAX,
+        offsets: u64::MAX,
+    };
+}
+
 /// A packed word covers at most 64 cells. Include both ends if it straddles
 /// two bands, clipping the last word's padding to the section.
-fn packed_bands(indices: &mc_world::PackedBitArray, possible: impl Fn(u64) -> bool) -> u64 {
-    let per_word = 64 / usize::from(indices.bits_per_entry());
-    let mut bands = 0;
+fn packed_bands(indices: &mc_world::PackedBitArray, possible: impl Fn(u64) -> u64) -> Coverage {
+    let bits = u32::from(indices.bits_per_entry());
+    let per_word = 64 / bits as usize;
+    let mut coverage = Coverage::default();
     for (i, &word) in indices.words().iter().enumerate() {
-        if possible(word) {
-            let start = i * per_word;
-            let end = (start + per_word - 1).min(mc_world::SECTION_VOLUME - 1);
-            bands |= (1 << (start / 64)) | (1 << (end / 64));
+        let matches = possible(word);
+        if matches == 0 {
+            continue;
+        }
+        let start = i * per_word;
+        let end = (start + per_word - 1).min(mc_world::SECTION_VOLUME - 1);
+        coverage.bands |= (1 << (start / 64)) | (1 << (end / 64));
+        if coverage.offsets == u64::MAX {
+            if coverage.bands == u64::MAX {
+                break;
+            }
+            continue;
+        }
+        if bits == 1 {
+            coverage.offsets |= matches;
+        } else if matches.is_power_of_two() {
+            let lane = matches.trailing_zeros() / bits;
+            coverage.offsets |= 1u64.rotate_left(start as u32 + lane);
+        } else {
+            // Keep the entire word rather than unpacking multiple lanes.
+            coverage.offsets |= (u64::MAX >> (64 - per_word)).rotate_left(start as u32);
         }
     }
-    bands
+    coverage
 }
 
 /// Palette eligibility is derived from committed chunks, not the tick overlay.
@@ -261,6 +295,8 @@ struct TickMask {
     bands: [u64; u32::BITS as usize],
     /// One bit per Y row covered by the candidate bands.
     rows: [u16; u32::BITS as usize],
+    /// Possible low six YZX address bits, shared across all bands.
+    offsets: [u64; u32::BITS as usize],
 }
 
 impl TickMask {
@@ -271,15 +307,14 @@ impl TickMask {
         while dirty != 0 {
             let index = dirty.trailing_zeros() as usize;
             dirty &= dirty - 1;
-            self.bands[index] = 0;
-            self.rows[index] = 0;
-            if let Some((bands, lava_only)) = farming.tick_bands(&chunk.sections[index]) {
+            if let Some((coverage, lava_only)) = farming.tick_bands(&chunk.sections[index]) {
                 self.sections |= 1 << index;
                 self.lava_only |= u32::from(lava_only) << index;
-                if bands != u64::MAX {
+                if coverage.bands & coverage.offsets != u64::MAX {
                     self.filtered |= 1 << index;
-                    self.bands[index] = bands;
-                    self.rows[index] = nonempty_rows(bands);
+                    self.bands[index] = coverage.bands;
+                    self.rows[index] = nonempty_rows(coverage.bands);
+                    self.offsets[index] = coverage.offsets;
                 }
             }
         }
@@ -1252,6 +1287,7 @@ fn sample_chunk(
         let filter = filtered & (1 << index) != 0;
         let bands = if filter { mask.bands[index] } else { 0 };
         let rows = if filter { mask.rows[index] } else { 0 };
+        let offsets = if filter { mask.offsets[index] } else { 0 };
         // A band nibble covers all four Z quarters of one Y row. If a
         // filtered section has no cells in a sampled row, reject it before
         // the third draw; the roll is discarded on a miss either way.
@@ -1268,15 +1304,23 @@ fn sample_chunk(
             hits: &mut *hits,
         };
         if skip_rows {
+            // Each group of 16 offsets covers the same X columns. Fold
+            // those four rows before the loop: an empty column needs no
+            // further draws from this sample's private stream.
+            let halves = offsets | (offsets >> 32);
+            let columns = (halves | (halves >> 16)) as u16;
             for sample_index in 0..u64::from(speed) {
                 let mut roll = Roll::new(mix(prefix ^ sample_index));
                 let x = roll.below(16) as u8;
+                if columns & (1 << x) == 0 {
+                    continue;
+                }
                 let y = roll.below(16) as u8;
                 if rows & (1 << y) == 0 {
                     continue;
                 }
                 let z = roll.below(16) as u8;
-                if bands & (1 << (y * 4 + z / 4)) == 0 {
+                if !candidate(bands, offsets, x, y, z) {
                     continue;
                 }
                 sample.at(roll, x, y, z);
@@ -1287,13 +1331,18 @@ fn sample_chunk(
                 let x = roll.below(16) as u8;
                 let y = roll.below(16) as u8;
                 let z = roll.below(16) as u8;
-                if filter && bands & (1 << (y * 4 + z / 4)) == 0 {
+                if filter && !candidate(bands, offsets, x, y, z) {
                     continue;
                 }
                 sample.at(roll, x, y, z);
             }
         }
     }
+}
+
+#[inline]
+fn candidate(bands: u64, offsets: u64, x: u8, y: u8, z: u8) -> bool {
+    (bands >> (y * 4 + z / 4)) & (offsets >> ((z % 4) * 16 + x)) & 1 != 0
 }
 
 /// One bit per possible Y row covered by the 64 candidate bands.
