@@ -183,6 +183,9 @@ pub struct RegistryTables {
     /// Dense key -> position in `blueprints` (`u32::MAX` = none); vanilla
     /// keys first, data-defined ordinals after `ENTITY_TYPE_COUNT`.
     blueprint_index: Vec<u32>,
+    /// Per-blueprint motion gate classification, aligned with `blueprints`.
+    blueprint_special: Vec<Option<crate::hostile::Special>>,
+    blueprint_goal_masks: Vec<u64>,
     /// Vanilla biome creature weights and herd sizes, resolved at startup.
     pub biome_spawns: mc_data::biomes::BiomeSpawnRules,
     pub(crate) fortress: fortress::FortressSpawns,
@@ -767,6 +770,19 @@ impl CoreRegistry {
                 max_collision_boxes_per_cell,
                 states,
                 blueprint_index: index_blueprints(&blueprints),
+                blueprint_special: blueprints
+                    .iter()
+                    .map(|(_, blueprint)| crate::hostile::special_of(blueprint))
+                    .collect(),
+                blueprint_goal_masks: blueprints
+                    .iter()
+                    .map(|(_, blueprint)| {
+                        blueprint
+                            .goals
+                            .iter()
+                            .fold(0u64, |mask, goal| mask | (1u64 << goal.kind as u32))
+                    })
+                    .collect(),
                 blueprints,
                 biome_spawns,
                 fortress,
@@ -943,14 +959,48 @@ impl CoreRegistry {
 
     pub(crate) fn install_blueprint(&mut self, blueprint: MobBlueprint) {
         self.blueprints.push((blueprint.type_id, blueprint));
-        self.blueprint_index = index_blueprints(&self.blueprints);
+        self.rebuild_blueprint_cache();
     }
 
     /// Drop blueprints (fixtures that test a missing type).
     #[cfg(test)]
     pub(crate) fn retain_blueprints(&mut self, keep: impl FnMut(&(u32, MobBlueprint)) -> bool) {
         self.blueprints.retain(keep);
+        self.rebuild_blueprint_cache();
+    }
+
+    fn rebuild_blueprint_cache(&mut self) {
         self.blueprint_index = index_blueprints(&self.blueprints);
+        self.blueprint_special = self
+            .blueprints
+            .iter()
+            .map(|(_, blueprint)| crate::hostile::special_of(blueprint))
+            .collect();
+        self.blueprint_goal_masks = self
+            .blueprints
+            .iter()
+            .map(|(_, blueprint)| {
+                blueprint
+                    .goals
+                    .iter()
+                    .fold(0u64, |mask, goal| mask | (1u64 << goal.kind as u32))
+            })
+            .collect();
+    }
+
+    /// Cached `hostile::special_of` and `MobBlueprint::has_goal` for one key.
+    pub(crate) fn blueprint_special(&self, type_id: u32) -> Option<crate::hostile::Special> {
+        let at = *self.blueprint_index.get(index_slot(type_id))?;
+        self.blueprint_special.get(at as usize).copied().flatten()
+    }
+
+    pub(crate) fn blueprint_has_goal(&self, type_id: u32, kind: mc_blueprint::GoalKind) -> bool {
+        let Some(at) = self.blueprint_index.get(index_slot(type_id)).copied() else {
+            return false;
+        };
+        self.blueprint_goal_masks
+            .get(at as usize)
+            .is_some_and(|mask| mask & (1u64 << kind as u32) != 0)
     }
 }
 

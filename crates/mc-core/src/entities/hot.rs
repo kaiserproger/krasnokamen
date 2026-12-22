@@ -209,15 +209,36 @@ impl EntityStore {
             }
             self.dirty_flag[index] = false;
             let row = &self.cold[index];
+            let type_id = match body.kind {
+                EntityKind::Mob { type_id } => Some(type_id),
+                _ => None,
+            };
             let blueprint = match body.kind {
                 EntityKind::Mob { type_id } if body.alive && !row.controls.no_ai => {
                     registry.blueprint(type_id)
                 }
                 _ => None,
             };
-            let special = motion_gate::effective_special(body, row, blueprint);
-            let flags =
-                motion_gate::motion_flags_for(self, slot, blueprint, special, chicken, tadpole);
+            let special = motion_gate::effective_special(
+                body,
+                row,
+                type_id.and_then(|id| registry.blueprint_special(id)),
+            );
+            let melee_chase = type_id.is_some_and(|id| {
+                blueprint.is_some()
+                    && registry.blueprint_has_goal(id, mc_blueprint::GoalKind::MeleeChase)
+            });
+            let flags = motion_gate::motion_flags_for(
+                self,
+                body,
+                row,
+                self.impulse[index],
+                blueprint,
+                special,
+                chicken,
+                tadpole,
+                melee_chase,
+            );
             let hot = HotRow::of(&self.cold[index], body, flags);
             self.flags[index] = flags;
             self.hints[index] = MotionHint {

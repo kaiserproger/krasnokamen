@@ -6,10 +6,10 @@
 //! blueprint registry. Bytes moved verbatim from `entities.rs`.
 
 use super::{
-    Body, ColdRow, EntityKind, EntitySlot, EntityStore, MOTION_ALIVE, MOTION_ARMORED,
-    MOTION_EFFECTS, MOTION_EGG, MOTION_ITEM_COLLECTOR, MOTION_LIFE, MOTION_OWNED,
-    MOTION_PHASE_SHIFT, MOTION_PLAYER, MOTION_QUIET_TIMERS, MOTION_REST, MOTION_SPECIAL,
-    MOTION_TARGETLESS_WANDER_REST, MOTION_WANDER_REST, PICKUP_DELAY_NEVER,
+    Body, ColdRow, EntityKind, EntityStore, MOTION_ALIVE, MOTION_ARMORED, MOTION_EFFECTS,
+    MOTION_EGG, MOTION_ITEM_COLLECTOR, MOTION_LIFE, MOTION_OWNED, MOTION_PHASE_SHIFT,
+    MOTION_PLAYER, MOTION_QUIET_TIMERS, MOTION_REST, MOTION_SPECIAL, MOTION_TARGETLESS_WANDER_REST,
+    MOTION_WANDER_REST, PICKUP_DELAY_NEVER,
 };
 use mc_blueprint::{MobBlueprint, MovementClass};
 
@@ -34,12 +34,12 @@ fn motion_owned(body: &Body, row: &ColdRow) -> bool {
 pub(super) fn effective_special(
     body: &Body,
     row: &ColdRow,
-    blueprint: Option<&MobBlueprint>,
+    special: Option<crate::hostile::Special>,
 ) -> Option<crate::hostile::Special> {
     if !matches!(body.kind, EntityKind::Mob { .. }) || !body.alive || row.controls.no_ai {
         return None;
     }
-    blueprint.and_then(crate::hostile::special_of)
+    special
 }
 
 fn motion_rest_base(
@@ -103,15 +103,15 @@ fn motion_life(body: &Body, row: &ColdRow, tadpole: Option<u32>) -> bool {
 
 pub(super) fn motion_flags_for(
     entities: &EntityStore,
-    slot: EntitySlot,
+    body: &Body,
+    row: &ColdRow,
+    impulse: [f64; 2],
     blueprint: Option<&MobBlueprint>,
     special: Option<crate::hostile::Special>,
     chicken: Option<u32>,
     tadpole: Option<u32>,
+    melee_chase: bool,
 ) -> u16 {
-    let body = entities.body(slot);
-    let row = entities.row(slot);
-    let impulse = entities.impulse[slot.0 as usize];
     let phase = ((body.id.0 as u64 & 3) as u16) << MOTION_PHASE_SHIFT;
     let mut flags: u16 = phase;
     if motion_owned(body, row) {
@@ -137,7 +137,7 @@ pub(super) fn motion_flags_for(
             )
             && !crate::dolphin::is_dolphin(type_id)
         {
-            let chaser = blueprint.has_goal(mc_blueprint::GoalKind::MeleeChase)
+            let chaser = melee_chase
                 || matches!(
                     special,
                     Some(crate::hostile::Special::Ranged | crate::hostile::Special::Swell)

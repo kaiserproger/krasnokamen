@@ -143,6 +143,9 @@ pub(crate) fn live_riders<'a>(
 }
 
 pub(crate) fn occupied(entities: &crate::entities::EntityStore, mount: &MountState) -> bool {
+    if mount.riders.is_empty() {
+        return false;
+    }
     live_riders(entities, mount).next().is_some()
 }
 
