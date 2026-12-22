@@ -193,6 +193,9 @@ fn due_traders(state: &TickState) -> (Vec<uuid::Uuid>, Vec<crate::entities::Enti
         .mob_slots_matching(|type_id| VILLAGER_KIND_TYPES.contains(&type_id))
         .into_iter()
         .filter(|slot| {
+            if state.entities.clean_wandering_villager(*slot) == Some(false) {
+                return false;
+            }
             state
                 .entities
                 .row(*slot)

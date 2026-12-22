@@ -19,6 +19,7 @@ const HOT_RIDERS: u16 = 1 << 7;
 const HOT_SPECIAL: u16 = 1 << 8;
 const HOT_NEEDS_COLD: u16 = 1 << 9;
 const HOT_CONVERTING: u16 = 1 << 10;
+const HOT_WANDERING: u16 = 1 << 11;
 
 /// Derived cold-row scalars of one slot, refreshed only for dirty slots in
 /// [`EntityStore::prepare_motion_hints`]. The cold row stays the authority: the
@@ -60,6 +61,7 @@ impl HotRow {
         let special = row.special_mob.is_some();
         let riders = !row.entity_life.mount.riders.is_empty();
         let tamed = row.entity_life.tamed;
+        let villager = row.villager.as_deref();
         let mut bits = 0;
         if row.controls.no_ai {
             bits |= HOT_NO_AI;
@@ -70,7 +72,7 @@ impl HotRow {
         if row.persistent {
             bits |= HOT_PERSISTENT;
         }
-        if row.villager.is_some() {
+        if villager.is_some() {
             bits |= HOT_VILLAGER;
         }
         if row.entity_life.sitting {
@@ -88,12 +90,13 @@ impl HotRow {
         if special {
             bits |= HOT_SPECIAL;
         }
-        if row
-            .villager
-            .as_ref()
-            .is_some_and(|villager| villager.conversion_time.is_some())
-        {
-            bits |= HOT_CONVERTING;
+        if let Some(villager) = villager {
+            if villager.conversion_time.is_some() {
+                bits |= HOT_CONVERTING;
+            }
+            if villager.wandering {
+                bits |= HOT_WANDERING;
+            }
         }
         if special
             || riders
@@ -155,6 +158,9 @@ impl HotRow {
     pub(crate) fn converting(&self) -> bool {
         self.bits & HOT_CONVERTING != 0
     }
+    pub(crate) fn wandering(&self) -> bool {
+        self.bits & HOT_WANDERING != 0
+    }
     pub(crate) fn sitting(&self) -> bool {
         self.bits & HOT_SITTING != 0
     }
@@ -190,6 +196,13 @@ impl EntityStore {
         let index = slot.0 as usize;
         (!self.dirty_flag[index])
             .then(|| self.hot[index].has_villager() && !self.hot[index].converting())
+    }
+
+    /// Whether a clean villager is wandering; `None` requires the live row.
+    #[inline]
+    pub(crate) fn clean_wandering_villager(&self, slot: EntitySlot) -> Option<bool> {
+        let index = slot.0 as usize;
+        (!self.dirty_flag[index]).then(|| self.hot[index].wandering())
     }
 
     /// Derived cold scalars of one slot. A clean slot's column must equal its

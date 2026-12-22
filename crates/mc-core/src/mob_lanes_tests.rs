@@ -500,6 +500,7 @@ fn due_trader_candidates_match_the_dense_scan_in_a_large_population() {
         }
     }
     state.tick = deadline;
+    state.entities.prepare_motion_hints(&state.registry);
     let (owners, slots) = super::due_traders(&state);
     let (expected_owners, expected_slots) = super::due_traders_by_scan(&state);
     assert_eq!((owners, slots), (expected_owners, expected_slots.clone()));
