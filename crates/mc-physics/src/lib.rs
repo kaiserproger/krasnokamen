@@ -415,7 +415,15 @@ impl BlockCollisionBox {
     }
 
     pub fn as_blocks(self) -> [f64; 6] {
-        self.coordinates.map(|value| f64::from(value) / 4096.0)
+        let c = self.coordinates;
+        [
+            f64::from(c[0]) / 4096.0,
+            f64::from(c[1]) / 4096.0,
+            f64::from(c[2]) / 4096.0,
+            f64::from(c[3]) / 4096.0,
+            f64::from(c[4]) / 4096.0,
+            f64::from(c[5]) / 4096.0,
+        ]
     }
 }
 
@@ -1293,12 +1301,27 @@ fn scan_collision_range<S: BlockSampler>(
     boxes: &mut SmallVec<[WorldAabb; COLLISION_CANDIDATES_INLINE]>,
     scanned: &mut usize,
 ) -> Option<()> {
-    for x in ranges[0].min..=ranges[0].max {
-        for y in ranges[1].min..=ranges[1].max {
-            for z in ranges[2].min..=ranges[2].max {
+    let mut x = ranges[0].min;
+    while x <= ranges[0].max {
+        let mut y = ranges[1].min;
+        while y <= ranges[1].max {
+            let mut z = ranges[2].min;
+            while z <= ranges[2].max {
                 scan_collision_cell(sampler, x, y, z, boxes, scanned)?;
+                if z == ranges[2].max {
+                    break;
+                }
+                z += 1;
             }
+            if y == ranges[1].max {
+                break;
+            }
+            y += 1;
         }
+        if x == ranges[0].max {
+            break;
+        }
+        x += 1;
     }
     Some(())
 }
@@ -1313,24 +1336,54 @@ fn scan_collision_slab<S: BlockSampler>(
 ) -> Option<()> {
     match axis {
         0 => {
-            for y in ranges[1].min..=ranges[1].max {
-                for z in ranges[2].min..=ranges[2].max {
+            let mut y = ranges[1].min;
+            while y <= ranges[1].max {
+                let mut z = ranges[2].min;
+                while z <= ranges[2].max {
                     scan_collision_cell(sampler, leading, y, z, boxes, scanned)?;
+                    if z == ranges[2].max {
+                        break;
+                    }
+                    z += 1;
                 }
+                if y == ranges[1].max {
+                    break;
+                }
+                y += 1;
             }
         }
         1 => {
-            for x in ranges[0].min..=ranges[0].max {
-                for z in ranges[2].min..=ranges[2].max {
+            let mut x = ranges[0].min;
+            while x <= ranges[0].max {
+                let mut z = ranges[2].min;
+                while z <= ranges[2].max {
                     scan_collision_cell(sampler, x, leading, z, boxes, scanned)?;
+                    if z == ranges[2].max {
+                        break;
+                    }
+                    z += 1;
                 }
+                if x == ranges[0].max {
+                    break;
+                }
+                x += 1;
             }
         }
         2 => {
-            for x in ranges[0].min..=ranges[0].max {
-                for y in ranges[1].min..=ranges[1].max {
+            let mut x = ranges[0].min;
+            while x <= ranges[0].max {
+                let mut y = ranges[1].min;
+                while y <= ranges[1].max {
                     scan_collision_cell(sampler, x, y, leading, boxes, scanned)?;
+                    if y == ranges[1].max {
+                        break;
+                    }
+                    y += 1;
                 }
+                if x == ranges[0].max {
+                    break;
+                }
+                x += 1;
             }
         }
         _ => unreachable!("three collision axes"),
