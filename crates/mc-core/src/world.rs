@@ -123,6 +123,9 @@ pub struct ChunkWorld {
     /// recorded tick, because the published pair carries that boundary too.
     /// Anchors before it are not projected.
     clock_since: Option<u64>,
+    /// Scratch for inhabited-time range admission; retained between ticks.
+    inhabited_players: Vec<[f64; 2]>,
+    inhabited_work: Vec<ChunkPos>,
     /// Held-tick count at [`Self::clock_since`], inclusive.
     clock_held_base: u64,
     /// Last tick whose span was recorded (refreshes are idempotent).
@@ -623,6 +626,8 @@ impl ChunkWorld {
             sim_held_before_tick: 0,
             clock_spans: Vec::new(),
             clock_since: None,
+            inhabited_players: Vec::new(),
+            inhabited_work: Vec::new(),
             clock_held_base: 0,
             clock_recorded: None,
             active_set: HashSet::default(),

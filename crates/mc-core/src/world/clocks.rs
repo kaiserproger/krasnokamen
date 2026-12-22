@@ -58,6 +58,59 @@ impl ChunkWorld {
         }
     }
 
+    /// Tick inhabited time for every resident active chunk whose centre lies
+    /// strictly within 128 horizontal blocks of any player position. Matches
+    /// the per-player range union while iterating active chunks once instead
+    /// of every player's 17x17 chunk square.
+    pub(crate) fn accumulate_inhabited_time(
+        &mut self,
+        players: impl Iterator<Item = [f64; 2]>,
+        tick: u64,
+    ) {
+        self.inhabited_players.clear();
+        for position in players {
+            if position[0].is_finite() && position[1].is_finite() {
+                self.inhabited_players.push(position);
+            }
+        }
+        self.inhabited_players
+            .sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+        {
+            let Self {
+                active_set,
+                sim_debt,
+                chunks,
+                inhabited_players,
+                inhabited_work,
+                ..
+            } = self;
+            inhabited_work.clear();
+            for &pos in active_set.iter() {
+                if !sim_debt.get(&pos).is_some_and(|debt| debt.active) || !chunks.contains_key(&pos)
+                {
+                    continue;
+                }
+                let center_x = f64::from(pos.x) * 16.0 + 8.0;
+                let center_z = f64::from(pos.z) * 16.0 + 8.0;
+                let first =
+                    inhabited_players.partition_point(|player| player[0] <= center_x - 128.0);
+                let last = inhabited_players.partition_point(|player| player[0] < center_x + 128.0);
+                if inhabited_players[first..last].iter().any(|player| {
+                    let dx = center_x - player[0];
+                    let dz = center_z - player[1];
+                    dx * dx + dz * dz < 128.0 * 128.0
+                }) {
+                    inhabited_work.push(pos);
+                }
+            }
+        }
+        let work = std::mem::take(&mut self.inhabited_work);
+        for &pos in &work {
+            self.tick_inhabited_time(pos, tick);
+        }
+        self.inhabited_work = work;
+    }
+
     pub(crate) fn finish_inhabited_tick(&mut self, tick: u64) {
         self.inhabited_tick = tick;
         for pos in self.inhabited_active.drain(..) {

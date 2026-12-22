@@ -94,28 +94,19 @@ impl TickState {
         let tick = self.tick + 1;
         // Forced chunks within the spawning sphere count too, independently
         // of the player's configured simulation radius.
-        let radius = 8;
-        for (id, player) in &self.players {
-            if player.spectator() {
-                continue;
-            }
-            let Some(slot) = self.entities.slot_of(*id) else {
-                continue;
-            };
-            let pos = self.entities.pos(slot);
-            let cx = (mc_physics::mth::floor_i32(pos[0])).div_euclid(16);
-            let cz = (mc_physics::mth::floor_i32(pos[2])).div_euclid(16);
-            for z in cz - radius..=cz + radius {
-                for x in cx - radius..=cx + radius {
-                    let dx = f64::from(x) * 16.0 + 8.0 - pos[0];
-                    let dz = f64::from(z) * 16.0 + 8.0 - pos[2];
-                    if dx * dx + dz * dz < 128.0 * 128.0 && self.world.is_active(x, z) {
-                        self.world.tick_inhabited_time(ChunkPos { x, z }, tick);
-                    }
+        let (players, entities, world) = (&self.players, &self.entities, &mut self.world);
+        world.accumulate_inhabited_time(
+            players.iter().filter_map(|(id, player)| {
+                if player.spectator() {
+                    return None;
                 }
-            }
-        }
-        self.world.finish_inhabited_tick(tick);
+                let slot = entities.slot_of(*id)?;
+                let pos = entities.pos(slot);
+                Some([pos[0], pos[2]])
+            }),
+            tick,
+        );
+        world.finish_inhabited_tick(tick);
     }
 
     /// The sole residency demand: per-player effective view (negotiated client
