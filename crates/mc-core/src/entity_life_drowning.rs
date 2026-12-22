@@ -146,6 +146,7 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
         },
         &mut slots,
     );
+    let mut cached_type: Option<(u32, Option<u32>)> = None;
     for &slot in slots.iter().rev() {
         let pos = state.entities.pos(slot);
         if !state.world.is_active(
@@ -159,11 +160,18 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
         let EntityKind::Mob { type_id } = body.kind else {
             continue;
         };
-        let Some(target) = state
-            .registry
-            .blueprint(type_id)
-            .and_then(|b| b.capabilities.drowns_to)
-        else {
+        let target = match cached_type {
+            Some((cached, target)) if cached == type_id => target,
+            _ => {
+                let target = state
+                    .registry
+                    .blueprint(type_id)
+                    .and_then(|b| b.capabilities.drowns_to);
+                cached_type = Some((type_id, target));
+                target
+            }
+        };
+        let Some(target) = target else {
             continue;
         };
         if !body.alive || row.controls.no_ai {
