@@ -198,20 +198,12 @@ pub(super) fn provision_food(
             v.inventory = original;
             break;
         }
-        let from = at(state.entities.pos(slot));
-        let horizontal = from
-            .x
-            .abs_diff(pos.x)
-            .max(from.z.abs_diff(pos.z))
-            .saturating_add(8)
-            .clamp(48, 512);
-        let vertical = from.y.abs_diff(pos.y).saturating_add(4).clamp(16, 512);
+        let start = state.entities.pos(slot);
+        let (horizontal, vertical) = allocator::route_bounds(at(start), pos);
         let body = state.entities.body(slot);
         let (width, height) = (body.half_width, body.height);
         let mut path = std::mem::take(&mut cache.candidate_path);
-        let mut avoid = Vec::new();
-        crate::tick::solid_contact::solid_players(state, slot, &mut avoid);
-        state.route_scratch.set_avoid_bodies(&avoid);
+        crate::tick::solid_contact::prepare_route_players(state, slot, start, width, horizontal);
         let mut ctx = navigation::RouteCtx {
             world: &state.world,
             registry: &state.registry,
@@ -222,7 +214,7 @@ pub(super) fn provision_food(
         let reachable = allocator::find_path_ctx(
             &mut ctx,
             &mut state.route_scratch,
-            state.entities.pos(slot),
+            start,
             pos,
             width,
             height,

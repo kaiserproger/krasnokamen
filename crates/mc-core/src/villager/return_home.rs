@@ -368,9 +368,10 @@ pub(crate) fn step(
                                 state.entities.body(slot).half_width,
                                 state.entities.body(slot).height,
                             );
-                            let mut avoid = Vec::new();
-                            crate::tick::solid_contact::solid_players(state, slot, &mut avoid);
-                            state.route_scratch.set_avoid_bodies(&avoid);
+                            let horizontal = 72;
+                            crate::tick::solid_contact::prepare_route_players(
+                                state, slot, pos, width, horizontal,
+                            );
                             let mut ctx = RouteCtx {
                                 world: &state.world,
                                 registry: &state.registry,
@@ -387,7 +388,7 @@ pub(crate) fn step(
                                 height,
                                 &mut v.navigation_path,
                                 true,
-                                72,
+                                horizontal,
                                 64,
                                 NODE_LIMIT,
                             );

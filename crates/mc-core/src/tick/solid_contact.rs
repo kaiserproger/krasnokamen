@@ -67,24 +67,44 @@ pub(super) fn teams_allow(state: &TickState, mover: EntitySlot, other: EntitySlo
     vanilla_pushable_by(rule(a), rule(b), relation, true, false)
 }
 
-/// Solid living players whose bodies hard-stop a walking mover this tick.
-/// Routes plan around them instead of steering into a permanent contact.
-pub(crate) fn solid_players(
-    state: &TickState,
+/// Fill the next search's obstacle list. A cached miss still requires **no**
+/// solid player anywhere, even if none can intersect this particular route.
+pub(crate) fn prepare_route_players(
+    state: &mut TickState,
     mover: EntitySlot,
-    out: &mut Vec<([f64; 3], f64, f64)>,
-) {
-    out.clear();
+    start: [f64; 3],
+    width: f64,
+    horizontal: u32,
+) -> bool {
+    state.route_scratch.avoid_bodies.clear();
     if state.players.is_empty() {
-        return;
+        return false;
     }
+    // Grounding changes only Y. All edge endpoints lie in the start cell or
+    // a cell within `horizontal`, including the fractional first departure.
+    let radius = f64::from(horizontal) + 1.0;
+    let x = start[0].floor();
+    let z = start[2].floor();
+    let (min_x, max_x) = (x - radius - width, x + radius + width);
+    let (min_z, max_z) = (z - radius - width, z + radius + width);
+    let mut obstacles = std::mem::take(&mut state.route_scratch.avoid_bodies);
+    let mut any_solid = false;
     for other in state.entities.player_slots() {
         if other == mover || !solid(state, other) || !teams_allow(state, mover, other) {
             continue;
         }
+        any_solid = true;
         let body = state.entities.body(other);
-        out.push((state.entities.pos(other), body.half_width, body.height));
+        let pos = state.entities.pos(other);
+        let w = body.half_width;
+        if pos[0] + w <= min_x || pos[0] - w >= max_x || pos[2] + w <= min_z || pos[2] - w >= max_z
+        {
+            continue;
+        }
+        obstacles.push((pos, w, body.height));
     }
+    state.route_scratch.avoid_bodies = obstacles;
+    any_solid
 }
 
 pub(crate) fn flight_step(

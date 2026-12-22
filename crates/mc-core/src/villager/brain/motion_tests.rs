@@ -49,6 +49,24 @@ fn repeated_miss_pays_every_node_but_a_tight_budget_commits_the_prefix() {
         assert_eq!(v.navigation_repath_at, state.tick + 40);
         assert_eq!(v.navigation_search_failed, extra != 0);
         assert_eq!(v.navigation_path.is_empty(), extra != 0);
+        if extra != 0 {
+            // The replayed miss must leave the shared router usable by an
+            // ordinary allocator search, which has its own node allowance.
+            let mut scratch = std::mem::take(&mut state.route_scratch);
+            let mut path = Vec::new();
+            let end = at([6.5, 201.0, 14.5]);
+            assert!(navigation::find_path_exact(
+                &mut state,
+                &mut scratch,
+                [4.5, 201.0, 14.5],
+                end,
+                0.3,
+                1.95,
+                &mut path
+            ));
+            assert_eq!(path.first(), Some(&end));
+            state.route_scratch = scratch;
+        }
     }
     assert!(state.entities.pos(slot)[0] > 4.5);
 }

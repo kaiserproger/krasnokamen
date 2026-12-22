@@ -42,6 +42,21 @@ pub(crate) fn test_state() -> TickState {
     state.refresh_active_chunks(0);
     state
 }
+
+pub(crate) fn join_route_player(state: &mut TickState) -> EntitySlot {
+    state.gamerules.insert("spawn_mobs".into(), "false".into());
+    crate::tick::run_tick(
+        state,
+        &[crate::boundary::PlayerInput::Join {
+            connection: mc_domain::ConnectionId(1),
+            uuid: uuid::Uuid::from_u128(1),
+            name: "RoadUser".into(),
+            permission_level: 4,
+        }],
+    );
+    state.entities.player_slots().next().unwrap()
+}
+
 pub(crate) fn block(state: &TickState, name: &str, props: &[(&str, &str)]) -> u32 {
     let id = mc_data::Identifier::parse(name).unwrap();
     let default = state.registry.blocks.block(&id).unwrap().default;

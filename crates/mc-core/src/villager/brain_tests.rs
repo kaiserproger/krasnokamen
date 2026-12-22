@@ -25,6 +25,9 @@ mod job_memory_tests;
 #[path = "route_continuation_tests.rs"]
 mod route_continuation_tests;
 
+#[path = "brain/route_players_tests.rs"]
+mod route_players_tests;
+
 #[path = "stroll_swim_tests.rs"]
 mod stroll_swim_tests;
 

@@ -5,6 +5,145 @@ fn cell(x: i32, z: i32) -> BlockPos {
     BlockPos { x, y: 201, z }
 }
 
+fn street() -> (
+    TickState,
+    crate::entities::EntitySlot,
+    crate::entities::EntitySlot,
+) {
+    let mut state = test_state();
+    let player = crate::settlements::allocator::tests::join_route_player(&mut state);
+    let mover = crate::settlements::allocator::tests::villager(&mut state, centre(cell(6, 8)));
+    (state, mover, player)
+}
+
+#[test]
+fn route_window_keeps_both_half_widths_on_each_side_and_does_not_cull_height() {
+    use crate::tick::solid_contact::prepare_route_players;
+
+    let (mut state, mover, player) = street();
+    state.entities.set_half_width(player, 0.625);
+    let start = [-12.125, 202.25, -8.75];
+    let width = 0.25;
+    state.entities.set_pos(mover, start);
+    state.entities.set_half_width(mover, width);
+    for axis in [0, 2] {
+        for sign in [-1.0, 1.0] {
+            for (offset, kept) in [(0.0, false), (-0.0001, true), (0.0001, false)] {
+                let mut pos = start;
+                pos[1] = 128.0;
+                pos[axis] = start[axis].floor() + sign * (48.0 + 1.0 + width + 0.625 + offset);
+                state.entities.set_pos(player, pos);
+                assert!(prepare_route_players(&mut state, mover, start, width, 48));
+                assert_eq!(
+                    !state.route_scratch.avoid_bodies.is_empty(),
+                    kept,
+                    "{pos:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_jump_uses_grounded_route_height_and_no_search_inherits_an_obstacle() {
+    use crate::tick::solid_contact::prepare_route_players;
+    let (mut state, mover, player) = street();
+    let start = [6.125, 202.2, 8.5];
+    let end = cell(10, 8);
+    state.entities.set_pos(mover, start);
+    state.entities.set_ground(mover, false);
+    let mut scratch = RouteScratch::default();
+    let mut path = Vec::new();
+    for (y, tight, found) in [
+        (200.0, false, false),
+        (204.0, false, true),
+        (201.0, true, false),
+    ] {
+        // The centre lies beyond the last cell; neither half-width alone reaches it.
+        state.entities.set_pos(player, [11.0625, y, 8.5]);
+        state.tick_budget = Default::default();
+        assert!(prepare_route_players(&mut state, mover, start, 0.3, 4));
+        std::mem::swap(&mut state.route_scratch, &mut scratch);
+        let mut ctx = RouteCtx::tick(&mut state, Consumer::Brain);
+        if tight {
+            let available = ctx
+                .budget
+                .allowance(ctx.dimension, ctx.consumer, Kind::PathNode);
+            assert!(ctx.budget.try_charge(
+                ctx.dimension,
+                ctx.consumer,
+                Kind::PathNode,
+                available - 2
+            ));
+        }
+        assert_eq!(
+            grounded_start(&ctx, &mut scratch, start, 0.3, 1.95, true),
+            cell(6, 8)
+        );
+        assert_eq!(
+            find_path_limited_ctx(
+                &mut ctx,
+                &mut scratch,
+                start,
+                end,
+                0.3,
+                1.95,
+                &mut path,
+                Goal::Exact,
+                4,
+                4,
+                true,
+                usize::MAX
+            ),
+            found
+        );
+        if tight {
+            assert_eq!(
+                ctx.budget
+                    .allowance(ctx.dimension, ctx.consumer, Kind::PathNode),
+                0
+            );
+            assert_eq!(path, [cell(7, 8)]);
+        }
+        assert!(scratch.avoid_bodies.is_empty());
+        state.tick_budget = Default::default();
+        assert!(find_path_exact(
+            &mut state,
+            &mut scratch,
+            start,
+            end,
+            0.3,
+            1.95,
+            &mut path
+        ));
+        assert_eq!(path, [cell(10, 8), cell(9, 8), cell(8, 8), cell(7, 8)]);
+        std::mem::swap(&mut state.route_scratch, &mut scratch);
+    }
+}
+
+#[test]
+fn spectator_and_empty_world_do_not_disable_miss_replay() {
+    use crate::tick::solid_contact::prepare_route_players;
+    let (mut state, mover, player) = street();
+    let start = state.entities.pos(mover);
+    state.entities.set_pos(player, centre(cell(8, 8)));
+    assert!(prepare_route_players(&mut state, mover, start, 0.3, 48));
+    assert!(!state.route_scratch.avoid_bodies.is_empty());
+    crate::tick::run_tick(
+        &mut state,
+        &[crate::boundary::PlayerInput::Command {
+            connection: mc_domain::ConnectionId(1),
+            command: "gamemode spectator".into(),
+            permission_level: 4,
+        }],
+    );
+    assert!(!prepare_route_players(&mut state, mover, start, 0.3, 48));
+    assert!(state.route_scratch.avoid_bodies.is_empty());
+    let (mut empty, _, resident) = crate::settlements::construction::tests::fixture();
+    assert!(empty.players.is_empty());
+    assert!(!prepare_route_players(&mut empty, resident, start, 0.3, 48));
+}
+
 fn crossing(
     state: &mut TickState,
     cache: &mut RouteScratch,

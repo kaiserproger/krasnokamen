@@ -34,7 +34,7 @@ pub(crate) struct RouteScratch {
     pub(crate) standing_cache: FxHashMap<BlockPos, Option<Floor>>,
     /// Solid bodies the active search must not plan through. The search
     /// clears them so no later caller inherits stale moving bodies.
-    avoid_bodies: Vec<([f64; 3], f64, f64)>,
+    pub(super) avoid_bodies: Vec<([f64; 3], f64, f64)>,
     brain_floor_batch: Option<BrainFloorBatch>,
     #[cfg(test)]
     pub(crate) disable_standing_memo: bool,
@@ -55,11 +55,6 @@ impl RouteScratch {
     pub(crate) fn set_brain_floor_batch(&mut self, enabled: bool) {
         self.standing_cache.clear();
         self.brain_floor_batch = enabled.then(BrainFloorBatch::default);
-    }
-
-    pub(crate) fn set_avoid_bodies(&mut self, bodies: &[([f64; 3], f64, f64)]) {
-        self.avoid_bodies.clear();
-        self.avoid_bodies.extend_from_slice(bodies);
     }
 
     fn prepare_floors(

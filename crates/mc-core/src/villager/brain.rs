@@ -499,17 +499,8 @@ fn night_shelter(
         if !cache.spend_path(state, Consumer::Brain) {
             break;
         }
-        let from = at(pos);
-        let horizontal = from
-            .x
-            .abs_diff(poi.pos.x)
-            .max(from.z.abs_diff(poi.pos.z))
-            .saturating_add(8)
-            .clamp(48, 512);
-        let vertical = from.y.abs_diff(poi.pos.y).saturating_add(4).clamp(16, 512);
-        let mut avoid = Vec::new();
-        crate::tick::solid_contact::solid_players(state, slot, &mut avoid);
-        state.route_scratch.set_avoid_bodies(&avoid);
+        let (horizontal, vertical) = allocator::route_bounds(at(pos), poi.pos);
+        crate::tick::solid_contact::prepare_route_players(state, slot, pos, width, horizontal);
         let mut ctx = navigation::RouteCtx {
             world: &state.world,
             registry: &state.registry,
