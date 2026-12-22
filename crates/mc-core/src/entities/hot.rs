@@ -223,17 +223,28 @@ impl EntityStore {
         let chicken = registry.entity_types.id_of(&CHICKEN);
         let tadpole = registry.entity_types.id_of(&TADPOLE);
         let dirty = std::mem::take(&mut self.dirty_ids);
+        // Most dirty ids arrive in ascending slot order from serial
+        // writeback. Probe the next slot before hashing the stable id.
+        let mut next_index = 0usize;
         for id in &dirty {
-            let Some(slot) = self.id_index.get(id).copied() else {
-                continue;
+            let index = if self
+                .bodies
+                .get(next_index)
+                .is_some_and(|body| body.id == *id)
+            {
+                next_index
+            } else {
+                let Some(slot) = self.id_index.get(id).copied() else {
+                    continue;
+                };
+                let index = slot.0 as usize;
+                if self.bodies.get(index).is_none_or(|body| body.id != *id) {
+                    continue;
+                }
+                index
             };
-            let index = slot.0 as usize;
-            let Some(body) = self.bodies.get(index) else {
-                continue;
-            };
-            if body.id != *id {
-                continue;
-            }
+            next_index = index + 1;
+            let body = &self.bodies[index];
             self.dirty_flag[index] = false;
             let row = &self.cold[index];
             let type_id = match body.kind {
