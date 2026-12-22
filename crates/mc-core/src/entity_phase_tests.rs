@@ -1918,6 +1918,46 @@ fn far_resting_cow_levitates_on_non_decision_tick() {
 }
 
 #[test]
+fn early_rest_refuses_missing_footprint_neighbor_chunk() {
+    let (mut state, slot) = resting_mob("minecraft:zombie");
+    state.entities.set_pos(slot, [8.5, 101.0, 15.8]);
+    state.entities.set_vel(slot, [0.0; 3]);
+    state.entities.set_ground(slot, true);
+    state.entities.prepare_motion_hints(&state.registry);
+    let id = state.entities.body(slot).id;
+    let flags = state.entities.motion_flags(slot);
+    assert!(flags & crate::entities::MOTION_REST != 0);
+    let period = MOB_FAR_PERIOD as u8;
+    state.tick = (1..120)
+        .find(|&tick| {
+            !motion_thinks(tick, flags, period)
+                && mc_entity_motion::wander(
+                    state.entities.body(slot).movement,
+                    id.0,
+                    tick,
+                    state.entities.row(slot).speed,
+                ) == [0.0; 3]
+        })
+        .unwrap();
+    state.entity_phase_revision = state.world.revision_now();
+    assert!(state.world.pending_block_chunks().is_empty());
+    assert_eq!(state.world.revision_now(), state.entity_phase_revision);
+    assert!(state.world.chunk_revision(0, 0) <= state.entity_phase_revision);
+    assert_eq!(state.world.chunk_revision(0, 1), u64::MAX);
+    let view = PrepView::of(&state);
+    let mut fluid = fresh_fluid_cache(&view);
+    assert!(!early_entity_rest(
+        &view,
+        slot,
+        period,
+        state.entity_phase_revision,
+        true,
+        true,
+        &mut fluid,
+    ));
+}
+
+#[test]
 fn pending_console_support_removal_wakes_far_resting_cow() {
     let (mut state, slot) = resting_cow();
     let id = state.entities.body(slot).id;
