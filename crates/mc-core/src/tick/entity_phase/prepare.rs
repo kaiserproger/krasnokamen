@@ -6,20 +6,13 @@
 use super::*;
 
 /// Live, non-converting resident bodies (villager, wandering trader) in slot
-/// order. The resident index replaces a dense scan; slot order is the
-/// `TargetGrid` tie-break, so it must match the dense order exactly.
+/// order. A dense slot scan avoids resident-index lookups; slot order is the
+/// `TargetGrid` tie-break and matches the dense order exactly.
 pub(in crate::tick) fn resident_villager_targets(
     entities: &EntityStore,
 ) -> Vec<(EntityId, [f64; 3])> {
-    let resident_entries: usize = entities
-        .villager_chunks()
-        .values()
-        .map(|ids| ids.len())
-        .sum();
-    let mut slots = Vec::with_capacity(resident_entries);
-    entities.resident_slots_sorted(&mut slots);
-    let mut targets = Vec::with_capacity(slots.len());
-    for slot in slots {
+    let mut targets = Vec::with_capacity(entities.len());
+    for slot in entities.slots() {
         let body = entities.body(slot);
         if !body.alive {
             continue;
