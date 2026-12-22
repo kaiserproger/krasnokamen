@@ -208,14 +208,17 @@ pub(crate) fn attacks(state: &mut TickState, intents: &mut Vec<Intent>, changes:
             .flat_map(|ids| ids.iter())
             .filter_map(|id| state.entities.slot_of(*id))
             .filter(|&slot| {
-                !crate::battle::battle_row(state.entities.body(slot).faction)
+                let row = state.entities.row(slot);
+                let Some(villager) = row.villager.as_ref() else {
+                    return false;
+                };
+                villager.data.profession == mc_villager::VillagerProfession::Soldier
+                    && villager
+                        .soldier
+                        .as_ref()
+                        .is_some_and(|soldier| state.tick >= soldier.next_attack)
+                    && !crate::battle::battle_row(state.entities.body(slot).faction)
                     && crate::settlements::allocator::active(state, slot)
-                    && state.entities.row(slot).villager.as_ref().is_some_and(|v| {
-                        v.data.profession == mc_villager::VillagerProfession::Soldier
-                            && v.soldier
-                                .as_ref()
-                                .is_some_and(|soldier| state.tick >= soldier.next_attack)
-                    })
             }),
     );
     slots.sort_unstable_by_key(|&slot| state.entities.body(slot).id);
