@@ -76,6 +76,12 @@ pub(super) fn run(ctx: &StepCtx<'_>, output: &mut Vec<RowOutput>) {
 }
 
 fn execute(ctx: &StepCtx<'_>, output: &mut Vec<RowOutput>, parallel: bool) {
+    let new_reader = || {
+        let reader = ctx.world.physics_reader();
+        #[cfg(test)]
+        tests::PHYSICS_READERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        reader
+    };
     if parallel {
         // One physics reader per rayon job: its last-chunk and last-section memo
         // is what makes the first block probe of a row cheap, and a reader per
@@ -84,12 +90,12 @@ fn execute(ctx: &StepCtx<'_>, output: &mut Vec<RowOutput>, parallel: bool) {
             .par_iter()
             .with_min_len(ENTITY_STEP.min_partition)
             .map_init(
-                || ctx.world.physics_reader(),
+                || new_reader(),
                 |reader, row| row.alive.then(|| step_entity(row, ctx, reader)),
             )
             .collect_into_vec(output);
     } else {
-        let reader = ctx.world.physics_reader();
+        let reader = new_reader();
         output.clear();
         output.extend(
             ctx.rows

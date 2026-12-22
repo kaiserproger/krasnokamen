@@ -883,45 +883,49 @@ pub(crate) fn recovery_position(state: &TickState, slot: EntitySlot) -> Option<[
     let body = state.entities.body(slot);
     let width = body.half_width;
     let height = body.height;
-    // Eye cell as `contact_hazards` reads it for suffocation.
-    let eye = state.world.block_at(
-        pos[0].floor() as i32,
-        (pos[1] + height * 0.9).floor() as i32,
-        pos[2].floor() as i32,
-    );
-    if eye.is_some_and(|id| state.registry.light.suffocating(id) == Some(true)) {
-        return None;
-    }
-    let bounds = [
-        pos[0] - width,
-        pos[1],
-        pos[2] - width,
-        pos[0] + width,
-        pos[1] + height,
-        pos[2] + width,
-    ];
-    let mut embedded = false;
-    for x in bounds[0].floor() as i32..=bounds[3].floor() as i32 {
-        for y in (bounds[1].floor() as i32 - 1)..=bounds[4].floor() as i32 {
-            for z in bounds[2].floor() as i32..=bounds[5].floor() as i32 {
-                let id = state.world.block_at(x, y, z)?;
-                let shapes = state.registry.collision_boxes.get(id as usize)?;
-                for shape in shapes.iter() {
-                    let b = shape.as_blocks();
-                    let obstacle = [
-                        f64::from(x) + b[0],
-                        f64::from(y) + b[1],
-                        f64::from(z) + b[2],
-                        f64::from(x) + b[3],
-                        f64::from(y) + b[4],
-                        f64::from(z) + b[5],
-                    ];
-                    embedded |=
-                        mc_physics::aabb_intersects_deflated_obstacle(bounds, obstacle, 1e-6);
+    let embedded = {
+        let reader = state.world.physics_reader();
+        // Eye cell as `contact_hazards` reads it for suffocation.
+        let eye = reader.resident_block_at(
+            pos[0].floor() as i32,
+            (pos[1] + height * 0.9).floor() as i32,
+            pos[2].floor() as i32,
+        );
+        if eye.is_some_and(|id| state.registry.light.suffocating(id) == Some(true)) {
+            return None;
+        }
+        let bounds = [
+            pos[0] - width,
+            pos[1],
+            pos[2] - width,
+            pos[0] + width,
+            pos[1] + height,
+            pos[2] + width,
+        ];
+        let mut embedded = false;
+        for x in bounds[0].floor() as i32..=bounds[3].floor() as i32 {
+            for y in (bounds[1].floor() as i32 - 1)..=bounds[4].floor() as i32 {
+                for z in bounds[2].floor() as i32..=bounds[5].floor() as i32 {
+                    let id = reader.resident_block_at(x, y, z)?;
+                    let shapes = state.registry.collision_boxes.get(id as usize)?;
+                    for shape in shapes.iter() {
+                        let b = shape.as_blocks();
+                        let obstacle = [
+                            f64::from(x) + b[0],
+                            f64::from(y) + b[1],
+                            f64::from(z) + b[2],
+                            f64::from(x) + b[3],
+                            f64::from(y) + b[4],
+                            f64::from(z) + b[5],
+                        ];
+                        embedded |=
+                            mc_physics::aabb_intersects_deflated_obstacle(bounds, obstacle, 1e-6);
+                    }
                 }
             }
         }
-    }
+        embedded
+    };
     if !embedded {
         return None;
     }

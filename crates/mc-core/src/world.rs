@@ -209,12 +209,13 @@ pub(crate) struct PhysicsReader<'a> {
 }
 
 impl PhysicsReader<'_> {
+    /// Missing column, resident-but-out-of-height, or an actual block state.
     #[inline]
-    pub(crate) fn block_at(&self, x: i32, y: i32, z: i32) -> Option<u32> {
+    fn lookup(&self, x: i32, y: i32, z: i32) -> Option<Option<u32>> {
         if !self.world.overlay.is_empty()
             && let Some(state) = self.world.overlay.get(&(x, y, z))
         {
-            return Some(*state);
+            return Some(Some(*state));
         }
         let pos = ChunkPos {
             x: x.div_euclid(16),
@@ -232,7 +233,7 @@ impl PhysicsReader<'_> {
             && y >= base
             && y < base + 16
         {
-            return Some(section.get(lx, (y - base) as u8, lz).0);
+            return Some(Some(section.get(lx, (y - base) as u8, lz).0));
         }
         let chunk = match self.column.get() {
             Some((cached, chunk)) if cached == pos => chunk,
@@ -243,11 +244,24 @@ impl PhysicsReader<'_> {
             }
         }?;
         let Some((index, sy)) = chunk.geometry().world_y_to_section(y) else {
-            return Some(self.world._air.0);
+            return Some(None);
         };
         let section = &chunk.sections[index];
         self.section.set(Some((pos, y - i32::from(sy), section)));
-        Some(section.get(lx, sy, lz).0)
+        Some(Some(section.get(lx, sy, lz).0))
+    }
+
+    #[inline]
+    pub(crate) fn block_at(&self, x: i32, y: i32, z: i32) -> Option<u32> {
+        self.lookup(x, y, z)
+            .map(|state| state.unwrap_or(self.world._air.0))
+    }
+
+    /// Same resident semantics as [`ChunkWorld::block_at`]: overlay first,
+    /// `None` for a missing column or a resident column outside its height.
+    #[inline]
+    pub(crate) fn resident_block_at(&self, x: i32, y: i32, z: i32) -> Option<u32> {
+        self.lookup(x, y, z).flatten()
     }
 }
 
@@ -377,19 +391,6 @@ pub(crate) struct ContactStamp<Probes = [[i32; 3]; 0]> {
     /// Pass-specific extra samples and their observations, not a union box.
     pub(crate) probes: Probes,
     pub(crate) revision: u64,
-}
-
-/// Test-only count of `physics_reader()` constructions, so the step lane can
-/// assert it hands one reader per worker instead of one per entity. Process
-/// global: sound only under nextest's one-process-per-test model.
-#[cfg(test)]
-pub(crate) static PHYSICS_READERS: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-
-/// Test-only: read and reset the reader-construction counter.
-#[cfg(test)]
-pub(crate) fn take_physics_reader_count() -> usize {
-    PHYSICS_READERS.swap(0, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Worker source built from the core registry: `mc-chunk-loader` takes the exact
@@ -1311,8 +1312,6 @@ impl ChunkWorld {
 
     /// A new lane-local cache; missing columns and overlay writes remain exact.
     pub(crate) fn physics_reader(&self) -> PhysicsReader<'_> {
-        #[cfg(test)]
-        PHYSICS_READERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         PhysicsReader {
             world: self,
             column: std::cell::Cell::new(None),

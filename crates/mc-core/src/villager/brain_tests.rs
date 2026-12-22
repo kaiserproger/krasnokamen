@@ -1026,6 +1026,51 @@ fn embedded_resident_recovers_to_nearest_free_standing_position() {
 }
 
 #[test]
+fn recovery_position_respects_overlay_suffocation_and_unknown_neighbour_cells() {
+    let mut pending = test_state();
+    let stair = block(
+        &pending,
+        "minecraft:oak_stairs",
+        &[("half", "bottom"), ("facing", "north")],
+    );
+    pending.world.set_block(8, 201, 8, stair);
+    let pending_slot = villager(&mut pending, [8.5, 201.5, 8.25]);
+    assert!(
+        recovery_position(&pending, pending_slot).is_some(),
+        "pending stair must remain visible before fold"
+    );
+
+    let mut state = test_state();
+    let stair = block(
+        &state,
+        "minecraft:oak_stairs",
+        &[("half", "bottom"), ("facing", "north")],
+    );
+    state.world.set_block(8, 201, 8, stair);
+    state.world.fold_overlay();
+    let slot = villager(&mut state, [8.5, 201.5, 8.25]);
+    assert!(recovery_position(&state, slot).is_some());
+    // A pending stone at the eye cell masks recovery before and after fold.
+    state
+        .world
+        .set_block(8, 203, 8, state.registry.states.stone);
+    assert_eq!(recovery_position(&state, slot), None);
+    state.world.fold_overlay();
+    assert_eq!(recovery_position(&state, slot), None);
+
+    // An unknown cell after an embedded collision cancels the sweep.
+    let mut edge = test_state();
+    let stair = block(
+        &edge,
+        "minecraft:oak_stairs",
+        &[("half", "bottom"), ("facing", "north")],
+    );
+    edge.world.set_block(15, 201, 8, stair);
+    edge.world.fold_overlay();
+    let edge_slot = villager(&mut edge, [15.8, 201.5, 8.25]);
+    assert_eq!(recovery_position(&edge, edge_slot), None);
+}
+#[test]
 fn resting_villager_moves_onto_nearby_indoor_stair() {
     let mut state = test_state();
     let stair = block(&state, "minecraft:oak_stairs", &[("half", "bottom")]);

@@ -417,12 +417,13 @@ pub(crate) fn interaction_clear(
     } else {
         2
     };
+    let reader = world.physics_reader();
     let side = from[axis] - end[axis];
     if side.abs() > 0.5
         && side.abs() < from[1] - end[1]
         && [target.y + 1, target.y].into_iter().all(|y| {
-            world
-                .block_at(target.x, y, target.z)
+            reader
+                .resident_block_at(target.x, y, target.z)
                 .and_then(|id| registry.collision_boxes.get(id as usize))
                 .is_some_and(|boxes| boxes.as_ref() == [mc_physics::BlockCollisionBox::FULL_BLOCK])
         })
@@ -438,8 +439,8 @@ pub(crate) fn interaction_clear(
                 if (x, y, z) == (target.x, target.y, target.z) {
                     continue;
                 }
-                let Some(boxes) = world
-                    .block_at(x, y, z)
+                let Some(boxes) = reader
+                    .resident_block_at(x, y, z)
                     .and_then(|id| registry.collision_boxes.get(id as usize))
                 else {
                     return false;

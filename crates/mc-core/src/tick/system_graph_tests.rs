@@ -9,6 +9,16 @@ use std::time::{Duration, Instant};
 
 use crate::tick::ReadRow;
 
+/// Test-only count of real step readers constructed by `execute`, so the lane
+/// can assert one reader per worker instead of one per entity. Process global:
+/// sound only under nextest's one-process-per-test model.
+pub(super) static PHYSICS_READERS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+fn take_physics_reader_count() -> usize {
+    PHYSICS_READERS.swap(0, std::sync::atomic::Ordering::Relaxed)
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Mode {
     Scheduled,
@@ -209,9 +219,9 @@ fn entity_step_reuses_one_physics_reader_per_lane() {
     // under nextest's one-process-per-test model (not a libtest thread pool).
     pool.install(|| {
         let mut state = fixture(&registry, 1024);
-        let _ = crate::world::take_physics_reader_count();
+        let _ = take_physics_reader_count();
         let _ = run_entity_phase(&mut state, true);
-        let readers = crate::world::take_physics_reader_count();
+        let readers = take_physics_reader_count();
         assert!(readers > 0, "the phase must build a reader");
         assert!(
             readers < 256,

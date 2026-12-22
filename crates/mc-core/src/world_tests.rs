@@ -1782,20 +1782,45 @@ fn physics_reader_matches_direct_reads_across_columns_and_overlay() {
     ]));
     world.overlay.insert((-1, 70, -1), 123);
     world.overlay.insert((32, 70, 32), 456);
-    let reader = world.physics_reader();
-    for (x, z) in [(-1, -1), (0, 0), (-16, -16), (15, 15), (16, 16), (32, 32)] {
-        for y in [i32::MIN, -65, -64, 0, 70, 319, 320, i32::MAX] {
-            assert_eq!(
-                reader.block_at(x, y, z),
-                world.physics_block_at(x, y, z),
-                "cached read differs at {x},{y},{z}"
-            );
+    world.overlay.insert((32, 320, 32), 457);
+    {
+        let reader = world.physics_reader();
+        for (x, z) in [(-1, -1), (0, 0), (-16, -16), (15, 15), (16, 16), (32, 32)] {
+            for y in [i32::MIN, -65, -64, 0, 70, 319, 320, i32::MAX] {
+                assert_eq!(
+                    reader.block_at(x, y, z),
+                    world.physics_block_at(x, y, z),
+                    "cached physics read differs at {x},{y},{z}"
+                );
+                assert_eq!(
+                    reader.resident_block_at(x, y, z),
+                    world.block_at(x, y, z),
+                    "cached resident read differs at {x},{y},{z}"
+                );
+            }
         }
+        assert_eq!(reader.block_at(-1, 70, -1), Some(123));
+        assert_eq!(reader.resident_block_at(-1, 70, -1), Some(123));
+        assert_eq!(reader.block_at(32, 70, 32), Some(456));
+        assert_eq!(reader.resident_block_at(32, 70, 32), Some(456));
+        assert_eq!(reader.block_at(32, 320, 32), Some(457));
+        assert_eq!(reader.resident_block_at(32, 320, 32), Some(457));
+        assert_eq!(reader.block_at(16, 320, 16), None);
+        assert_eq!(reader.resident_block_at(16, 320, 16), None);
+        assert_eq!(reader.block_at(0, 320, 0), Some(world._air.0));
+        assert_eq!(reader.resident_block_at(0, 320, 0), None);
     }
-    assert_eq!(reader.block_at(-1, 70, -1), Some(123));
-    assert_eq!(reader.block_at(32, 70, 32), Some(456));
-    assert_eq!(reader.block_at(16, 320, 16), None);
-    assert_eq!(reader.block_at(0, 320, 0), Some(world._air.0));
+    // Overlay writes bypass both caches even over a previously warmed cell.
+    world.overlay.insert((0, 70, 0), 789);
+    world.overlay.insert((0, 320, 0), 790);
+    {
+        let reader = world.physics_reader();
+        assert_eq!(reader.block_at(0, 70, 0), Some(789));
+        assert_eq!(reader.resident_block_at(0, 70, 0), Some(789));
+        assert_eq!(reader.block_at(0, 320, 0), Some(790));
+        assert_eq!(reader.resident_block_at(0, 320, 0), Some(790));
+        assert_eq!(reader.resident_block_at(16, 70, 16), None);
+    }
 }
 
 #[test]
@@ -1846,10 +1871,15 @@ fn physics_reader_section_cache_survives_transitions_and_vertical_extremes() {
     {
         let reader = world.physics_reader();
         assert_eq!(reader.block_at(4, 0, 4), Some(dirt));
+        assert_eq!(reader.resident_block_at(4, 0, 4), Some(dirt));
         assert_eq!(reader.block_at(4, 1, 4), world.block_at(4, 1, 4));
+        assert_eq!(reader.resident_block_at(4, 1, 4), world.block_at(4, 1, 4));
         assert_eq!(reader.block_at(4, 16, 4), Some(air));
+        assert_eq!(reader.resident_block_at(4, 16, 4), Some(air));
         assert_eq!(reader.block_at(4, 0, 4), Some(dirt));
+        assert_eq!(reader.resident_block_at(4, 0, 4), Some(dirt));
         assert_eq!(reader.block_at(4, 15, 4), world.block_at(4, 15, 4));
+        assert_eq!(reader.resident_block_at(4, 15, 4), world.block_at(4, 15, 4));
         // Chunk-column transitions at x = 15/16 stay exact either direction.
         for x in [14, 15, 16, 17, 16, 15, 14] {
             assert_eq!(
@@ -1857,9 +1887,26 @@ fn physics_reader_section_cache_survives_transitions_and_vertical_extremes() {
                 world.block_at(x, 70, 4),
                 "column transition differs at x={x}"
             );
+            assert_eq!(
+                reader.resident_block_at(x, 70, 4),
+                world.block_at(x, 70, 4),
+                "resident column transition differs at x={x}"
+            );
         }
         // Vertical extremes resolve through the same path as `block_at` misses:
         // inside height mirrors the chunk, below/above resolve to air.
+        for y in [-65, -64, 319, 320] {
+            assert_eq!(
+                reader.block_at(4, y, 4),
+                world.physics_block_at(4, y, 4),
+                "physics vertical read differs at y={y}"
+            );
+            assert_eq!(
+                reader.resident_block_at(4, y, 4),
+                world.block_at(4, y, 4),
+                "resident vertical read differs at y={y}"
+            );
+        }
         assert_eq!(reader.block_at(4, -64, 4), world.block_at(4, -64, 4));
         assert_eq!(reader.block_at(4, 319, 4), world.block_at(4, 319, 4));
         assert_eq!(reader.block_at(4, -65, 4), Some(air));
@@ -1871,16 +1918,41 @@ fn physics_reader_section_cache_survives_transitions_and_vertical_extremes() {
                 world.block_at(x, 70, 0),
                 "negative column differs at x={x}"
             );
+            assert_eq!(
+                reader.resident_block_at(x, 70, 0),
+                world.block_at(x, 70, 0),
+                "resident negative column differs at x={x}"
+            );
         }
         // Missing columns stay unknown even after caching resident ones.
         assert_eq!(reader.block_at(160, 70, 160), None);
+        assert_eq!(reader.resident_block_at(160, 70, 160), None);
     }
     // Overlay writes bypass every cache level: the reader borrows `&`, so the
     // world cannot change mid-step; a fresh step still sees overlay first.
     world.overlay.insert((4, 70, 4), 777);
-    let reader = world.physics_reader();
-    assert_eq!(reader.block_at(4, 70, 4), Some(777));
-    assert_eq!(reader.block_at(160, 70, 160), None);
+    {
+        let reader = world.physics_reader();
+        assert_eq!(reader.block_at(4, 70, 4), Some(777));
+        assert_eq!(reader.resident_block_at(4, 70, 4), Some(777));
+        assert_eq!(reader.block_at(160, 70, 160), None);
+        assert_eq!(reader.resident_block_at(160, 70, 160), None);
+    }
+    // Pending edits are visible before fold and remain visible after fold.
+    world.set_block(4, 71, 4, dirt);
+    {
+        let reader = world.physics_reader();
+        assert_eq!(reader.block_at(4, 71, 4), Some(dirt));
+        assert_eq!(reader.resident_block_at(4, 71, 4), Some(dirt));
+        assert_eq!(reader.resident_block_at(4, 71, 4), world.block_at(4, 71, 4));
+    }
+    world.fold_overlay();
+    {
+        let reader = world.physics_reader();
+        assert_eq!(reader.block_at(4, 71, 4), world.physics_block_at(4, 71, 4));
+        assert_eq!(reader.resident_block_at(4, 71, 4), world.block_at(4, 71, 4));
+        assert_eq!(reader.resident_block_at(4, 71, 4), Some(dirt));
+    }
 }
 
 #[test]
