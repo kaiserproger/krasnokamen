@@ -266,6 +266,27 @@ impl PhysicsReader<'_> {
     pub(crate) fn resident_block_at(&self, x: i32, y: i32, z: i32) -> Option<u32> {
         self.lookup(x, y, z).flatten()
     }
+
+    /// A uniform state and its section bounds for the last resolved resident
+    /// cell. `None` while an overlay write is staged, because overlay reads
+    /// bypass the section cache and cannot be skipped by a section scan.
+    #[inline]
+    pub(crate) fn cached_uniform_section(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Option<(u32, i32, i32, i32)> {
+        if !self.world.overlay.is_empty() {
+            return None;
+        }
+        let (cached, base, section) = self.section.get()?;
+        if cached.x != (x >> 4) || cached.z != (z >> 4) || y < base || y >= base + 16 {
+            return None;
+        }
+        let state = section.uniform_state()?;
+        Some((state.0, cached.x, cached.z, base))
+    }
 }
 
 struct InhabitedCounter {

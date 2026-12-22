@@ -116,34 +116,170 @@ pub(crate) fn unobstructed_with_reader(
     eye: [f64; 3],
     target: [f64; 3],
 ) -> bool {
-    let dir = std::array::from_fn(|axis| target[axis] - eye[axis]);
-    let mut cell = eye.map(|value| value.floor() as i32);
-    let mut steps = [0; 3];
+    let dx = target[0] - eye[0];
+    let dy = target[1] - eye[1];
+    let dz = target[2] - eye[2];
+    let dir = [dx, dy, dz];
+    let mut cell = [
+        eye[0].floor() as i32,
+        eye[1].floor() as i32,
+        eye[2].floor() as i32,
+    ];
+    let mut steps = [0_i32; 3];
     let mut next = [f64::INFINITY; 3];
     let mut delta = [f64::INFINITY; 3];
-    for axis in 0..3 {
-        if dir[axis] > 0.0 {
-            steps[axis] = 1;
-            next[axis] = (f64::from(cell[axis]) + 1.0 - eye[axis]) / dir[axis];
-            delta[axis] = 1.0 / dir[axis];
-        } else if dir[axis] < 0.0 {
-            steps[axis] = -1;
-            next[axis] = (f64::from(cell[axis]) - eye[axis]) / dir[axis];
-            delta[axis] = 1.0 / -dir[axis];
-        }
+    if dx > 0.0 {
+        steps[0] = 1;
+        next[0] = (f64::from(cell[0]) + 1.0 - eye[0]) / dx;
+        delta[0] = 1.0 / dx;
+    } else if dx < 0.0 {
+        steps[0] = -1;
+        next[0] = (f64::from(cell[0]) - eye[0]) / dx;
+        delta[0] = 1.0 / -dx;
     }
+    if dy > 0.0 {
+        steps[1] = 1;
+        next[1] = (f64::from(cell[1]) + 1.0 - eye[1]) / dy;
+        delta[1] = 1.0 / dy;
+    } else if dy < 0.0 {
+        steps[1] = -1;
+        next[1] = (f64::from(cell[1]) - eye[1]) / dy;
+        delta[1] = 1.0 / -dy;
+    }
+    if dz > 0.0 {
+        steps[2] = 1;
+        next[2] = (f64::from(cell[2]) + 1.0 - eye[2]) / dz;
+        delta[2] = 1.0 / dz;
+    } else if dz < 0.0 {
+        steps[2] = -1;
+        next[2] = (f64::from(cell[2]) - eye[2]) / dz;
+        delta[2] = 1.0 / -dz;
+    }
+    let mut empty_section: Option<(i32, i32, i32)> = None;
     loop {
-        let Some(block) = reader.resident_block_at(cell[0], cell[1], cell[2]) else {
-            return false;
-        };
-        let shapes = &registry.collision_boxes[block as usize];
-        if !shapes.is_empty() {
-            let local = std::array::from_fn(|axis| eye[axis] - f64::from(cell[axis]));
-            for shape in shapes {
-                if clip_box(local, dir, shape.as_blocks(), 1.0).is_some() {
-                    return false;
+        let mut empty = None;
+        if let Some((sx, sz, base)) = empty_section
+            && cell[0] >> 4 == sx
+            && cell[2] >> 4 == sz
+            && cell[1] >= base
+            && cell[1] < base + 16
+        {
+            empty = Some((sx, sz, base));
+        }
+        if empty.is_none() {
+            let Some(block) = reader.resident_block_at(cell[0], cell[1], cell[2]) else {
+                return false;
+            };
+            let shapes = &registry.collision_boxes[block as usize];
+            if !shapes.is_empty() {
+                let local = [
+                    eye[0] - f64::from(cell[0]),
+                    eye[1] - f64::from(cell[1]),
+                    eye[2] - f64::from(cell[2]),
+                ];
+                for shape in shapes {
+                    if clip_box(local, dir, shape.as_blocks(), 1.0).is_some() {
+                        return false;
+                    }
                 }
             }
+            empty_section = reader
+                .cached_uniform_section(cell[0], cell[1], cell[2])
+                .filter(|&(state, _, _, _)| {
+                    registry
+                        .collision_boxes
+                        .get(state as usize)
+                        .is_some_and(|shapes| shapes.is_empty())
+                })
+                .map(|(_, sx, sz, base)| (sx, sz, base));
+            empty = empty_section;
+        }
+        if let Some((sx, sz, base)) = empty {
+            let min_x = sx << 4;
+            let min_z = sz << 4;
+            let ex = if dx > 0.0 {
+                (f64::from(min_x + 16) - eye[0]) / dx
+            } else if dx < 0.0 {
+                (f64::from(min_x) - eye[0]) / dx
+            } else {
+                f64::INFINITY
+            };
+            let ey = if dy > 0.0 {
+                (f64::from(base + 16) - eye[1]) / dy
+            } else if dy < 0.0 {
+                (f64::from(base) - eye[1]) / dy
+            } else {
+                f64::INFINITY
+            };
+            let ez = if dz > 0.0 {
+                (f64::from(min_z + 16) - eye[2]) / dz
+            } else if dz < 0.0 {
+                (f64::from(min_z) - eye[2]) / dz
+            } else {
+                f64::INFINITY
+            };
+            let exit = ex.min(ey).min(ez);
+            if !exit.is_finite() || exit > 1.0 {
+                return true;
+            }
+            if dx > 0.0 {
+                cell[0] = if ex <= exit {
+                    min_x + 16
+                } else {
+                    ((eye[0] + dx * exit).floor() as i32)
+                        .min(min_x + 15)
+                        .max(min_x)
+                };
+                next[0] = (f64::from(cell[0]) + 1.0 - eye[0]) / dx;
+            } else if dx < 0.0 {
+                cell[0] = if ex <= exit {
+                    min_x - 1
+                } else {
+                    ((eye[0] + dx * exit).floor() as i32)
+                        .min(min_x + 15)
+                        .max(min_x)
+                };
+                next[0] = (f64::from(cell[0]) - eye[0]) / dx;
+            }
+            if dy > 0.0 {
+                cell[1] = if ey <= exit {
+                    base + 16
+                } else {
+                    ((eye[1] + dy * exit).floor() as i32)
+                        .min(base + 15)
+                        .max(base)
+                };
+                next[1] = (f64::from(cell[1]) + 1.0 - eye[1]) / dy;
+            } else if dy < 0.0 {
+                cell[1] = if ey <= exit {
+                    base - 1
+                } else {
+                    ((eye[1] + dy * exit).floor() as i32)
+                        .min(base + 15)
+                        .max(base)
+                };
+                next[1] = (f64::from(cell[1]) - eye[1]) / dy;
+            }
+            if dz > 0.0 {
+                cell[2] = if ez <= exit {
+                    min_z + 16
+                } else {
+                    ((eye[2] + dz * exit).floor() as i32)
+                        .min(min_z + 15)
+                        .max(min_z)
+                };
+                next[2] = (f64::from(cell[2]) + 1.0 - eye[2]) / dz;
+            } else if dz < 0.0 {
+                cell[2] = if ez <= exit {
+                    min_z - 1
+                } else {
+                    ((eye[2] + dz * exit).floor() as i32)
+                        .min(min_z + 15)
+                        .max(min_z)
+                };
+                next[2] = (f64::from(cell[2]) - eye[2]) / dz;
+            }
+            continue;
         }
         let axis = if next[0] < next[1] {
             if next[0] < next[2] { 0 } else { 2 }
