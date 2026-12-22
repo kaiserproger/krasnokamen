@@ -35,6 +35,8 @@ pub struct AdvancementCandidateIndex {
     recipes: BTreeMap<String, Vec<usize>>,
     recipe_any: Vec<usize>,
     location: location::LocationIndex,
+    enter_block: BTreeMap<String, Vec<usize>>,
+    enter_block_any: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -275,6 +277,26 @@ impl AdvancementTree {
                     .insert(position, &self.definitions[id].criteria[name]);
             }
         }
+        if let Some(criteria) = self.trigger_index.get("minecraft:enter_block") {
+            for (position, (id, name)) in criteria.iter().enumerate() {
+                let conditions = &self.definitions[id].criteria[name].conditions;
+                if conditions.is_null() {
+                    index.enter_block_any.push(position);
+                } else if let Some(conditions) = conditions.as_object() {
+                    match conditions.get("block") {
+                        None => index.enter_block_any.push(position),
+                        Some(Value::String(block)) => {
+                            index
+                                .enter_block
+                                .entry(block.clone())
+                                .or_default()
+                                .push(position);
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
+        }
         index.compiled = true;
         self.candidate_index = index;
     }
@@ -312,8 +334,37 @@ impl AdvancementTree {
             selected.sort_unstable();
         } else if index.compiled && context.trigger == "minecraft:location" {
             index.location.select(context, selected);
+        } else if index.compiled && context.trigger == "minecraft:enter_block" {
+            selected.extend(&index.enter_block_any);
+            if let Some(block) = context.event.get("block").and_then(Value::as_str)
+                && let Some(criteria) = index.enter_block.get(block)
+            {
+                selected.extend(criteria);
+            }
+            selected.sort_unstable();
         } else if let Some(criteria) = self.trigger_index.get(context.trigger) {
             selected.extend(0..criteria.len());
+        }
+    }
+
+    /// Fill `selected` with `minecraft:enter_block` criterion positions whose
+    /// conditions can match `block`. Returns whether the compiled block index
+    /// supplied the prefiltered candidates (false falls back to all trigger
+    /// positions for an uncompiled tree).
+    pub fn enter_block_candidates(&self, block: &str, selected: &mut Vec<usize>) -> bool {
+        selected.clear();
+        if self.candidate_index.compiled {
+            selected.extend(&self.candidate_index.enter_block_any);
+            if let Some(criteria) = self.candidate_index.enter_block.get(block) {
+                selected.extend(criteria);
+            }
+            selected.sort_unstable();
+            true
+        } else {
+            if let Some(criteria) = self.trigger_index.get("minecraft:enter_block") {
+                selected.extend(0..criteria.len());
+            }
+            false
         }
     }
 

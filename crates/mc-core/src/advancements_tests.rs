@@ -1057,7 +1057,8 @@ fn enter_block_prefilter_preserves_changing_player_predicates_regrant_and_unknow
     let pos = crate::boundary::BlockPos { x: 0, y: 201, z: 0 };
     crate::bees::tests::place(&mut state, pos, "minecraft:stone");
     state.advancement_events.clear();
-    enter_block(&mut state, entity);
+    let mut selected = Vec::new();
+    enter_block(&mut state, entity, &mut selected);
     assert!(
         state.advancement_events.is_empty(),
         "unrelated block needs no snapshots"
@@ -1090,7 +1091,7 @@ fn enter_block_prefilter_preserves_changing_player_predicates_regrant_and_unknow
         true
     );
     state.world.set_block(pos.x, pos.y, pos.z, u32::MAX);
-    enter_block(&mut state, entity);
+    enter_block(&mut state, entity, &mut selected);
     assert!(
         state.advancement_events.is_empty(),
         "unknown block has no authoritative id"

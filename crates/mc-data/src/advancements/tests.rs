@@ -598,6 +598,18 @@ fn event_candidate_dispatch_preserves_full_evaluator_results() {
             location,
             json!({"player":{"location":{"biomes":"minecraft:plains"},"unknown":true}}),
         ),
+        (
+            "minecraft:enter_block",
+            json!({"block":"minecraft:honey_block"}),
+        ),
+        ("minecraft:enter_block", json!({"block":"minecraft:stone"})),
+        ("minecraft:enter_block", Value::Null),
+        ("minecraft:enter_block", json!({})),
+        ("minecraft:enter_block", json!({"block":7})),
+        (
+            "minecraft:enter_block",
+            json!({"block":"minecraft:honey_block","unknown":true}),
+        ),
     ];
     let tree = dispatch_tree(
         conditions
@@ -620,9 +632,10 @@ fn event_candidate_dispatch_preserves_full_evaluator_results() {
                 let event = json!({
                     "recipe":"minecraft:crafting_table",
                     "location":{"biomes":["minecraft:forest"]},
-                    "player":{"location":{"dimension":"minecraft:overworld","biomes":[biome],"position":{"x":x,"y":64,"z":0}},"stepping_on":{"block":{"id":"minecraft:stone"}}}
+                    "player":{"location":{"dimension":"minecraft:overworld","biomes":[biome],"position":{"x":x,"y":64,"z":0}},"stepping_on":{"block":{"id":"minecraft:stone"}}},
+                    "block":"minecraft:honey_block"
                 });
-                for trigger in [inventory, location, recipe] {
+                for trigger in [inventory, location, recipe, "minecraft:enter_block"] {
                     let context = EventContext {
                         trigger,
                         event: &event,
@@ -650,6 +663,36 @@ fn event_candidate_dispatch_preserves_full_evaluator_results() {
             }
         }
     }
+}
+
+#[test]
+fn enter_block_candidates_match_block_conditions() {
+    let tree = dispatch_tree(
+        [
+            json!({"block":"minecraft:honey_block"}),
+            json!({"block":"minecraft:stone"}),
+            Value::Null,
+            json!({}),
+            json!({"block":7}),
+            json!({"block":"minecraft:honey_block","unknown":true}),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, conditions)| {
+            (
+                format!("test:{index:03}"),
+                "minecraft:enter_block",
+                conditions,
+            )
+        }),
+    );
+    let mut selected = Vec::new();
+    assert!(tree.enter_block_candidates("minecraft:honey_block", &mut selected));
+    assert_eq!(selected, vec![0, 2, 3, 5]);
+    assert!(tree.enter_block_candidates("minecraft:stone", &mut selected));
+    assert_eq!(selected, vec![1, 2, 3]);
+    assert!(tree.enter_block_candidates("minecraft:air", &mut selected));
+    assert_eq!(selected, vec![2, 3]);
 }
 
 #[test]

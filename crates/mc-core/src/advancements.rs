@@ -441,7 +441,7 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
         if state.tick.is_multiple_of(20) {
             location::periodic(state, entity, &mut selected);
         }
-        enter_block(state, entity);
+        enter_block(state, entity, &mut selected);
     }
     let mut events: VecDeque<_> = std::mem::take(&mut state.advancement_events).into();
     while let Some(event) = events.pop_front() {
@@ -509,7 +509,7 @@ pub(crate) fn run(state: &mut TickState, changes: &mut ChangeSet) {
         .append(&mut state.advancement_reward_spawns);
 }
 
-fn enter_block(state: &mut TickState, entity: EntityId) {
+fn enter_block(state: &mut TickState, entity: EntityId, selected: &mut Vec<usize>) {
     let tree = &state.registry.advancements;
     let indexed = tree.trigger_index.get("minecraft:enter_block");
     if indexed.is_none() && !tree.trigger_index.is_empty() {
@@ -527,13 +527,16 @@ fn enter_block(state: &mut TickState, entity: EntityId) {
         return;
     };
     let progress = &state.players[&entity].advancement_progress;
+    let missing = |id: &str, name: &str| {
+        progress
+            .get(id)
+            .and_then(|entry| entry.get("criteria"))
+            .and_then(|criteria| criteria.get(name))
+            .is_none()
+    };
     let pending = |id: &str, name: &str, criterion: &mc_data::advancements::Criterion| {
         criterion.trigger == "minecraft:enter_block"
-            && progress
-                .get(id)
-                .and_then(|entry| entry.get("criteria"))
-                .and_then(|criteria| criteria.get(name))
-                .is_none()
+            && missing(id, name)
             && (criterion.conditions.is_null()
                 || criterion.conditions.as_object().is_some_and(|conditions| {
                     conditions
@@ -542,9 +545,16 @@ fn enter_block(state: &mut TickState, entity: EntityId) {
                 }))
     };
     let could_match = if let Some(indexed) = indexed {
-        indexed
-            .iter()
-            .any(|(id, name)| pending(id, name, &tree.definitions[id].criteria[name]))
+        let compiled = tree.enter_block_candidates(block.block.id.as_str(), selected);
+        if compiled {
+            selected
+                .iter()
+                .any(|&position| missing(&indexed[position].0, &indexed[position].1))
+        } else {
+            indexed
+                .iter()
+                .any(|(id, name)| pending(id, name, &tree.definitions[id].criteria[name]))
+        }
     } else {
         tree.definitions.iter().any(|(id, definition)| {
             definition
