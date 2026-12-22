@@ -9,4 +9,3 @@ repro = "source"
 regression = ["cargo:mc-core:fire::tests::java_fire_flowing_lava_only_ignites_during_random_ticks"]
 failing_first = "reported"
 repro_check = "Run mc-core fire::tests::java_fire_flowing_lava_only_ignites_during_random_ticks. Compare the channel and donor quantities at tick 90 and the later ignition with the intended finite-fluid rule and Java; do not reinterpret the level assertion as a fire failure."
-fix_commit = "be46c3db0541f53b1f0bdfd71b3d6d8bd9b7c437"
