@@ -785,6 +785,9 @@ pub(crate) fn refresh_player_attributes(state: &mut TickState, dirty_only: bool)
             if dirty_only && player.attribute_equipment.is_some() {
                 return None;
             }
+            if player.equipment_attributes_clean() {
+                return None;
+            }
             let connection = state.connections.entity_connection(entity)?;
             let (change, clamped) = player.refresh_attributes(
                 &state.registry.item_rules(),

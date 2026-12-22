@@ -403,16 +403,11 @@ impl PlayerState {
         changed
     }
 
-    /// Diff attributes after equipment, effect or game mode changes.
-    pub(crate) fn equipment_attributes(
-        &mut self,
-        rules: &ItemRules<'_>,
-        retained: &[crate::entity_loot::EntityAttribute],
-    ) -> Option<PlayerChange> {
+    /// Whether the cached equipment projection still matches the live six slots.
+    pub(crate) fn equipment_attributes_clean(&self) -> bool {
         let slots = self.equipment_slots();
         let creative = self.creative();
-        if self
-            .attribute_equipment
+        self.attribute_equipment
             .as_ref()
             .is_some_and(|(was_creative, old)| {
                 *was_creative == creative
@@ -421,9 +416,19 @@ impl PlayerState {
                         .zip(slots)
                         .all(|(stack, slot)| stack == &self.inventory.slots[slot])
             })
-        {
+    }
+
+    /// Diff attributes after equipment, effect or game mode changes.
+    pub(crate) fn equipment_attributes(
+        &mut self,
+        rules: &ItemRules<'_>,
+        retained: &[crate::entity_loot::EntityAttribute],
+    ) -> Option<PlayerChange> {
+        if self.equipment_attributes_clean() {
             return None;
         }
+        let slots = self.equipment_slots();
+        let creative = self.creative();
         let equipment = slots.map(|slot| self.inventory.slots[slot].clone());
         let mut attributes: Vec<crate::boundary::PlayerAttribute> = PLAYER_ATTRIBUTES
             .iter()
