@@ -423,13 +423,16 @@ fn apply_moves(chunks: &mut Arc<Vec<ChunkEntry>>, moves: Vec<ChunkMove>) {
             Err(_) => Vec::new(),
         };
         for (id, slot) in changes {
-            match (rows.binary_search_by_key(&id, |(id, _)| *id), slot) {
-                (Ok(index), Some(slot)) => rows[index].1 = slot,
-                (Ok(index), None) => {
+            let found = rows.binary_search_by_key(&id, |(id, _)| *id);
+            match slot {
+                Some(slot) => match found {
+                    Ok(index) => rows[index].1 = slot,
+                    Err(index) => rows.insert(index, (id, slot)),
+                },
+                None => {
+                    let index = found.expect("indexed wire chunk");
                     rows.remove(index);
                 }
-                (Err(index), Some(slot)) => rows.insert(index, (id, slot)),
-                (Err(_), None) => panic!("indexed wire chunk"),
             }
         }
         if rows.is_empty() {
