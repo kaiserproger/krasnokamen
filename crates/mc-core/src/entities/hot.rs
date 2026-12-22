@@ -208,6 +208,14 @@ impl EntityStore {
         (!self.dirty_flag[index]).then(|| self.hot[index].wandering())
     }
 
+    /// Whether a clean villager row is converting; `None` requires the live row.
+    #[inline]
+    pub(crate) fn clean_villager_converting(&self, slot: EntitySlot) -> Option<bool> {
+        let index = slot.0 as usize;
+        (!self.dirty_flag[index])
+            .then(|| self.hot[index].has_villager() && self.hot[index].converting())
+    }
+
     /// Derived cold scalars of one slot. A clean slot's column must equal its
     /// cold projection: only `prepare_motion_hints` writes it, and every writer
     /// that can change a projected field marks the slot dirty.

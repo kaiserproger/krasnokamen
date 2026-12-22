@@ -239,23 +239,31 @@ pub(crate) fn tick(state: &mut TickState) {
     let trader_type = type_id(state, "minecraft:wandering_trader");
     // Admission is the exact curing-component kind set; only the dynamic
     // alive/timer filter stays per slot. The merge restores slot order.
-    let converting: Vec<_> = state
-        .entities
-        .mob_slots_matching(|id| {
-            id == villager_type || Some(id) == zombie_villager_type || Some(id) == trader_type
-        })
-        .into_iter()
-        .filter(|slot| {
-            let body = state.entities.body(*slot);
-            let row = state.entities.row(*slot);
-            body.alive
+    let mut converting = Vec::new();
+    let kinds = [Some(villager_type), zombie_villager_type, trader_type];
+    for (at, kind) in kinds.into_iter().enumerate() {
+        let Some(kind) = kind else { continue };
+        if kinds[..at].contains(&Some(kind)) {
+            continue;
+        }
+        for slot in state.entities.mob_slots(kind) {
+            if state.entities.clean_villager_converting(slot) == Some(false) {
+                continue;
+            }
+            let body = state.entities.body(slot);
+            let row = state.entities.row(slot);
+            if body.alive
                 && row
                     .villager
                     .as_ref()
                     .and_then(|villager| villager.conversion_time)
                     .is_some_and(|remaining| remaining >= 0)
-        })
-        .collect();
+            {
+                converting.push(slot);
+            }
+        }
+    }
+    converting.sort_unstable();
     for slot in converting {
         let body = state.entities.body(slot);
         if !body.alive {
