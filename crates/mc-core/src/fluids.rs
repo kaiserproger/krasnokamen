@@ -74,6 +74,9 @@ pub(crate) fn water_at_point_in(
 }
 
 fn water_level(registry: &CoreRegistry, id: u32) -> Option<u8> {
+    if id == registry.states.air {
+        return None;
+    }
     if let Some((fluid, level)) = contained_in(registry, id) {
         return (fluid == Fluid::Water).then_some(level);
     }
