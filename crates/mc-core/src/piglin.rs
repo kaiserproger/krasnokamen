@@ -42,6 +42,10 @@ pub(crate) fn type_id_of(wanted: &str) -> Option<u32> {
 static PIGLIN_TYPE: std::sync::LazyLock<Option<u32>> =
     std::sync::LazyLock::new(|| type_id_of("minecraft:piglin"));
 
+pub(crate) fn type_id() -> Option<u32> {
+    *PIGLIN_TYPE
+}
+
 pub(crate) fn is_piglin_type(type_id: u32) -> bool {
     Some(type_id) == *PIGLIN_TYPE
 }

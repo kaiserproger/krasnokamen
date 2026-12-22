@@ -17,15 +17,15 @@ use mc_blueprint::{MobBlueprint, MovementClass};
 /// only through `tick::dying` (vanilla dead bodies run no AI).
 fn motion_owned(body: &Body, row: &ColdRow) -> bool {
     (body.alive || matches!(body.kind, EntityKind::Player { .. }))
+        && !row
+            .villager
+            .as_ref()
+            .is_some_and(|v| !v.wandering && v.conversion_time.is_none())
         && !crate::special_mobs::raiders::owns(body.kind)
         && row.falling.is_none()
         && row.tnt.is_none()
         && row.entity_life.vehicle.is_none()
         && !row.appearance.wagon_passenger
-        && !row
-            .villager
-            .as_ref()
-            .is_some_and(|v| !v.wandering && v.conversion_time.is_none())
         && !matches!(body.kind, EntityKind::ExperienceOrb { .. })
 }
 

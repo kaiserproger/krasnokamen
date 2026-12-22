@@ -58,6 +58,14 @@ impl HotRow {
     /// Projection of one cold row. `flags` is the motion column refreshed in the
     /// same pass, so `MOTION_EFFECTS` routes an effect row to the cold row.
     pub(crate) fn of(row: &ColdRow, body: &Body, flags: u16) -> Self {
+        let piglin = matches!(
+            body.kind,
+            EntityKind::Mob { type_id } if crate::piglin::is_piglin_type(type_id)
+        );
+        Self::of_with_piglin(row, flags, piglin)
+    }
+
+    pub(crate) fn of_with_piglin(row: &ColdRow, flags: u16, piglin: bool) -> Self {
         let special = row.special_mob.is_some();
         let riders = !row.entity_life.mount.riders.is_empty();
         let tamed = row.entity_life.tamed;
@@ -98,12 +106,7 @@ impl HotRow {
                 bits |= HOT_WANDERING;
             }
         }
-        if special
-            || riders
-            || tamed
-            || flags & MOTION_EFFECTS != 0
-            || matches!(body.kind, EntityKind::Mob { type_id } if crate::piglin::is_piglin_type(type_id))
-        {
+        if special || riders || tamed || flags & MOTION_EFFECTS != 0 || piglin {
             bits |= HOT_NEEDS_COLD;
         }
         Self {
@@ -235,6 +238,7 @@ impl EntityStore {
         });
         let chicken = registry.entity_types.id_of(&CHICKEN);
         let tadpole = registry.entity_types.id_of(&TADPOLE);
+        let piglin_type = crate::piglin::type_id();
         let dirty = std::mem::take(&mut self.dirty_ids);
         // Most dirty ids arrive in ascending slot order from serial
         // writeback. Probe the next slot before hashing the stable id.
@@ -260,8 +264,12 @@ impl EntityStore {
             let body = &self.bodies[index];
             self.dirty_flag[index] = false;
             let row = &self.cold[index];
-            let (blueprint, special, melee_chase) = match body.kind {
-                EntityKind::Mob { type_id } if body.alive && !row.controls.no_ai => {
+            let type_id = match body.kind {
+                EntityKind::Mob { type_id } => Some(type_id),
+                _ => None,
+            };
+            let (blueprint, special, melee_chase) = match type_id {
+                Some(type_id) if body.alive && !row.controls.no_ai => {
                     match registry.blueprint_motion(type_id) {
                         Some((blueprint, special, melee_chase)) => {
                             (Some(blueprint), special, melee_chase)
@@ -282,7 +290,8 @@ impl EntityStore {
                 tadpole,
                 melee_chase,
             );
-            let hot = HotRow::of(row, body, flags);
+            let piglin = type_id.is_some_and(|type_id| Some(type_id) == piglin_type);
+            let hot = HotRow::of_with_piglin(row, flags, piglin);
             let swell_metadata_neutral = !matches!(special, Some(crate::hostile::Special::Swell))
                 || crate::hostile::swell_metadata_neutral(row);
             self.flags[index] = flags;
