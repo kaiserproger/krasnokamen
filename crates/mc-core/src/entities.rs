@@ -427,11 +427,20 @@ impl EntityStore {
     /// are skipped. Callers filter on live row state.
     pub(crate) fn resident_slots_sorted(&self, out: &mut Vec<EntitySlot>) {
         out.clear();
+        let mut seen = vec![0u64; self.len().div_ceil(64)];
         for ids in self.villager_chunks.values() {
-            out.extend(ids.iter().filter_map(|id| self.id_index.get(id).copied()));
+            for slot in ids.iter().filter_map(|id| self.id_index.get(id)) {
+                let index = slot.0 as usize;
+                seen[index / 64] |= 1u64 << (index % 64);
+            }
         }
-        out.sort_unstable_by_key(|slot| slot.0);
-        out.dedup();
+        for (word_index, mut word) in seen.into_iter().enumerate() {
+            while word != 0 {
+                let bit = word.trailing_zeros() as usize;
+                out.push(EntitySlot((word_index * 64 + bit) as u32));
+                word &= word - 1;
+            }
+        }
     }
 
     pub(crate) fn brain_sensor_chunks(
