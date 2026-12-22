@@ -35,6 +35,31 @@ fn install(state: &mut TickState, name: &str, props: &[(&str, &str)]) -> u32 {
     put(state, POS.x, POS.y, POS.z, id);
     id
 }
+fn state_with_defaults(state: &TickState, name: &str, props: &[(&str, &str)]) -> u32 {
+    let props: Vec<_> = props
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect();
+    state
+        .registry
+        .blocks
+        .by_name_and_props_or_default(
+            &Identifier::parse(format!("minecraft:{name}")).unwrap(),
+            &props,
+        )
+        .expect("default block state")
+        .0
+}
+fn door_state(state: &TickState, half: &str, open: bool) -> u32 {
+    state_with_defaults(
+        state,
+        "oak_door",
+        &[
+            ("half", half),
+            ("open", if open { "true" } else { "false" }),
+        ],
+    )
+}
 
 #[test]
 fn note_block_sneak_bypass_depends_on_both_hands() {
@@ -97,6 +122,122 @@ fn note_block_sneak_bypass_still_places_held_block() {
         state.world.block_at(POS.x, POS.y, POS.z + 1),
         Some(state.registry.states.stone),
     );
+    assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
+}
+
+/// Vanilla `ServerPlayerGameMode.useItemOn` computes
+/// `isSecondaryUseActive() && (main hand occupied || off hand occupied)` and
+/// skips both block and empty-hand interaction in that state. Core must match
+/// this for doors and chests without letting a held tool consume the click.
+#[test]
+fn sneak_with_occupied_hand_bypasses_door_and_chest_like_vanilla() {
+    for (sneaking, held, opens) in [
+        (true, Some(Hand::Main), false),
+        (true, Some(Hand::Off), false),
+        (true, None, true),
+        (false, Some(Hand::Main), true),
+    ] {
+        let (mut state, actor) = setup();
+        let lower = door_state(&state, "lower", false);
+        let upper = door_state(&state, "upper", false);
+        put(&mut state, POS.x, POS.y, POS.z, lower);
+        put(&mut state, POS.x, POS.y + 1, POS.z, upper);
+        if let Some(hand) = held {
+            let tool = state
+                .registry
+                .items
+                .id_of(&Identifier::parse("minecraft:diamond_pickaxe").unwrap())
+                .unwrap();
+            let slot = match hand {
+                Hand::Main => 0,
+                Hand::Off => mc_inventory::OFF_HAND,
+            };
+            state.players.get_mut(&actor).unwrap().inventory.slots[slot] = ItemStack::new(tool, 1);
+        }
+        run_tick(
+            &mut state,
+            &[PlayerInput::Sneak {
+                connection: ConnectionId(1),
+                sneaking,
+            }],
+        );
+        use_on(&mut state, POS, 1, [0.5; 3]);
+        let expected = if opens {
+            door_state(&state, "lower", true)
+        } else {
+            lower
+        };
+        assert_eq!(
+            state.world.block_at(POS.x, POS.y, POS.z),
+            Some(expected),
+            "door: sneaking={sneaking}, held={held:?}",
+        );
+        assert_eq!(
+            state.world.block_at(POS.x, POS.y + 1, POS.z),
+            Some(door_state(&state, "upper", opens)),
+            "door upper: sneaking={sneaking}, held={held:?}",
+        );
+    }
+
+    for (sneaking, held, opens) in [
+        (true, Some(Hand::Main), false),
+        (true, Some(Hand::Off), false),
+        (true, None, true),
+        (false, Some(Hand::Main), true),
+    ] {
+        let (mut state, actor) = setup();
+        let chest = state_with_defaults(&state, "chest", &[]);
+        put(&mut state, POS.x, POS.y, POS.z, chest);
+        if let Some(hand) = held {
+            let tool = state
+                .registry
+                .items
+                .id_of(&Identifier::parse("minecraft:diamond_pickaxe").unwrap())
+                .unwrap();
+            let slot = match hand {
+                Hand::Main => 0,
+                Hand::Off => mc_inventory::OFF_HAND,
+            };
+            state.players.get_mut(&actor).unwrap().inventory.slots[slot] = ItemStack::new(tool, 1);
+        }
+        run_tick(
+            &mut state,
+            &[PlayerInput::Sneak {
+                connection: ConnectionId(1),
+                sneaking,
+            }],
+        );
+        use_on(&mut state, POS, 1, [0.5; 3]);
+        assert_eq!(
+            state.open_containers.contains(&actor),
+            opens,
+            "chest: sneaking={sneaking}, held={held:?}",
+        );
+    }
+
+    let (mut state, actor) = setup();
+    let chest = state_with_defaults(&state, "chest", &[]);
+    put(&mut state, POS.x, POS.y, POS.z, chest);
+    give(&mut state, actor, "stone", 2);
+    run_tick(
+        &mut state,
+        &[PlayerInput::Sneak {
+            connection: ConnectionId(1),
+            sneaking: true,
+        }],
+    );
+    use_on(&mut state, POS, 3, [0.5, 0.5, 1.0]);
+    assert_eq!(
+        state.world.block_at(POS.x, POS.y, POS.z),
+        Some(chest),
+        "a sneaking held block must not open the chest",
+    );
+    assert_eq!(
+        state.world.block_at(POS.x, POS.y, POS.z + 1),
+        Some(state.registry.states.stone),
+        "the held block is placed instead of activating the chest",
+    );
+    assert!(!state.open_containers.contains(&actor));
     assert_eq!(state.players[&actor].inventory.slots[0].count, 1);
 }
 
