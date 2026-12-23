@@ -155,7 +155,9 @@ pub(in crate::tick) fn step_entity(
     // tick either way.
     let think = row.think;
     let animal = livestock::autonomous(row, ctx);
-    let no_ai = ctx.entities.row(row.slot).controls.no_ai;
+    // `standing` includes `fields.no_ai()` from the immutable snapshot: a
+    // non-standing row proves the cold field is false without touching it.
+    let no_ai = row.standing && ctx.entities.row(row.slot).controls.no_ai;
     if row.standing
         && let Some(kind) = animal
         && no_ai
