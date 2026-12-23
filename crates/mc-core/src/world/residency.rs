@@ -539,6 +539,7 @@ impl ChunkWorld {
         self.pending_gameplay.remove(&(pos.x, pos.z));
         if was_resident {
             self.active_revision += 1;
+            self.resident_revision += 1;
             self.poi_revisions.insert(pos);
             self.light.remove(pos);
             self.relight_evicted();
@@ -647,6 +648,7 @@ impl ChunkWorld {
         self.chunks.insert(pos, chunk);
         crate::weather::rain::register(&mut self.hydro, pos);
         self.active_revision += 1;
+        self.resident_revision += 1;
         self.bump_revision(pos);
         tracing::debug!(
             target: "chunk_residency",

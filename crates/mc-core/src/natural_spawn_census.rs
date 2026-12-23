@@ -43,6 +43,7 @@ pub(super) struct Population {
     charges: Vec<u64>,
     order: Vec<EntitySlot>,
     pub(super) coverage: Option<u64>,
+    residency: Option<u64>,
 }
 
 fn classify(registry: &CoreRegistry, charged: &FxHashSet<&str>, key: u32) -> Option<(u8, bool)> {
@@ -154,8 +155,8 @@ pub(super) fn refresh(state: &mut TickState, min_parallel: usize, job_rows: usiz
     let entities = &state.entities;
     let n = entities.len();
     let words = n.div_ceil(64);
+    state.spawn_census.dimension_charges.clear();
     let census = &mut state.spawn_census;
-    census.clear_totals();
     let p = &mut census.population;
     let charged: FxHashSet<_> = state.registry.biome_spawns.charged_entities().collect();
     let rebuild = p.slots.is_empty();
@@ -182,7 +183,11 @@ pub(super) fn refresh(state: &mut TickState, min_parallel: usize, job_rows: usiz
         p.charges[words - 1] &= mask;
     }
     for old in p.slots.drain(n.min(p.slots.len())..).flatten() {
-        census.chunks.get_mut(&old.cell).unwrap().refresh = true;
+        let chunk = census.chunks.get_mut(&old.cell).unwrap();
+        if !chunk.refresh {
+            chunk.refresh = true;
+            census.dirty_chunks.push(old.cell);
+        }
     }
     p.slots.resize(n, None);
     let changed = dirty
@@ -195,7 +200,10 @@ pub(super) fn refresh(state: &mut TickState, min_parallel: usize, job_rows: usiz
     let mut update = |cells: Vec<(Cell, Option<EntitySlot>)>| {
         for (cell, entering) in cells {
             let chunk = census.chunks.entry(cell).or_default();
-            chunk.refresh = true;
+            if !chunk.refresh {
+                chunk.refresh = true;
+                census.dirty_chunks.push(cell);
+            }
             if let Some(slot) = entering {
                 chunk.slots.push(slot);
                 chunk.entering += 1;
@@ -248,14 +256,20 @@ pub(super) fn refresh(state: &mut TickState, min_parallel: usize, job_rows: usiz
 }
 
 fn refresh_chunks(state: &mut TickState, rebuild: bool) {
+    let revision = state.world.resident_revision();
     let census = &mut state.spawn_census;
     let p = &mut census.population;
     if rebuild {
         census.local_observers.clear();
         p.coverage = None;
+        p.residency = Some(revision);
+        census.dirty_chunks.clear();
+        census.global.fill(0);
+        census.max_half_width = 0.0;
         for chunk in census.chunks.values_mut() {
             chunk.reset(false);
             chunk.slots.clear();
+            chunk.entering = 0;
         }
         for (index, &entry) in p.slots.iter().enumerate() {
             let Some(member) = entry else { continue };
@@ -267,42 +281,84 @@ fn refresh_chunks(state: &mut TickState, rebuild: bool) {
             chunk.slots.push(EntitySlot(index as u32));
             chunk.add_member(member);
         }
+        for chunk in census.chunks.values() {
+            if !chunk.active {
+                continue;
+            }
+            census.max_half_width = census.max_half_width.max(chunk.width);
+            for (dst, src) in census.global.iter_mut().zip(chunk.counts) {
+                *dst += src;
+            }
+        }
+        census.prune_chunks = true;
+        return;
+    }
+    let revision_changed = p.residency != Some(revision);
+    p.residency = Some(revision);
+    let mut changed = std::mem::take(&mut census.dirty_chunks);
+    if revision_changed {
+        for (&cell, chunk) in &mut census.chunks {
+            let resident = state.world.has_chunk(cell.0, cell.1);
+            if resident != chunk.resident && !chunk.refresh {
+                chunk.refresh = true;
+                changed.push(cell);
+            }
+        }
     }
     let mut deltas = 0;
-    for (&cell, chunk) in &mut census.chunks {
-        let resident = if rebuild {
-            chunk.resident
-        } else {
-            state.world.has_chunk(cell.0, cell.1)
+    let mut prune = false;
+    let mut recompute_max = false;
+    for cell in changed {
+        let Some(chunk) = census.chunks.get_mut(&cell) else {
+            continue;
         };
-        if chunk.refresh || resident != chunk.resident {
-            let old = chunk.counts;
-            chunk.reset(resident);
-            p.merge(chunk, cell);
-            // Count from the previous live cell, including immediate births.
-            // After a whole window of deltas, rescan each observer instead.
-            if old != chunk.counts && !census.local_observers.is_empty() {
-                deltas += 1;
-                if deltas >= 17 * 17 {
-                    census.local_observers.clear();
-                    p.coverage = None;
-                } else {
-                    for (&pos, totals) in
-                        census.local_observers.iter().zip(&mut census.local_counts)
-                    {
-                        if super::local_in_range(pos, cell) {
-                            for i in 0..7 {
-                                totals[i] = totals[i] - old[i] + chunk.counts[i];
-                            }
+        if !chunk.refresh {
+            continue;
+        }
+        chunk.refresh = false;
+        let resident = state.world.has_chunk(cell.0, cell.1);
+        let old = chunk.counts;
+        let old_width = chunk.width;
+        chunk.reset(resident);
+        p.merge(chunk, cell);
+        // Count from the previous live cell, including immediate births.
+        // After a whole window of deltas, rescan each observer instead.
+        for i in 0..7 {
+            census.global[i] = census.global[i] - old[i] + chunk.counts[i];
+        }
+        if chunk.width > census.max_half_width {
+            census.max_half_width = chunk.width;
+        } else if old_width >= census.max_half_width && chunk.width < old_width {
+            recompute_max = true;
+        }
+        if !chunk.active {
+            prune = true;
+        }
+        if old != chunk.counts && !census.local_observers.is_empty() {
+            deltas += 1;
+            if deltas >= 17 * 17 {
+                census.local_observers.clear();
+                p.coverage = None;
+            } else {
+                for (&pos, totals) in census.local_observers.iter().zip(&mut census.local_counts) {
+                    if super::local_in_range(pos, cell) {
+                        for i in 0..7 {
+                            totals[i] = totals[i] - old[i] + chunk.counts[i];
                         }
                     }
                 }
             }
         }
-        census.max_half_width = census.max_half_width.max(chunk.width);
-        for (dst, src) in census.global.iter_mut().zip(chunk.counts) {
-            *dst += src;
-        }
+    }
+    if recompute_max {
+        census.max_half_width = census
+            .chunks
+            .values()
+            .map(|chunk| chunk.width)
+            .fold(0.0, f64::max);
+    }
+    if prune {
+        census.prune_chunks = true;
     }
 }
 

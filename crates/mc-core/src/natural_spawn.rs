@@ -64,6 +64,8 @@ struct SpawnChunk {
 pub(crate) struct SpawnCensus {
     population: population::Population,
     chunks: FxHashMap<(i32, i32), SpawnChunk>,
+    dirty_chunks: Vec<(i32, i32)>,
+    prune_chunks: bool,
     eligible: FxHashSet<(i32, i32)>,
     global: [usize; 7],
     /// Actual player positions for the 128-block horizontal local cap.
@@ -91,23 +93,24 @@ fn local_in_range(observer: [f64; 3], cell: (i32, i32)) -> bool {
 }
 
 impl SpawnCensus {
-    fn clear_totals(&mut self) {
+    #[cfg(test)]
+    fn begin(&mut self) {
         self.global.fill(0);
         self.max_half_width = 0.0;
         self.dimension_charges.clear();
-    }
-
-    #[cfg(test)]
-    fn begin(&mut self) {
-        self.clear_totals();
         self.eligible.clear();
         self.local_observers.clear();
         self.local_counts.clear();
         self.population = population::Population::default();
+        self.dirty_chunks.clear();
+        self.prune_chunks = true;
         for chunk in self.chunks.values_mut() {
             chunk.counts.fill(0);
             chunk.entities.clear();
             chunk.active = false;
+            chunk.width = 0.0;
+            chunk.refresh = false;
+            chunk.entering = 0;
         }
     }
 
@@ -121,9 +124,13 @@ impl SpawnCensus {
     ) {
         let cell = chunk_of(position);
         let chunk = self.chunks.entry(cell).or_default();
+        if !chunk.refresh {
+            chunk.refresh = true;
+            self.dirty_chunks.push(cell);
+        }
         chunk.active = true;
         chunk.resident = resident;
-        chunk.refresh = true;
+        chunk.width = chunk.width.max(half_width);
         chunk.entities.push(entity);
         self.max_half_width = self.max_half_width.max(half_width);
         if let Some(index) = category {
@@ -639,7 +646,9 @@ fn census_with(
 
 fn finish_census(state: &mut TickState, players: &[[f64; 3]]) -> [usize; 7] {
     let census = &mut state.spawn_census;
-    census.chunks.retain(|_, chunk| chunk.active);
+    if std::mem::take(&mut census.prune_chunks) {
+        census.chunks.retain(|_, chunk| chunk.active);
+    }
     // Eligible columns depend only on observer chunks and the simulation
     // fence. Local caps use exact X/Z and already include population deltas.
     let revision = state.world.active_revision();

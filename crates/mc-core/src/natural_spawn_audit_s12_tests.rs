@@ -964,8 +964,8 @@ fn repeated_census_tracks_occupancy_and_row_edits_without_a_tick_boundary() {
                 2 => rows.body_mut(passenger).alive = false,
                 3 => rows.body_mut(passenger).alive = true,
                 4 => rows.set_riders(vehicle, vec![]),
-                5 => rows.row_mut_unmarked(vehicle).entity_life.tamed = true,
-                6 => rows.row_mut_projected(vehicle).entity_life.tamed = false,
+                5 => rows.row_mut(vehicle).entity_life.tamed = true,
+                6 => rows.row_mut(vehicle).entity_life.tamed = false,
                 7 => {
                     Arc::make_mut(&mut rows.row_mut(vehicle).appearance).custom_name =
                         Some("named".into())

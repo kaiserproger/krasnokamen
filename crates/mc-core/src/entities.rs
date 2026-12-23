@@ -1656,18 +1656,19 @@ impl EntityStore {
 
     /// Internal transactional custody; callers must publish actual durable changes
     /// through `row_mut`, while cache-only/no-op updates remain unmarked.
+    /// Census-relevant cold fields (persistent, custom name, tamed, rider
+    /// claims) must go through `row_mut` so the population census is marked.
     pub(crate) fn row_mut_unmarked(&mut self, slot: EntitySlot) -> &mut ColdRow {
-        self.census_changes.mark(slot);
         let index = slot.0 as usize;
         self.mark_motion_dirty(index);
         &mut self.cold[index]
     }
 
     /// Persisted fields whose WAL image is a replay projection (lifecycle
-    /// clocks, fall distance, derived flags): no journal or wire mark, but the
-    /// stored checkpoint row is stale, so checkpoint custody marks it.
+    /// clocks, fall distance, derived flags): no journal, wire or population
+    /// census mark, but the stored checkpoint row is stale, so checkpoint
+    /// custody marks it. Census-relevant fields must use `row_mut`.
     pub(crate) fn row_mut_projected(&mut self, slot: EntitySlot) -> &mut ColdRow {
-        self.census_changes.mark(slot);
         self.projected_row(slot)
     }
 

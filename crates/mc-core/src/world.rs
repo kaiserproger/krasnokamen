@@ -138,6 +138,8 @@ pub struct ChunkWorld {
     /// Membership fence for lazy entity-clock mirrors. Content revisions and
     /// uninterrupted live accrual do not invalidate those mirrors.
     active_revision: u64,
+    /// Fence for resident chunk map membership changes only.
+    resident_revision: u64,
     /// Membership reconciled at `sim_tick`, invalidated on clock replacement.
     active_clock_revision: Option<u64>,
     inhabited_time: HashMap<ChunkPos, InhabitedCounter>,
@@ -673,6 +675,7 @@ impl ChunkWorld {
             active_set: HashSet::default(),
             block_only: HashSet::default(),
             active_revision: 0,
+            resident_revision: 0,
             active_clock_revision: None,
             block_entity_removed: Vec::new(),
 
@@ -882,6 +885,7 @@ impl ChunkWorld {
         }
         if !evicted.is_empty() {
             self.active_revision += 1;
+            self.resident_revision += 1;
             self.published = None;
             self.relight_evicted();
         }
@@ -1156,6 +1160,12 @@ impl ChunkWorld {
     #[must_use]
     pub fn active_revision(&self) -> u64 {
         self.active_revision
+    }
+
+    /// Fence for resident chunk membership changes only.
+    #[must_use]
+    pub(crate) fn resident_revision(&self) -> u64 {
+        self.resident_revision
     }
 
     /// None fences admissions, eviction, reload and changes in traversal order.
