@@ -71,7 +71,7 @@ fn fall(state: &mut TickState, slot: EntitySlot) {
     };
     let reader = state.world.physics_reader();
     let sampler = WorkerSampler {
-        block_at: &|x, y, z| reader.block_at(x, y, z),
+        reader: &reader,
         registry: &state.registry,
     };
     let result = mc_entity_motion::step(

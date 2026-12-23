@@ -210,7 +210,7 @@ pub(in crate::tick) fn early_entity_rest(
         let pos = view.positions[slot.0 as usize];
         let reader = view.world.physics_reader();
         let sampler = WorkerSampler {
-            block_at: &|x, y, z| reader.block_at(x, y, z),
+            reader: &reader,
             registry: view.registry,
         };
         let physics_body = mc_physics::EntityBody {
@@ -364,7 +364,7 @@ fn idle_wander_motion_unchanged(view: &PrepView, slot: EntitySlot, animal: bool)
     };
     let reader = view.world.physics_reader();
     let sampler = WorkerSampler {
-        block_at: &|x, y, z| reader.block_at(x, y, z),
+        reader: &reader,
         registry: view.registry,
     };
     let capabilities = match body.kind {

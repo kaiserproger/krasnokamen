@@ -53,16 +53,35 @@ impl mc_physics::BlockSampler for TickSampler<'_> {
     }
 }
 
-impl mc_physics::BlockSampler for WorkerSampler<'_> {
+impl mc_physics::BlockSampler for WorkerSampler<'_, '_> {
     fn material_at(&self, x: i32, y: i32, z: i32) -> mc_physics::BlockMaterial {
-        match (self.block_at)(x, y, z) {
+        match self.reader.block_at(x, y, z) {
             Some(state) => self.registry.materials.classify(state),
             None => mc_physics::BlockMaterial::Solid,
         }
     }
 
     fn fluid_height_at(&self, x: i32, y: i32, z: i32) -> f64 {
-        crate::fluids::motion_fluid_height(self.registry, self.block_at, x, y, z)
+        crate::fluids::motion_fluid_height(
+            self.registry,
+            |x, y, z| self.reader.block_at(x, y, z),
+            x,
+            y,
+            z,
+        )
+    }
+
+    fn remaining_fluid_cells_dry(&self, min: [i32; 3], max: [i32; 3]) -> bool {
+        // The first height read warmed the section. Pending edits, missing
+        // columns and nonuniform storage cannot supply this witness.
+        let Some((id, cx, cz, base)) = self.reader.cached_uniform_section(min[0], min[1], min[2])
+        else {
+            return false;
+        };
+        max[0] >> 4 == cx
+            && max[2] >> 4 == cz
+            && max[1] < base + 16
+            && !self.registry.materials.classify(id).is_fluid()
     }
 
     fn max_collision_box_y(&self) -> u8 {
@@ -93,7 +112,7 @@ impl mc_physics::BlockSampler for WorkerSampler<'_> {
         z: i32,
         emit: &mut dyn FnMut(mc_physics::BlockCollisionBox),
     ) {
-        emit_collision_boxes(self.registry, (self.block_at)(x, y, z), emit);
+        emit_collision_boxes(self.registry, self.reader.block_at(x, y, z), emit);
     }
 }
 

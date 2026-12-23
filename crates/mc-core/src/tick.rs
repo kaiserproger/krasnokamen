@@ -652,8 +652,8 @@ pub(crate) struct TickSampler<'a> {
 /// Worker-thread sampler for the entity phase: missing columns resolve as
 /// [`BlockMaterial::Solid`] so unloaded chunks block motion and never form
 /// a floor. Shares the tick's read state by reference (no locks, no copies).
-struct WorkerSampler<'a> {
-    block_at: &'a dyn Fn(i32, i32, i32) -> Option<u32>,
+struct WorkerSampler<'a, 'world> {
+    reader: &'a crate::world::PhysicsReader<'world>,
     registry: &'a CoreRegistry,
 }
 

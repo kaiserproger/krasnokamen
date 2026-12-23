@@ -105,7 +105,7 @@ pub(super) fn idle(row: &ReadRow, ctx: &StepCtx, look: &mut Option<(Focus, [f64;
 /// the real jump and collision are still decided by the motion kernel.
 pub(super) fn navigate_horse(
     row: &ReadRow,
-    sampler: &super::WorkerSampler<'_>,
+    sampler: &super::WorkerSampler<'_, '_>,
     drive: [f64; 3],
     focus: Option<&(Focus, [f64; 3])>,
     previous: Option<&FxHashMap<EntityId, [i32; 2]>>,

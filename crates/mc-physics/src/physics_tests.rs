@@ -1376,6 +1376,26 @@ fn body_overlaps_fluid_samples_two_distinct_columns_in_order() {
 }
 
 #[test]
+fn swim_scan_can_fit_when_the_overlap_scan_exceeds_its_limit() {
+    // Starting at y=0.75 puts the first swim cell one layer above the feet.
+    // 32 × 32 × 8 fits exactly; counting the ninth layer would reject it.
+    let body = EntityBody {
+        position: Vec3::new(0.0, 0.75, 0.0),
+        velocity: Vec3::ZERO,
+        aabb: Aabb {
+            half_width: 16.0,
+            height: 8.0,
+        },
+        on_ground: false,
+    };
+    let last = FluidRecordingSampler::with_fluid_at(15, 8, 15);
+    assert!(!body_overlaps_fluid(body, &last));
+    assert!(last.calls.borrow().is_empty());
+    assert!(fluid_reaches_swim_threshold(body, &last));
+    assert_eq!(last.calls.borrow().len(), MAX_COLLISION_SCAN_CELLS);
+}
+
+#[test]
 fn wide_body_detects_fluid_inside_its_dry_corners() {
     let body = EntityBody {
         position: Vec3::new(0.5, 64.0, 0.5),

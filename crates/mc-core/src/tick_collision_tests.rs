@@ -5,15 +5,21 @@ use mc_physics::{Aabb, BlockCollisionBox, BlockSampler, Vec3, resolve_collision_
 fn dense_boxes_match_every_recorded_vanilla_state() {
     let registry = CoreRegistry::load(None).expect("registry");
     let shapes = mc_data::collision_shapes::vanilla_collision_shapes();
+    let mut world = crate::horde_bench::flat_world(&registry);
+    world.ensure_blocking(
+        &[(mc_world::ChunkPos { x: 0, z: 0 }, 0)]
+            .into_iter()
+            .collect(),
+    );
     for state in registry.blocks.states() {
         let Some(shape) = shapes.get_for_state(state.id.0, &state.block.id, &state.properties)
         else {
             continue;
         };
         let expected: Vec<_> = shape.iter().map(|b| b.coordinates()).collect();
-        let block_at = |_: i32, _: i32, _: i32| Some(state.id.0);
+        world.set_block(0, 0, 0, state.id.0);
         let sampler = WorkerSampler {
-            block_at: &block_at,
+            reader: &world.physics_reader(),
             registry: &registry,
         };
         let mut actual = Vec::new();
@@ -35,21 +41,29 @@ fn fence_support_is_found_below_body_and_missing_chunks_block() {
         .expect("fence")
         .default
         .0;
-    let block_at = |x: i32, y: i32, z: i32| {
-        Some(if (x, y, z) == (0, 0, 0) {
-            fence
-        } else {
-            registry.states.air
-        })
+    let mut world = crate::horde_bench::flat_world(&registry);
+    let absent = WorkerSampler {
+        reader: &world.physics_reader(),
+        registry: &registry,
     };
+    let mut boxes = Vec::new();
+    absent.collision_boxes_at(0, 0, 0, &mut |b| boxes.push(b));
+    assert_eq!(boxes, [BlockCollisionBox::FULL_BLOCK]);
+
+    world.ensure_blocking(
+        &[(mc_world::ChunkPos { x: 0, z: 0 }, 0)]
+            .into_iter()
+            .collect(),
+    );
+    world.set_block(0, 100, 0, fence);
     let sampler = WorkerSampler {
-        block_at: &block_at,
+        reader: &world.physics_reader(),
         registry: &registry,
     };
     assert!(sampler.max_collision_box_y() >= 24);
     let resolved = resolve_collision_displacement(
         &sampler,
-        Vec3::new(0.5, 1.6, 0.5),
+        Vec3::new(0.5, 101.6, 0.5),
         Aabb {
             half_width: 0.3,
             height: 1.8,
@@ -59,16 +73,69 @@ fn fence_support_is_found_below_body_and_missing_chunks_block() {
         0.0,
     )
     .expect("resolved");
-    assert!((1.6 + resolved.delta.y - 1.5).abs() < 1.0e-12);
+    assert!((101.6 + resolved.delta.y - 101.5).abs() < 1.0e-12);
     assert!(resolved.grounded);
-    let absent = |_: i32, _: i32, _: i32| None;
-    let sampler = WorkerSampler {
-        block_at: &absent,
+}
+
+#[test]
+fn dry_section_does_not_hide_water_in_a_neighbour_or_pending_edit() {
+    let registry = CoreRegistry::load(None).expect("registry");
+    let mut world = crate::horde_bench::flat_world(&registry);
+    world.ensure_blocking(
+        &[(-1, -1), (0, -1), (-1, 0), (0, 0)]
+            .into_iter()
+            .map(|(x, z)| (mc_world::ChunkPos { x, z }, 0))
+            .collect(),
+    );
+    let body = mc_physics::EntityBody {
+        position: Vec3::new(-2.0, 100.0, -2.0),
+        aabb: Aabb {
+            half_width: 0.3,
+            height: 1.8,
+        },
+        velocity: Vec3::ZERO,
+        on_ground: false,
+    };
+    let dry = WorkerSampler {
+        reader: &world.physics_reader(),
         registry: &registry,
     };
-    let mut boxes = Vec::new();
-    sampler.collision_boxes_at(0, 0, 0, &mut |b| boxes.push(b));
-    assert_eq!(boxes, [BlockCollisionBox::FULL_BLOCK]);
+    assert!(!mc_physics::body_overlaps_fluid(body, &dry));
+    assert!(dry.remaining_fluid_cells_dry([-3, 100, -3], [-2, 101, -2]));
+    assert_eq!(dry.fluid_height_at(16, 100, -3), 0.0);
+    assert!(!dry.remaining_fluid_cells_dry([16, 100, -3], [16, 101, -2]));
+
+    // Cross each boundary alone: checking any two axes is insufficient.
+    for (position, (x, y, z)) in [
+        (Vec3::new(0.0, 100.0, -2.0), (0, 100, -2)),
+        (Vec3::new(-2.0, 100.0, 0.0), (-2, 100, 0)),
+        (Vec3::new(-2.0, 111.0, -2.0), (-2, 112, -2)),
+        (Vec3::new(0.0, 111.0, 0.0), (0, 112, 0)),
+    ] {
+        world.set_block(x, y, z, registry.states.water);
+        world.fold_overlay();
+        let sampler = WorkerSampler {
+            reader: &world.physics_reader(),
+            registry: &registry,
+        };
+        let crossing = mc_physics::EntityBody { position, ..body };
+        assert!(mc_physics::body_overlaps_fluid(crossing, &sampler));
+        assert!(mc_physics::fluid_reaches_swim_threshold(crossing, &sampler));
+        world.set_block(x, y, z, registry.states.air);
+        world.fold_overlay();
+    }
+    world.set_block(-2, 101, -2, registry.states.water);
+    for folded in [false, true] {
+        if folded {
+            world.fold_overlay();
+        }
+        let sampler = WorkerSampler {
+            reader: &world.physics_reader(),
+            registry: &registry,
+        };
+        assert!(mc_physics::body_overlaps_fluid(body, &sampler));
+        assert!(mc_physics::fluid_reaches_swim_threshold(body, &sampler));
+    }
 }
 
 #[test]

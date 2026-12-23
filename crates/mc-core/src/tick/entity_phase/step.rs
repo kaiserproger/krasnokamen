@@ -59,7 +59,7 @@ pub(in crate::tick) fn step_entity(
     let mut intents = Vec::new();
     let mut chase_target = None;
     if row.item_entity {
-        let sampler = WorkerSampler { block_at, registry };
+        let sampler = WorkerSampler { reader, registry };
         let body = crate::item_motion::step(
             mc_physics::EntityBody {
                 position: mc_physics::Vec3::new(row.pos[0], row.pos[1], row.pos[2]),
@@ -168,7 +168,7 @@ pub(in crate::tick) fn step_entity(
         }
         return (write, intents);
     }
-    let sampler = WorkerSampler { block_at, registry };
+    let sampler = WorkerSampler { reader, registry };
     let mut horse_node = None;
     let mut idle_drive = |target: &mut _| {
         let drive = passive_follow::idle(row, ctx, target);

@@ -745,6 +745,12 @@ pub trait BlockSampler {
         }
     }
 
+    /// After sampling `min`, can the sampler prove zero fluid height for
+    /// every remaining cell in the inclusive XYZ box? False keeps the scan.
+    fn remaining_fluid_cells_dry(&self, _min: [i32; 3], _max: [i32; 3]) -> bool {
+        false
+    }
+
     /// Largest local `max_y` emitted by [`BlockSampler::collision_boxes_at`],
     /// in sixteenths of a block. Implementations that emit over-height boxes
     /// must override this so collision scans include boxes rooted below a body.
@@ -2045,15 +2051,25 @@ fn fluid_reaches_depth<S: BlockSampler>(body: EntityBody, sampler: &S, depth: f6
         return false;
     }
     let [x, y, z] = ranges;
-    (x.min..=x.max).any(|x| {
-        (z.min..=z.max).any(|z| {
-            (y.min..=y.max).any(|y| {
-                let height = sampler.fluid_height_at(x, y, z);
-                let surface = f64::from(y) + height;
-                height > 0.0 && surface >= min_y && surface > threshold_y
-            })
-        })
-    })
+    let mut first = cells > 1;
+    for i in x.min..=x.max {
+        for k in z.min..=z.max {
+            for j in y.min..=y.max {
+                let height = sampler.fluid_height_at(i, j, k);
+                let surface = f64::from(j) + height;
+                if height > 0.0 && surface >= min_y && surface > threshold_y {
+                    return true;
+                }
+                if first {
+                    first = false;
+                    if sampler.remaining_fluid_cells_dry([i, j, k], [x.max, y.max, z.max]) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Common terrestrial mobs use vanilla's 0.4-block fluid jump threshold.

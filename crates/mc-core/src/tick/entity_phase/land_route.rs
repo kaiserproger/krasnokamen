@@ -173,7 +173,7 @@ impl Goals {
     pub(super) fn redirect(
         &self,
         row: &ReadRow,
-        sampler: &WorkerSampler<'_>,
+        sampler: &WorkerSampler<'_, '_>,
         target: [f64; 3],
         drive: &mut [f64; 3],
     ) -> Option<Step> {
