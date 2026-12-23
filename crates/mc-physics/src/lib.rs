@@ -773,6 +773,22 @@ pub trait BlockSampler {
         }
     }
 
+    /// Certify a complete supporting plane in the inclusive swept cell prism.
+    /// Every XZ column must have full-cell support at exactly `feet`, and no
+    /// box with top above `feet` may start at or below `max_blocking_y`
+    /// (the upper overlap boundary). The ordinary scan must also fit the
+    /// supplied worst-case multiplicity per cell.
+    fn supports_sweep(
+        &self,
+        _min: [i32; 3],
+        _max: [i32; 3],
+        _feet: f64,
+        _max_blocking_y: f64,
+        _boxes_per_cell: usize,
+    ) -> bool {
+        false
+    }
+
     /// Optional exact clipping of a stationary downward move. `Some` must prove
     /// the ordinary collision scan succeeds within both limits and return its
     /// bit-identical clip. `None` retains that scan. Fluids are checked first.
@@ -912,25 +928,36 @@ pub fn step_entity<S: BlockSampler>(
     if !bounded_displacement(desired) {
         return rejected_step(body, in_fluid, desired);
     }
-    let Some(()) = collision_boxes_for_motion(
-        sampler,
-        start_box,
-        desired,
-        config.step_height.max(0.0),
-        &mut collision_boxes,
-    ) else {
-        return rejected_step(body, in_fluid, desired);
-    };
-    let movement = if config.stop_on_solid {
-        resolve_until_first_impact(start_box, desired, &collision_boxes)
+    let movement = if !config.stop_on_solid
+        && let Some(movement) = supported_sweep(
+            sampler,
+            start_box,
+            body.position,
+            desired,
+            config.step_height,
+        ) {
+        movement
     } else {
-        resolve_movement(
+        let Some(()) = collision_boxes_for_motion(
+            sampler,
             start_box,
             desired,
-            &collision_boxes,
-            was_on_ground,
             config.step_height,
-        )
+            &mut collision_boxes,
+        ) else {
+            return rejected_step(body, in_fluid, desired);
+        };
+        if config.stop_on_solid {
+            resolve_until_first_impact(start_box, desired, &collision_boxes)
+        } else {
+            resolve_movement(
+                start_box,
+                desired,
+                &collision_boxes,
+                was_on_ground,
+                config.step_height,
+            )
+        }
     };
     body.position.x += movement.delta.x;
     body.position.y += movement.delta.y;
@@ -1178,6 +1205,65 @@ fn collision_scan_target(
         .checked_mul(inclusive_range_len(target[1].min, target[1].max))?
         .checked_mul(inclusive_range_len(target[2].min, target[2].max))?;
     (swept <= MAX_COLLISION_SCAN_CELLS).then_some(target)
+}
+
+/// A supporting plane clips Y before horizontal travel. Every obstacle then
+/// fails the stationary Y interval of the sweep, so no step or jump is tried.
+fn supported_sweep<S: BlockSampler>(
+    sampler: &S,
+    body: WorldAabb,
+    centre: Vec3,
+    desired: Vec3,
+    step: f64,
+) -> Option<ResolvedMovement> {
+    if desired.y >= 0.0
+        || desired.y < -step
+        || step > 1.0
+        || (desired.x == 0.0 && desired.z == 0.0)
+        || desired.x.abs() >= 1.0
+        || desired.z.abs() >= 1.0
+        || body.max_y <= body.min_y + COLLISION_EPSILON
+    {
+        return None;
+    }
+    let height = f64::from(sampler.max_collision_box_y()) / 16.0;
+    let target = collision_scan_target(body, desired, step, height)?;
+    // Y is already covered by the initial step range. Each horizontal
+    // leading face crosses at most one cell. Check the DDA's actual time,
+    // not just rounded endpoints: a missed last slab rejects the stock step.
+    for (lo, hi, mid, delta, range) in [
+        (body.min_x, body.max_x, centre.x, desired.x, target[0]),
+        (body.min_z, body.max_z, centre.z, desired.z, target[2]),
+    ] {
+        let cell = floor_i32(mid);
+        let start = CellRange::new(floor_i32(lo), ceil_i32(hi) - 1);
+        if !(start.min..=start.max).contains(&cell)
+            || !overlaps_across(lo, hi, f64::from(cell), f64::from(cell) + 1.0)
+            || (start != range && next_axis_crossing(delta, lo, hi, start, range) > 1.0)
+        {
+            return None;
+        }
+    }
+    let cells = target
+        .iter()
+        .map(|r| inclusive_range_len(r.min, r.max))
+        .product::<usize>();
+    if !sampler.supports_sweep(
+        target.map(|r| r.min),
+        target.map(|r| r.max),
+        body.min_y,
+        body.max_y - COLLISION_EPSILON,
+        MAX_COLLISION_CANDIDATES.checked_div(cells)?,
+    ) {
+        return None;
+    }
+    let clipped = axis_was_clipped(desired.y, 0.0);
+    Some(ResolvedMovement {
+        delta: Vec3::new(0.0 + desired.x, 0.0, 0.0 + desired.z),
+        grounded: clipped,
+        stepped: false,
+        collided: clipped,
+    })
 }
 
 fn jump_scan_covered(

@@ -84,6 +84,86 @@ impl mc_physics::BlockSampler for WorkerSampler<'_, '_> {
             && !self.registry.materials.classify(id).is_fluid()
     }
 
+    fn supports_sweep(
+        &self,
+        min: [i32; 3],
+        max: [i32; 3],
+        feet: f64,
+        max_blocking_y: f64,
+        boxes_per_cell: usize,
+    ) -> bool {
+        if min[0] >> 4 != max[0] >> 4
+            || min[2] >> 4 != max[2] >> 4
+            || self.registry.max_collision_boxes_per_cell > boxes_per_cell
+        {
+            return false;
+        }
+        let Some(chunk) = self.reader.cached_clean_column(min[0], min[2]) else {
+            return false;
+        };
+        let geometry = chunk.geometry();
+        let (Some((first, _)), Some((last, _))) = (
+            geometry.world_y_to_section(min[1]),
+            geometry.world_y_to_section(max[1]),
+        ) else {
+            return false;
+        };
+        let support = mc_physics::mth::ceil_i32(feet) - 1;
+        if !(min[1]..=max[1]).contains(&support) {
+            return false;
+        }
+        // Roots lower than this cannot reach the feet even for walls and
+        // fences. Keep the top step extension: local minima may be negative.
+        let reach = f64::from(self.registry.max_collision_box_y) / 16.0;
+        let bottom = min[1].max(mc_physics::mth::ceil_i32(feet - reach));
+        for index in first..=last {
+            let base = geometry.min_y() + index as i32 * 16;
+            let lo = bottom.max(base);
+            let hi = max[1].min(base + 15);
+            if lo > hi {
+                continue;
+            }
+            let section = &chunk.sections[index];
+            if let Some(id) = section.uniform_state()
+                && self
+                    .registry
+                    .collision_boxes
+                    .get(id.0 as usize)
+                    .is_some_and(|b| b.is_empty())
+            {
+                if (lo..=hi).contains(&support) {
+                    return false;
+                }
+                continue;
+            }
+            for y in lo..=hi {
+                for z in (min[2] & 15)..=(max[2] & 15) {
+                    for x in (min[0] & 15)..=(max[0] & 15) {
+                        let id = section.get(x as u8, (y - base) as u8, z as u8);
+                        let Some(boxes) = self.registry.collision_boxes.get(id.0 as usize) else {
+                            return false;
+                        };
+                        let mut supported = y != support;
+                        for shape in boxes {
+                            let [x0, y0, z0, x1, y1, z1] = shape.coordinates();
+                            let top = f64::from(y) + f64::from(y1) / 4096.0;
+                            if top > feet && f64::from(y) + f64::from(y0) / 4096.0 <= max_blocking_y
+                            {
+                                return false;
+                            }
+                            supported |=
+                                top == feet && x0 == 0 && z0 == 0 && x1 == 4096 && z1 == 4096;
+                        }
+                        if !supported {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
     fn max_collision_box_y(&self) -> u8 {
         self.registry.max_collision_box_y
     }

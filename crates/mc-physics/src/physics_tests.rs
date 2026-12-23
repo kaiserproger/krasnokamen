@@ -1444,6 +1444,105 @@ fn a_dry_center_is_not_enough_to_reject_deep_water_at_the_side() {
 }
 
 #[test]
+fn swept_plane_preserves_candidate_and_cell_limit_rejections() {
+    struct Plane {
+        copies: usize,
+        scans: Cell<usize>,
+    }
+    impl BlockSampler for Plane {
+        fn material_at(&self, _: i32, y: i32, _: i32) -> BlockMaterial {
+            if y == 63 {
+                BlockMaterial::Solid
+            } else {
+                BlockMaterial::Air
+            }
+        }
+        fn supports_sweep(
+            &self,
+            min: [i32; 3],
+            max: [i32; 3],
+            feet: f64,
+            _: f64,
+            limit: usize,
+        ) -> bool {
+            min[1] == 63 && max[1] <= 70 && feet == 64.0 && self.copies <= limit
+        }
+        fn collision_boxes_at(
+            &self,
+            _: i32,
+            y: i32,
+            _: i32,
+            emit: &mut dyn FnMut(BlockCollisionBox),
+        ) {
+            self.scans.set(self.scans.get() + 1);
+            // Every sampled cell emits real boxes ending at the same plane.
+            let top = (64 - y) as i16 * 4096;
+            let shape =
+                BlockCollisionBox::from_fixed_4096([0, top - 4096, 0, 4096, top, 4096]).unwrap();
+            for _ in 0..self.copies {
+                emit(shape);
+            }
+        }
+    }
+    let config = PhysicsConfig {
+        step_height: 0.5,
+        ..unit_tick_config()
+    };
+    let small = EntityBody {
+        position: Vec3::new(0.5, 64.0, 0.5),
+        velocity: Vec3::new(0.125, -0.1, -0.0),
+        aabb: Aabb {
+            half_width: 0.25,
+            height: 2.0,
+        },
+        on_ground: false,
+    };
+    let wide = EntityBody {
+        position: Vec3::new(8.0, 64.0, 8.0),
+        aabb: Aabb {
+            half_width: 15.75,
+            height: 6.0,
+        },
+        ..small
+    };
+    // 1×4×1 cells at 2048 boxes/cell and 32×8×32 at one both fit exactly.
+    for (body, copies) in [(small, 2048), (wide, 1)] {
+        let plane = Plane {
+            copies,
+            scans: Cell::new(0),
+        };
+        let moved = step_entity(body, &plane, config);
+        assert_eq!(moved.body.position.x, body.position.x + 0.125);
+        assert!(moved.body.on_ground && !moved.horizontal_collision);
+        assert_eq!(plane.scans.get(), 0);
+        let mut boxes = SmallVec::new();
+        let start = WorldAabb::for_body(body);
+        collision_boxes_for_motion(&plane, start, body.velocity, 0.5, &mut boxes).unwrap();
+        assert_eq!(boxes.len(), MAX_COLLISION_CANDIDATES);
+        let stock = resolve_movement(start, body.velocity, &boxes, false, 0.5);
+        let certified = supported_sweep(&plane, start, body.position, body.velocity, 0.5).unwrap();
+        assert_eq!(stock.delta.z.to_bits(), certified.delta.z.to_bits());
+        assert_eq!(stock.delta, certified.delta);
+        assert_eq!(
+            (stock.grounded, stock.stepped, stock.collided),
+            (certified.grounded, certified.stepped, certified.collided)
+        );
+    }
+    let mut wider = wide;
+    wider.velocity.x = 0.5;
+    for (body, copies) in [(small, 2049), (wider, 1)] {
+        let plane = Plane {
+            copies,
+            scans: Cell::new(0),
+        };
+        let denied = step_entity(body, &plane, config);
+        assert_eq!(denied.body.position, body.position);
+        assert_eq!(denied.body.velocity, Vec3::ZERO);
+        assert!(denied.horizontal_collision && !denied.body.on_ground);
+    }
+}
+
+#[test]
 fn collision_candidate_collection_stops_at_its_cap() {
     let world = DenseCollisionWorld {
         emitted: Cell::new(0),

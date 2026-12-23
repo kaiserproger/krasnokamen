@@ -269,6 +269,17 @@ impl PhysicsReader<'_> {
         self.lookup(x, y, z).flatten()
     }
 
+    /// The preceding fluid probe can lend its immutable column to a whole
+    /// collision strip only when no pending write can supersede a section.
+    pub(crate) fn cached_clean_column(&self, x: i32, z: i32) -> Option<&Chunk> {
+        let (pos, column) = self.column.get()?;
+        if self.world.overlay.is_empty() && pos.x == x >> 4 && pos.z == z >> 4 {
+            column
+        } else {
+            None
+        }
+    }
+
     /// A uniform state and its section bounds for the last resolved resident
     /// cell. `None` while an overlay write is staged, because overlay reads
     /// bypass the section cache and cannot be skipped by a section scan.
