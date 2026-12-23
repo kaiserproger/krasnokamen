@@ -872,8 +872,10 @@ pub(crate) fn recovery_position(state: &TickState, slot: EntitySlot) -> Option<[
     }
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);
+    let kind = body.kind;
     let width = body.half_width;
     let height = body.height;
+    let pose = state.entities.row(slot).appearance.pose;
     let embedded = {
         let reader = state.world.physics_reader();
         let bounds = [
@@ -915,16 +917,29 @@ pub(crate) fn recovery_position(state: &TickState, slot: EntitySlot) -> Option<[
                 }
             }
         }
-        // Only a relocation needs the suffocation veto. Use the same eye
-        // cell as `contact_hazards`, with the body scan's resident reader.
-        embedded
-            && !reader
-                .resident_block_at(
-                    pos[0].floor() as i32,
-                    (pos[1] + height * 0.9).floor() as i32,
-                    pos[2].floor() as i32,
-                )
-                .is_some_and(|id| state.registry.light.suffocating(id) == Some(true))
+        // Only a relocation needs the suffocation veto. Use the same vanilla
+        // eye box and eye height as `contact_hazards`, with the body scan's
+        // resident reader.
+        let eye_suffocating = embedded && {
+            let eye = crate::contact_hazards::eye_height(kind, pose, height);
+            let (eye_min, eye_max) = crate::contact_hazards::eye_box(pos, [width, height], eye);
+            let mut suffocating = false;
+            'eye: for y in eye_min[1]..=eye_max[1] {
+                for z in eye_min[2]..=eye_max[2] {
+                    for x in eye_min[0]..=eye_max[0] {
+                        if reader
+                            .resident_block_at(x, y, z)
+                            .is_some_and(|id| state.registry.light.suffocating(id) == Some(true))
+                        {
+                            suffocating = true;
+                            break 'eye;
+                        }
+                    }
+                }
+            }
+            suffocating
+        };
+        embedded && !eye_suffocating
     };
     if !embedded {
         return None;

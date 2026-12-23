@@ -1073,6 +1073,42 @@ fn recovery_position_respects_overlay_suffocation_and_unknown_neighbour_cells() 
     let edge_slot = villager(&mut edge, [15.8, 201.5, 8.25]);
     assert_eq!(recovery_position(&edge, edge_slot), None);
 }
+
+#[test]
+fn recovery_suffocation_uses_vanilla_eye_box_not_pin_cell() {
+    // The foot column's eye cell at x=8 is air, while the vanilla eye box
+    // reaches the suffocating stone in x=9.
+    let mut across_x = test_state();
+    let stair = block(
+        &across_x,
+        "minecraft:oak_stairs",
+        &[("half", "bottom"), ("facing", "north")],
+    );
+    across_x.world.set_block(8, 201, 8, stair);
+    let slot = villager(&mut across_x, [8.8, 201.5, 8.25]);
+    across_x
+        .world
+        .set_block(9, 203, 8, across_x.registry.states.stone);
+    across_x.world.fold_overlay();
+    assert_eq!(recovery_position(&across_x, slot), None);
+
+    // Villager eye height is 1.62, not 0.9 * 1.95 = 1.755. At y=201.3 the
+    // pin cell is y=203 while the vanilla eye box is in y=202.
+    let mut eye_height = test_state();
+    let stair = block(
+        &eye_height,
+        "minecraft:oak_stairs",
+        &[("half", "bottom"), ("facing", "north")],
+    );
+    eye_height.world.set_block(8, 201, 8, stair);
+    let slot = villager(&mut eye_height, [8.5, 201.3, 8.25]);
+    eye_height
+        .world
+        .set_block(8, 202, 8, eye_height.registry.states.stone);
+    eye_height.world.fold_overlay();
+    assert_eq!(recovery_position(&eye_height, slot), None);
+}
+
 #[test]
 fn resting_villager_moves_onto_nearby_indoor_stair() {
     let mut state = test_state();

@@ -282,7 +282,7 @@ pub(crate) fn eye_height(kind: crate::entities::EntityKind, pose: u8, height: f6
 /// eye's own cell row is covered. A body standing near a cell boundary has its eye box in two cells
 /// on x and/or z; the pin cell at the foot column is not the whole test.
 #[inline]
-fn eye_box(pos: [f64; 3], shape: [f64; 2], eye: f64) -> ([i32; 3], [i32; 3]) {
+pub(crate) fn eye_box(pos: [f64; 3], shape: [f64; 2], eye: f64) -> ([i32; 3], [i32; 3]) {
     // `shape[0]` is the body's half width, so vanilla `width * 0.8 / 2` is
     // `half_width * 0.8` (0.24 for a 0.6-wide player, not 0.12).
     let half = shape[0].min(2.0) * 0.8;

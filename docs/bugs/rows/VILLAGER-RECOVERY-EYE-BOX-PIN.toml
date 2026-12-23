@@ -1,0 +1,11 @@
+[[bug]]
+id = "VILLAGER-RECOVERY-EYE-BOX-PIN"
+title = "Villager recovery suffocation checks only the foot column's 0.9 * height eye pin cell, not the vanilla eye box and canonical eye height: an embedded villager can relocate into suffocation next to a wall or where the eye height crosses a cell boundary"
+area = "gameplay"
+severity = "minor"
+status = "open"
+repro = "cargo"
+failing_first = "reported"
+source = "2026-12-23, main local red test. crates/mc-core/src/villager/brain.rs:924-934 checked only floor(pos[0]), floor(pos[1] + height * 0.9), floor(pos[2]), while crates/mc-core/src/contact_hazards.rs:285 uses the vanilla eye box (width * 0.8, canonical eye height 1.62 for a villager rather than 0.9 * 1.95 = 1.755). Test villager::brain::tests::recovery_suffocation_uses_vanilla_eye_box_not_pin_cell failed before the fix with Some([8.5, 202.0, 8.5]) for a villager at [8.8, 201.5, 8.25] embedded in oak stairs at (8, 201, 8) with suffocating stone at (9, 203, 8)."
+regression = ["cargo:mc-core:villager::brain::tests::recovery_suffocation_uses_vanilla_eye_box_not_pin_cell"]
+repro_check = "Construct a villager embedded in oak stairs with suffocating stone either across the eye-box edge (x=8.8, y=201.5, z=8.25; stone at (9, 203, 8)) or across the canonical villager eye-height boundary (x=8.5, y=201.3, z=8.25; stone at (8, 202, 8)). recovery_position must return None in both cases; before the fix it returned a relocation above the suffocation."
