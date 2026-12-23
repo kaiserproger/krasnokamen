@@ -144,6 +144,112 @@ fn spectator_and_empty_world_do_not_disable_miss_replay() {
     assert!(!prepare_route_players(&mut empty, resident, start, 0.3, 48));
 }
 
+#[test]
+fn far_eligibility_rejects_replay_without_masking_later_local_players() {
+    use crate::boundary::PlayerInput;
+    use crate::tick::solid_contact::prepare_route_players;
+    use mc_domain::ConnectionId;
+
+    let (mut state, mover, first) = street();
+    crate::tick::run_tick(
+        &mut state,
+        &[PlayerInput::Join {
+            connection: ConnectionId(2),
+            uuid: uuid::Uuid::from_u128(2),
+            name: "SecondRoadUser".into(),
+            permission_level: 4,
+        }],
+    );
+    let second = {
+        let mut players = state.entities.player_slots();
+        assert_eq!(players.next(), Some(first));
+        players.next().unwrap()
+    };
+    let start = centre(cell(6, 8));
+    let near = centre(cell(8, 8));
+    let far = centre(cell(200, 8));
+    let prepare = |state: &mut TickState| prepare_route_players(state, mover, start, 0.3, 4);
+    let spectate = |state: &mut TickState, connection| {
+        crate::tick::run_tick(
+            state,
+            &[PlayerInput::Command {
+                connection,
+                command: "gamemode spectator".into(),
+                permission_level: 4,
+            }],
+        );
+    };
+    state.entities.set_pos(first, far);
+    state.entities.set_pos(second, near);
+    assert!(prepare(&mut state));
+    let obstacles = &state.route_scratch.avoid_bodies;
+    assert_eq!(obstacles.len(), 1);
+    assert_eq!(obstacles[0].0, near);
+
+    spectate(&mut state, ConnectionId(2));
+    state.entities.set_pos(first, far);
+    state.entities.set_pos(second, near);
+    assert!(prepare(&mut state));
+    assert!(state.route_scratch.avoid_bodies.is_empty());
+
+    spectate(&mut state, ConnectionId(1));
+    assert!(!prepare(&mut state));
+    assert!(state.route_scratch.avoid_bodies.is_empty());
+}
+
+#[test]
+fn route_clearance_keeps_unknown_cells_distinct_from_resident_air() {
+    let mut state = test_state();
+    let negative = crate::boundary::ChunkPos { x: -1, z: -1 };
+    state
+        .world
+        .ensure_blocking(&rustc_hash::FxHashMap::from_iter([(negative, 0)]));
+    let slab = block(&state, "minecraft:stone_slab", &[("type", "bottom")]);
+    let lava = block(&state, "minecraft:lava", &[]);
+    let air = state.registry.states.air;
+    let pos = cell(-2, -2);
+    let point = [-1.5, 200.5, -1.5];
+    state.world.set_block(-2, 200, -2, slab);
+    for y in 201..=203 {
+        state.world.set_block(-2, y, -2, air);
+    }
+    for (id, expected) in [(air, Some(point)), (lava, None), (air, Some(point))] {
+        state.world.set_block(-2, 201, -2, id);
+        for folded in [false, true] {
+            if folded {
+                state.world.fold_overlay();
+            }
+            let reader = state.world.physics_reader();
+            for (x, y, z) in [
+                (-2, 200, -2),
+                (-2, 201, -2),
+                (-2, 202, -2),
+                (-2, 320, -2),
+                (-33, 201, -2),
+            ] {
+                assert_eq!(
+                    reader.resident_block_at(x, y, z),
+                    state.world.block_at(x, y, z)
+                );
+            }
+            assert_eq!(
+                standing(&state.world, &state.registry, pos, 0.3, 1.95),
+                expected
+            );
+        }
+    }
+    for p in [[-1.5, 319.0, -1.5], [-32.5, 201.0, -1.5]] {
+        assert!(!clear_body_for_route(
+            &state.world,
+            &state.registry,
+            p,
+            0.3,
+            1.95,
+            true
+        ));
+    }
+}
+
 fn crossing(
     state: &mut TickState,
     cache: &mut RouteScratch,

@@ -197,7 +197,16 @@ pub(crate) fn clear_body(
     width: f64,
     height: f64,
 ) -> bool {
-    body_clear(world, registry, pos, width, height, false, false).is_some()
+    body_clear(
+        &world.physics_reader(),
+        registry,
+        pos,
+        width,
+        height,
+        false,
+        false,
+    )
+    .is_some()
 }
 
 /// Walking clearance for routes and motion. Like vanilla ground navigation a
@@ -212,11 +221,20 @@ pub(crate) fn clear_body_for_route(
     height: f64,
     can_open_doors: bool,
 ) -> bool {
-    body_clear(world, registry, pos, width, height, can_open_doors, true).is_some()
+    body_clear(
+        &world.physics_reader(),
+        registry,
+        pos,
+        width,
+        height,
+        can_open_doors,
+        true,
+    )
+    .is_some()
 }
 
 fn body_clear(
-    world: &crate::world::ChunkWorld,
+    reader: &crate::world::PhysicsReader<'_>,
     registry: &std::sync::Arc<CoreRegistry>,
     pos: [f64; 3],
     width: f64,
@@ -235,7 +253,7 @@ fn body_clear(
     for x in min[0].floor() as i32..=max[0].floor() as i32 {
         for y in (foot - 1)..=top {
             for z in min[2].floor() as i32..=max[2].floor() as i32 {
-                let id = world.block_at(x, y, z)?;
+                let id = reader.resident_block_at(x, y, z)?;
                 // Fractional-height floors put water in the sampled row below
                 // the feet; it cannot obstruct a walking body above the floor.
                 match registry.materials.classify(id) {
@@ -311,7 +329,8 @@ fn route_floor(
     height: f64,
     can_open_doors: bool,
 ) -> Option<Floor> {
-    let id = world.block_at(cell.x, cell.y - 1, cell.z)?;
+    let reader = world.physics_reader();
+    let id = reader.resident_block_at(cell.x, cell.y - 1, cell.z)?;
     let shapes = registry.collision_boxes.get(id as usize)?;
     let top = shapes
         .iter()
@@ -327,7 +346,7 @@ fn route_floor(
         None if can_open_doors => floating_level(world, registry, cell, id)?,
         None => return None,
     };
-    body_clear(world, registry, pos, width, height, can_open_doors, true)
+    body_clear(&reader, registry, pos, width, height, can_open_doors, true)
 }
 
 /// A swimmer's feet rest this far below the water surface (vanilla swims up

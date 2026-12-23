@@ -1,5 +1,135 @@
 use super::*;
 
+thread_local! {
+    pub(super) static IMMERSIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+fn a_stationary_skipped_swimmer_uses_one_probe_and_still_jumps() {
+    use crate::settlements::allocator::tests::{block, test_state, villager};
+    let mut state = test_state();
+    let slot = villager(&mut state, [8.5, 201.0, 8.5]);
+    let id = state.entities.body(slot).id;
+    state.tick = (1..100)
+        .find(|&t| mc_entity_motion::unit(id.0, t) < SWIM_CHANCE)
+        .unwrap();
+    state.entities.set_ground(slot, true);
+    state.entities.set_vel(slot, [0.0; 3]);
+    let water = block(&state, "minecraft:water", &[]);
+    state.world.set_block(8, 201, 8, water);
+    state.world.set_block(8, 202, 8, water);
+    IMMERSIONS.set(0);
+    move_skipped(&mut state, slot, false, false, Activity::Idle);
+    assert!(state.entities.pos(slot)[1] > 201.0);
+    assert!(state.entities.vel(slot)[1] > 0.0);
+    assert_eq!(IMMERSIONS.get(), 1);
+}
+
+#[test]
+fn swept_fluid_matches_live_after_flood_drain_resize_and_domain_exit() {
+    use crate::settlements::allocator::tests::{block, test_state, villager};
+    let mut state = test_state();
+    let start = [8.5, 201.0, 8.5];
+    let slot = villager(&mut state, start);
+    let mut v = state.entities.row_mut(slot).villager.take().unwrap();
+    let target = BlockPos {
+        x: 11,
+        y: 201,
+        z: 8,
+    };
+    v.navigation_target = Some(target);
+    v.navigation_path.push(target);
+    let mut cache = MotionGeometryCache::default();
+    let mut live = MotionGeometryCache {
+        disable: true,
+        ..Default::default()
+    };
+    let water = block(&state, "minecraft:water", &[]);
+    let flow = block(&state, "minecraft:water", &[("level", "7")]);
+    let air = state.registry.states.air;
+    let check = |state: &TickState,
+                 v: &VillagerState,
+                 cache: &mut MotionGeometryCache,
+                 live: &mut MotionGeometryCache,
+                 expected| {
+        let body = state.entities.body(slot);
+        let valid = cache.begin(state, v, body.half_width, body.height);
+        let next = Some(centre(target));
+        let before = immersion(state, slot, cache, valid);
+        assert_eq!(before, expected);
+        assert_eq!(before, immersion(state, slot, live, false));
+        let actual = resolve_body_motion(state, slot, next, 5.0, v, cache, valid);
+        assert_eq!(
+            actual,
+            resolve_body_motion(state, slot, next, 5.0, v, live, false)
+        );
+        assert_eq!(immersion(state, slot, cache, valid), before);
+    };
+    for (id, expected) in [
+        (air, (false, false)),
+        (flow, (true, false)),
+        (water, (true, true)),
+        (air, (false, false)),
+    ] {
+        state.world.set_block(8, 201, 8, id);
+        check(&state, &v, &mut cache, &mut live, expected);
+        state.world.fold_overlay();
+        v.motion_geometry = cache;
+        capture_route(&state, &mut v, start, true);
+        cache = std::mem::take(&mut v.motion_geometry);
+        check(&state, &v, &mut cache, &mut live, expected);
+        assert!(!cache.blocks.is_empty());
+        check(&state, &v, &mut cache, &mut live, expected);
+    }
+    state.world.set_block(7, 201, 8, water);
+    state.world.fold_overlay();
+    capture_route(&state, &mut v, start, true);
+    cache.clear();
+    check(&state, &v, &mut cache, &mut live, (false, false));
+    IMMERSIONS.set(0);
+    assert_eq!(immersion(&state, slot, &cache, true), (false, false));
+    assert_eq!(
+        IMMERSIONS.get(),
+        0,
+        "dry sweep already proved absence of fluid"
+    );
+    // The route is still current, but a push reaches a wet column
+    // outside the old, dry sweep. Missing cells must be sampled live.
+    state.entities.set_pos(slot, [8.1, 201.0, 8.5]);
+    check(&state, &v, &mut cache, &mut live, (true, true));
+    state.entities.set_pos(slot, start);
+    state.entities.set_half_width(slot, 0.625);
+    check(&state, &v, &mut cache, &mut live, (true, true));
+
+    state.entities.set_pos(slot, [8.5, 321.0, 8.5]);
+    check(&state, &v, &mut cache, &mut live, (false, false));
+    assert_eq!(cache.block_at(8, 321, 8), Some(air));
+    state.entities.set_pos(slot, [32.5, 201.0, 8.5]);
+    check(&state, &v, &mut cache, &mut live, (false, false));
+}
+
+#[test]
+fn recovery_checks_tall_support_below_the_feet() {
+    use crate::settlements::allocator::tests::{block, test_state, villager};
+    let mut state = test_state();
+    let slot = villager(&mut state, [8.5, 201.2, 8.5]);
+    assert_eq!(recovery_position(&state, slot), None);
+    // A full cube *in* the feet row is different from the support below:
+    // its lower face is below the feet, but its top is still inside the body.
+    state
+        .world
+        .set_block(8, 201, 8, state.registry.states.stone);
+    assert!(recovery_position(&state, slot).is_some());
+    state.world.set_block(8, 201, 8, state.registry.states.air);
+    let fence = block(&state, "minecraft:oak_fence", &[]);
+    state.world.set_block(8, 200, 8, fence);
+    let point = recovery_position(&state, slot).expect("feet intersect the top half of the fence");
+    state.world.fold_overlay();
+    assert_eq!(recovery_position(&state, slot), Some(point));
+    state.entities.set_pos(slot, [8.5, 201.5, 8.5]);
+    assert_eq!(recovery_position(&state, slot), None);
+}
+
 fn walled_street() -> (TickState, EntitySlot, BlockPos) {
     let (mut state, _, slot) = crate::settlements::construction::tests::fixture();
     state.entities.set_pos(slot, [4.5, 201.0, 14.5]);

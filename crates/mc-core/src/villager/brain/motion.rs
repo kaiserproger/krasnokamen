@@ -37,6 +37,7 @@ pub(crate) struct MotionGeometryCache {
     pub(super) standing: Option<StandingProbe>,
     pub(super) revision: u64,
     pub(super) pending: bool,
+    pub(super) dry: bool,
     #[cfg(test)]
     pub(super) disable: bool,
     #[cfg(test)]
@@ -84,7 +85,26 @@ impl MotionGeometryCache {
     // Preserve allocation capacity and the test-only reference-mode flag.
     pub(crate) fn clear(&mut self) {
         self.blocks.clear();
+        self.dry = false;
         self.standing = None;
+    }
+
+    // After begin_route, the previous sweep is still valid but a push may
+    // have moved the body outside it. Cover even the un-inset box; the
+    // fluid probe only reads a cap above a cell that contains liquid.
+    fn covers_dry_body(&self, body: mc_physics::EntityBody) -> bool {
+        let p = body.position;
+        let w = body.aabb.half_width;
+        self.dry
+            && !self.pending
+            && self.enabled()
+            && !self.blocks.is_empty()
+            && p.x - w >= f64::from(self.min[0])
+            && p.x + w < f64::from(self.max[0]) + 1.0
+            && p.z - w >= f64::from(self.min[2])
+            && p.z + w < f64::from(self.max[2]) + 1.0
+            && p.y >= f64::from(self.min[1])
+            && p.y + body.aabb.height < f64::from(self.max[1]) + 1.0
     }
 
     pub(super) fn begin(
@@ -290,10 +310,13 @@ impl MotionGeometryCache {
             self.geometry_misses += 1;
         }
         self.blocks.reserve(cells);
+        self.dry = false;
+        let mut dry = true;
+        let reader = state.world.physics_reader();
         for x in min[0]..=max[0] {
             for y in min[1]..=max[1] {
                 for z in min[2]..=max[2] {
-                    let Some(id) = state.world.physics_block_at(x, y, z) else {
+                    let Some(id) = reader.block_at(x, y, z) else {
                         self.blocks.clear();
                         return false;
                     };
@@ -301,10 +324,13 @@ impl MotionGeometryCache {
                         self.blocks.clear();
                         return false;
                     }
+                    // Same necessary condition as motion_fluid_height.
+                    dry &= !state.registry.materials.classify(id).is_fluid();
                     self.blocks.push(id);
                 }
             }
         }
+        self.dry = dry;
         self.min = min;
         self.max = max;
         true
@@ -676,17 +702,18 @@ pub(super) fn move_skipped(
             }
         }
     }
-    let speed = walking_speed(v, scheduled);
+    let fluid = immersion(state, slot, &geometry, unchanged);
     let still = !terrain_changed
         && !has_next
         && state.entities.ground(slot)
         && state.entities.vel(slot) == [0.0; 3]
         && state.entities.horizontal_impulse(slot) == [0.0; 2]
-        && !immersion(state, slot).1;
+        && !fluid.1;
     let motion = if still {
         None
     } else {
-        resolve_body_motion(state, slot, next, speed, v, &mut geometry, unchanged)
+        let walk = next.map(|point| (point, walking_speed(v, scheduled)));
+        integrate_motion(state, slot, walk, v, &mut geometry, unchanged, fluid)
     };
     let finished_meeting_walk = reached != 0 && !has_next && v.route_owner == RouteOwner::Meeting;
     *state.entities.villager_motion_geometry_mut(slot).unwrap() = geometry;
@@ -772,9 +799,7 @@ fn body_box(state: &TickState, slot: EntitySlot) -> mc_physics::EntityBody {
     }
 }
 
-/// Body overlaps fluid. `body_overlaps_fluid` samples block rows, not the fluid
-/// surface, so a body standing on a farmland, dirt-path, mud or soul-sand edge
-/// (top 0.875-0.9375) with water in the same row counts as wet too.
+/// Use the live fluid surface for the vertical waypoint tolerance.
 fn wet(state: &TickState, slot: EntitySlot) -> bool {
     mc_physics::body_overlaps_fluid(
         body_box(state, slot),
@@ -785,17 +810,29 @@ fn wet(state: &TickState, slot: EntitySlot) -> bool {
     )
 }
 
-/// (body overlaps fluid, fluid deeper than the swim jump threshold).
-fn immersion(state: &TickState, slot: EntitySlot) -> (bool, bool) {
+/// Read the starting box once, before the requested displacement is known.
+/// `begin_route` already fenced the old sweep by body, pending edits and
+/// physical revisions. The box can extend beyond it; misses stay live.
+fn immersion(
+    state: &TickState,
+    slot: EntitySlot,
+    geometry: &MotionGeometryCache,
+    unchanged: bool,
+) -> (bool, bool) {
     let body = body_box(state, slot);
-    let live = TickSampler {
+    if unchanged && state.world.overlay_is_empty() && geometry.covers_dry_body(body) {
+        return (false, false);
+    }
+    let sampler = TickSampler {
         world: &state.world,
         registry: &state.registry,
     };
-    let wet = mc_physics::body_overlaps_fluid(body, &live);
+    #[cfg(test)]
+    tests::IMMERSIONS.set(tests::IMMERSIONS.get() + 1);
+    let wet = mc_physics::body_overlaps_fluid(body, &sampler);
     (
         wet,
-        wet && mc_physics::fluid_reaches_swim_threshold(body, &live),
+        wet && mc_physics::fluid_reaches_swim_threshold(body, &sampler),
     )
 }
 
@@ -817,6 +854,20 @@ pub(super) fn resolve_body_motion(
     geometry: &mut MotionGeometryCache,
     unchanged: bool,
 ) -> Option<BodyMotion> {
+    let fluid = immersion(state, slot, geometry, unchanged);
+    let walk = next.map(|point| (point, speed));
+    integrate_motion(state, slot, walk, v, geometry, unchanged, fluid)
+}
+
+fn integrate_motion(
+    state: &TickState,
+    slot: EntitySlot,
+    walk: Option<([f64; 3], f64)>,
+    v: &VillagerState,
+    geometry: &mut MotionGeometryCache,
+    unchanged: bool,
+    (wet, deep): (bool, bool),
+) -> Option<BodyMotion> {
     let pos = state.entities.pos(slot);
     let body = state.entities.body(slot);
     let (width, height, impulse) = (
@@ -827,7 +878,6 @@ pub(super) fn resolve_body_motion(
     let mut velocity = state.entities.vel(slot);
     let dt = mc_physics::TICK_SECONDS;
     let gravity = !state.entities.row(slot).controls.no_gravity;
-    let (wet, deep) = immersion(state, slot);
     if gravity && !wet {
         velocity[1] = (velocity[1] - mc_physics::GRAVITY_BLOCKS_PER_SECOND_SQUARED * dt)
             .max(mc_physics::TERMINAL_VELOCITY_BLOCKS_PER_SECOND);
@@ -836,7 +886,8 @@ pub(super) fn resolve_body_motion(
         velocity[1] += SWIM_JUMP_BLOCKS_PER_SECOND;
     }
     let mut horizontal = [0.0; 2];
-    if let Some(next) = next.filter(|p| !crate::villager::doors::yield_doorway(state, slot, v, *p))
+    if let Some((next, speed)) =
+        walk.filter(|(p, _)| !crate::villager::doors::yield_doorway(state, slot, v, *p))
     {
         let dx = next[0] - pos[0];
         let dz = next[2] - pos[2];

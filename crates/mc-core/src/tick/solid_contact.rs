@@ -90,18 +90,25 @@ pub(crate) fn prepare_route_players(
     let mut obstacles = std::mem::take(&mut state.route_scratch.avoid_bodies);
     let mut any_solid = false;
     for other in state.entities.player_slots() {
-        if other == mover || !solid(state, other) || !teams_allow(state, mover, other) {
+        if other == mover {
             continue;
         }
-        any_solid = true;
         let body = state.entities.body(other);
         let pos = state.entities.pos(other);
         let w = body.half_width;
-        if pos[0] + w <= min_x || pos[0] - w >= max_x || pos[2] + w <= min_z || pos[2] - w >= max_z
-        {
+        let outside = pos[0] + w <= min_x
+            || pos[0] - w >= max_x
+            || pos[2] + w <= min_z
+            || pos[2] - w >= max_z;
+        // Until the first eligible player, even a distant body rules out
+        // miss replay. After that, only local eligibility affects this search.
+        if (any_solid && outside) || !solid(state, other) || !teams_allow(state, mover, other) {
             continue;
         }
-        obstacles.push((pos, w, body.height));
+        any_solid = true;
+        if !outside {
+            obstacles.push((pos, w, body.height));
+        }
     }
     state.route_scratch.avoid_bodies = obstacles;
     any_solid

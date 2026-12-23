@@ -876,15 +876,6 @@ pub(crate) fn recovery_position(state: &TickState, slot: EntitySlot) -> Option<[
     let height = body.height;
     let embedded = {
         let reader = state.world.physics_reader();
-        // Eye cell as `contact_hazards` reads it for suffocation.
-        let eye = reader.resident_block_at(
-            pos[0].floor() as i32,
-            (pos[1] + height * 0.9).floor() as i32,
-            pos[2].floor() as i32,
-        );
-        if eye.is_some_and(|id| state.registry.light.suffocating(id) == Some(true)) {
-            return None;
-        }
         let bounds = [
             pos[0] - width,
             pos[1],
@@ -894,11 +885,20 @@ pub(crate) fn recovery_position(state: &TickState, slot: EntitySlot) -> Option<[
             pos[2] + width,
         ];
         let mut embedded = false;
+        let feet = bounds[1].floor() as i32;
         for x in bounds[0].floor() as i32..=bounds[3].floor() as i32 {
-            for y in (bounds[1].floor() as i32 - 1)..=bounds[4].floor() as i32 {
+            for y in (feet - 1)..=bounds[4].floor() as i32 {
                 for z in bounds[2].floor() as i32..=bounds[5].floor() as i32 {
                     let id = reader.resident_block_at(x, y, z)?;
                     let shapes = state.registry.collision_boxes.get(id as usize)?;
+                    // An ordinary support ends at or below the feet. Fences
+                    // and partial shapes still need the exact overlap test.
+                    if shapes.is_empty()
+                        || (y < feet
+                            && shapes.as_ref() == [mc_physics::BlockCollisionBox::FULL_BLOCK])
+                    {
+                        continue;
+                    }
                     for shape in shapes.iter() {
                         let b = shape.as_blocks();
                         let obstacle = [
@@ -915,7 +915,16 @@ pub(crate) fn recovery_position(state: &TickState, slot: EntitySlot) -> Option<[
                 }
             }
         }
+        // Only a relocation needs the suffocation veto. Use the same eye
+        // cell as `contact_hazards`, with the body scan's resident reader.
         embedded
+            && !reader
+                .resident_block_at(
+                    pos[0].floor() as i32,
+                    (pos[1] + height * 0.9).floor() as i32,
+                    pos[2].floor() as i32,
+                )
+                .is_some_and(|id| state.registry.light.suffocating(id) == Some(true))
     };
     if !embedded {
         return None;
@@ -1079,14 +1088,9 @@ pub(crate) fn tick(state: &mut TickState, changes: &mut ChangeSet) {
                     }
                 }
             }
-            if brain.motion || cache.motion_chunks.contains(&brain.chunk) {
-                move_skipped(
-                    state,
-                    slot,
-                    cache.motion_chunks.contains(&brain.chunk),
-                    merchant_busy,
-                    scheduled,
-                );
+            let terrain_changed = cache.motion_chunks.contains(&brain.chunk);
+            if brain.motion || terrain_changed {
+                move_skipped(state, slot, terrain_changed, merchant_busy, scheduled);
                 let row = state.entities.row(slot);
                 brain.motion = row.villager.as_ref().is_some_and(|v| {
                     !v.opened_doors.is_empty()
