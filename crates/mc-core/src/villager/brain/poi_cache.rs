@@ -101,10 +101,12 @@ impl PoiCache {
             }
         }
         self.urgent_chunks.clear();
-        for &(pos, range) in &self.threats {
-            let cx = (pos[0].floor() as i32).div_euclid(16);
-            let cz = (pos[2].floor() as i32).div_euclid(16);
-            let radius = (range / 16.0).ceil() as i32;
+        for (&(cx, cz), indices) in &self.threat_chunks {
+            let mut max_range = 0.0_f64;
+            for &index in indices {
+                max_range = max_range.max(self.threats[index].1);
+            }
+            let radius = (max_range / 16.0).ceil() as i32;
             for dx in -radius..=radius {
                 for dz in -radius..=radius {
                     self.urgent_chunks.insert((cx + dx, cz + dz));
@@ -722,7 +724,28 @@ impl PoiCache {
         self.refresh_entities(state);
     }
 
+    fn ensure_threat_ranges(&mut self) {
+        if !self.threat_ranges.is_empty() {
+            return;
+        }
+        self.threat_ranges
+            .reserve(mc_data::entity_types::ENTITY_TYPE_COUNT);
+        for protocol_id in 0..mc_data::entity_types::ENTITY_TYPE_COUNT as u32 {
+            let range =
+                mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(protocol_id)
+                    .and_then(|contract| {
+                        let name = contract
+                            .name
+                            .strip_prefix("minecraft:")
+                            .unwrap_or(contract.name);
+                        threat_range(name)
+                    });
+            self.threat_ranges.push(range);
+        }
+    }
+
     fn refresh_entities(&mut self, state: &TickState) {
+        self.ensure_threat_ranges();
         self.threats.clear();
         self.threat_max_range = 0.0;
         for threats in self.threat_chunks.values_mut() {
@@ -758,28 +781,20 @@ impl PoiCache {
                         self.items.entry(cell).or_default().push(slot);
                     }
                     EntityKind::Mob { type_id } => {
-                        if let Some(contract) =
-                            mc_data::entity_types::entity_type_contract_26_1_2_by_protocol_id(
-                                type_id,
-                            )
+                        if let Some(range) =
+                            self.threat_ranges.get(type_id as usize).copied().flatten()
                         {
-                            let name = contract
-                                .name
-                                .strip_prefix("minecraft:")
-                                .unwrap_or(contract.name);
-                            if let Some(range) = threat_range(name) {
-                                let pos = state.entities.pos(slot);
-                                let chunk = (
-                                    (pos[0].floor() as i32).div_euclid(16),
-                                    (pos[2].floor() as i32).div_euclid(16),
-                                );
-                                self.threat_chunks
-                                    .entry(chunk)
-                                    .or_default()
-                                    .push(self.threats.len());
-                                self.threats.push((pos, range));
-                                self.threat_max_range = self.threat_max_range.max(range);
-                            }
+                            let pos = state.entities.pos(slot);
+                            let chunk = (
+                                (pos[0].floor() as i32).div_euclid(16),
+                                (pos[2].floor() as i32).div_euclid(16),
+                            );
+                            self.threat_chunks
+                                .entry(chunk)
+                                .or_default()
+                                .push(self.threats.len());
+                            self.threats.push((pos, range));
+                            self.threat_max_range = self.threat_max_range.max(range);
                         }
                     }
                     _ => {}

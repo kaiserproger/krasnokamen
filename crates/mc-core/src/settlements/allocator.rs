@@ -72,6 +72,7 @@ pub(crate) struct PoiCache {
     pub(crate) pending_chunks: VecDeque<ChunkPos>,
     pub(crate) poi_initialized: bool,
     pub(crate) near_sensor_chunks: FxHashSet<ChunkPos>,
+    pub(crate) near_sensor_source: FxHashSet<ChunkPos>,
     pub(crate) homes: FxHashMap<BlockPos, std::collections::BTreeSet<EntityId>>,
     pub(crate) jobs: FxHashMap<BlockPos, std::collections::BTreeSet<EntityId>>,
     /// Rebuilt from moving residents, then extended in brain execution order.
@@ -94,6 +95,7 @@ pub(crate) struct PoiCache {
     pub(crate) ready_demand: usize,
     pub(crate) search_deferred: bool,
     pub(crate) threats: Vec<([f64; 3], f64)>,
+    pub(crate) threat_ranges: Vec<Option<f64>>,
     pub(crate) threat_chunks: FxHashMap<(i32, i32), Vec<usize>>,
     pub(crate) threat_max_range: f64,
     pub(crate) items: FxHashMap<(i32, i32), Vec<EntitySlot>>,
@@ -204,10 +206,20 @@ pub(crate) fn poi_kind(registry: &CoreRegistry, id: u32) -> Option<PoiKind> {
 
 impl PoiCache {
     pub(crate) fn refresh_sensor_chunks(&mut self, state: &TickState) {
+        let chunks = state.entities.villager_chunks();
+        if self.near_sensor_source.len() == chunks.len()
+            && chunks
+                .keys()
+                .all(|chunk| self.near_sensor_source.contains(chunk))
+        {
+            return;
+        }
+        self.near_sensor_source.clear();
+        self.near_sensor_source.extend(chunks.keys().copied());
         self.near_sensor_chunks.clear();
         // Threats reach at most 15 blocks, pickup reaches 1.425 and golem
         // detection reaches 16: neighboring chunks cover every query.
-        for chunk in state.entities.villager_chunks().keys() {
+        for chunk in chunks.keys() {
             for x in chunk.x - 1..=chunk.x + 1 {
                 for z in chunk.z - 1..=chunk.z + 1 {
                     self.near_sensor_chunks.insert(ChunkPos { x, z });
