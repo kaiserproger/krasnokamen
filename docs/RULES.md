@@ -18,6 +18,10 @@ and [pitfalls](PITFALLS.md).
 - While the owner is asleep, do not open an interactive question. Resolve
   reversible choices collectively within the agreed scope. Leave owner-only
   decisions pending and keep private inputs local. (2026-12-16)
+- Reversible disk moves of unused DER test ELFs in the approved scope need no
+  interactive confirmation while the owner sleeps: act autonomously after
+  proving bytes and metadata, symlink targets and absence of live use. No
+  deletion or deploy. (2026-12-23)
 - Fix every visible gap. Until fixed it stays queued, not accepted. (2026-11-07)
 - Autonomous goals cover the whole queue. On completion or expiry of a subtask, take the next authorized item or state the blocker and remedy. Stop only on owner instruction or the goal's stop condition. (contract, D105)
 - During gates, builds and reviews, advance other authorized work. Run independent checks through the runner without waiting for another build or Clippy. Separate only conflicting work and the measurements it would distort. Wait only when every remaining step is blocked. (2026-12-17)
