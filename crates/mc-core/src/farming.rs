@@ -167,16 +167,18 @@ impl FarmStates {
     }
 
     /// One bit per four consecutive Z rows at a given Y, plus whether lava
-    /// is the only ticking kind. A zero band mask is still
-    /// eligible: a palette can retain an unused ticking slot, and a pending
-    /// write can put a ticking block anywhere in that section.
-    fn tick_bands(&self, section: &ChunkSection) -> Option<(Coverage, bool)> {
+    /// is the only ticking kind and whether any ticking kind is lava. A zero
+    /// band mask is still eligible: a palette can retain an unused ticking
+    /// slot, and a pending write can put a ticking block anywhere in that
+    /// section.
+    fn tick_bands(&self, section: &ChunkSection) -> Option<(Coverage, bool, bool)> {
         if section.is_empty() {
             return None;
         }
         let (Some(palette), Some(indices)) = (section.palette(), section.indices()) else {
             let kind = self.kind(section.get(0, 0, 0).0);
-            return kind.ticks().then_some((Coverage::FULL, kind == Kind::Lava));
+            let lava = kind == Kind::Lava;
+            return kind.ticks().then_some((Coverage::FULL, lava, lava));
         };
         let mut slots = palette.iter().enumerate().filter_map(|(i, id)| {
             let kind = self.kind(id.0);
@@ -184,13 +186,16 @@ impl FarmStates {
         });
         let (first, kind) = slots.next()?;
         let mut lava_only = kind == Kind::Lava;
+        let mut lava_any = lava_only;
         let bits = u32::from(indices.bits_per_entry());
         let lane = (1_u64 << bits) - 1;
         // Keep only bits shared by every ticking palette index. If none
         // agree, we can still rule out all-zero words when slot zero is inert.
         let mut common = lane;
         for (slot, kind) in slots.by_ref() {
-            lava_only &= kind == Kind::Lava;
+            let lava = kind == Kind::Lava;
+            lava_only &= lava;
+            lava_any |= lava;
             common &= !(first ^ slot);
             if common == 0 {
                 let bands = if first == 0 {
@@ -198,7 +203,13 @@ impl FarmStates {
                 } else {
                     packed_bands(indices, |word| word)
                 };
-                return Some((bands, lava_only && slots.all(|(_, k)| k == Kind::Lava)));
+                let mut all_rest_lava = true;
+                for (_, kind) in slots {
+                    let lava = kind == Kind::Lava;
+                    all_rest_lava &= lava;
+                    lava_any |= lava;
+                }
+                return Some((bands, lava_only && all_rest_lava, lava_any));
             }
         }
 
@@ -214,7 +225,7 @@ impl FarmStates {
             let diff = (word ^ target) & check;
             !(((diff & lower) + lower) | diff) & high
         });
-        Some((bands, lava_only))
+        Some((bands, lava_only, lava_any))
     }
 }
 
@@ -274,6 +285,8 @@ pub(crate) struct FarmSections {
     chunks: FxHashMap<ChunkPos, CachedMask>,
     active_revision: Option<u64>,
     active_chunks: Vec<ChunkPos>,
+    /// Whether every cached active slot matches the current projection.
+    slots_fresh: bool,
     ticking_sections: usize,
     batches: Vec<Batch>,
 }
@@ -281,7 +294,8 @@ pub(crate) struct FarmSections {
 struct CachedMask {
     revision: u64,
     mask: TickMask,
-    /// Index in the last active projection that included this position.
+    /// Index in a recent active projection; scatter revalidates it against
+    /// the current projection before use.
     slot: usize,
 }
 
@@ -289,6 +303,8 @@ struct CachedMask {
 struct TickMask {
     sections: u32,
     lava_only: u32,
+    /// Sections with any ticking lava kind, conservative for pending edits.
+    lava: u32,
     /// Dense sections never need a band lookup.
     filtered: u32,
     /// Conservative 64-cell candidates, only for committed reads.
@@ -303,13 +319,15 @@ impl TickMask {
     fn refresh(&mut self, farming: &FarmStates, chunk: &Chunk, mut dirty: u32) {
         self.sections &= !dirty;
         self.lava_only &= !dirty;
+        self.lava &= !dirty;
         self.filtered &= !dirty;
         while dirty != 0 {
             let index = dirty.trailing_zeros() as usize;
             dirty &= dirty - 1;
-            if let Some((coverage, lava_only)) = farming.tick_bands(&chunk.sections[index]) {
+            if let Some((coverage, lava_only, lava)) = farming.tick_bands(&chunk.sections[index]) {
                 self.sections |= 1 << index;
                 self.lava_only |= u32::from(lava_only) << index;
+                self.lava |= u32::from(lava) << index;
                 if coverage.bands & coverage.offsets != u64::MAX {
                     self.filtered |= 1 << index;
                     self.bands[index] = coverage.bands;
@@ -342,6 +360,7 @@ impl FarmSections {
                 .map(|chunk| chunk.pos),
         );
         self.active_revision = Some(revision);
+        self.slots_fresh = false;
     }
 
     #[cfg(test)]
@@ -353,15 +372,41 @@ impl FarmSections {
 
     /// Reuse the revision cache to scatter only real changes into batch lanes.
     /// Inactive residents may still have a slot from an earlier projection.
+    /// Membership changes leave most cached slots stale; resolve only edited
+    /// chunks instead of rewriting every active lane on each projection.
     fn scatter(&mut self, edits: &FxHashMap<ChunkPos, u32>) -> usize {
+        if edits.is_empty() {
+            return 0;
+        }
+        // Many edits after a projection change amortize one full slot refresh;
+        // few edits resolve only their own lanes by scanning active positions.
+        if !self.slots_fresh && edits.len() > 32 {
+            for (slot, pos) in self.active_chunks.iter().enumerate() {
+                if let Some(cached) = self.chunks.get_mut(pos) {
+                    cached.slot = slot;
+                }
+            }
+            self.slots_fresh = true;
+        }
         let mut count = 0;
         for (pos, &bits) in edits {
-            if let Some(&CachedMask { slot, .. }) = self.chunks.get(pos)
-                && self.active_chunks.get(slot) == Some(pos)
-            {
-                self.batches[slot / BATCH_CHUNKS].dirty[slot % BATCH_CHUNKS] = bits;
-                count += bits.count_ones() as usize;
-            }
+            let Some(cached_slot) = self.chunks.get(pos).map(|cached| cached.slot) else {
+                continue;
+            };
+            let slot = if self.active_chunks.get(cached_slot) == Some(pos) {
+                cached_slot
+            } else {
+                let Some(found) = self.active_chunks.iter().position(|&active| &active == pos)
+                else {
+                    continue;
+                };
+                if let Some(cached) = self.chunks.get_mut(pos) {
+                    cached.slot = found;
+                }
+                found
+            };
+            self.batches[slot / BATCH_CHUNKS].dirty[slot % BATCH_CHUNKS] = bits;
+            count += bits.count_ones() as usize;
         }
         count
     }
@@ -1035,6 +1080,8 @@ struct Batch {
     masks: [TickMask; BATCH_CHUNKS],
     dirty: [u32; BATCH_CHUNKS],
     ticking_sections: usize,
+    /// Whether any active lane in the last projection contains a lava kind.
+    has_lava: bool,
     hits: Vec<Hit>,
     /// Publish changed lanes without staging another copy of the band masks.
     fresh: Vec<(ChunkPos, u64, usize)>,
@@ -1127,12 +1174,6 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
     let dirty = if let Some(edits) = edits {
         state.farm_sections.scatter(edits)
     } else {
-        let sections = &mut state.farm_sections;
-        for (slot, pos) in sections.active_chunks.iter().enumerate() {
-            if let Some(cached) = sections.chunks.get_mut(pos) {
-                cached.slot = slot;
-            }
-        }
         0
     };
     if stable && dirty == 0 && state.farm_sections.ticking_sections == 0 {
@@ -1156,13 +1197,17 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
     }
     let all_sections = (1_u32 << geometry.section_count()) - 1;
     let tick_prefix = hash(&[world.seed() as u64, state.tick]);
-    let lava_columns = crate::fire::lava_columns(state);
+    let steady = stable && dirty == 0;
+    let needs_lava_columns =
+        !steady || !overlays.is_empty() || batches.iter().any(|batch| batch.has_lava);
+    let lava_columns = needs_lava_columns.then(|| crate::fire::lava_columns(state));
     let visit = |(positions, batch): (&[ChunkPos], &mut Batch)| {
         if stable && batch.ticking_sections == 0 && (dirty == 0 || batch.dirty == [0; BATCH_CHUNKS])
         {
             return;
         }
         batch.ticking_sections = 0;
+        batch.has_lava = false;
         for (lane, &pos) in positions.iter().enumerate() {
             let mask = &mut batch.masks[lane];
             let refresh = if !stable {
@@ -1187,6 +1232,7 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
                 mask.refresh(&registry.farming, chunk, dirty);
                 batch.fresh.push((pos, current, lane));
             }
+            batch.has_lava |= mask.lava != 0;
             if mask.sections != 0 {
                 batch.ticking_sections += mask.sections.count_ones() as usize;
                 let overlay = overlays.get(&pos).copied().unwrap_or(0);
@@ -1194,7 +1240,7 @@ fn sample(state: &mut TickState, speed: u32, min_parallel: usize) -> Vec<Change>
                     world,
                     registry,
                     overlay,
-                    lava_columns(pos),
+                    lava_columns.as_ref().is_none_or(|columns| columns(pos)),
                     tick_prefix,
                     speed,
                     chunk,
