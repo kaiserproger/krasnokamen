@@ -14,23 +14,30 @@ pub(super) fn periodic(state: &mut TickState, entity: EntityId, selected: &mut V
         return;
     };
     let position = state.entities.pos(slot);
-    let [x, _, z] = position.map(|axis| axis.floor() as i32);
+    let [x, y, z] = position.map(|axis| axis.floor() as i32);
     let stepping_pos = crate::boundary::BlockPos {
         x,
         y: (position[1] - 1.0e-5).floor() as i32,
         z,
     };
-    // Always re-read live location and blocks, even for a stationary player.
-    // Only block-id metadata inside these snapshots is immutable and cached.
-    let location = location_snapshot(state, entity);
-    let stepping_on = block_location(state, stepping_pos, None);
-    let mut evidence =
-        json!({"location":location,"player":{"location":location,"stepping_on":stepping_on}});
-    tree.candidate_indices(
-        &EventContext {
-            trigger: "minecraft:location",
-            event: &evidence,
-            inventory: &[],
+    let biome = state.world.biome_at(x, y, z).map(|biome| biome.as_str());
+    let stepping_block = state
+        .world
+        .block_at(stepping_pos.x, stepping_pos.y, stepping_pos.z)
+        .and_then(|id| super::block_metadata(state, id))
+        .and_then(|block| block.get("id"))
+        .and_then(Value::as_str);
+    tree.location_candidates(
+        &mc_data::advancements::LocationFacts {
+            dimension: state.dimension.name(),
+            biome,
+            position,
+            stepping_block,
+            stepping_position: [
+                f64::from(stepping_pos.x),
+                f64::from(stepping_pos.y),
+                f64::from(stepping_pos.z),
+            ],
         },
         selected,
     );
@@ -53,6 +60,12 @@ pub(super) fn periodic(state: &mut TickState, entity: EntityId, selected: &mut V
     if !pending {
         return;
     }
+    // Always re-read live location and blocks, even for a stationary player.
+    // Only block-id metadata inside these snapshots is immutable and cached.
+    let location = location_snapshot(state, entity);
+    let stepping_on = block_location(state, stepping_pos, None);
+    let mut evidence =
+        json!({"location":location,"player":{"location":location,"stepping_on":stepping_on}});
     if full_context {
         // Equipment, effects, flags, passengers and other mutable facts are
         // captured live only for candidates that actually constrain them.

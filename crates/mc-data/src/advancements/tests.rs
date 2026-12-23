@@ -576,6 +576,10 @@ fn event_candidate_dispatch_preserves_full_evaluator_results() {
         ),
         (
             location,
+            json!({"player":{"stepping_on":{"position":{"x":{"min":2,"max":4}}}}}),
+        ),
+        (
+            location,
             json!({"player":[{"condition":"minecraft:entity_properties","entity":"this","predicate":{"location":{"biomes":["minecraft:plains","minecraft:forest"]}}}]}),
         ),
         (
@@ -631,8 +635,8 @@ fn event_candidate_dispatch_preserves_full_evaluator_results() {
             for x in [0, 3, 5] {
                 let event = json!({
                     "recipe":"minecraft:crafting_table",
-                    "location":{"biomes":["minecraft:forest"]},
-                    "player":{"location":{"dimension":"minecraft:overworld","biomes":[biome],"position":{"x":x,"y":64,"z":0}},"stepping_on":{"block":{"id":"minecraft:stone"}}},
+                "location":{"biomes":["minecraft:forest"]},
+                "player":{"location":{"dimension":"minecraft:overworld","biomes":[biome],"position":{"x":x,"y":64,"z":0}},"stepping_on":{"position":{"x":x,"y":63,"z":0},"block":{"id":"minecraft:stone"}}},
                     "block":"minecraft:honey_block"
                 });
                 for trigger in [inventory, location, recipe, "minecraft:enter_block"] {
@@ -650,6 +654,20 @@ fn event_candidate_dispatch_preserves_full_evaluator_results() {
                         })
                         .collect();
                     tree.candidate_indices(&context, &mut selected);
+                    let dispatch = selected.clone();
+                    if trigger == "minecraft:location" {
+                        tree.location_candidates(
+                            &LocationFacts {
+                                dimension: "minecraft:overworld",
+                                biome: Some(biome),
+                                position: [f64::from(x), 64.0, 0.0],
+                                stepping_block: Some("minecraft:stone"),
+                                stepping_position: [f64::from(x), 63.0, 0.0],
+                            },
+                            &mut selected,
+                        );
+                        assert_eq!(selected, dispatch, "raw location facts: {biome} x={x}");
+                    }
                     let actual: Vec<_> = selected
                         .iter()
                         .map(|&index| &indexed[index])

@@ -39,6 +39,17 @@ pub struct AdvancementCandidateIndex {
     enter_block_any: Vec<usize>,
 }
 
+/// Live `minecraft:location` discriminator facts without building predicate
+/// JSON. Missing biome or stepping block means that snapshot field is absent.
+#[derive(Debug, Clone, Copy)]
+pub struct LocationFacts<'a> {
+    pub dimension: &'a str,
+    pub biome: Option<&'a str>,
+    pub position: [f64; 3],
+    pub stepping_block: Option<&'a str>,
+    pub stepping_position: [f64; 3],
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdvancementDefinition {
@@ -343,6 +354,18 @@ impl AdvancementTree {
             }
             selected.sort_unstable();
         } else if let Some(criteria) = self.trigger_index.get(context.trigger) {
+            selected.extend(0..criteria.len());
+        }
+    }
+
+    /// Select only `minecraft:location` criteria whose mandatory discriminator
+    /// can match live facts. The caller still builds full evidence and runs the
+    /// ordinary fail-closed evaluator before granting.
+    pub fn location_candidates(&self, facts: &LocationFacts<'_>, selected: &mut Vec<usize>) {
+        selected.clear();
+        if self.candidate_index.compiled {
+            self.candidate_index.location.select_facts(facts, selected);
+        } else if let Some(criteria) = self.trigger_index.get("minecraft:location") {
             selected.extend(0..criteria.len());
         }
     }

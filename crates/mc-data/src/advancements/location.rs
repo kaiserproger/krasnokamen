@@ -87,13 +87,51 @@ impl LocationIndex {
         selected.dedup();
         selected.retain(|index| {
             self.positions.get(index).is_none_or(|positions| {
-                positions.iter().all(|(stepping, expected)| {
-                    let actual = if *stepping {
+                positions_may_match(positions, |stepping, axis| {
+                    let actual = if stepping {
                         context.event.pointer("/player/stepping_on/position")
                     } else {
                         location.get("position")
                     };
-                    position_may_match(expected, actual.unwrap_or(&Value::Null))
+                    actual
+                        .and_then(|position| position.get(axis))
+                        .and_then(Value::as_f64)
+                })
+            })
+        });
+    }
+
+    pub(super) fn select_facts(&self, facts: &super::LocationFacts<'_>, selected: &mut Vec<usize>) {
+        selected.extend(&self.any);
+        if let Some(bucket) = self.buckets.get("dimension") {
+            selected.extend(bucket.get(facts.dimension).into_iter().flatten());
+        }
+        if let Some(biome) = facts.biome
+            && let Some(bucket) = self.buckets.get("biomes")
+        {
+            selected.extend(bucket.get(biome).into_iter().flatten());
+        }
+        if let Some(block) = facts.stepping_block
+            && let Some(bucket) = self.buckets.get("stepping_block")
+        {
+            selected.extend(bucket.get(block).into_iter().flatten());
+        }
+        selected.sort_unstable();
+        selected.dedup();
+        selected.retain(|index| {
+            self.positions.get(index).is_none_or(|positions| {
+                positions_may_match(positions, |stepping, axis| {
+                    let position = if stepping {
+                        facts.stepping_position
+                    } else {
+                        facts.position
+                    };
+                    match axis {
+                        "x" => Some(position[0]),
+                        "y" => Some(position[1]),
+                        "z" => Some(position[2]),
+                        _ => None,
+                    }
                 })
             })
         });
@@ -181,7 +219,19 @@ fn simple_location(location: &Value) -> bool {
     })
 }
 
-fn position_may_match(expected: &Value, actual: &Value) -> bool {
+fn positions_may_match(
+    positions: &[(bool, Value)],
+    mut actual: impl FnMut(bool, &str) -> Option<f64>,
+) -> bool {
+    positions.iter().all(|(stepping, expected)| {
+        position_values_may_match(expected, |axis| actual(*stepping, axis))
+    })
+}
+
+fn position_values_may_match(
+    expected: &Value,
+    mut actual: impl FnMut(&str) -> Option<f64>,
+) -> bool {
     let Some(axes) = expected.as_object() else {
         return true;
     };
@@ -189,7 +239,7 @@ fn position_may_match(expected: &Value, actual: &Value) -> bool {
         if !matches!(axis.as_str(), "x" | "y" | "z") {
             return true;
         }
-        let actual = actual.get(axis).and_then(Value::as_f64);
+        let actual = actual(axis.as_str());
         if let Some(expected) = expected.as_f64() {
             return actual == Some(expected);
         }
