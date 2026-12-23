@@ -253,12 +253,30 @@ fn mob_contact_tracks_player_arrival_and_departure_across_a_chunk_in_one_tick() 
     };
     assert_eq!(approach(&state), (target, 15.0, 2.0));
     let near = [edge + 0.5, start[1], z];
+    let aside = [edge + 8.5, start[1], z];
+    state.entities.set_pos(player, aside);
+    assert_eq!(approach(&state), (target, 15.0, 2.0));
+    let chunk = state.entities.chunk_of(player);
+    assert!(state.entities.player_chunk_is_clear(chunk, |at, width| {
+        at[0] - width >= target[0] + state.entities.body(mob).half_width
+    }));
     state.entities.set_pos(player, near);
     let (pos, vx, kick) = approach(&state);
     let gap = state.entities.body(player).half_width + state.entities.body(mob).half_width;
     assert!((near[0] - pos[0] - gap).abs() < 1e-7);
     assert_eq!((vx, kick), (0.0, 0.0));
+    let other = state
+        .entities
+        .player_slots()
+        .find(|&s| s != player)
+        .unwrap();
+    state.entities.set_pos(other, aside);
+    assert_eq!(approach(&state), (pos, 0.0, 0.0));
     state.entities.set_pos(player, far);
+    assert_eq!(approach(&state), (target, 15.0, 2.0));
+    state.entities.set_pos(other, near);
+    assert_eq!(approach(&state), (pos, 0.0, 0.0));
+    state.entities.set_pos(other, far);
     assert_eq!(approach(&state), (target, 15.0, 2.0));
 }
 

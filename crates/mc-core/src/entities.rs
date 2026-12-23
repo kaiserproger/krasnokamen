@@ -171,6 +171,13 @@ impl StackRow {
     }
 }
 
+/// XOR cancels departed IDs, so a singleton needs no rescan after another player leaves.
+#[derive(Debug, Default)]
+struct PlayerChunk {
+    count: usize,
+    id_xor: i32,
+}
+
 /// Authoritative columnar store on the tick thread.
 #[derive(Debug, Default)]
 pub struct EntityStore {
@@ -198,7 +205,7 @@ pub struct EntityStore {
     /// Exact kind lanes, including dead rows; independent of lazy motion flags.
     player_members: std::collections::BTreeSet<EntitySlot>,
     /// All Player rows, regardless of contact eligibility. Absent means empty.
-    player_chunk_counts: rustc_hash::FxHashMap<ChunkPos, usize>,
+    player_chunks: rustc_hash::FxHashMap<ChunkPos, PlayerChunk>,
     item_members: std::collections::BTreeSet<EntitySlot>,
     /// Java visits items in the order they entered their current section.
     /// This transient order survives dense compaction but not removal/reload.
@@ -247,6 +254,8 @@ pub struct EntityStore {
     /// dense-slot compaction. Other entities supply chunk-local brain sensors.
     villager_chunks: rustc_hash::FxHashMap<ChunkPos, std::collections::BTreeSet<EntityId>>,
     sensor_chunks: rustc_hash::FxHashMap<ChunkPos, std::collections::BTreeSet<EntityId>>,
+    /// Entries across both chunk indexes minus body count. Only unmatched edges change it.
+    chunk_membership_excess: isize,
     /// Conservative horizontal query extent. Shrinking/removal never reduces it.
     max_half_width: f64,
     /// Slot addresses, not identities: swap-removal invalidates the hole,
@@ -453,16 +462,7 @@ impl EntityStore {
     /// can leave extra old memberships; an exact count proves there are none,
     /// so dense position scans are equivalent to visiting the chunk indexes.
     pub(crate) fn has_exact_chunk_membership(&self) -> bool {
-        self.villager_chunks
-            .values()
-            .map(|ids| ids.len())
-            .sum::<usize>()
-            + self
-                .sensor_chunks
-                .values()
-                .map(|ids| ids.len())
-                .sum::<usize>()
-            == self.len()
+        self.chunk_membership_excess == 0
     }
 
     #[inline]
@@ -1954,7 +1954,7 @@ impl EntityStore {
         }
         let player = matches!(kind, EntityKind::Player { .. });
         if player != matches!(previous, EntityKind::Player { .. }) {
-            self.change_player_chunk(self.chunk_of(slot), player);
+            self.change_player_chunk(self.chunk_of(slot), id, player);
         }
         self.unindex_tick_members(slot, previous);
         self.body_mut(slot).kind = kind;

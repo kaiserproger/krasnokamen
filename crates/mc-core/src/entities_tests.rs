@@ -1158,10 +1158,57 @@ fn motion_writeback_and_resident_index_micro() {
     );
 }
 
+fn assert_chunk_excess(store: &EntityStore) {
+    let entries: usize = store
+        .villager_chunks
+        .values()
+        .chain(store.sensor_chunks.values())
+        .map(|ids| ids.len())
+        .sum();
+    assert_eq!(
+        store.chunk_membership_excess,
+        entries as isize - store.len() as isize
+    );
+    assert_eq!(store.has_exact_chunk_membership(), entries == store.len());
+}
+
+#[test]
+fn stale_resident_entry_prevents_single_player_culling_until_reclaimed() {
+    let registry = crate::registry::CoreRegistry::load(None).unwrap();
+    let resident = EntityKind::Mob {
+        type_id: registry
+            .entity_types
+            .id_of(&mc_data::Identifier::parse("minecraft:villager").unwrap())
+            .unwrap(),
+    };
+    let mut store = EntityStore::default();
+    let from = [1.5, 64.0, 0.5];
+    let id = EntityId(12);
+    let uuid = Uuid::from_u128(12);
+    let slot = store.spawn(id, uuid, resident, wire_fields(from));
+    store.set_kind(
+        slot,
+        EntityKind::Player {
+            connection: mc_domain::ConnectionId(12),
+        },
+    );
+    store.set_pos(slot, [24.5, 64.0, 0.5]);
+    assert_chunk_excess(&store);
+    let chunk = store.chunk_of(slot);
+    assert!(!store.player_chunk_is_clear(chunk, |pos, w| pos[0] - w > 17.0));
+    store.remove(slot);
+    assert_chunk_excess(&store);
+    assert!(!store.has_exact_chunk_membership());
+    store.spawn(id, uuid, resident, wire_fields(from));
+    assert_chunk_excess(&store);
+    assert!(store.has_exact_chunk_membership());
+}
+
 #[test]
 fn player_chunk_counts_follow_live_bodies_across_compaction_and_transfer() {
     let check = |store: &EntityStore| {
-        let mut expected = rustc_hash::FxHashMap::<ChunkPos, usize>::default();
+        assert_chunk_excess(store);
+        let mut expected = rustc_hash::FxHashMap::<ChunkPos, Vec<EntityId>>::default();
         let mut players = Vec::new();
         for slot in store.slots() {
             if matches!(store.body(slot).kind, EntityKind::Player { .. }) {
@@ -1171,11 +1218,18 @@ fn player_chunk_counts_follow_live_bodies_across_compaction_and_transfer() {
                     x: (x / 16.0).floor() as i32,
                     z: (z / 16.0).floor() as i32,
                 };
-                *expected.entry(chunk).or_default() += 1;
+                expected.entry(chunk).or_default().push(store.body(slot).id);
             }
         }
         assert_eq!(store.player_slots().collect::<Vec<_>>(), players);
-        assert_eq!(store.player_chunk_counts, expected);
+        assert_eq!(store.player_chunks.len(), expected.len());
+        for (chunk, ids) in expected {
+            let indexed = &store.player_chunks[&chunk];
+            assert_eq!(indexed.count, ids.len());
+            if let [only] = ids.as_slice() {
+                assert_eq!(EntityId(indexed.id_xor), *only);
+            }
+        }
     };
     let player = |id| EntityKind::Player {
         connection: mc_domain::ConnectionId(id),

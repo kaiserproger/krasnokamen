@@ -169,6 +169,9 @@ fn resolve(
     let min_z = from[2].min(to[2]) - body.half_width;
     let max_z = from[2].max(to[2]) + body.half_width;
     let margin = entities.max_half_width();
+    let outside = |pos: [f64; 3], w: f64| {
+        pos[0] + w <= min_x || pos[0] - w >= max_x || pos[2] + w <= min_z || pos[2] - w >= max_z
+    };
     let mut contacts = None;
     let mut enabled = None;
     let mut blocked_vertical = false;
@@ -182,10 +185,7 @@ fn resolve(
         }
         let pos = entities.pos(other);
         let w = candidate.half_width;
-        if pos[0] + w <= min_x
-            || pos[0] - w >= max_x
-            || pos[2] + w <= min_z
-            || pos[2] - w >= max_z
+        if outside(pos, w)
             || pos[1] >= to[1] + body.height
             || pos[1] + candidate.height <= to[1]
             || !*enabled.get_or_insert_with(|| solid(state, slot))
@@ -238,8 +238,9 @@ fn resolve(
         // the original visit order, including repeated type-transition IDs.
         if !player
             && !flight
-            && !(z0..=z1)
-                .any(|z| (x0..=x1).any(|x| entities.has_player_in_chunk(ChunkPos { x, z })))
+            && (z0..=z1).all(|z| {
+                (x0..=x1).all(|x| entities.player_chunk_is_clear(ChunkPos { x, z }, outside))
+            })
         {
             return to;
         }
