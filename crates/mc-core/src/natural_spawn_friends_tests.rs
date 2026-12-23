@@ -188,10 +188,27 @@ fn old_roll<'a>(
 #[test]
 fn reservoir_preserves_height_and_next_draw_across_overlay_and_cutoffs() {
     use crate::dimensions::Dimension;
-    for dimension in [Dimension::Overworld, Dimension::Nether] {
+    for dimension in Dimension::ALL {
         let mut state = fixture_in(dimension);
+        // Consecutive uniform water sections still draw for every valid pair.
+        let air = BlockStateId(state.registry.states.air);
+        let water = BlockStateId(state.registry.states.water);
+        let mut ocean = mc_world::Chunk::empty_with_geometry(
+            ChunkPos { x: -5, z: 0 },
+            air,
+            mc_data::Identifier::parse("minecraft:ocean").unwrap(),
+            dimension.geometry(),
+        );
+        ocean
+            .sections
+            .fill(mc_world::ChunkSection::filled(water, air));
+        state.world.admit_prebuilt_test_chunk(ocean);
+        // First feet in a uniform air section; last feet before an air seam.
+        let stone = state.registry.states.stone;
+        state.world.set_block(-17, 15, 0, stone);
+        state.world.set_block(-33, 30, 0, stone);
         for y in [0, 13, 55, 68, 123] {
-            state.world.set_block(-1, y, 0, state.registry.states.stone);
+            state.world.set_block(-1, y, 0, stone);
         }
         for y in (40..44).chain(61..67).chain(124..130) {
             state.world.set_block(-1, y, 0, state.registry.states.water);
@@ -199,12 +216,17 @@ fn reservoir_preserves_height_and_next_draw_across_overlay_and_cutoffs() {
         state.world.fold_overlay();
         for overlay in [false, true] {
             if overlay {
+                // The prefix consumes water draws below the cutoff. The gap
+                // above it must still abort, not return the selected height.
+                for y in dimension.geometry().min_y() + 1..=65 {
+                    state.world.set_block(4097, y, 0, water.0);
+                }
                 state.world.set_block(-1, 62, 0, state.registry.states.air);
                 state
                     .world
                     .set_block(-1, 20, 0, state.registry.states.stone);
             }
-            for x in [-1, 0, 4096] {
+            for x in [-80, -33, -17, -1, 0, 4096, 4097] {
                 for category in CATEGORIES {
                     for seed in 0..12 {
                         let (mut a, mut b) = (Rng(seed), Rng(seed));

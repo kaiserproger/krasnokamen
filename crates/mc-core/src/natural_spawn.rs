@@ -1070,12 +1070,12 @@ fn spawn_height(
     } else {
         geometry.max_y()
     };
-    // The previous head block is the next feet block. Still read every
-    // height, even above a habitat cutoff: a missing block aborts the scan.
     let materials = &state.registry.materials;
-    let mut feet = materials.classify(state.world.block_at(x, geometry.min_y() + 1, z)?);
-    for y in (geometry.min_y() + 1)..(ceiling - 2) {
-        let above = materials.classify(state.world.block_at(x, y + 1, z)?);
+    let reader = state.world.physics_reader();
+    let mut y = geometry.min_y() + 1;
+    let mut feet = materials.classify(reader.resident_block_at(x, y, z)?);
+    while y < ceiling - 2 {
+        let above = materials.classify(reader.resident_block_at(x, y + 1, z)?);
         let valid = feet == above
             && (!low_only || y < 63)
             && match feet {
@@ -1089,6 +1089,17 @@ fn spawn_height(
             if rng.below(seen) == 0 {
                 picked = Some(y);
             }
+        }
+        // The first pair can stand on the previous section. After it, uniform
+        // air has no support, and only water can still consume draws. Keep the
+        // last pair across the seam, even above a cutoff: a missing head aborts.
+        if y & 15 == 0
+            && above != BlockMaterial::Water
+            && reader.cached_uniform_section(x, y, z).is_some()
+        {
+            y += 15;
+        } else {
+            y += 1;
         }
     }
     picked
