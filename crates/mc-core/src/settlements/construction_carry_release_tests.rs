@@ -181,6 +181,135 @@ fn carried_fences(state: &TickState, slot: EntitySlot, fence: u32) -> i32 {
 }
 
 #[test]
+fn full_bank_house_stairs_frees_room_from_planned_stock() {
+    let (mut state, id, builder) =
+        tests::fixture_in(crate::settlements::allocator::tests::test_state());
+    tests::open_plan(&mut state);
+    let names = [
+        ("minecraft:oak_log", 46),
+        ("minecraft:bread", 2),
+        ("minecraft:raw_iron", 6),
+        ("minecraft:coal", 6),
+        ("minecraft:birch_planks", 3),
+        ("minecraft:wheat_seeds", 16),
+        ("minecraft:white_wool", 6),
+        ("minecraft:cobblestone", 64),
+        ("minecraft:cobblestone", 64),
+        ("minecraft:cobblestone", 64),
+        ("minecraft:cobblestone", 64),
+        ("minecraft:cobblestone", 64),
+        ("minecraft:cobblestone", 13),
+        ("minecraft:birch_log", 64),
+        ("minecraft:birch_log", 64),
+        ("minecraft:birch_log", 26),
+        ("minecraft:carrot", 39),
+        ("minecraft:wheat", 14),
+        ("minecraft:dirt", 44),
+        ("minecraft:raw_copper", 6),
+        ("minecraft:stick", 3),
+        ("minecraft:oak_door", 2),
+        ("minecraft:potato", 15),
+        ("minecraft:oak_fence", 2),
+        ("minecraft:torch", 1),
+        ("minecraft:oak_planks", 1),
+        ("minecraft:oak_slab", 3),
+    ];
+    let stacks: Vec<_> = names
+        .into_iter()
+        .map(|(name, count)| ItemStack::new(item(&state, name), count))
+        .collect();
+    state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots = stacks;
+    let blueprint = blueprints::get(&state.registry, "house").unwrap();
+    let level = blueprint.level(1).unwrap();
+    let rotated = level.rotated(blueprints::Rotation::from_quarter_turns(2));
+    let start = rotated
+        .blocks
+        .iter()
+        .position(|(offset, _)| *offset == [9, 1, 4])
+        .expect("stall offset");
+    let cells: Vec<_> =
+        rotated.blocks[start..]
+            .iter()
+            .enumerate()
+            .map(|(index, (_, block))| {
+                let (resource, quantity) = blueprints::material_for(&state.registry, *block)
+                    .map_or((None, 0), |(item, qty)| {
+                        (
+                            Some(
+                                state
+                                    .registry
+                                    .items
+                                    .name_of(item)
+                                    .unwrap()
+                                    .as_str()
+                                    .replace("oak_", "birch_"),
+                            ),
+                            qty,
+                        )
+                    });
+                executor::PlannedCell {
+                    at: [3 + index as i32 % 20, 201, 3 + index as i32 / 20],
+                    state: block.0,
+                    resource,
+                    quantity,
+                    portion: executor::PortionKind::Build,
+                }
+            })
+            .collect();
+    let site = ScriptWorldBounds::new([3, 201, 3], [30, 209, 30]).unwrap();
+    let handle = executor::prepare(&mut state, id, "house".into(), site, site, cells).unwrap();
+    let uuid = state.entities.row(builder).uuid;
+    access::push_project(
+        state.settlements.get_mut(id).unwrap(),
+        Project {
+            settlement: id,
+            blueprint: "house".into(),
+            level: 1,
+            origin: site.min,
+            rotation: 2,
+            building: None,
+            structure: handle.clone(),
+            ordered: false,
+            builder: Some((uuid, None)),
+            order_seq: None,
+        },
+    );
+    tests::bind_project(&mut state, id, &handle, builder);
+    let stairs = item(&state, "minecraft:birch_stairs");
+    let pickup = executor::pickup_point(
+        &state,
+        id,
+        uuid,
+        &handle,
+        stairs,
+        state.entities.pos(builder),
+        &carry_of(&state, builder),
+    );
+    assert_eq!(pickup, Some(executor::Pickup::bank([1, 201, 1])));
+    let fetched = executor::fetch(
+        &mut state,
+        uuid,
+        &handle,
+        executor::Pickup::bank([1, 201, 1]),
+        stairs,
+    );
+    assert_eq!(fetched, Ok(()));
+    let carry = carry_of(&state, builder);
+    let carried = |name: &str| -> i32 {
+        let item = item(&state, name);
+        carry
+            .iter()
+            .filter(|stack| stack.item_id == item)
+            .map(|stack| stack.count)
+            .sum()
+    };
+    assert_eq!(carried("minecraft:birch_stairs"), 9);
+    assert_eq!(carried("minecraft:cobblestone"), 13);
+    assert_eq!(carried("minecraft:birch_log"), 31);
+    assert_eq!(carried("minecraft:torch"), 2);
+}
+
+#[test]
 fn released_fences_unblock_full_bank_storehouse_next_cell() {
     let (mut state, id, _, builder, handle) =
         retained_release(crate::settlements::allocator::tests::test_state(), false);

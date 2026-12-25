@@ -1967,6 +1967,169 @@ struct Haul {
     crafting_delta: BTreeMap<u32, i64>,
 }
 
+struct BankCraft {
+    trial: Vec<Vec<mc_data::ItemStack>>,
+    reserved: BTreeMap<u32, i32>,
+    inputs: Vec<u32>,
+}
+
+enum BankAttempt {
+    Ready(BankCraft),
+    WoodReserveShort,
+    CannotCraft,
+}
+
+fn bank_craft_attempt(
+    state: &TickState,
+    id: SettlementId,
+    planned: u32,
+    amount: u32,
+    remaining_bill: &[(u32, u32)],
+    neighbours: &[(u32, u32)],
+    stock_after: &[Vec<mc_data::ItemStack>],
+) -> BankAttempt {
+    let mut future = remaining_bill.to_vec();
+    if let Some((_, count)) = future.iter_mut().find(|(id, _)| *id == planned) {
+        *count = count.saturating_sub(amount);
+    }
+    for (item, count) in neighbours {
+        match future.iter_mut().find(|(known, _)| known == item) {
+            Some((_, sum)) => *sum = sum.saturating_add(*count),
+            None => future.push((*item, *count)),
+        }
+    }
+    released_carry::deduct(state, id, &mut future);
+    let specific = crate::settlements::construction_crafting::wood_specific(state, planned);
+    let reserved = if specific {
+        Default::default()
+    } else if let Ok(reserved) =
+        crate::settlements::construction_crafting::reserve_wood(state, &future, stock_after)
+    {
+        reserved
+    } else {
+        // A future wood bill that is already unfundable must not refuse this
+        // non-wood stock transfer. Reserve every physical wood stack so this
+        // haul cannot craft away what remains.
+        crate::settlements::construction_crafting::reserve_physical_wood(state, stock_after)
+    };
+    let mut trial = stock_after.to_vec();
+    let inputs: Vec<u32> = match crate::settlements::construction_crafting::ensure_units(
+        state,
+        &mut trial,
+        planned,
+        amount as i32,
+        &reserved,
+    ) {
+        Some(inputs) => inputs.collect(),
+        None => return BankAttempt::CannotCraft,
+    };
+    let reserved = if specific {
+        // A recipe batch can also supply future cells. Check the actual
+        // post-haul stock instead of reserving another whole batch before
+        // crafting the current cell.
+        let mut after_haul = trial.clone();
+        let mut remove = amount as i32;
+        for stack in after_haul
+            .iter_mut()
+            .flatten()
+            .filter(|stack| stack.item_id == planned && stack.count > 0)
+        {
+            let take = remove.min(stack.count);
+            stack.count -= take;
+            remove -= take;
+            if stack.count == 0 {
+                *stack = mc_data::ItemStack::EMPTY;
+            }
+            if remove == 0 {
+                break;
+            }
+        }
+        match crate::settlements::construction_crafting::reserve_wood(state, &future, &after_haul) {
+            Ok(reserved) => reserved,
+            Err(_) => return BankAttempt::WoodReserveShort,
+        }
+    } else {
+        reserved
+    };
+    BankAttempt::Ready(BankCraft {
+        trial,
+        reserved,
+        inputs,
+    })
+}
+
+fn smallest_freeable_stack(
+    stock: &[Vec<mc_data::ItemStack>],
+    item: u32,
+    limit: u32,
+) -> Option<(usize, usize, u32)> {
+    stock
+        .iter()
+        .enumerate()
+        .flat_map(|(image, stacks)| {
+            stacks
+                .iter()
+                .enumerate()
+                .map(move |(slot, stack)| (image, slot, stack))
+        })
+        .filter(|(_, _, stack)| {
+            stack.item_id == item
+                && stack.count > 0
+                && u32::try_from(stack.count).is_ok_and(|count| count <= limit)
+        })
+        .min_by_key(|&(image, slot, stack)| (stack.count, image, slot))
+        .map(|(image, slot, stack)| (image, slot, stack.count as u32))
+}
+
+fn move_whole_stack_to_carry(
+    state: &TickState,
+    stock: &mut [Vec<mc_data::ItemStack>],
+    carry: &mut [mc_data::ItemStack],
+    image: usize,
+    slot: usize,
+) -> bool {
+    let template = stock[image][slot].clone();
+    let count = template.count;
+    if count <= 0 {
+        return false;
+    }
+    let maximum = state.registry.item_rules().max_stack(&template);
+    if maximum <= 0 || count > maximum {
+        return false;
+    }
+    let mut remaining = count;
+    for stack in carry.iter_mut() {
+        if remaining <= 0 {
+            break;
+        }
+        if !stack.is_empty()
+            && mc_data::inventory_semantics_26_1_2::can_stack(stack, &template)
+            && stack.count < maximum
+        {
+            let take = (maximum - stack.count).min(remaining);
+            if take > 0 {
+                stack.count += take;
+                remaining -= take;
+            }
+        }
+    }
+    for stack in carry.iter_mut() {
+        if remaining <= 0 {
+            break;
+        }
+        if stack.is_empty() {
+            *stack = template.clone();
+            stack.count = remaining;
+            remaining = 0;
+        }
+    }
+    if remaining > 0 {
+        return false;
+    }
+    stock[image][slot] = mc_data::ItemStack::EMPTY;
+    true
+}
+
 fn bank_haul(
     state: &TickState,
     id: SettlementId,
@@ -1997,89 +2160,117 @@ fn bank_haul(
     };
     let mut remaining_bill = plan.bill.clone();
     let mut crafting_delta = BTreeMap::<u32, i64>::new();
-    for (planned, wanted) in plan.plan.iter().copied() {
+    let mut moved_ahead = BTreeMap::<u32, u32>::new();
+    for (plan_index, (planned, planned_total)) in plan.plan.iter().copied().enumerate() {
         // Craft the whole haul; on a shortfall settle for what stock can give.
-        let mut amount = wanted;
+        let moved_before = moved_ahead.get(&planned).copied().unwrap_or(0);
+        let mut amount = planned_total.saturating_sub(moved_before);
         let mut crafted = None;
+        let mut room_freed = false;
         while amount > 0 {
-            let mut future = remaining_bill.clone();
-            if let Some((_, count)) = future.iter_mut().find(|(id, _)| *id == planned) {
-                *count = count.saturating_sub(amount);
-            }
-            for (item, count) in &neighbours {
-                match future.iter_mut().find(|(known, _)| known == item) {
-                    Some((_, sum)) => *sum = sum.saturating_add(*count),
-                    None => future.push((*item, *count)),
-                }
-            }
-            released_carry::deduct(state, id, &mut future);
-            let specific = crate::settlements::construction_crafting::wood_specific(state, planned);
-            let reserved = if specific {
-                Default::default()
-            } else if let Ok(reserved) = crate::settlements::construction_crafting::reserve_wood(
+            let mut attempt = match bank_craft_attempt(
                 state,
-                &future,
+                id,
+                planned,
+                amount,
+                &remaining_bill,
+                &neighbours,
                 &stock_after,
             ) {
-                reserved
-            } else {
-                // A future wood bill that is already unfundable must not
-                // refuse this non-wood stock transfer. Reserve every physical
-                // wood stack so this haul cannot craft away what remains.
-                crate::settlements::construction_crafting::reserve_physical_wood(
-                    state,
-                    &stock_after,
-                )
+                BankAttempt::Ready(bank) => Some(bank),
+                BankAttempt::WoodReserveShort | BankAttempt::CannotCraft => None,
             };
-            let mut trial = stock_after.clone();
-            if let Some(inputs) = crate::settlements::construction_crafting::ensure_units(
-                state,
-                &mut trial,
-                planned,
-                amount as i32,
-                &reserved,
-            ) {
-                let reserved = if specific {
-                    // A recipe batch can also supply future cells. Check the
-                    // actual post-haul stock instead of reserving another
-                    // whole batch before crafting the current cell.
-                    let mut after_haul = trial.clone();
-                    let mut remove = amount as i32;
-                    for stack in after_haul
-                        .iter_mut()
-                        .flatten()
-                        .filter(|stack| stack.item_id == planned && stack.count > 0)
-                    {
-                        let take = remove.min(stack.count);
-                        stack.count -= take;
-                        remove -= take;
-                        if stack.count == 0 {
-                            *stack = mc_data::ItemStack::EMPTY;
-                        }
-                        if remove == 0 {
-                            break;
-                        }
-                    }
-                    match crate::settlements::construction_crafting::reserve_wood(
-                        state,
-                        &future,
-                        &after_haul,
-                    ) {
-                        Ok(reserved) => reserved,
-                        Err(_) => {
-                            amount /= 2;
+            let bank_full = stock_after.iter().flatten().all(|stack| !stack.is_empty());
+            let mut retry = false;
+            if attempt.is_none() && (bank_full || room_freed) {
+                // A full bank cannot hold the crafted output. Free a slot by
+                // hauling a later planned stack that is already stocked in
+                // the bank, instead of refusing the craft. Keep freeing more room
+                // while the current craft or the future wood proof is still
+                // short after the first freed slot.
+                'candidate: for prefer_non_wood in [true, false] {
+                    for &(other, other_total) in plan.plan.iter().skip(plan_index + 1) {
+                        if other == planned {
                             continue;
                         }
+                        let is_wood =
+                            crate::settlements::construction_crafting::wood_specific(state, other);
+                        if prefer_non_wood == is_wood {
+                            continue;
+                        }
+                        let moved_other = moved_ahead.get(&other).copied().unwrap_or(0);
+                        let pending = other_total.saturating_sub(moved_other);
+                        if pending == 0 {
+                            continue;
+                        }
+                        let Some((image, slot, moved_count)) =
+                            smallest_freeable_stack(&stock_after, other, pending)
+                        else {
+                            continue;
+                        };
+                        let mut candidate_stock = stock_after.clone();
+                        let mut candidate_carry = carry_after.clone();
+                        if !move_whole_stack_to_carry(
+                            state,
+                            &mut candidate_stock,
+                            &mut candidate_carry,
+                            image,
+                            slot,
+                        ) {
+                            continue;
+                        }
+                        let mut candidate_bill = remaining_bill.clone();
+                        if let Some((_, count)) =
+                            candidate_bill.iter_mut().find(|(id, _)| *id == other)
+                        {
+                            *count = count.saturating_sub(moved_count);
+                        }
+                        match bank_craft_attempt(
+                            state,
+                            id,
+                            planned,
+                            amount,
+                            &candidate_bill,
+                            &neighbours,
+                            &candidate_stock,
+                        ) {
+                            BankAttempt::Ready(bank) => {
+                                stock_after = candidate_stock;
+                                carry_after = candidate_carry;
+                                remaining_bill = candidate_bill;
+                                *moved_ahead.entry(other).or_default() += moved_count;
+                                attempt = Some(bank);
+                                break 'candidate;
+                            }
+                            BankAttempt::WoodReserveShort => {
+                                stock_after = candidate_stock;
+                                carry_after = candidate_carry;
+                                remaining_bill = candidate_bill;
+                                *moved_ahead.entry(other).or_default() += moved_count;
+                                room_freed = true;
+                                retry = true;
+                                break 'candidate;
+                            }
+                            BankAttempt::CannotCraft => continue,
+                        }
                     }
-                } else {
-                    reserved
-                };
-                crafted = Some((trial, reserved, inputs));
+                }
+            }
+            if retry {
+                continue;
+            }
+            if let Some(bank) = attempt {
+                crafted = Some(bank);
                 break;
             }
             amount /= 2;
         }
-        let Some((trial, reserved, inputs)) = crafted else {
+        let Some(BankCraft {
+            trial,
+            reserved,
+            inputs,
+        }) = crafted
+        else {
             if planned == item {
                 return Err(Failure::InsufficientItems);
             }
