@@ -10,6 +10,7 @@ from unittest.mock import Mock, call, patch
 
 from . import ledger, regressions
 from .backends import civilization_seed_qa as qa
+from .backends import probe_steps
 from .backends import civ_remaining_fixtures as focused
 from .backends import civ_read_fixtures as fixture
 from .backends import village_autonomy_qa as village
@@ -1514,7 +1515,7 @@ class ObserverMoveTests(unittest.TestCase):
             current = sequence.pop(0) if len(sequence) > 1 else sequence[0]
             return {"player": dict(current)}
 
-        def wait(predicate, label, *, timeout_seconds=None, record=True):
+        def wait(predicate, label, *, timeout_seconds=None, record=True, outside_play=False):
             probe.waits.append((label, timeout_seconds))
             state = {"player": dict(sequence[0])}
             if timeout_seconds is None:
@@ -1613,6 +1614,60 @@ class ObserverMoveTests(unittest.TestCase):
             self.assertTrue(qa.move_observer(probe, {"x": 82.0, "y": 75.0, "z": -316.0}))
         self.assertEqual(probe.call.call_count, 0)
 
+    def test_observer_move_waits_through_a_transient_missing_play_state(self):
+        destination = {"x": 82.0, "y": 75.0, "z": -316.0}
+        state = {"ready": False, "version": 1}
+        calls = []
+
+        def call_tool(name, arguments):
+            calls.append(name)
+            if name == "minecraft_observe":
+                if state["ready"]:
+                    return {"in_play": True, "state_version": state["version"],
+                            "phase": "play", "world_ready": True,
+                            "player": {"x": 82.5, "y": 69.0, "z": -316.5}}
+                return {"in_play": False, "state_version": state["version"],
+                        "phase": "play", "world_ready": False}
+            if name == "minecraft_wait_for_state_change":
+                self.assertEqual(arguments["observed_version"], 1)
+                state["ready"] = True
+                state["version"] += 1
+                return {}
+            raise AssertionError(f"unexpected MCP call {name}")
+
+        with tempfile.TemporaryDirectory() as directory:
+            client = Mock(token="", call_tool=Mock(side_effect=call_tool))
+            with qa.ProbeSteps(client, Path(directory), 60.0, "civilization-seed-qa") as probe:
+                self.assertTrue(qa.move_observer(probe, destination))
+        self.assertEqual(calls, ["minecraft_observe", "minecraft_wait_for_state_change",
+                                 "minecraft_observe"])
+
+    def test_observer_move_still_times_out_outside_play(self):
+        destination = {"x": 82.0, "y": 75.0, "z": -316.0}
+        clock = {"t": 0.0}
+        version = {"n": 1}
+        calls = []
+
+        def call_tool(name, arguments):
+            calls.append(name)
+            if name == "minecraft_observe":
+                return {"in_play": False, "state_version": version["n"],
+                        "phase": "play", "world_ready": False}
+            if name == "minecraft_wait_for_state_change":
+                clock["t"] += 20.0
+                version["n"] += 1
+                return {}
+            raise AssertionError(f"unexpected MCP call {name}")
+
+        fake_time = SimpleNamespace(monotonic=lambda: clock["t"], time=qa.time.time)
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(probe_steps, "time", fake_time):
+            client = Mock(token="", call_tool=Mock(side_effect=call_tool))
+            with qa.ProbeSteps(client, Path(directory), 600.0, "civilization-seed-qa") as probe:
+                self.assertFalse(qa.move_observer(probe, destination))
+            self.assertNotIn("observer_move_arrived", probe.report["assertions"])
+        self.assertEqual(calls.count("minecraft_wait_for_state_change"), 2)
+
     def test_a_remote_building_is_observed_after_the_observer_moves_there(self):
         events = []
         loaded = []
@@ -1628,7 +1683,7 @@ class ObserverMoveTests(unittest.TestCase):
                  {"x": 79, "y": 67, "z": -316, "collision_empty": True, "is_air": True, "fluid": {"empty": True}},
                  {"x": 79, "y": 68, "z": -316, "collision_empty": True, "is_air": True, "fluid": {"empty": True}}]
 
-        def wait(predicate, label, *, timeout_seconds=None, record=True):
+        def wait(predicate, label, *, timeout_seconds=None, record=True, outside_play=False):
             if label == "observer_move_arrived" and landing:
                 player.update(landing)
             state = {"player": dict(player)}

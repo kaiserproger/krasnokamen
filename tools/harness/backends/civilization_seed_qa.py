@@ -1015,7 +1015,8 @@ def move_observer(probe: ProbeSteps, destination: dict[str, float]) -> bool:
     try:
         timeout = probe.remaining(limit=OBSERVER_MOVE_TIMEOUT)
         probe.wait(lambda state: _observer_state_horizontal(state, destination),
-                   "observer_move_arrived", timeout_seconds=timeout, record=False)
+                   "observer_move_arrived", outside_play=True,
+                   timeout_seconds=timeout, record=False)
         return True
     except Exception:
         return _observer_horizontal(probe, destination)
