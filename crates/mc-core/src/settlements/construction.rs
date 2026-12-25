@@ -2473,9 +2473,20 @@ fn watch_project(state: &mut TickState, id: SettlementId, project: &Project) -> 
             .map(|stack| stack.count as u32)
             .sum::<u32>()
     });
-    let pickup = material
-        .zip(position)
-        .and_then(|((item, _), pos)| executor::pickup_cell(state, id, item, pos));
+    let pickup = material.zip(incumbent).and_then(|((item, _), slot)| {
+        let uuid = state.entities.row(slot).uuid;
+        let carry = state.entities.row(slot).villager.as_ref()?.carry_slots();
+        executor::pickup_point(
+            state,
+            id,
+            uuid,
+            &project.structure,
+            item,
+            state.entities.pos(slot),
+            &carry,
+        )
+        .map(|pickup| pickup.at)
+    });
     let navigation = villager.and_then(|v| v.navigation_target);
     let navigation_failed = villager.map(|v| v.navigation_search_failed);
     // A failed first recovery (another window without a cell) gives back the

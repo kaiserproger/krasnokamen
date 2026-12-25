@@ -585,6 +585,159 @@ fn donor_arrival_and_handoff_share_the_exact_body_distance() {
     );
 }
 
+fn certify_storage_record(state: &mut TickState, id: SettlementId) {
+    let record = state.settlements.get_mut(id).unwrap();
+    record.building_sequence += 1;
+    let building =
+        crate::settlements::buildings::BuildingId((record.id.0 << 32) | record.building_sequence);
+    record.buildings.insert(
+        building,
+        crate::settlements::buildings::Building {
+            id: building,
+            settlement: record.id,
+            kind: crate::settlements::buildings::BuildingKind::Storage,
+            level: 1,
+            bounds: ScriptWorldBounds::new([30, 200, 30], [32, 203, 32]).unwrap(),
+            work_points: Vec::new(),
+            revision: 1,
+            natural_zone: false,
+        },
+    );
+}
+
+#[test]
+fn full_bank_haul_frees_room_for_a_missing_planned_item() {
+    let (mut state, id, donor, builder, handle) =
+        retained_release(crate::settlements::allocator::tests::test_state(), false);
+    let fence = item(&state, "minecraft:acacia_fence");
+    let planks = item(&state, "minecraft:acacia_planks");
+    let log = item(&state, "minecraft:acacia_log");
+    let stick = item(&state, "minecraft:stick");
+    let donor_uuid = state.entities.row(donor).uuid;
+    let uuid = state.entities.row(builder).uuid;
+    certify_storage_record(&mut state, id);
+    state
+        .settlements
+        .get_mut(id)
+        .unwrap()
+        .carry_pending
+        .remove(&donor_uuid);
+    state
+        .entities
+        .row_mut(donor)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = None;
+    {
+        let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+        slots[0] = ItemStack::new(fence, 4);
+        slots[1] = ItemStack::new(log, 64);
+        slots[2] = ItemStack::new(stick, 1);
+    }
+    assert!(
+        state.block_entities[&(1, 201, 1)]
+            .slots
+            .iter()
+            .all(|stack| !stack.is_empty()),
+        "the bank must start with every slot occupied"
+    );
+    let before = accounted(&state, id, &handle);
+    let pickup = executor::pickup_point(
+        &state,
+        id,
+        uuid,
+        &handle,
+        planks,
+        state.entities.pos(builder),
+        &carry_of(&state, builder),
+    )
+    .expect("the planned fence stack frees a bank slot for the plank recipe");
+    assert_eq!(pickup.source, executor::PickupSource::Bank);
+    assert_eq!(pickup.at, [1, 201, 1]);
+    executor::fetch(&mut state, uuid, &handle, pickup, planks).unwrap();
+    let carried_planks = state
+        .entities
+        .row(builder)
+        .villager
+        .as_ref()
+        .unwrap()
+        .inventory
+        .iter()
+        .flatten()
+        .filter(|stack| stack.item_id == planks)
+        .map(|stack| stack.count)
+        .sum::<i32>();
+    assert_eq!(carried_planks, 26);
+    assert_eq!(carried_fences(&state, builder, fence), 4);
+    let mut expected = before;
+    *expected.get_mut(&log).unwrap() -= 7;
+    *expected.entry(planks).or_default() += 28;
+    assert_eq!(accounted(&state, id, &handle), expected);
+}
+
+#[test]
+fn full_bank_without_planned_stock_still_refuses_to_craft() {
+    let (mut state, id, donor, builder, handle) =
+        retained_release(crate::settlements::allocator::tests::test_state(), false);
+    let planks = item(&state, "minecraft:acacia_planks");
+    let log = item(&state, "minecraft:acacia_log");
+    let stick = item(&state, "minecraft:stick");
+    let donor_uuid = state.entities.row(donor).uuid;
+    let uuid = state.entities.row(builder).uuid;
+    certify_storage_record(&mut state, id);
+    state
+        .settlements
+        .get_mut(id)
+        .unwrap()
+        .carry_pending
+        .remove(&donor_uuid);
+    state
+        .entities
+        .row_mut(donor)
+        .villager
+        .as_mut()
+        .unwrap()
+        .inventory[0] = None;
+    {
+        let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+        slots[0] = ItemStack::new(log, 64);
+        slots[1] = ItemStack::new(stick, 1);
+    }
+    assert!(
+        state.block_entities[&(1, 201, 1)]
+            .slots
+            .iter()
+            .all(|stack| !stack.is_empty()),
+        "the bank must start with every slot occupied"
+    );
+    let before = accounted(&state, id, &handle);
+    assert_eq!(
+        executor::pickup_point(
+            &state,
+            id,
+            uuid,
+            &handle,
+            planks,
+            state.entities.pos(builder),
+            &carry_of(&state, builder),
+        ),
+        None,
+        "no planned stack can free room, so no bank route exists"
+    );
+    assert_eq!(
+        executor::fetch(
+            &mut state,
+            uuid,
+            &handle,
+            executor::Pickup::bank([1, 201, 1]),
+            planks,
+        ),
+        Err(mc_script::ScriptOperationFailure::InsufficientItems)
+    );
+    assert_eq!(accounted(&state, id, &handle), before);
+}
+
 #[test]
 fn bank_crafting_is_preferred_to_a_released_resident_pickup() {
     // An admissible bank is selected and actually debited.

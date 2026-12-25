@@ -142,21 +142,30 @@ fn stage_roof(state: &mut TickState, town: SettlementId, builder: EntitySlot) ->
         .unwrap()
         .unwrap();
     let uuid = state.entities.row(builder).uuid;
-    let carried = state
+    let carry = state
         .entities
         .row(builder)
         .villager
         .as_ref()
         .unwrap()
-        .inventory
+        .carry_slots();
+    let carried = carry
         .iter()
-        .flatten()
         .filter(|stack| stack.item_id == item && stack.count > 0)
         .map(|stack| stack.count as u32)
         .sum::<u32>();
     if carried < quantity {
-        let pickup = executor::pickup_cell(state, town, item, state.entities.pos(builder)).unwrap();
-        assert_eq!(pickup, [CHEST.x, CHEST.y, CHEST.z]);
+        let pickup = executor::pickup_point(
+            state,
+            town,
+            uuid,
+            &project.structure,
+            item,
+            state.entities.pos(builder),
+            &carry,
+        )
+        .unwrap();
+        assert_eq!(pickup.at, [CHEST.x, CHEST.y, CHEST.z]);
         state.entities.set_pos(builder, [1.5, 201.0, 2.5]);
         crate::villager::building::tick(state, town);
         assert_eq!(

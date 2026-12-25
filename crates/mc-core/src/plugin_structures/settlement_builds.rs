@@ -2371,8 +2371,10 @@ impl Pickup {
 
 /// Prefer bank stock or bank crafting only when this builder's real haul from
 /// that bank is admissible; the one-unit craft probe ignores reservations and
-/// the shared wood account. `carry` is the builder's load as handed to the
-/// planning path (the brain holds it detached from the entity row).
+/// the shared wood account. A full bank can also free a slot by hauling an
+/// already-planned stack first, which only the real plan can see. `carry` is
+/// the builder's load as handed to the planning path (the brain holds it
+/// detached from the entity row).
 pub(crate) fn bank_admissible(
     state: &TickState,
     id: SettlementId,
@@ -2411,24 +2413,33 @@ pub(crate) fn pickup_point(
     };
     let exact = images.iter().any(has_item);
     let probe = exact || crate::settlements::construction_crafting::can_craft(state, item, &images);
-    if probe {
-        let bank = images
+    // The one-unit craft probe cannot see that a full bank can first haul an
+    // already-planned stack into carry and craft into the freed slot.
+    let full = !images.is_empty()
+        && images
             .iter()
-            .filter(|image| !exact || has_item(image))
-            .filter_map(|image| {
-                let inventory::Endpoint::Container { position, .. } = &image.endpoint else {
-                    return None;
-                };
-                let distance = (origin[0] - f64::from(position[0])).powi(2)
-                    + (origin[2] - f64::from(position[2])).powi(2);
-                Some((*position, distance))
-            })
-            .min_by(|(_, a), (_, b)| a.total_cmp(b))
-            .map(|(point, _)| point);
-        if let Some(position) = bank {
-            if bank_admissible(state, id, uuid, handle, position, item, carry) {
-                return Some(Pickup::bank(position));
-            }
+            .flat_map(|image| &image.slots)
+            .all(|stack| !stack.is_empty());
+    let bank = images
+        .iter()
+        .filter(|image| !exact || has_item(image))
+        .filter_map(|image| {
+            let inventory::Endpoint::Container { position, .. } = &image.endpoint else {
+                return None;
+            };
+            let distance = (origin[0] - f64::from(position[0])).powi(2)
+                + (origin[2] - f64::from(position[2])).powi(2);
+            Some((*position, distance))
+        })
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .map(|(point, _)| point);
+    if let Some(position) = bank
+        && (probe || full)
+    {
+        if bank_admissible(state, id, uuid, handle, position, item, carry) {
+            return Some(Pickup::bank(position));
+        }
+        if probe {
             // An inadmissible bank still names a destination when no debtor can
             // pay: the fetch runs and records its own refusal, so a full carry
             // or a reserve shortfall stays a named stall reason instead of
@@ -2441,40 +2452,6 @@ pub(crate) fn pickup_point(
     }
     released_carry::pickup_point(state, id, item, origin)
         .map(|(donor, at)| Pickup::debtor(donor, at))
-}
-
-/// Display-only route for diagnostics: the best material cell without a real
-/// haul probe. Never used to debit.
-pub(crate) fn pickup_cell(
-    state: &TickState,
-    id: SettlementId,
-    item: u32,
-    origin: [f64; 3],
-) -> Option<[i32; 3]> {
-    let images = source_images(state, id);
-    let has_item = |image: &inventory::Image| {
-        image
-            .slots
-            .iter()
-            .any(|stack| stack.item_id == item && stack.count > 0)
-    };
-    let exact = images.iter().any(has_item);
-    if !exact && !crate::settlements::construction_crafting::can_craft(state, item, &images) {
-        return released_carry::pickup_point(state, id, item, origin).map(|(_, at)| at);
-    }
-    images
-        .iter()
-        .filter(|image| !exact || has_item(image))
-        .filter_map(|image| {
-            let inventory::Endpoint::Container { position, .. } = &image.endpoint else {
-                return None;
-            };
-            let distance = (origin[0] - f64::from(position[0])).powi(2)
-                + (origin[2] - f64::from(position[2])).powi(2);
-            Some((*position, distance))
-        })
-        .min_by(|(_, a), (_, b)| a.total_cmp(b))
-        .map(|(point, _)| point)
 }
 
 /// Whether this route must be approached exactly: a debtor is transferred
