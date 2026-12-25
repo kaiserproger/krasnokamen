@@ -196,11 +196,22 @@ pub(super) fn plan(
         log.storage_site = Some(pass.summary());
         log.verdict = "storage_turn";
     }
+    // Storage owns the autonomous admission only while its bill is funded (or
+    // a site refusal needs its wait). A pressured bank whose warehouse bill
+    // cannot be funded must not block funded houses or other autonomous work:
+    // ordinary candidates are skipped when unfunded the same way.
+    let unfunded = pass.site.is_none()
+        && pass.report.frontages == 0
+        && pass.report.examined == 0
+        && pass.report.counts[site_refusals::Reason::MaterialBill as usize] != 0;
     site_refusals::observe(state, id, &blueprint.id, pass.report);
     let record = state.settlements.get_mut(id).expect("planning storehouse");
     if record.construction_cursor != pass.cursor {
         record.construction_cursor = pass.cursor;
         record.revision = record.revision.saturating_add(1);
+    }
+    if unfunded {
+        return None;
     }
     Some(
         pass.site

@@ -95,6 +95,39 @@ fn one_pending_or_active_storehouse_suppresses_another() {
 }
 
 #[test]
+fn an_unfunded_pressured_storehouse_does_not_block_the_funded_house() {
+    let (mut state, id, _) = fixture();
+    open_plan(&mut state);
+    certificate(&mut state, id);
+    growth_tests::stock_buildings(&mut state, &[("house", 1)]);
+    let dirt = crate::villager::mining::item_id(&state, "dirt").unwrap();
+    for slot in &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots {
+        if slot.is_empty() {
+            *slot = ItemStack::new(dirt, 64);
+        }
+    }
+    let record = state.settlements.get(id).unwrap();
+    let images = executor::source_images(&state, id);
+    assert!(needed(&state, record, &images));
+    let blueprint = catalog(&state, record)
+        .find(|blueprint| blueprint.kind == BuildingKind::Storage)
+        .unwrap();
+    let level = blueprint.level(1).unwrap();
+    assert!(
+        funded_variant(&state, record, blueprint, &level.materials, &images).is_none(),
+        "the full dirt-filled bank cannot fund another storehouse"
+    );
+
+    plan_until_project(&mut state, id);
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].blueprint,
+        "house",
+        "a funded house must not wait behind an unfunded storehouse: {:?}",
+        project_status(&state, id)
+    );
+}
+
+#[test]
 fn a_later_fill_never_pays_for_the_first_cut_at_a_full_store() {
     let (mut state, id, _) = fixture();
     certificate(&mut state, id);
