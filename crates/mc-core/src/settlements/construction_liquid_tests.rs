@@ -965,6 +965,160 @@ fn paid_fill_replans_hidden_stock_before_fetch_and_again_before_placement() {
     assert_eq!(done.consumed[0].quantity, 1);
 }
 
+fn unfunded_wood_plan(state: &mut TickState, id: SettlementId, count: i32) -> String {
+    let planks = block(state, "minecraft:oak_planks", &[]);
+    let cells = (0..count)
+        .map(|index| {
+            (
+                [5 + index % 8, 201, 5 + index / 8],
+                planks,
+                Some("minecraft:oak_planks"),
+            )
+        })
+        .collect();
+    begin_plan(state, id, cells)
+}
+
+/// GO #6: a non-wood physical withdrawal does not consume wood, so an
+/// unrelated future wood bill that cannot be funded must not refuse it.
+#[test]
+fn an_unfunded_future_wood_bill_does_not_refuse_a_physical_dirt_haul() {
+    let (mut state, id, slot) = fixture();
+    super::tests::open_plan(&mut state);
+    let dirt = state.registry.states.dirt;
+    let dirt_item = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:dirt").unwrap())
+        .unwrap();
+    let planks_item = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:oak_planks").unwrap())
+        .unwrap();
+    let handle = begin_plan(
+        &mut state,
+        id,
+        vec![([3, 201, 3], dirt, Some("minecraft:dirt"))],
+    );
+    let neighbour = unfunded_wood_plan(&mut state, id, 9);
+    assert_ne!(handle, neighbour);
+    {
+        let chest = state.block_entities.get_mut(&(1, 201, 1)).unwrap();
+        chest.slots[0] = mc_data::ItemStack::new(planks_item, 8);
+        chest.slots[1] = mc_data::ItemStack::new(dirt_item, 37);
+    }
+    super::tests::bind_project(&mut state, id, &handle, slot);
+    let builder = state.entities.row(slot).uuid;
+    let stock = state.block_entities[&(1, 201, 1)].slots.clone();
+    assert!(
+        crate::settlements::construction_crafting::reserve_wood(
+            &state,
+            &[(planks_item, 9)],
+            std::slice::from_ref(&stock),
+        )
+        .is_err(),
+        "setup: the neighbour's nine planks cannot be reserved from eight"
+    );
+    let fetched = executor::fetch(
+        &mut state,
+        builder,
+        &handle,
+        executor::Pickup::bank([1, 201, 1]),
+        dirt_item,
+    );
+    assert!(fetched.is_ok(), "dirt haul refused: {fetched:?}");
+    let stock = &state.block_entities[&(1, 201, 1)].slots;
+    let count = |item: u32| {
+        stock
+            .iter()
+            .filter(|stack| stack.item_id == item)
+            .map(|stack| stack.count)
+            .sum::<i32>()
+    };
+    assert_eq!(count(dirt_item), 36, "the physical dirt left storage");
+    assert_eq!(count(planks_item), 8, "no wood was consumed");
+    let carried = state
+        .entities
+        .row(slot)
+        .villager
+        .as_ref()
+        .unwrap()
+        .inventory
+        .iter()
+        .flatten()
+        .filter(|stack| stack.item_id == dirt_item)
+        .map(|stack| stack.count)
+        .sum::<i32>();
+    assert_eq!(carried, 1, "dirt reached the bound builder");
+}
+
+/// The same unfunded reservation still prevents a generic recipe from
+/// consuming the wood it could not reserve.
+#[test]
+fn an_unfunded_future_wood_bill_still_protects_stock_from_generic_recipe_crafting() {
+    use mc_script::ScriptOperationFailure::InsufficientItems;
+    let (mut state, id, slot) = fixture();
+    super::tests::open_plan(&mut state);
+    let chest_state = block(&state, "minecraft:chest", &[]);
+    let chest_item = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:chest").unwrap())
+        .unwrap();
+    let planks_item = state
+        .registry
+        .items
+        .id_of(&mc_data::Identifier::parse("minecraft:oak_planks").unwrap())
+        .unwrap();
+    let handle = begin_plan(
+        &mut state,
+        id,
+        vec![([3, 201, 3], chest_state, Some("minecraft:chest"))],
+    );
+    let neighbour = unfunded_wood_plan(&mut state, id, 9);
+    assert_ne!(handle, neighbour);
+    state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots[0] =
+        mc_data::ItemStack::new(planks_item, 8);
+    super::tests::bind_project(&mut state, id, &handle, slot);
+    let builder = state.entities.row(slot).uuid;
+    let stock = state.block_entities[&(1, 201, 1)].slots.clone();
+    assert!(
+        crate::settlements::construction_crafting::reserve_wood(
+            &state,
+            &[(planks_item, 9)],
+            std::slice::from_ref(&stock),
+        )
+        .is_err(),
+        "setup: the neighbour's nine planks cannot be reserved from eight"
+    );
+    let fetched = executor::fetch(
+        &mut state,
+        builder,
+        &handle,
+        executor::Pickup::bank([1, 201, 1]),
+        chest_item,
+    );
+    assert_eq!(fetched, Err(InsufficientItems));
+    assert_eq!(
+        state.block_entities.get(&(1, 201, 1)).unwrap().slots,
+        stock,
+        "the eight planks stayed in storage"
+    );
+    assert!(
+        state
+            .entities
+            .row(slot)
+            .villager
+            .as_ref()
+            .unwrap()
+            .inventory
+            .iter()
+            .all(|stack| stack.is_none()),
+        "nothing was carried"
+    );
+}
+
 #[test]
 fn a_funded_fill_charges_once() {
     let (mut state, id, slot) = fixture();

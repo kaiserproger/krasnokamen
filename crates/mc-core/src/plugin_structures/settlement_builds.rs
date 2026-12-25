@@ -2023,8 +2023,13 @@ fn bank_haul(
             ) {
                 reserved
             } else {
-                amount /= 2;
-                continue;
+                // A future wood bill that is already unfundable must not
+                // refuse this non-wood stock transfer. Reserve every physical
+                // wood stack so this haul cannot craft away what remains.
+                crate::settlements::construction_crafting::reserve_physical_wood(
+                    state,
+                    &stock_after,
+                )
             };
             let mut trial = stock_after.clone();
             if let Some(inputs) = crate::settlements::construction_crafting::ensure_units(

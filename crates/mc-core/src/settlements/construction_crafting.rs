@@ -1063,6 +1063,24 @@ pub(crate) fn reserve_wood(
     reserve_strict_wood(state, &strict, post)
 }
 
+/// When a later strict-wood bill cannot be proved at all, non-wood hauling
+/// must not stall on it: withdraw physical stock and allow non-wood recipes,
+/// but reserve every physical wood-specific stack so generic recipes cannot
+/// consume it.
+pub(crate) fn reserve_physical_wood(
+    state: &TickState,
+    post: &[Vec<ItemStack>],
+) -> BTreeMap<u32, i32> {
+    let mut reserved: BTreeMap<u32, i32> = BTreeMap::new();
+    for stack in post.iter().flatten().filter(|stack| !stack.is_empty()) {
+        if wood_specific(state, stack.item_id) {
+            let count = reserved.entry(stack.item_id).or_insert(0);
+            *count = count.saturating_add(stack.count);
+        }
+    }
+    reserved
+}
+
 fn reserve_strict_wood(
     state: &TickState,
     strict: &[(u32, u32)],
