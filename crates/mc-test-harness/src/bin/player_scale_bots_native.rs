@@ -338,8 +338,15 @@ fn snapshot_globals(
     records: &BTreeMap<String, mc_world::native::NativeDomainRecord>,
 ) -> Result<Map<String, Value>> {
     // Use the same decoder and validation as server recovery, not JSON shape.
+    // Hydrology pages and fluid deadline queues are engine recovery state, not
+    // content globals. A village-sized world already holds gigabytes of
+    // hydrology pages; materializing them as JSON would double the read
+    // checkpoint's memory and bury the entity/block evidence in the report.
     let mut globals = Map::new();
     for (name, record) in records {
+        if name.starts_with("hydro/") || name.starts_with("fluid_ticks/") {
+            continue;
+        }
         let payload = match name.as_str() {
             name if name.starts_with("map/") => {
                 let (_, map) = mc_core::maps::decode_record(name, record)?;
@@ -523,6 +530,31 @@ mod tests {
             record(1, serde_json::to_vec(&invalid).unwrap()),
         );
         assert!(snapshot_globals(&records).is_err());
+    }
+
+    #[test]
+    fn snapshot_globals_omits_engine_hydrology_and_fluid_pages() {
+        use mc_world::native::NativeDomainRecord;
+        let record = NativeDomainRecord {
+            version: 1,
+            captured_tick: 7,
+            payload: vec![0xff; 64],
+        };
+        let mut records = BTreeMap::new();
+        records.insert(
+            "settlement/1".into(),
+            NativeDomainRecord {
+                version: 1,
+                captured_tick: 7,
+                payload: b"{\"id\":1}".to_vec(),
+            },
+        );
+        records.insert("hydro/minecraft:overworld/0".into(), record.clone());
+        records.insert("fluid_ticks/minecraft:the_nether/0".into(), record);
+        let globals = snapshot_globals(&records).unwrap();
+        assert!(globals.contains_key("settlement/1"));
+        assert!(!globals.contains_key("hydro/minecraft:overworld/0"));
+        assert!(!globals.contains_key("fluid_ticks/minecraft:the_nether/0"));
     }
 
     #[test]
