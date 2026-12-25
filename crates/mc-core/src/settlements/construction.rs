@@ -2658,7 +2658,10 @@ fn has_staffed_gatherer(state: &TickState, id: SettlementId, profession: Profess
                 v.age >= 0
                     && v.settlement == Some(id)
                     && v.conversion_time.is_none()
-                    && v.data.profession == profession
+                    // `staff_gatherer` assigns a job site before the villager
+                    // walks there and adopts that job's profession. Treat the
+                    // assignment as staffed now, not after the transient old
+                    // profession changes.
                     && v.job_site.is_some_and(|job| {
                         buildings::job_profession(&state.settlements, Some(id), job)
                             == Some(profession)

@@ -2723,6 +2723,83 @@ fn borrowed_lumberjack_replenishes_an_unfunded_active_project_through_ticks() {
 }
 
 #[test]
+fn assigned_mine_job_keeps_borrowed_house_builder_bound_before_retraining() {
+    let (mut state, id, worker) = fixture();
+    open_plan(&mut state);
+    let materials = fund(&mut state, "house", 1);
+    state
+        .entities
+        .row_mut(worker)
+        .villager
+        .as_mut()
+        .unwrap()
+        .data
+        .profession = Profession::Lumberjack;
+    request_started(&mut state, id, "house");
+    state.tick = PLAN_CADENCE;
+    tick(&mut state);
+    let worker_uuid = state.entities.row(worker).uuid;
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].builder,
+        Some((worker_uuid, Some(Profession::Lumberjack)))
+    );
+
+    // `staff_gatherer` assigns the other Lumberjack a Mine job site before
+    // the villager walks there and adopts Miner. The house must keep its
+    // borrowed builder during that transient assignment.
+    let helper_slot = crate::settlements::allocator::tests::villager(&mut state, [2.5, 201.0, 2.5]);
+    let helper_entity = state.entities.body(helper_slot).id;
+    crate::settlements::bind(&mut state, id, helper_entity).unwrap();
+    {
+        let helper = state
+            .entities
+            .row_mut(helper_slot)
+            .villager
+            .as_mut()
+            .unwrap();
+        helper.data.profession = Profession::Lumberjack;
+        helper.job_site = Some(crate::boundary::BlockPos {
+            x: 31,
+            y: 201,
+            z: 31,
+        });
+        helper.job_site_dimension = state.dimension.name().into();
+        let record = state.settlements.get_mut(id).unwrap();
+        certificate(record, BuildingKind::Mine, 1, false);
+        record.buildings.values_mut().last().unwrap().work_points = vec![[31, 201, 31]];
+    }
+    let (raw, _) = materials
+        .iter()
+        .copied()
+        .find(|(item, _)| gatherer_for_item(&state, *item) == Some(Profession::Miner))
+        .expect("house needs a miner-gathered raw material");
+    for stack in &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots {
+        if stack.item_id == raw {
+            stack.count = 0;
+        }
+    }
+    assert_eq!(needed_gatherer(&state, id), Some(Profession::Miner));
+    state.tick = PLAN_CADENCE * 2;
+    tick(&mut state);
+    assert_eq!(
+        state.settlements.get(id).unwrap().projects[0].builder,
+        Some((worker_uuid, Some(Profession::Lumberjack))),
+        "an assigned Mine job still staffs Miner while its worker adopts the profession"
+    );
+    assert_eq!(
+        state
+            .entities
+            .row(worker)
+            .villager
+            .as_ref()
+            .unwrap()
+            .data
+            .profession,
+        Profession::Builder
+    );
+}
+
+#[test]
 fn active_wood_shortfall_can_retask_a_borrowed_miner_through_ticks() {
     use crate::settlements::allocator::tests::block;
     let (mut state, id, worker) = fixture();
