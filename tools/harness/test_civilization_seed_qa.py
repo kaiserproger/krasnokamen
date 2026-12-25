@@ -77,6 +77,44 @@ class CivilizationEvidenceTests(unittest.TestCase):
             with self.subTest(foreign_household=household):
                 self.assertFalse(verify(log.replace("household=1-1", f"household={household}"))["verified"])
 
+    def test_snapshot_birth_after_final_observation_needs_own_proof(self):
+        def member(uuid, birth_tick=None):
+            runtime = {"settlement": 1, "household": "1-1"}
+            if birth_tick is not None:
+                runtime.update(birth_tick=birth_tick, birth_sequence=birth_tick * 65536 + 1,
+                               birth_parents=["a", "b"])
+            return {"uuid": uuid, "active": True, "payload": {
+                "id": "minecraft:villager", "Health": 20,
+                "krasnokamen:VillagerRuntime": runtime}}
+        snapshot = {"read_only": True, "checkpoint_tick": 200, "globals": {
+            "settlement/1": {"payload": {"value": {"id": 1, "name": "Test", "household_sequence": 5}}}},
+            "entities": [member("a"), member("b"), member("baby", 150), member("child", 155),
+                         member("late", 160)]}
+        log = ("INFO settlement_audit: settlement_claim settlement=1 tick=100\n"
+               "INFO settlement_audit: settlement_birth child=baby settlement=1 household=1-1 tick=150\n"
+               "INFO settlement_audit: settlement_birth child=child settlement=1 household=1-1 tick=155\n"
+               "INFO settlement_audit: settlement_birth child=late settlement=1 household=1-1 tick=160\n")
+        proof = qa.verify_birth_snapshot(snapshot, "Test", 2, 4, "baby", 120, log, observed_tick=155)
+        self.assertTrue(proof["verified"], proof)
+        self.assertEqual(proof["snapshot_members"], 5)
+        self.assertEqual(proof["post_observation_births"], ["late"])
+        # Without the final observation tick, the exact census remains required.
+        self.assertFalse(qa.verify_birth_snapshot(snapshot, "Test", 2, 4, "baby", 120, log)["verified"])
+        # An extra row already present at the final observation is not explained.
+        self.assertFalse(qa.verify_birth_snapshot(snapshot, "Test", 2, 4, "baby", 120, log,
+                                                  observed_tick=160)["verified"])
+        self.assertFalse(qa.verify_birth_snapshot(snapshot, "Test", 2, 4, "baby", 120, log,
+                                                  observed_tick=201)["verified"])
+        # A post-observation row still needs its own matching, proven birth.
+        self.assertFalse(qa.verify_birth_snapshot(
+            snapshot, "Test", 2, 4, "baby", 120,
+            log.replace("child=late settlement=1", "child=late settlement=2"),
+            observed_tick=155)["verified"])
+        extra = copy.deepcopy(snapshot)
+        extra["entities"].append(member("stray"))
+        self.assertFalse(qa.verify_birth_snapshot(extra, "Test", 2, 4, "baby", 120, log,
+                                                  observed_tick=155)["verified"])
+
     def test_birth_provenance_survives_a_later_household_split(self):
         # Run 20261128T184023 (seed 24): the pictured baby was born into 1-1 at
         # tick 8704 and, as the member D44 split out of that household when it

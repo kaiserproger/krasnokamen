@@ -251,7 +251,8 @@ def observe_baby(probe: ProbeSteps, artifact: Path, detail: dict[str, Any], enti
 
 
 def verify_birth_snapshot(snapshot: dict[str, Any], name: str, baseline: int, final: int,
-                          baby_uuid: str, baseline_tick: int, log: Any) -> dict[str, Any]:
+                          baby_uuid: str, baseline_tick: int, log: Any,
+                          *, observed_tick: int | None = None) -> dict[str, Any]:
     """Prove net growth and the pictured baby from the checkpoint and the audit log.
 
     A matching event carries the same child uuid, the settlement that emitted
@@ -263,6 +264,11 @@ def verify_birth_snapshot(snapshot: dict[str, Any], name: str, baseline: int, fi
     household is not compared. Household identities are allocated monotonically
     per settlement and never reused, so the event's id must parse as
     `{settlement}-{sequence}` with `1 <= sequence <= household_sequence`.
+
+    `observed_tick` is the final client observation's game time. The stopped
+    checkpoint can include births after that sample but before server stop;
+    each extra census row must be a proven birth event strictly after the
+    observation tick. Without it, the census must equal `final`.
     """
 
     def fail(reason: str) -> dict[str, Any]:
@@ -282,12 +288,17 @@ def verify_birth_snapshot(snapshot: dict[str, Any], name: str, baseline: int, fi
     if (not isinstance(baseline_tick, int) or isinstance(baseline_tick, bool)
             or not claim_tick <= baseline_tick <= snapshot["checkpoint_tick"]):
         return fail("post-baseline tick is missing or outside the checkpoint")
+    if observed_tick is None:
+        observed_tick = snapshot["checkpoint_tick"]
+    if (not isinstance(observed_tick, int) or isinstance(observed_tick, bool)
+            or not baseline_tick <= observed_tick <= snapshot["checkpoint_tick"]):
+        return fail("final observation tick is missing or outside the checkpoint")
     rows = [row for row in snapshot.get("entities", []) if row.get("active") and
             (row.get("payload") or {}).get("id") == "minecraft:villager" and
             (row["payload"].get("krasnokamen:VillagerRuntime") or {}).get("settlement") == settlement and
             (row["payload"].get("Health") or 0) > 0]
     ids = [row.get("uuid") for row in rows]
-    if len(rows) != final or any(not isinstance(uuid, str) or not uuid for uuid in ids) or len(set(ids)) != len(ids):
+    if any(not isinstance(uuid, str) or not uuid for uuid in ids) or len(set(ids)) != len(ids):
         return fail("snapshot member census does not match the observed count")
     if final < baseline + 2:
         return fail("population growth is below two")
@@ -316,10 +327,16 @@ def verify_birth_snapshot(snapshot: dict[str, Any], name: str, baseline: int, fi
                 and sequence % 65536 != 0 and isinstance(parents, list) and len(parents) == 2
                 and all(isinstance(parent, str) and parent for parent in parents) and len(set(parents)) == 2):
             proven.add(child)
+    late_births = sorted({child for child, _, _, tick in births
+                          if tick > observed_tick and child in proven})
+    if len(rows) != final + len(late_births):
+        return fail("snapshot member census does not match the observed count")
     if len(proven) < final - baseline or baby_uuid not in proven:
         return fail("net growth or pictured baby lacks a matching settlement birth event")
     return {"verified": True, "status": "verified", "settlement_id": settlement,
-            "claim_tick": claim_tick, "baseline_tick": baseline_tick, "births": sorted(proven)}
+            "claim_tick": claim_tick, "baseline_tick": baseline_tick, "observed_tick": observed_tick,
+            "snapshot_members": len(rows), "post_observation_births": late_births,
+            "births": sorted(proven)}
 
 
 def completed_project(building: dict[str, Any], baseline_buildings: set[int],

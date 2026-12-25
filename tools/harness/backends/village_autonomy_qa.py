@@ -1053,7 +1053,8 @@ def run(ctx: ProfileContext, *, owner_order: bool = False, civilization: bool = 
                 with server_log_path.open(encoding="utf-8", errors="replace") as log:
                     proof = civilization_seed_qa.verify_birth_snapshot(
                         snapshot, detail["settlement_name"], detail["baseline_population"], final_row["population"],
-                        detail["baby_observation"]["entity"]["entity_uuid"], detail["baseline_server_tick"], log)
+                        detail["baby_observation"]["entity"]["entity_uuid"], detail["baseline_server_tick"], log,
+                        observed_tick=final_row["client_game_time"])
                 detail["birth_verdict"] = ctx.client_evidence["birth_verdict"] = proof
                 detail["verdicts"]["births"] = proof["verified"]
                 detail["verdicts"]["all"] = all(detail["verdicts"][name] for name in civilization_seed_qa.STAGES)
