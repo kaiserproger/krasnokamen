@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import runtime
 
-# Read-only client content under XDG_DATA_HOME/krasnokamen-client. Runs link these and
+# Read-only client content under XDG_DATA_HOME/solaris-client. Runs link these and
 # never copy anything else (settings, caches such as far-terrain, saved runs).
 CLIENT_CONTENT_DIRS = ('facts', 'assets', 'data', 'entities', 'resources', 'mojang')
 
@@ -258,7 +258,7 @@ def client_data_root(ctx):
     template = client_template()
     previous = os.environ.get('XDG_DATA_HOME')
     with tempfile.TemporaryDirectory(prefix='xdg-', dir=ctx.artifact_dir) as temporary:
-        target = Path(temporary) / 'krasnokamen-client'
+        target = Path(temporary) / 'solaris-client'
         target.mkdir()
         for name in CLIENT_CONTENT_DIRS:
             source = template / name

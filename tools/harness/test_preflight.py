@@ -88,7 +88,7 @@ class PreflightTests(unittest.TestCase):
             data.mkdir(parents=True)
             (root / 'template' / 'facts').mkdir()
             (root / 'template' / 'resources' / 'assets').mkdir(parents=True)
-            fact = Path('krasnokamen-client/facts/block_collision_shapes_26_3.bin')
+            fact = Path('solaris-client/facts/block_collision_shapes_26_3.bin')
             (root / 'template' / 'facts' / fact.name).write_bytes(b'collision facts')
             inherited = root / 'empty-xdg'
             inherited.mkdir()
@@ -101,7 +101,7 @@ class PreflightTests(unittest.TestCase):
                             xdg = Path(os.environ['XDG_DATA_HOME'])
                             self.assertTrue((xdg / fact).is_file(), 'headless peer needs the staged facts')
                             self.assertEqual((xdg / fact).read_bytes(), b'collision facts')
-                            self.assertEqual((xdg / 'krasnokamen-client/resources').resolve(),
+                            self.assertEqual((xdg / 'solaris-client/resources').resolve(),
                                              (root / 'template' / 'resources').resolve())
                         self.assertFalse(xdg.exists(), 'profile must remove only its private state')
                         self.assertEqual(os.environ['XDG_DATA_HOME'], str(inherited))
