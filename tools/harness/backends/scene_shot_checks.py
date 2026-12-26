@@ -2593,9 +2593,8 @@ RIG_SPAN_TOLERANCE = 0.06
 def _measure_cpu_rig_extents(probe: ProbeSteps, artifact: Path, rows: tuple) -> list:
     """One stationary CPU-path mob per shot: its own layer against the authored vanilla rig.
 
-    Angled at the rows that no frame could witness before: MODEL-OPUS-11-HORSES (a horse is a
-    `crowd::KINDS` member, so the scene runs with `KRASNOKAMEN_CLIENT_CROWD=0`; the assertion then
-    reads the CPU pass the crowd composite is built from) and MODEL-OPUS-11-RABBIT-FOX-PANDA-VEX
+    Angled at the rows that no frame could witness before: MODEL-OPUS-11-HORSES (the scene reads
+    the framed entity's CPU pass, not a crowd composite) and MODEL-OPUS-11-RABBIT-FOX-PANDA-VEX
     (a vex's cutout count is the same 42 quads on both rigs, so counts alone never separated them).
     The measurement is the framed entity's own `EntityCutout` slice (CM-4, cloud-free): its cube
     count and its per-axis spans. Both are the authored vanilla numbers above, so a rig that keeps
@@ -2674,11 +2673,9 @@ def check_rig_fauna(probe: ProbeSteps, artifact: Path) -> None:
 def check_rig_horses(probe: ProbeSteps, artifact: Path) -> None:
     """MODEL-OPUS-11-HORSES: the five equine rigs render at the vanilla dump's extents.
 
-    Horses, skeleton horses and zombie horses are `crowd::KINDS` members, so this scene's
-    `client_env` keeps them on the CPU path (`KRASNOKAMEN_CLIENT_CROWD=0`); `crowd` is reported and
-    asserted 0 per shot. The crowd composite is built from the same rig (`crowd::composite`), so
-    the extents the CPU pass reports are the extents the composite carries, but this scene does not
-    draw through the instanced renderer itself.
+    `crowd` is reported and asserted 0 per shot, so the measured extents are those of the CPU
+    render path. The crowd composite is built from the same rig (`crowd::composite`), but this
+    scene does not draw through the instanced renderer itself.
     """
     _check_cpu_rig_row(probe, artifact, HORSES_ROW, "horse_rigs_match_vanilla")
     probe.report["visual_review_required"] = [

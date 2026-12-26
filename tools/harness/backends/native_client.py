@@ -185,8 +185,18 @@ def launch_environment(
     display: str | None,
     run_dir: Path,
     settings: Path | None = None,
+    resource_packs: str | None = None,
+    loader_permissions: str | None = None,
 ) -> dict[str, str]:
     """The environment one native client runs with.
+
+    The pinned client reads every content root, settings and loader override
+    from `SOLARIS_CLIENT_*` and keeps explicit values over the selected root.
+    Drop every inherited `SOLARIS_CLIENT_*` so an operator root or pack cannot
+    replace the run's content template or private XDG root; the run's own
+    `--data-dir` (windowed) or staged XDG root (headless) then supplies all
+    defaults. Only explicit run-owned packs/permissions and the per-run
+    settings file may be added back.
 
     `DISPLAY` follows the mode. Managed settings are per run: the client
     persists `client-settings.json` under its data root and reads it back on
@@ -198,7 +208,8 @@ def launch_environment(
     operator's own `SOLARIS_CLIENT_SETTINGS` never reaches a run, and every
     other run reads an empty file inside its own directory.
     """
-    env = dict(base)
+    env = {key: value for key, value in base.items()
+           if not key.startswith("SOLARIS_CLIENT_")}
     if windowed:
         if not display:
             raise ValueError("windowed native launch requires an explicit display")
@@ -206,8 +217,11 @@ def launch_environment(
     else:
         for key in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY"):
             env.pop(key, None)
-    env.pop("SOLARIS_CLIENT_SETTINGS", None)
     env["SOLARIS_CLIENT_SETTINGS"] = str(settings or run_dir / "client-settings.json")
+    if resource_packs is not None:
+        env["SOLARIS_CLIENT_RESOURCE_PACKS"] = resource_packs
+    if loader_permissions is not None:
+        env["SOLARIS_CLIENT_LOADER_PERMISSIONS"] = loader_permissions
     return env
 
 
@@ -270,11 +284,15 @@ def start(
     *,
     display: str | None = None,
     settings: Path | None = None,
+    resource_packs: str | None = None,
+    loader_permissions: str | None = None,
 ) -> tuple[subprocess.Popen[Any], BinaryIO, McpClient]:
     """Launch the selected native mode and await its live MCP handshake.
 
-    `settings` is the prepared managed-settings file for this run, if any; the
-    operator environment is never consulted. The caller owns the returned
+    `settings` is the prepared managed-settings file for this run, if any;
+    `resource_packs` and `loader_permissions` are the only run-owned
+    `SOLARIS_CLIENT_*` overrides allowed past the isolated launch environment.
+    The operator environment is never consulted. The caller owns the returned
     process, log and MCP session, and any Weston it explicitly creates for
     windowed mode. Failure never falls back to another client mode; readiness
     uses events, not sleeps or polling.
@@ -313,7 +331,9 @@ def start(
         artifact_dir.mkdir(mode=0o700)
         log_path = ctx.artifact_dir / "native-client.log"
         env = launch_environment(os.environ, windowed=ctx.windowed, display=display,
-                                 run_dir=run_dir, settings=settings)
+                                 run_dir=run_dir, settings=settings,
+                                 resource_packs=resource_packs,
+                                 loader_permissions=loader_permissions)
         # Only the private lease-navigation scene may opt in to its client timing seam.
         env.pop("KRASNOKAMEN_TEST_LEASE_HANDOFF", None)
         if ctx.scenario_id == "native-v2-lease-navigation":

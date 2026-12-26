@@ -149,6 +149,28 @@ class NativeLaunchEnvironmentTests(unittest.TestCase):
             windowed=False, display=None, run_dir=Path("/run"))
         self.assertEqual(env["SOLARIS_CLIENT_SETTINGS"], "/run/client-settings.json")
 
+    def test_inherited_solaris_client_overrides_never_reach_the_run(self) -> None:
+        # The client keeps explicit SOLARIS_CLIENT_* content roots over --data-dir/default XDG;
+        # an operator's values must not redirect the selected content template or private root.
+        from .backends.native_client import launch_environment
+
+        base = {f"SOLARIS_CLIENT_{suffix}": f"/operator/{suffix}"
+                for suffix in ("ROOT", "DATA_DIR", "RESOURCE_ROOT", "ASSET_ROOT", "ASSET_INDEX",
+                               "COLLISION_SHAPES", "RESOURCE_PACKS", "LOADER_PERMISSIONS", "HIZ")}
+        env = launch_environment(base, windowed=False, display=None, run_dir=Path("/run"))
+        self.assertEqual({key: value for key, value in env.items()
+                          if key.startswith("SOLARIS_CLIENT_")},
+                         {"SOLARIS_CLIENT_SETTINGS": "/run/client-settings.json"})
+
+        env = launch_environment(
+            base, windowed=False, display=None, run_dir=Path("/run"),
+            resource_packs="/run/head-pack", loader_permissions="load_assets")
+        self.assertEqual({key: value for key, value in env.items()
+                          if key.startswith("SOLARIS_CLIENT_")},
+                         {"SOLARIS_CLIENT_SETTINGS": "/run/client-settings.json",
+                          "SOLARIS_CLIENT_RESOURCE_PACKS": "/run/head-pack",
+                          "SOLARIS_CLIENT_LOADER_PERMISSIONS": "load_assets"})
+
     def test_a_windowed_launch_binds_the_run_display(self) -> None:
         from .backends.native_client import launch_environment
 

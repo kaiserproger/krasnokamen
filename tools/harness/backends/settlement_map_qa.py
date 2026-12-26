@@ -521,8 +521,7 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
         return scene_shot.run(ctx, scenario={"steps": [], "java_plain": ctx.client == "java",
                                              "client_settings": settings}, script=bell_script)
     if ctx.client != "java" and (args.gui_scale != 3 or args.language != "en_us" or args.size != "1280x720"):
-        # The civil walk reads English page titles; the native client takes its language from
-        # KRASNOKAMEN_CLIENT_LANGUAGE and only the quickwins scenario sets it.
+        # The civil walk reads page titles; the pinned native client renders en_us only.
         raise ValueError("civil display variants require --client java")
     settings = {"gui_scale": args.gui_scale, "language": args.language,
                 "screen_size": list(map(int, args.size.split("x")))} if ctx.client == "java" else {}

@@ -235,10 +235,9 @@ def run(ctx: ProfileContext) -> dict[str, Any]:
             return {"scenario": probe.report, "verdicts": {"vanilla_optional_admission": True}}
         # The local opt-in a player would configure: chisel's permissions plus the
         # server's built-in native settlements view bundle, which the native client also receives.
-        os.environ["KRASNOKAMEN_CLIENT_LOADER_PERMISSIONS"] = (
-            "present_views,send_view_actions,load_assets,register_items")
         client_process, _client_log, mcp = native_client.start(
-            ctx, native_client.resolve_binary(ctx), address, USERNAME, timeout, display=display)
+            ctx, native_client.resolve_binary(ctx), address, USERNAME, timeout, display=display,
+            loader_permissions="present_views,send_view_actions,load_assets,register_items")
         if ctx.windowed:
             mcp.p4_window = evidence.get("window_focus")
         mcp.request_timeout_seconds = min(timeout + 10, 300.0)

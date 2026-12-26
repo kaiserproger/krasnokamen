@@ -1,8 +1,5 @@
 {
   "seed": 100,
-  "client_env": {
-    "KRASNOKAMEN_CLIENT_CROWD": "0"
-  },
   "client_settings": {
     "render_distance": 8,
     "graphics_preset": "low",

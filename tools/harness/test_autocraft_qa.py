@@ -306,13 +306,16 @@ class AutocraftStartupEvidenceTests(unittest.TestCase):
             proc = Path(directory)
             (proc / "environ").write_bytes(
                 b"XDG_DATA_HOME=/private/xdg\0"
-                b"KRASNOKAMEN_CLIENT_RESOURCE_PACKS=/override\0"
+                b"SOLARIS_CLIENT_RESOURCE_PACKS=/override\0"
+                b"SOLARIS_CLIENT_SETTINGS=/private/client-settings.json\0"
+                b"KRASNOKAMEN_CLIENT_RESOURCE_PACKS=/legacy\0"
                 b"VK_ICD_FILENAMES=\0"
                 b"KRASNOKAMEN_CLIENT_MCP_TOKEN=private\0"
             )
             self.assertEqual(autocraft_race.client_launch_environment(proc), {
                 "XDG_DATA_HOME": "/private/xdg",
-                "KRASNOKAMEN_CLIENT_RESOURCE_PACKS": "/override",
+                "SOLARIS_CLIENT_RESOURCE_PACKS": "/override",
+                "SOLARIS_CLIENT_SETTINGS": "/private/client-settings.json",
                 "VK_ICD_FILENAMES": "",
             })
 

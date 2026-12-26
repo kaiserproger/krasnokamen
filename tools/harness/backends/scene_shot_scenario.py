@@ -257,14 +257,10 @@ def validate_scenario(ctx: ProfileContext, scenario: dict[str, Any] | None = Non
         raise ValueError("java_plain requires --client java and a boolean value")
     if type(scenario.get("java_hide_chat", False)) is not bool or (scenario.get("java_hide_chat") and ctx.client != "java"):
         raise ValueError("java_hide_chat requires --client java and a boolean value")
-    client_env = scenario.get("client_env", {})
-    if not isinstance(client_env, dict) or any(
-            not isinstance(key, str) or not key.startswith("KRASNOKAMEN_CLIENT_")
-            or not isinstance(value, str) or not value
-            for key, value in client_env.items()):
-        # Only this client's own documented env switches (`KRASNOKAMEN_CLIENT_CROWD=0` and the
-        # like), so a scene cannot reach into the server or the harness through the client.
-        raise ValueError("client_env must map KRASNOKAMEN_CLIENT_* names to non-empty strings")
+    if "client_env" in scenario:
+        # The pinned client consumes only SOLARIS_CLIENT_* and a run owns those values itself;
+        # keep stale per-scenario environment maps from silently doing nothing or bypassing isolation.
+        raise ValueError("client_env is unsupported; a run owns the client environment")
     if scenario.get("vanilla_singleplayer") is True:
         if ctx.client != "java":
             raise ValueError("vanilla singleplayer scenes require --client java")
@@ -332,9 +328,11 @@ def validate_scenario(ctx: ProfileContext, scenario: dict[str, Any] | None = Non
         raise ValueError("unsupported client settings")
     if {"gui_scale", "screen_size"} & settings.keys() and ctx.client != "java":
         raise ValueError("gui_scale and screen_size are Java-only scene settings")
+    if ctx.client != "java" and settings.get("language", "en_us") != "en_us":
+        # The pinned native client has no language option or env: its own text is fixed en_us.
+        raise ValueError("the native client renders en_us only; use --client java for another language")
     if {"gui_scale", "language", "screen_size"} & settings.keys():
-        # The language reaches the native client as KRASNOKAMEN_CLIENT_LANGUAGE, the Java client
-        # through options.txt; both accept exactly the pinned locales.
+        # The Java client applies these through options.txt; native validates the fixed locale.
         _validate_java_display(settings.get("gui_scale", NATIVE_GUI_SCALE), settings.get("language", "en_us"),
                                settings.get("screen_size", WINDOW))
     if "fov" in settings and (type(settings["fov"]) is not int or not 30 <= settings["fov"] <= 110):
@@ -590,7 +588,7 @@ def run(
     # Only this scene's own settings reach the client: an inherited file (the operator's
     # environment or their data root) would make a reference comparison depend on the
     # machine, and a client test that saved a rebinding would silently change the gate.
-    # The native client takes its language from KRASNOKAMEN_CLIENT_LANGUAGE (below), not the file.
+    # The native client renders en_us and has no language setting in this file.
     base = {"fov": NATIVE_FOV, **{key: value for key, value in settings.items()
                                   if not (key == "language" and ctx.client != "java")}}
     if ctx.client == "java" and "graphics_preset" in settings:
@@ -715,23 +713,13 @@ def run(
         weston, display, _ = runtime.start_weston(artifact, tuple(settings.get("screen_size", WINDOW)))
         ctx.logs.append(str(artifact / "weston.log"))
         old_xdg = os.environ.get("XDG_DATA_HOME")
-        old_packs = os.environ.get("KRASNOKAMEN_CLIENT_RESOURCE_PACKS")
-        old_language = os.environ.get("KRASNOKAMEN_CLIENT_LANGUAGE")
-        client_env = scenario.get("client_env") or {}
-        old_scene_env = {key: os.environ.get(key) for key in client_env}
+        resource_packs = None
         try:
             os.environ["XDG_DATA_HOME"] = str(xdg)
-            for key, value in client_env.items():
-                os.environ[key] = value
-            if ctx.scenario_id == "native-battle-pack-push":
-                os.environ.pop("KRASNOKAMEN_CLIENT_RESOURCE_PACKS", None)
-            if ctx.client != "java" and "language" in settings:
-                os.environ["KRASNOKAMEN_CLIENT_LANGUAGE"] = settings["language"]
             if ctx.scenario_id in ("native-player-head", "native-placed-head"):
                 pack = player_head_skin_pack(artifact)
-                os.environ["KRASNOKAMEN_CLIENT_RESOURCE_PACKS"] = os.pathsep.join(
-                    [old_packs, str(pack)] if old_packs else [str(pack)])
-                ctx.client_evidence["head_skin_pack"] = str(pack)
+                resource_packs = str(pack)
+                ctx.client_evidence["head_skin_pack"] = resource_packs
             if ctx.client == "java":
                 client, client_log, mcp = start_java(
                     ctx, artifact, f"127.0.0.1:{client_port}", username, timeout, display,
@@ -740,16 +728,15 @@ def run(
                     screen_size=tuple(settings.get("screen_size", WINDOW)),
                     hide_chat=scenario.get("java_hide_chat", False))
             else:
-                client, client_log, mcp = native_client.start(ctx, native_client.resolve_binary(ctx), f"127.0.0.1:{client_port}", username, timeout, display=display, settings=settings_path)
+                client, client_log, mcp = native_client.start(
+                    ctx, native_client.resolve_binary(ctx), f"127.0.0.1:{client_port}",
+                    username, timeout, display=display, settings=settings_path,
+                    resource_packs=resource_packs)
         finally:
-            for key, old in (("XDG_DATA_HOME", old_xdg),
-                             ("KRASNOKAMEN_CLIENT_RESOURCE_PACKS", old_packs),
-                             ("KRASNOKAMEN_CLIENT_LANGUAGE", old_language),
-                             *((key, value) for key, value in old_scene_env.items())):
-                if old is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = old
+            if old_xdg is None:
+                os.environ.pop("XDG_DATA_HOME", None)
+            else:
+                os.environ["XDG_DATA_HOME"] = old_xdg
         mcp.request_timeout_seconds = min(timeout + 10, 130.0)
         mcp.scene_address = f"127.0.0.1:{client_port}"
         mcp.scene_window_size = tuple(settings.get("screen_size", WINDOW))

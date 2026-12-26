@@ -101,12 +101,15 @@ from worktrees.
   Copies cost ~650 MB/run; sharing leaks settings such as FOV. Without this
   root the client looks under `~/.local/share/solaris-client` and can exit
   before MCP readiness.
-- **Settings:** the client reads `SOLARIS_CLIENT_SETTINGS` (or
-  `<selected-root>/client-settings.json`). A native launch sets it to the run's
-  `client-settings.json` and drops any inherited override; record
+- **Settings and environment:** the client reads `SOLARIS_CLIENT_SETTINGS` (or
+  `<selected-root>/client-settings.json`). A native launch removes every inherited
+  `SOLARIS_CLIENT_*` variable so operator content roots, resource packs or loader
+  overrides cannot replace the run's `--data-dir`/private XDG root; only explicit
+  per-run settings, resource packs and loader permissions are passed. Record
   `details.settings_path` and `details.settings_sha256`. When a scene sets
   `client_settings.fov` or `render_distance`, verify the played
-  `client_settings` in the client observation match what it requested.
+  `client_settings` in the client observation match what it requested. The native
+  client renders `en_us` only; non-`en_us` scenes require `--client java`.
 - **Startup:** shared MCP probe waits default to 120 s each. For slow fresh
   worlds set `KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS=300` (finite positive).
   `--timeout-seconds` still caps each wait; scenario budget stays separate.
@@ -464,11 +467,11 @@ missing `minecraft/lang/<locale>.json` objects in the asset store, repair it).
 | Scenario (`-- --scenario`) | What it judges |
 |---|---|
 | default | Walk above; most verdicts use native `--timeout-seconds 3600`. `localized_text` uses Java `--language ru_ru` with the [Java prerequisites](../AGENT_TOOLING.md#prerequisites). |
-| `quickwins --language ru_ru` (native) | the D63 quick wins, written from the decision text by an agent that did not see the implementation (criteria and sources in `backends/settlement_quickwins_qa.py`); stops at the first unmet `QW <id>` (`details.client_evidence.quickwins.first_unmet`); `--survey` records every unmet criterion and is never acceptance; control = the same run on the tree without the quick wins, with its own pin |
+| `quickwins --language ru_ru` (Java) | the D63 quick wins, written from the decision text by an agent that did not see the implementation (criteria and sources in `backends/settlement_quickwins_qa.py`); stops at the first unmet `QW <id>` (`details.client_evidence.quickwins.first_unmet`); `--survey` records every unmet criterion and is never acceptance; control = the same run on the tree without the quick wins, with its own pin |
 | `quickwins-c1-race [--founding-clocks 1..6] [--found-after-ticks 1..1200]` | `JAVA-CLIENT-MISSES-FOUNDING-STARTER-CHEST-BLOCK`: observer clocks churn the anchor chunk, then only C1 is judged; `starter_chest_race` is `true` (seen), `false` (seen only after a chunk resend), `null` otherwise |
-| `stage2 --language ru_ru` (native, Java) | stage-2 certification (standing inside, «Проверить здесь») by a non-operator; fixtures through `server_console` (`settlement_quickwins_console.ConsoleFixtures`, replies between two unique `say` fences) |
+| `stage2 --language ru_ru` (Java) | stage-2 certification (standing inside, «Проверить здесь») by a non-operator; fixtures through `server_console` (`settlement_quickwins_console.ConsoleFixtures`, replies between two unique `say` fences) |
 | `stage2op` | the same player at ops.json level 2 (`operator_level: 2`), judging only the operator branch of the coordinate form of `/settlement building certify` |
-| `blueprints --language ru_ru\|en_us` | the Construction blueprint list read page by page: no raw ids or «Unknown», every name localized, 26 or more distinct |
+| `blueprints --language ru_ru\|en_us` (Java for `ru_ru`, native for `en_us`) | the Construction blueprint list read page by page: no raw ids or «Unknown», every name localized, 26 or more distinct |
 
 Tab-completion denial has no client tool; `mc-edge` `command_tree` tests cover it.
 

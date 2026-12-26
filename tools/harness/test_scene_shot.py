@@ -842,6 +842,17 @@ class SceneShotTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Java-only"):
             ctx = scene_shot.ProfileContext(Path("/tmp/scene-display"), client="native", windowed=True)
             scene_shot.validate_scenario(ctx, {"steps": [], "client_settings": {"gui_scale": 2}})
+        ctx = scene_shot.ProfileContext(Path("/tmp/scene-display"), client="native", windowed=True)
+        self.assertEqual(
+            scene_shot.validate_scenario(ctx, {"steps": [],
+                                               "client_settings": {"language": "en_us"}})[7],
+            {"language": "en_us"})
+        with self.assertRaisesRegex(ValueError, "native client renders en_us only"):
+            scene_shot.validate_scenario(ctx, {"steps": [],
+                                               "client_settings": {"language": "ru_ru"}})
+        with self.assertRaisesRegex(ValueError, "client_env is unsupported"):
+            scene_shot.validate_scenario(
+                ctx, {"steps": [], "client_env": {"KRASNOKAMEN_CLIENT_CROWD": "0"}})
 
     def test_java_screen_size_reaches_options_and_capture_expectation(self):
         options = dict(line.split(":", 1) for line in scene_shot.java_options(
