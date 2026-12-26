@@ -554,7 +554,8 @@ def _client_control_env(env, scratch):
         path = scratch / sub
         path.mkdir(parents=True, exist_ok=True)
         env[key] = str(path)
-    env['KRASNOKAMEN_CLIENT_SETTINGS'] = str(scratch / 'client-settings.json')
+    env.pop('SOLARIS_CLIENT_SETTINGS', None)
+    env['SOLARIS_CLIENT_SETTINGS'] = str(scratch / 'client-settings.json')
     return env
 
 

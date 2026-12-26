@@ -124,10 +124,11 @@ class NativeLaunchEnvironmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="native-env-") as directory:
             run = Path(directory)
             env = launch_environment(
-                {"KRASNOKAMEN_CLIENT_DATA_DIR": "/content", "DISPLAY": ":0", "WAYLAND_DISPLAY": "owner",
+                {"KRASNOKAMEN_CLIENT_DATA_DIR": "/content", "SOLARIS_CLIENT_SETTINGS":
+                 "/home/owner/client-settings.json", "DISPLAY": ":0", "WAYLAND_DISPLAY": "owner",
                  "WAYLAND_SOCKET": "10", "XAUTHORITY": "owner-cookie"},
                 windowed=False, display=None, run_dir=run)
-            self.assertEqual(env.get("KRASNOKAMEN_CLIENT_SETTINGS"),
+            self.assertEqual(env.get("SOLARIS_CLIENT_SETTINGS"),
                              str(run / "client-settings.json"))
             self.assertFalse({"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY"} & env.keys())
 
@@ -136,18 +137,17 @@ class NativeLaunchEnvironmentTests(unittest.TestCase):
 
         env = launch_environment({}, windowed=False, display=None, run_dir=Path("/run"),
                                  settings=Path("/prepared/settings.json"))
-        self.assertEqual(env["KRASNOKAMEN_CLIENT_SETTINGS"], "/prepared/settings.json")
+        self.assertEqual(env["SOLARIS_CLIENT_SETTINGS"], "/prepared/settings.json")
 
     def test_the_operator_environment_never_names_a_run_settings_file(self) -> None:
-        # An operator's `KRASNOKAMEN_CLIENT_SETTINGS` used to be taken as a prepared
-        # file, so a receipt could not tell the run's own settings from a shared,
-        # mutable one. Only an explicit `settings` argument may name a file.
+        # An operator's `SOLARIS_CLIENT_SETTINGS` must not override the run's
+        # own settings file: only the explicit `settings` argument may name one.
         from .backends.native_client import launch_environment
 
         env = launch_environment(
-            {"KRASNOKAMEN_CLIENT_SETTINGS": "/home/owner/client-settings.json"},
+            {"SOLARIS_CLIENT_SETTINGS": "/home/owner/client-settings.json"},
             windowed=False, display=None, run_dir=Path("/run"))
-        self.assertEqual(env["KRASNOKAMEN_CLIENT_SETTINGS"], "/run/client-settings.json")
+        self.assertEqual(env["SOLARIS_CLIENT_SETTINGS"], "/run/client-settings.json")
 
     def test_a_windowed_launch_binds_the_run_display(self) -> None:
         from .backends.native_client import launch_environment

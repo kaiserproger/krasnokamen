@@ -376,7 +376,7 @@ or `KRASNOKAMEN_MATRIX_PLUGINS_DIR`. The native lane runs
 inside the private hardware-free `tools/harness/screen_audio_graph.sh` wrapper,
 which points `XDG_DATA_HOME` at its own graph where the client finds no content:
 run `sh -c 'XDG_DATA_HOME=<client data XDG> exec python3 -m tools.harness run native-matrix ...'`
-inside it, with that XDG's `krasnokamen-client/` symlinking the client content.
+inside it, with that XDG's `solaris-client/` symlinking the client content.
 
 ### Matrix runner status
 
@@ -629,7 +629,7 @@ event-driven process/log/client readiness and reap server, client and Weston.
   attributing a signal to cancellation or [OOM](development/heavy-commands-and-memory.md#oom-and-killed-commands).
 
 Preflight reads `tools/harness/profiles.py`, not scope labels. Native uses
-`krasnokamen-client mcp-schema` (`tools`, `headless_tools`, same as MCP
+`solaris-client mcp-schema` (`tools`, `headless_tools`, same as MCP
 `tools/list`). Only `unknown_command: mcp-schema` permits execution with
 `details.mcp_schema` "not validated". Java MCP compiles the selected Loader's
 `ClientMcpTools` and checks scene-shot inputs and literal backend/scenario

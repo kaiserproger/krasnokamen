@@ -574,7 +574,7 @@ def run(
     if operator:
         _qa.prepare_operator_fixture(ctx, [username], scenario.get("operator_level", 4))
     xdg = artifact / "xdg"
-    settings_path = xdg / "krasnokamen-client" / "client-settings.json"
+    settings_path = xdg / "solaris-client" / "client-settings.json"
     settings_path.parent.mkdir(parents=True)
     if ctx.client == "native":
         from ..preflight import CLIENT_CONTENT_DIRS, client_template

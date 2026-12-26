@@ -48,7 +48,7 @@ invalidate bow, eating and cooldown checks.
 A complete root is mandatory. Use the release launcher:
 
 ```sh
-krasnokamen-launcher --headless-bootstrap --data-dir <root>      # needs internet access
+solaris-launcher --headless-bootstrap --data-dir <root>      # needs internet access
 ```
 
 This runs the full first install without a window or Mojang account. `--force`
@@ -57,7 +57,7 @@ bundle and Mojang's 26.3 `client.jar` and asset objects; unpack textures,
 models and fonts. Keep Mojang bytes out of Git. Layout (`launcher/src/paths.rs`):
 
 ```text
-<root>/facts/                     Krasnokamen facts tables
+<root>/facts/                     Solaris facts tables
 <root>/data/vanilla/reports/      blocks.json, block_mining.json, block_light.json, registries.json, ...
 <root>/resources/assets/          textures/models/fonts unpacked from client.jar
 <root>/assets/asset-index.json    Mojang asset index (+ objects/)
@@ -65,8 +65,8 @@ models and fonts. Keep Mojang bytes out of Git. Layout (`launcher/src/paths.rs`)
 <root>/cache/  installed.json     launcher state
 ```
 
-Default: `$XDG_DATA_HOME/krasnokamen-client`. Offline:
-`krasnokamen-client setup --from-dist DIST --assets ASSETS`. The owner's
+Default: `$XDG_DATA_HOME/solaris-client`. Offline:
+`solaris-client setup --from-dist DIST --assets ASSETS`. The owner's
 `<work>/qa-armada/template-data` is retained launcher output only.
 Singleplayer bundle and facts publishing belong to the client repository.
 
@@ -76,7 +76,7 @@ Keep one env file per gate wave and source it; never retype paths.
 
 ```sh
 export KRASNOKAMEN_SERVER_BINARY=<pin>/krasnokamen
-export KRASNOKAMEN_CLIENT_BINARY=<pin>/krasnokamen-client
+export KRASNOKAMEN_CLIENT_BINARY=<pin>/solaris-client
 export KRASNOKAMEN_CLIENT_ROOT=<client checkout>                    # default: beside the main checkout
 export KRASNOKAMEN_CLIENT_DATA_DIR=<root>/data/vanilla              # the vanilla metadata dir, not <root>
 export KRASNOKAMEN_CLIENT_RESOURCE_ROOT=<root>/resources
@@ -96,11 +96,17 @@ from worktrees.
   [native profiles](../AGENT_TOOLING.md#harness-entrypoint) fail preflight.
 - **Private XDG:** headless native and client runs of `ledger probe`,
   `ledger promote` and `run regressions` create and remove a private XDG root.
-  Do likewise for ad hoc runs. Under `krasnokamen-client/` symlink only template
+  Do likewise for ad hoc runs. Under `solaris-client/` symlink only template
   `facts`, `assets`, `data`, `resources`, `mojang`. No settings or caches.
   Copies cost ~650 MB/run; sharing leaks settings such as FOV. Without this
-  root the client looks under `~/.local/share/krasnokamen-client` and can exit
+  root the client looks under `~/.local/share/solaris-client` and can exit
   before MCP readiness.
+- **Settings:** the client reads `SOLARIS_CLIENT_SETTINGS` (or
+  `<selected-root>/client-settings.json`). A native launch sets it to the run's
+  `client-settings.json` and drops any inherited override; record
+  `details.settings_path` and `details.settings_sha256`. When a scene sets
+  `client_settings.fov` or `render_distance`, verify the played
+  `client_settings` in the client observation match what it requested.
 - **Startup:** shared MCP probe waits default to 120 s each. For slow fresh
   worlds set `KRASNOKAMEN_NATIVE_STARTUP_TIMEOUT_SECONDS=300` (finite positive).
   `--timeout-seconds` still caps each wait; scenario budget stays separate.

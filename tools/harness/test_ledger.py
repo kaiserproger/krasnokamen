@@ -1531,7 +1531,7 @@ class ClientControlSandboxTests(unittest.TestCase):
             return False, ''
 
         os.environ['KRASNOKAMEN_CLIENT_ROOT'] = str(self.real)
-        os.environ['KRASNOKAMEN_CLIENT_SETTINGS'] = '/home/owner/client-settings.json'
+        os.environ['SOLARIS_CLIENT_SETTINGS'] = '/home/owner/client-settings.json'
         with patch.object(ledger, '_exec', exec_), \
                 patch.object(ledger, 'client_repo', lambda root=ledger.REPO_ROOT: self.real):
             ledger._run_client(None, {('crate', 'module::test')}, self.root, repo)
@@ -1542,12 +1542,12 @@ class ClientControlSandboxTests(unittest.TestCase):
         scratch = str(self.root / '.analysis/client-sandbox')
         for key in ('HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
             self.assertTrue(seen[key].startswith(scratch), (key, seen[key]))
-        self.assertTrue(seen['KRASNOKAMEN_CLIENT_SETTINGS'].startswith(scratch), seen['KRASNOKAMEN_CLIENT_SETTINGS'])
+        self.assertTrue(seen['SOLARIS_CLIENT_SETTINGS'].startswith(scratch), seen['SOLARIS_CLIENT_SETTINGS'])
         self.assertNotIn('KRASNOKAMEN_CLIENT_ROOT', seen)
 
     def test_the_repository_itself_keeps_the_operator_environment(self):
         seen = self._run(self.real)
-        self.assertEqual(seen['KRASNOKAMEN_CLIENT_SETTINGS'], '/home/owner/client-settings.json')
+        self.assertEqual(seen['SOLARIS_CLIENT_SETTINGS'], '/home/owner/client-settings.json')
         self.assertEqual(seen['HOME'], self.original['HOME'])
 
 

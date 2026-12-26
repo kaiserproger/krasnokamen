@@ -195,7 +195,7 @@ def launch_environment(
     middle mouse button left the inventory's `2` press with no action at all
     while `1` and `3` still swapped. `settings` is the only way a run uses a
     prepared file (scene-shot writes the fov and render distance there); the
-    operator's own `KRASNOKAMEN_CLIENT_SETTINGS` never reaches a run, and every
+    operator's own `SOLARIS_CLIENT_SETTINGS` never reaches a run, and every
     other run reads an empty file inside its own directory.
     """
     env = dict(base)
@@ -206,8 +206,8 @@ def launch_environment(
     else:
         for key in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY"):
             env.pop(key, None)
-    env.pop("KRASNOKAMEN_CLIENT_SETTINGS", None)
-    env["KRASNOKAMEN_CLIENT_SETTINGS"] = str(settings or run_dir / "client-settings.json")
+    env.pop("SOLARIS_CLIENT_SETTINGS", None)
+    env["SOLARIS_CLIENT_SETTINGS"] = str(settings or run_dir / "client-settings.json")
     return env
 
 
@@ -336,7 +336,7 @@ def start(
             available = path.is_file() if name == "KRASNOKAMEN_CLIENT_ASSET_INDEX" else path.is_dir()
             if not available:
                 raise RuntimeError(f"native client content prerequisite {name} is missing: {path}")
-        settings_path = Path(env["KRASNOKAMEN_CLIENT_SETTINGS"])
+        settings_path = Path(env["SOLARIS_CLIENT_SETTINGS"])
         if not settings_path.exists():
             # A run always starts from a named file: an absent one would leave the
             # receipt's settings digest empty and a replay ambiguous.

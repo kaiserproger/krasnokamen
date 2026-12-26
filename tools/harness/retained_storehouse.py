@@ -236,10 +236,9 @@ def main():
         witness = JournalWitness(out / 'world/journal', out / 'journal-witness')
         settings = out / 'client-settings.json'
         dump(settings, {'vsync': False, 'max_fps': 30})
-        os.environ['KRASNOKAMEN_CLIENT_SETTINGS'] = str(settings)
         weston, display, _ = runtime.start_weston(out)
         client, client_log, mcp = native_client.start(ctx, native_client.resolve_binary(ctx),
-            f'127.0.0.1:{port}', trial.USERNAME, 180, display=display)
+            f'127.0.0.1:{port}', trial.USERNAME, 180, display=display, settings=settings)
         with ProbeSteps(mcp, out / 'probe', args.wall_seconds, 'd54-retained-storehouse') as steps:
             steps.call('minecraft_wait_for_play', {'timeout_seconds': 180})
             def console(command):
