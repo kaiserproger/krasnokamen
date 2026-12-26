@@ -6,6 +6,6 @@ severity = "major"
 status = "open"
 source = "MainChain88/red2/direct.stage.log (3b9e9ed5203417143790f4615a067c960975baaa711f78f2ebb5b91d0cf649ef), exact contact from y74 to y70 before moving off the old footprint; health 20 instead of 19 with on_ground=false."
 repro = "source"
-regression = []
+regression = ["cargo:mc-core:portals::tests::end_motion::admission::exact_vertical_landing_before_the_gate_uses_support_not_the_client_bit"]
 failing_first = "reported"
 repro_check = "Replay the vertical leg to actual support followed by the horizontal portal crossing in a single move with both values of the ground bit. Require the same fall damage and no invented support beneath the unreached part of a slide."
