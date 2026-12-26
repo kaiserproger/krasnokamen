@@ -7,5 +7,5 @@ status = "open"
 repro = "client"
 failing_first = "reported"
 source = "Friends player report, 2026-12-12, item 6. Species and circumstances unknown. The reported direction is vertical; MOB-YAW-FACES-POST-COLLISION-VELOCITY addresses horizontal facing."
-regression = []
+regression = ["cargo:mc-core:tick::entity_phase::entity_phase_tests::mob_without_a_target_levels_pitch_on_a_hop_and_at_rest", "cargo:mc-entity-motion:entity_motion_tests::move_facing_levels_pitch_without_a_look_target", "cargo:mc-entity-motion:entity_motion_tests::move_facing_keeps_the_no_ai_authored_pitch"]
 repro_check = "Track the same mob on level ground while idle, walking, and acquiring or losing a player at its own height. Compare pitch, head and body orientation and visible targets with stock Java 26.3. Use an elevated target as a positive control and distinguish normal idle glances from persistent or abrupt vertical rotation."

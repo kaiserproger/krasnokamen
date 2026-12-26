@@ -6,6 +6,6 @@ severity = "major"
 status = "open"
 source = "Separate Friends player report, 2026-12-16. Do not infer the cause from the screenshots of the first mine or the earlier ISSUE-1-27."
 repro = "manual"
-regression = []
+regression = ["cargo:mc-core:villager::mining_tests::miner_at_second_settlement_excavates_natural_biome_surface_and_next_layer", "cargo:mc-core:villager::mining_tests::miner_at_second_settlement_keeps_player_built_floor"]
 failing_first = "reported"
 repro_check = "On a matching private copy identify the assigned miner, station and legal shift. Follow actual route, block removal, stock, carry and delivery, including the next shift. A profession label is not extraction."

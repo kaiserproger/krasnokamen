@@ -6,6 +6,6 @@ severity = "major"
 status = "open"
 source = "Owner report, 2026-12-16. Also retain the separate NETHER-ENDERMAN-TELEPORTS-INTO-LAVA safety case. PeerEnderman118 stock1/facts.jsonl:39-49,149-177,196-204 and rust2/run.log:306-321,339-340,366-371: two stock trackers received status 46 and world event 2018 before position sync, with sound at a nearby destination. Core TickOutput lacked these cues. Stock published stared before angry and acquisition; core acquired on the first observed step with no extra metadata. This is a server comparison, not a rendering check."
 repro = "manual"
-regression = []
+regression = ["cargo:mc-core:tick_tests::enderman_tests::enderman_teleport_publishes_status_46_world_2018_and_destination_sounds", "cargo:mc-core:tick_tests::enderman_tests::enderman_failed_or_silent_teleport_omits_teleport_cues", "cargo:mc-core:tick_tests::enderman_tests::enderman_pending_stare_delay_metadata_and_interruption", "cargo:mc-core:tick_tests::enderman_tests::enderman_sustained_close_gaze_teleports_with_visible_cues"]
 failing_first = "reported"
 repro_check = "Compare normal interaction, gaze, movement, hits and misses with stock Java 26.3. Require valid landing and a consistent teleport and reaction for both actor and observer, with no invented client animation."

@@ -6,6 +6,6 @@ severity = "major"
 status = "open"
 source = "Owner, Friends, 2026-12-16, village_00000003. Java screenshots listed in receipts/DERVillage16/shots.sha256: 18.04.50, 18.05.43, 18.05.48 and 18.05.54."
 repro = "manual"
-regression = []
+regression = ["cargo:mc-core:settlements::layout::tests::roads::a_hillside_street_is_regraded_into_a_walkable_stair_flight", "cargo:mc-core:settlements::layout::tests::roads::a_terraced_hillside_street_replaces_soil_rises_with_paid_stairs"]
 failing_first = "reported"
 repro_check = "On an existing settlement copy walk the affected streets in both directions on Java. Identify unsupported steps and gaps and verify the repaired grade, connectivity to buildings, material payment and persistence. A new flat village cannot establish this result."

@@ -6,6 +6,6 @@ severity = "major"
 status = "open"
 source = "Owner, Friends, 2026-12-16, village_00000003. Java screenshots listed in receipts/DERVillage16/shots.sha256: 18.06.11 and 18.06.13 plus the requested descent and branch workings."
 repro = "manual"
-regression = []
+regression = ["cargo:mc-core:villager::mining_tests::existing_built_mine_descends_to_iron_depth_with_reachable_branches"]
 failing_first = "reported"
 repro_check = "Follow an existing mine from its entrance on Java. Observe a reachable descent to the relevant deposits, side passages and a worker reaching the actual excavation. Verify existing builds survive."

@@ -7,5 +7,5 @@ status = "open"
 repro = "client"
 failing_first = "reported"
 source = "Private Java 26.3 scene java-cat-sitting, 9ca1c0603e3f, hqwf_bpp, independent QA. The check flooded_ordered_cat_stops_rendering_seated used metadata; flooded-ordered.png and flooded-standing.png did not establish the observed poses. The metadata transition remains useful but is not a visual control."
-regression = []
+regression = ["python:tools.harness.test_java_cat_sitting:CatVisibilityTests.test_changed_cat_in_the_central_roi_is_visible", "python:tools.harness.test_java_cat_sitting:CatVisibilityTests.test_missing_outside_frame_or_crosshair_only_cat_is_not_visible", "python:tools.harness.test_java_cat_sitting:CatVisibilityTests.test_scattered_water_changes_or_a_speck_do_not_form_a_cat", "python:tools.harness.test_java_cat_sitting:CatVisibilityTests.test_region_wide_change_is_not_a_bounded_visible_cat", "python:tools.harness.test_java_cat_sitting:CatVisibilityTests.test_cat_remains_visible_over_small_water_animation_changes"]
 repro_check = "Keep the same identified animals visible through dry, flooded and drained phases. Compare the ordered cat with the standing control and the wire flags. Require a missing or obscured wet subject to fail the visual observation rather than pass on metadata alone. Keep this gate issue separate from MOB-CAT-KEEPS-SITTING-POSE-IN-WATER."

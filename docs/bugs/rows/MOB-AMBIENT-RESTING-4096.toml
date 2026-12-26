@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-AMBIENT-RESTING-4096"
+title = "A resting zombie stops advancing its ambient clock and goes silent at 4096 resting mobs"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "DERAudio160/proof1/validation/20261218T101335-test-8be82wmp/test.log (10b6383f6dffc03552294fcfaf041e4128d04587dc0eeee9c31fe91c419d653c), test tree 694e4d74847e6685e03c1acbd53cd6ed33184dbe. At tick 527 the same quiet zombie advanced 160 to 0 and emitted sound at 4095 resting rows, but stayed at 160 and emitted nothing at 4096 and 4097. Entity phase observation, not a client recording."
+regression = ["cargo:mc-core:tick::entity_phase::entity_phase_tests::resting_audio_keeps_serial_cues_and_order_across_the_parallel_cutoff"]
+repro_check = "Run unchanged_resting_actor_keeps_its_due_ambient_across_parallel_cutoff from DERAudio160/lane1/change.patch with the same nearby Creative listener and naturally ticking zombie. Count the actual resting rows before filtering. At 4095, 4096 and 4097 compare every clock transition and the emitted sound, position, volume, pitch and seed in order, without setting the clock or manufacturing an event."

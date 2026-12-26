@@ -6,7 +6,7 @@ severity = "blocker"
 status = "open"
 source = "Owner reports bucket empties without filling the canal. Local fresh seed 101, Survival Java 26.3, Weston, D4 f317af10409c, X63HydroAck/canal/d4-r38f-1/{comparison.json,partial-solaris.json,X57-FINITE-CANAL/solaris/screenshots/final-clear.png}. Fixture has the same XZ and a +80 Y offset. The driver checks hands, ACK, transfer and publication, not subsequent flow. Fresh g29: MainCanal79/driver/fresh1, SHA 0ece79a3b6ff8e2bab62c6466e5347311d2a40fdf652b461468d88694ad823ac. MainCanal79/downstream1.json independently observes twelve initially dry non-target cells wet before the gate opens, +2144186 q in gate plus channel by clock 932, both lower drain cells wet, and all 131 readings identical upon rejoin. Original solaris_physical and strict checks remain RED; see HARNESS-FINITE-CANAL-REFILLED-POND-AND-PREWET-FRONT. Not an acceptance or field result."
 repro = "manual"
-regression = []
+regression = ["cargo:mc-core:core::fluid_runoff_tests::canal::three_poured_buckets_and_an_opened_stepped_inlet_reach_dry_cells"]
 failing_first = "reported"
 repro_check = [
   "Use the original real-client input plan including the dry third scoop, three reserve scoops and three canal pours. N02 at (-4,141,-898): clock 604 to 608 receives 48000 units, 47991 still there at 1201; the adjacent active cell stays dry. ACK is not a flow observation.",

@@ -6,6 +6,6 @@ severity = "major"
 status = "open"
 repro = "client"
 source = "Friends owner, 2026-12-13. Screenshot shows a cluster at a birch building, including unemployed residents; their current goals and the location of the entry are not known."
-regression = []
+regression = ["cargo:mc-core:villager::brain::tests::crowd_tests::employed_workers_and_unemployed_helpers_pass_the_entrance_without_crowding"]
 failing_first = "reported"
 repro_check = "Record each villager’s actual goal, profession, claim, target, route, side of approach, movement and completion at shared and unclaimed sites. Compare a single open doorway, a closed door and a solid wall. Check both directions without removing collisions."
