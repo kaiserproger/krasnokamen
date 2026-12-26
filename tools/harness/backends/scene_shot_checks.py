@@ -777,7 +777,7 @@ def check_bed_shipped_assets(probe: ProbeSteps, artifact: Path) -> None:
     root = Path(root_env).expanduser().resolve() if root_env else None
     binary = Path(binary_env).expanduser().resolve() if binary_env else None
     resources = Path(resources_env).expanduser().resolve() if resources_env else None
-    rig_dir = root / "assets/krasnokamen/models/entity" if root else None
+    rig_dir = root / "assets/solaris/models/entity" if root else None
     probe.check("bed_asset_inputs_available", bool(
         rig_dir and rig_dir.is_dir() and binary and binary.is_file()
         and resources and resources.is_dir()))
@@ -821,7 +821,7 @@ def check_slime_face_geometry(probe: ProbeSteps, artifact: Path) -> None:
     root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
     binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
     probe.check("slime_geometry_inputs_available", bool(root_env and binary_env))
-    rig_dir = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity"
+    rig_dir = Path(root_env).expanduser().resolve() / "assets/solaris/models/entity"
     raw = [(rig_dir / name).read_bytes() for name in ("slime.json", "slime_outer.json")]
     with Path(binary_env).expanduser().resolve().open("rb") as source, \
             mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
@@ -861,7 +861,7 @@ def check_magma_eye_geometry(probe: ProbeSteps, artifact: Path) -> None:
     root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
     binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
     probe.check("magma_geometry_inputs_available", bool(root_env and binary_env))
-    path = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity/magma_cube.json"
+    path = Path(root_env).expanduser().resolve() / "assets/solaris/models/entity/magma_cube.json"
     raw = path.read_bytes()
     with Path(binary_env).expanduser().resolve().open("rb") as source, \
             mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
@@ -896,7 +896,7 @@ def check_bell_wall_uv(probe: ProbeSteps, artifact: Path) -> None:
     root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
     binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
     probe.check("bell_uv_inputs_available", bool(root_env and binary_env))
-    path = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity/bell.json"
+    path = Path(root_env).expanduser().resolve() / "assets/solaris/models/entity/bell.json"
     raw = path.read_bytes()
     with Path(binary_env).expanduser().resolve().open("rb") as source, \
             mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
@@ -925,7 +925,7 @@ def check_banner_height(probe: ProbeSteps, artifact: Path) -> None:
     root_env = os.environ.get("KRASNOKAMEN_CLIENT_ROOT")
     binary_env = os.environ.get("KRASNOKAMEN_CLIENT_BINARY")
     probe.check("banner_geometry_inputs_available", bool(root_env and binary_env))
-    rig_dir = Path(root_env).expanduser().resolve() / "assets/krasnokamen/models/entity"
+    rig_dir = Path(root_env).expanduser().resolve() / "assets/solaris/models/entity"
     raw = {name: (rig_dir / f"{name}.json").read_bytes()
            for name in ("standing_banner", "wall_banner")}
     with Path(binary_env).expanduser().resolve().open("rb") as source, \
@@ -2267,7 +2267,7 @@ def _baby_armor_bones(bones, prefix: tuple[str, ...] = ()):
 
 
 def _baby_armor_shell_files(root: Path) -> dict[str, Path]:
-    entity = root / "assets/krasnokamen/models/entity"
+    entity = root / "assets/solaris/models/entity"
     return {name: entity / f"{name}.json" for name in
             [f"armor_baby_{family}_{slot}" for family in _BABY_ARMOR_SHELL_FAMILIES
              for slot in _BABY_ARMOR_SLOTS] + list(_BABY_ARMOR_GENERIC)}
@@ -2334,7 +2334,7 @@ def check_baby_armor_shells(probe: ProbeSteps, artifact: Path) -> None:
             except ValueError:
                 unreadable.append(name)
     probe.check("baby_armor_client_root_pinned",
-                root is not None and (root / "assets/krasnokamen/models/entity").is_dir())
+                root is not None and (root / "assets/solaris/models/entity").is_dir())
 
     # N7: the twenty family shells are the shipped (and so embedded) ones; the generic four are
     # not assets at all, because the resolver's family table reaches every baby armour wearer.
