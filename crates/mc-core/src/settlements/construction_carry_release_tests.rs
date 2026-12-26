@@ -806,6 +806,132 @@ fn full_bank_haul_frees_room_for_a_missing_planned_item() {
 }
 
 #[test]
+fn full_bank_frees_two_planned_stacks_for_a_two_step_slab_recipe() {
+    let (mut state, id, _) = tests::fixture_in(crate::settlements::allocator::tests::test_state());
+    let slab = item(&state, "minecraft:acacia_slab");
+    let fence = item(&state, "minecraft:acacia_fence");
+    let stairs = item(&state, "minecraft:acacia_stairs");
+    let log = item(&state, "minecraft:acacia_log");
+    let planks = item(&state, "minecraft:acacia_planks");
+    let filler = item(&state, "minecraft:cobblestone");
+    {
+        let slots = &mut state.block_entities.get_mut(&(1, 201, 1)).unwrap().slots;
+        slots.fill(ItemStack::new(filler, 64));
+        slots[0] = ItemStack::new(log, 64);
+        slots[1] = ItemStack::new(fence, 2);
+        slots[2] = ItemStack::new(stairs, 2);
+    }
+    let cell = |state: &TickState, at: [i32; 3], name: &str, resource: Option<&str>| {
+        executor::PlannedCell {
+            at,
+            state: block(state, name, &[]),
+            resource: resource.map(str::to_owned),
+            quantity: u32::from(resource.is_some()),
+            portion: executor::PortionKind::Build,
+        }
+    };
+    let cells = vec![
+        cell(
+            &state,
+            [3, 201, 3],
+            "minecraft:acacia_slab",
+            Some("minecraft:acacia_slab"),
+        ),
+        cell(
+            &state,
+            [4, 201, 3],
+            "minecraft:acacia_fence",
+            Some("minecraft:acacia_fence"),
+        ),
+        cell(
+            &state,
+            [5, 201, 3],
+            "minecraft:acacia_fence",
+            Some("minecraft:acacia_fence"),
+        ),
+        cell(
+            &state,
+            [6, 201, 3],
+            "minecraft:acacia_stairs",
+            Some("minecraft:acacia_stairs"),
+        ),
+        cell(
+            &state,
+            [7, 201, 3],
+            "minecraft:acacia_stairs",
+            Some("minecraft:acacia_stairs"),
+        ),
+    ];
+    let site = ScriptWorldBounds::new([3, 201, 3], [10, 205, 10]).unwrap();
+    let handle = executor::prepare(&mut state, id, "storage".into(), site, site, cells).unwrap();
+    let builder = villager(&mut state, [1.5, 201.0, 2.5]);
+    let entity = state.entities.body(builder).id;
+    crate::settlements::bind(&mut state, id, entity).unwrap();
+    let v = state.entities.row_mut(builder).villager.as_mut().unwrap();
+    v.data.profession = Profession::Builder;
+    v.activity = Activity::Work;
+    access::push_project(
+        state.settlements.get_mut(id).unwrap(),
+        Project {
+            settlement: id,
+            blueprint: "storage".into(),
+            level: 1,
+            origin: site.min,
+            rotation: 0,
+            building: None,
+            structure: handle.clone(),
+            ordered: true,
+            builder: None,
+            order_seq: None,
+        },
+    );
+    tests::bind_project(&mut state, id, &handle, builder);
+    assert!(
+        state.block_entities[&(1, 201, 1)]
+            .slots
+            .iter()
+            .all(|stack| !stack.is_empty()),
+        "the bank must start with every slot occupied"
+    );
+    let uuid = state.entities.row(builder).uuid;
+    let before = accounted(&state, id, &handle);
+    let pickup = executor::pickup_point(
+        &state,
+        id,
+        uuid,
+        &handle,
+        slab,
+        state.entities.pos(builder),
+        &carry_of(&state, builder),
+    )
+    .expect("two planned stock stacks can make room for planks and slabs");
+    assert_eq!(pickup.source, executor::PickupSource::Bank);
+    executor::fetch(&mut state, uuid, &handle, pickup, slab).unwrap();
+    let carried = |item: u32| {
+        state
+            .entities
+            .row(builder)
+            .villager
+            .as_ref()
+            .unwrap()
+            .inventory
+            .iter()
+            .flatten()
+            .filter(|stack| stack.item_id == item)
+            .map(|stack| stack.count)
+            .sum::<i32>()
+    };
+    assert_eq!(carried(slab), 1);
+    assert_eq!(carried(fence), 2);
+    assert_eq!(carried(stairs), 2);
+    let mut expected = before;
+    *expected.get_mut(&log).unwrap() -= 1;
+    *expected.entry(planks).or_default() += 1;
+    *expected.entry(slab).or_default() += 6;
+    assert_eq!(accounted(&state, id, &handle), expected);
+}
+
+#[test]
 fn full_bank_without_planned_stock_still_refuses_to_craft() {
     let (mut state, id, donor, builder, handle) =
         retained_release(crate::settlements::allocator::tests::test_state(), false);

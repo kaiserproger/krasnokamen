@@ -2242,7 +2242,11 @@ fn bank_haul(
                                 attempt = Some(bank);
                                 break 'candidate;
                             }
-                            BankAttempt::WoodReserveShort => {
+                            BankAttempt::WoodReserveShort | BankAttempt::CannotCraft => {
+                                // A multi-step recipe also needs room for its
+                                // intermediate stack. Keep the freed stack so
+                                // the next pass can free another planned slot;
+                                // nothing is committed unless the haul succeeds.
                                 stock_after = candidate_stock;
                                 carry_after = candidate_carry;
                                 remaining_bill = candidate_bill;
@@ -2251,7 +2255,6 @@ fn bank_haul(
                                 retry = true;
                                 break 'candidate;
                             }
-                            BankAttempt::CannotCraft => continue,
                         }
                     }
                 }
