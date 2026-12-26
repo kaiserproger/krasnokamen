@@ -1201,13 +1201,55 @@ The server archives each completed snapshot and final report as a private
 `profile-*.json.zst` file under `[dashboard] profiler_dir` (default
 `<world_dir>/profiles`). Use a dedicated directory, mode 0700 on Unix,
 without symlinks. Relative paths start at the server working directory.
-The server does not delete archives. Move files offline before the directory
-reaches 1 GiB or 16,384 files. A failed write, including on Stop or timer
-expiry, ends the capture as **Failed**, not **Ready**. Retrieve the in-memory
-report with `GET /profiler/report` before restarting or starting another capture.
-On restart only the last successfully archived report is loaded, not the
-recording itself. An interrupted snapshot (`complete: false`) omits work
-after that checkpoint. Decompress earlier reports with `zstd -d`.
+The server holds the archive lease while profiling is enabled and never
+deletes or rotates archives on its own. An archive at 1 GiB or 16,384 files
+rejects new saves with a **Failed** capture. A failed write, including on
+Stop or timer expiry, ends the capture as **Failed**, not **Ready**. Retrieve
+the in-memory report with `GET /profiler/report` before restarting or starting
+another capture. On restart only the last successfully archived report is
+loaded, not the recording itself. An interrupted snapshot (`complete: false`)
+omits work after that checkpoint. Decompress earlier reports with `zstd -d`.
+
+Stop the server before moving a full archive. To keep every report while
+freeing the archive for new saves:
+
+1. Choose a new private destination directory and receipt path outside the
+   archive, then run:
+
+   ```text
+   krasnokamen --config server.toml profiler export \
+     --profiler-dir <archive> --export <new-dir> --receipt <new-receipt.json>
+   ```
+
+   Without `--profiler-dir`, the command uses `[dashboard] profiler_dir` or
+   `<world_dir>/profiles` from the configuration. Export refuses a live
+   archive, an existing destination or receipt, and paths overlapping the
+   archive. Offline export and retirement require Unix. It verifies each
+   source file against its copy with SHA-256 and creates the receipt only
+   after all copies verify. The source archive stays untouched. Do not modify
+   the archive or export while either command runs. A failed export may leave
+   an incomplete destination; use a new destination and receipt path to retry.
+
+2. Confirm that every operator and consumer has released the archive and that
+   the verified export and receipt are preserved somewhere safe. Then remove
+   the old archive entries explicitly:
+
+   ```text
+   krasnokamen --config server.toml profiler retire \
+     --profiler-dir <archive> --export <dir> --receipt <receipt.json> \
+     --confirm-release
+   ```
+
+   Retirement re-verifies the source inventory, export inventory and all
+   hashes against the receipt. It refuses without `--confirm-release`, and on
+   any mismatch it leaves the source archive untouched. On success only the
+   verified source entries are removed; the export remains byte-identical.
+   Keep the export outside `profiler_dir` so it is not treated as a live
+   archive.
+
+3. Restart and start the next capture. The emptied archive loads nothing and
+   saves a new report numbered from 1; restarting again restores that saved
+   report.
 
 Health is a rolling observation, not an average over just the selected
 interval. Cgroup CPU is per logical core and includes descendants. Missing

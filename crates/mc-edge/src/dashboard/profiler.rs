@@ -5,11 +5,11 @@ use super::{DashboardState, cpu::CpuCapture, latency::unix_ns};
 use mc_core::profiling::WallCapture;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-mod archive;
+pub(crate) mod archive;
 mod health;
 mod routes;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
@@ -20,8 +20,22 @@ const CHECKPOINT: Duration = Duration::from_secs(30);
 
 pub(super) struct Profiler {
     token: String,
-    root: PathBuf,
+    archive: ArchiveStore,
     session: Mutex<Session>,
+}
+
+enum ArchiveStore {
+    Ready(archive::Archive),
+    Unavailable(String),
+}
+
+impl ArchiveStore {
+    fn save(&self, started_unix_ms: u64, elapsed_ms: u64, json: &[u8]) -> Result<(), String> {
+        match self {
+            Self::Ready(archive) => archive.save(started_unix_ms, elapsed_ms, json),
+            Self::Unavailable(error) => Err(error.clone()),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
@@ -85,8 +99,8 @@ struct Session {
 
 impl Session {
     // Called once at dashboard construction, before accepting connections.
-    fn restore(root: &Path) -> Result<Self, String> {
-        let Some((saved, bytes)) = archive::latest(root)? else {
+    fn restore(archive: &archive::Archive) -> Result<Self, String> {
+        let Some((saved, bytes)) = archive.latest()? else {
             return Ok(Self::default());
         };
         Ok(Self {
@@ -153,16 +167,42 @@ impl DashboardState {
             );
             return;
         }
-        let session = Session::restore(&root).unwrap_or_else(|error| {
-            tracing::error!(%error, "could not restore operator profile");
-            Session {
-                archive_error: Some(error),
-                ..Session::default()
+        let (archive, session) = match archive::Archive::open(&root, true) {
+            Ok(Some(archive)) => {
+                let session = Session::restore(&archive).unwrap_or_else(|error| {
+                    tracing::error!(%error, "could not restore operator profile");
+                    Session {
+                        archive_error: Some(error),
+                        ..Session::default()
+                    }
+                });
+                (ArchiveStore::Ready(archive), session)
             }
-        });
+            Ok(None) => {
+                let error = "profile archive unavailable".to_owned();
+                tracing::error!(%error, "could not restore operator profile");
+                (
+                    ArchiveStore::Unavailable(error.clone()),
+                    Session {
+                        archive_error: Some(error),
+                        ..Session::default()
+                    },
+                )
+            }
+            Err(error) => {
+                tracing::error!(%error, "could not restore operator profile");
+                (
+                    ArchiveStore::Unavailable(error.clone()),
+                    Session {
+                        archive_error: Some(error),
+                        ..Session::default()
+                    },
+                )
+            }
+        };
         self.profiler = Some(Profiler {
             token: token.into(),
-            root,
+            archive,
             session: Mutex::new(session),
         });
     }
@@ -392,12 +432,9 @@ impl Profiler {
         if bytes.len() > 8 * 1024 * 1024 {
             return Err("combined profile exceeds 8 MiB".into());
         }
-        let stored = archive::save(
-            &self.root,
-            report.started_unix_ms,
-            report.elapsed_ms,
-            &bytes,
-        );
+        let stored = self
+            .archive
+            .save(report.started_unix_ms, report.elapsed_ms, &bytes);
         if stored.is_err() {
             report.saved -= 1;
             bytes = serde_json::to_vec(&report).map_err(|e| format!("encode profile: {e}"))?;

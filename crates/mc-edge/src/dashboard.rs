@@ -48,7 +48,7 @@ use tokio::sync::Notify;
 mod cpu;
 mod http;
 mod latency;
-mod profiler;
+pub(crate) mod profiler;
 mod prometheus;
 mod routing;
 mod state;

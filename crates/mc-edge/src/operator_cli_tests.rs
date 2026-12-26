@@ -449,6 +449,27 @@ fn path_only_offline_commands_do_not_require_a_serving_config() {
             "--cache",
             "cache",
         ],
+        vec![
+            "profiler",
+            "export",
+            "--profiler-dir",
+            "profiles",
+            "--export",
+            "export",
+            "--receipt",
+            "receipt.json",
+        ],
+        vec![
+            "profiler",
+            "retire",
+            "--profiler-dir",
+            "profiles",
+            "--export",
+            "export",
+            "--receipt",
+            "receipt.json",
+            "--confirm-release",
+        ],
     ] {
         let mut args = vec!["krasnokamen", "--config", missing.to_str().unwrap()];
         args.extend(command);
@@ -484,6 +505,169 @@ fn path_only_offline_commands_do_not_require_a_serving_config() {
     ])
     .unwrap();
     assert!(load_config(&cli).is_err());
+    let cli = Cli::try_parse_from([
+        "krasnokamen",
+        "--config",
+        missing.to_str().unwrap(),
+        "profiler",
+        "export",
+        "--export",
+        "export",
+        "--receipt",
+        "receipt.json",
+    ])
+    .unwrap();
+    assert!(
+        load_config(&cli).is_err(),
+        "profiler defaults need the config that names them"
+    );
+    let cli = Cli::try_parse_from([
+        "krasnokamen",
+        "--config",
+        invalid.to_str().unwrap(),
+        "profiler",
+        "export",
+        "--profiler-dir",
+        "profiles",
+        "--export",
+        "export",
+        "--receipt",
+        "receipt.json",
+    ])
+    .unwrap();
+    assert!(load_config(&cli).is_err());
+}
+
+#[test]
+fn profiler_commands_require_exact_paths_and_explicit_retirement_confirmation() {
+    let cli = Cli::try_parse_from([
+        "krasnokamen",
+        "profiler",
+        "export",
+        "--export",
+        "export",
+        "--receipt",
+        "receipt.json",
+    ])
+    .unwrap();
+    let Some(Command::Profiler {
+        command: ProfilerCommand::Export(paths),
+    }) = cli.command
+    else {
+        panic!("profiler export")
+    };
+    assert!(paths.profiler_dir.is_none());
+    assert_eq!(paths.export, PathBuf::from("export"));
+    assert_eq!(paths.receipt, PathBuf::from("receipt.json"));
+    assert!(
+        Cli::try_parse_from(["krasnokamen", "profiler", "export", "--export", "export"]).is_err()
+    );
+
+    let cli = Cli::try_parse_from([
+        "krasnokamen",
+        "profiler",
+        "retire",
+        "--profiler-dir",
+        "profiles",
+        "--export",
+        "export",
+        "--receipt",
+        "receipt.json",
+    ])
+    .unwrap();
+    let Some(Command::Profiler {
+        command: ProfilerCommand::Retire(paths),
+    }) = cli.command
+    else {
+        panic!("profiler retire")
+    };
+    assert_eq!(paths.profiler_dir, Some(PathBuf::from("profiles")));
+    assert!(!paths.confirm_release);
+    assert!(
+        Cli::try_parse_from([
+            "krasnokamen",
+            "profiler",
+            "retire",
+            "--export",
+            "export",
+            "--receipt",
+            "receipt.json",
+        ])
+        .is_ok()
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn profiler_export_runs_offline_and_retirement_needs_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("profiles");
+    std::fs::create_dir(&root).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let missing = dir.path().join("missing.toml");
+    let export = dir.path().join("export");
+    let receipt = dir.path().join("receipt.json");
+    let export_cli = Cli::try_parse_from([
+        "krasnokamen",
+        "--config",
+        missing.to_str().unwrap(),
+        "profiler",
+        "export",
+        "--profiler-dir",
+        root.to_str().unwrap(),
+        "--export",
+        export.to_str().unwrap(),
+        "--receipt",
+        receipt.to_str().unwrap(),
+    ])
+    .unwrap();
+    let mut cfg = load_config(&export_cli).unwrap();
+    assert!(run_offline(&export_cli, &mut cfg).await.unwrap());
+    assert!(export.is_dir());
+    let receipt_json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&receipt).unwrap()).unwrap();
+    assert_eq!(receipt_json["files"], 0);
+    assert_eq!(receipt_json["bytes"], 0);
+
+    let retire_cli = Cli::try_parse_from([
+        "krasnokamen",
+        "--config",
+        missing.to_str().unwrap(),
+        "profiler",
+        "retire",
+        "--profiler-dir",
+        root.to_str().unwrap(),
+        "--export",
+        export.to_str().unwrap(),
+        "--receipt",
+        receipt.to_str().unwrap(),
+    ])
+    .unwrap();
+    let mut cfg = load_config(&retire_cli).unwrap();
+    let error = run_offline(&retire_cli, &mut cfg).await.unwrap_err();
+    assert!(format!("{error:#}").contains("release"), "{error:#}");
+
+    let confirm_cli = Cli::try_parse_from([
+        "krasnokamen",
+        "--config",
+        missing.to_str().unwrap(),
+        "profiler",
+        "retire",
+        "--profiler-dir",
+        root.to_str().unwrap(),
+        "--export",
+        export.to_str().unwrap(),
+        "--receipt",
+        receipt.to_str().unwrap(),
+        "--confirm-release",
+    ])
+    .unwrap();
+    let mut cfg = load_config(&confirm_cli).unwrap();
+    assert!(run_offline(&confirm_cli, &mut cfg).await.unwrap());
 }
 
 /// A world whose journal tail holds a block write past its durable checkpoint,

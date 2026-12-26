@@ -58,6 +58,48 @@ pub enum Command {
         #[arg(long)]
         world_dir: PathBuf,
     },
+    /// Export or retire the stopped operator profiler archive with SHA-256 verification.
+    Profiler {
+        #[command(subcommand)]
+        command: ProfilerCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProfilerCommand {
+    /// Copy the bounded archive into a new private directory and write a verification receipt.
+    Export(ProfilerExportPaths),
+    /// Remove source reports only after verifying the export and explicit consumer release.
+    Retire(ProfilerRetirePaths),
+}
+
+#[derive(Debug, Args)]
+pub struct ProfilerExportPaths {
+    /// Stopped profiler archive; defaults to config [dashboard] profiler_dir or world_dir/profiles.
+    #[arg(long)]
+    profiler_dir: Option<PathBuf>,
+    /// New private destination directory outside the archive; must not exist.
+    #[arg(long)]
+    export: PathBuf,
+    /// New JSON verification receipt; stays outside archive and export.
+    #[arg(long)]
+    receipt: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct ProfilerRetirePaths {
+    /// Stopped profiler archive; defaults to config [dashboard] profiler_dir or world_dir/profiles.
+    #[arg(long)]
+    profiler_dir: Option<PathBuf>,
+    /// Existing private export directory whose bytes match the receipt.
+    #[arg(long)]
+    export: PathBuf,
+    /// Existing JSON verification receipt outside archive and export.
+    #[arg(long)]
+    receipt: PathBuf,
+    /// Confirm all consumers released the archive so its verified source files may be removed.
+    #[arg(long)]
+    confirm_release: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -261,16 +303,30 @@ pub struct CrashCensusPaths {
 /// configuration that does not exist falls back to defaults, and only for the
 /// commands that can run before an operator has created one.
 pub fn load_config(cli: &Cli) -> anyhow::Result<crate::config::EdgeConfig> {
+    let profiler_with_dir = matches!(
+        &cli.command,
+        Some(Command::Profiler {
+            command: ProfilerCommand::Export(ProfilerExportPaths {
+                profiler_dir: Some(_),
+                ..
+            })
+        }) | Some(Command::Profiler {
+            command: ProfilerCommand::Retire(ProfilerRetirePaths {
+                profiler_dir: Some(_),
+                ..
+            })
+        })
+    );
     let result = match std::fs::read_to_string(&cli.config) {
         Ok(text) => crate::server_properties::load(&text, &cli.config),
         Err(error)
             if error.kind() == std::io::ErrorKind::NotFound
-                && matches!(
+                && (matches!(
                     cli.command,
                     Some(
                         Command::Content { .. } | Command::Backup { .. } | Command::Restore { .. }
                     )
-                ) =>
+                ) || profiler_with_dir) =>
         {
             Ok(crate::config::EdgeConfig::default())
         }
@@ -381,8 +437,50 @@ pub async fn run_offline(cli: &Cli, cfg: &mut crate::config::EdgeConfig) -> anyh
             crate::backup::run_restore(from, world_dir)?;
         }
         Command::World { command } => run_world(cfg, command).await?,
+        Command::Profiler { command } => run_profiler(cfg, command)?,
     }
     Ok(true)
+}
+
+fn profiler_archive_root(cfg: &crate::config::EdgeConfig, flag: &Option<PathBuf>) -> PathBuf {
+    flag.clone()
+        .or_else(|| cfg.dashboard.profiler_dir.clone())
+        .unwrap_or_else(|| cfg.data.world_dir.join("profiles"))
+}
+
+fn run_profiler(cfg: &crate::config::EdgeConfig, command: &ProfilerCommand) -> anyhow::Result<()> {
+    match command {
+        ProfilerCommand::Export(paths) => {
+            let root = profiler_archive_root(cfg, &paths.profiler_dir);
+            let receipt: crate::dashboard::profiler::archive::ExportReceipt =
+                crate::dashboard::profiler::archive::export(&root, &paths.export, &paths.receipt)
+                    .map_err(anyhow::Error::msg)?;
+            println!(
+                "profile archive exported: {} files, {} bytes; receipt {}",
+                receipt.files,
+                receipt.bytes,
+                paths.receipt.display()
+            );
+        }
+        ProfilerCommand::Retire(paths) => {
+            let root = profiler_archive_root(cfg, &paths.profiler_dir);
+            let retired: crate::dashboard::profiler::archive::RetireOutcome =
+                crate::dashboard::profiler::archive::retire(
+                    &root,
+                    &paths.export,
+                    &paths.receipt,
+                    paths.confirm_release,
+                )
+                .map_err(anyhow::Error::msg)?;
+            println!(
+                "profile archive retired after verified export: {} files, {} bytes; export {}",
+                retired.files,
+                retired.bytes,
+                paths.export.display()
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Convert or maintain a stopped world. Generation, prune and compaction are

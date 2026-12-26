@@ -2,8 +2,12 @@
 //! time, orders segments: Stop can land in the same millisecond as a snapshot.
 
 mod report;
+mod transfer;
+
+pub(crate) use transfer::{ExportReceipt, RetireOutcome, export, retire};
 
 use bytes::Bytes;
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -14,7 +18,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 
 const MAX_JSON: usize = 8 << 20;
 const MAX_BYTES: u64 = 1 << 30;
-const MAX_FILES: usize = 16_384;
+pub(super) const MAX_FILES: usize = 16_384;
 const FULL: &str = "profile archive full (1 GiB or 16384 files); move reports offline";
 const CORRUPT: &str = "invalid or damaged profile archive segment";
 const UNSAFE: &str = "profile archive requires a private directory without links";
@@ -61,6 +65,101 @@ struct Directory {
     path: PathBuf,
     #[cfg(unix)]
     file: File,
+}
+
+impl Directory {
+    fn inventory(&self) -> Result<Inventory, String> {
+        inventory(&self.path)
+    }
+
+    fn sync(&self) -> Result<(), String> {
+        #[cfg(unix)]
+        self.file.sync_all().map_err(io_error)?;
+        Ok(())
+    }
+
+    fn save(&self, json: &[u8]) -> Result<(), String> {
+        let usage = self.inventory()?;
+        if usage.files == MAX_FILES || usage.bytes == MAX_BYTES {
+            return Err(FULL.into());
+        }
+        let next = usage.last.checked_add(1).ok_or(CORRUPT)?;
+        let mut encoder = zstd::bulk::Compressor::new(9).map_err(io_error)?;
+        encoder
+            .set_parameter(zstd_safe::CParameter::ChecksumFlag(true))
+            .map_err(io_error)?;
+        let compressed = encoder.compress(json).map_err(io_error)?;
+        if compressed.len() as u64 > MAX_BYTES - usage.bytes {
+            return Err(FULL.into());
+        }
+        let mut staged = tempfile::NamedTempFile::new_in(&self.path).map_err(io_error)?;
+        staged.write_all(&compressed).map_err(io_error)?;
+        staged.as_file().sync_all().map_err(io_error)?;
+        staged
+            .persist_noclobber(self.path.join(name(next)))
+            .map_err(|e| io_error(e.error))?;
+        #[cfg(unix)]
+        self.file.sync_all().map_err(io_error)?;
+        Ok(())
+    }
+
+    fn latest(&self) -> Result<Option<(Header, Bytes)>, String> {
+        let last = self.inventory()?.last;
+        if last == 0 {
+            return Ok(None);
+        }
+        let file = open(&self.path.join(name(last))).map_err(io_error)?;
+        let info = file.metadata().map_err(io_error)?;
+        if !info.is_file()
+            || linked(&info)
+            || info.len() > zstd_safe::compress_bound(MAX_JSON) as u64
+        {
+            return Err(CORRUPT.into());
+        }
+        let mut compressed = Vec::with_capacity(info.len() as usize + 1);
+        file.take(info.len() + 1)
+            .read_to_end(&mut compressed)
+            .map_err(io_error)?;
+        if compressed.len() as u64 != info.len()
+            || zstd_safe::find_frame_compressed_size(&compressed) != Ok(compressed.len())
+        {
+            return Err(CORRUPT.into());
+        }
+        // The one-shot decoder uses the bounded output as its history window.
+        let size = zstd_safe::get_frame_content_size(&compressed)
+            .ok()
+            .flatten()
+            .filter(|&size| size <= MAX_JSON as u64)
+            .ok_or(CORRUPT)?;
+        let json = zstd::bulk::decompress(&compressed, size as usize).map_err(|_| CORRUPT)?;
+        Ok(Some((header(&json)?, Bytes::from(json))))
+    }
+}
+
+/// One locked archive directory. Holding it for the profiler lifetime prevents an
+/// offline export/retire from racing a live recorder's snapshots.
+pub(super) struct Archive {
+    dir: Directory,
+}
+
+impl Archive {
+    pub(super) fn open(root: &Path, create: bool) -> Result<Option<Self>, String> {
+        Ok(directory(root, create)?.map(|dir| Self { dir }))
+    }
+
+    pub(super) fn save(
+        &self,
+        started_unix_ms: u64,
+        elapsed_ms: u64,
+        json: &[u8],
+    ) -> Result<(), String> {
+        validated_header(json, started_unix_ms, elapsed_ms)?;
+        self.dir.save(json)
+    }
+
+    pub(super) fn latest(&self) -> Result<Option<(Header, Bytes)>, String> {
+        self.dir.latest()
+    }
 }
 
 fn directory(root: &Path, create: bool) -> Result<Option<Directory>, String> {
@@ -145,6 +244,21 @@ fn name(sequence: u64) -> String {
     format!("profile-{sequence:020}.json.zst")
 }
 
+fn segment_serial(file_name: &OsStr, len: u64) -> Result<Option<u64>, String> {
+    let Some(tail) = file_name.to_str().and_then(|s| s.strip_prefix("profile-")) else {
+        return Ok(None);
+    };
+    let serial = tail.strip_suffix(".json.zst").ok_or(CORRUPT)?;
+    if serial.len() != 20 || !serial.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(CORRUPT.into());
+    }
+    let serial = serial.parse::<u64>().map_err(|_| CORRUPT)?;
+    if serial == 0 || len == 0 || len > zstd_safe::compress_bound(MAX_JSON) as u64 {
+        return Err(CORRUPT.into());
+    }
+    Ok(Some(serial))
+}
+
 fn inventory(root: &Path) -> Result<Inventory, String> {
     let mut result = Inventory::default();
     for entry in fs::read_dir(root).map_err(io_error)? {
@@ -160,20 +274,9 @@ fn inventory(root: &Path) -> Result<Inventory, String> {
             return Err(FULL.into());
         }
         result.bytes += info.len();
-        let file_name = entry.file_name();
-        let Some(tail) = file_name.to_str().and_then(|s| s.strip_prefix("profile-")) else {
-            continue;
-        };
-        let serial = tail.strip_suffix(".json.zst").ok_or(CORRUPT)?;
-        if serial.len() != 20 || !serial.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(CORRUPT.into());
+        if let Some(serial) = segment_serial(&entry.file_name(), info.len())? {
+            result.last = result.last.max(serial);
         }
-        let serial = serial.parse::<u64>().map_err(|_| CORRUPT)?;
-        if serial == 0 || info.len() == 0 || info.len() > zstd_safe::compress_bound(MAX_JSON) as u64
-        {
-            return Err(CORRUPT.into());
-        }
-        result.last = result.last.max(serial);
     }
     Ok(result)
 }
@@ -199,71 +302,32 @@ fn header(json: &[u8]) -> Result<Header, String> {
     report::parse(text).ok_or_else(|| CORRUPT.into())
 }
 
+fn validated_header(json: &[u8], started_unix_ms: u64, elapsed_ms: u64) -> Result<Header, String> {
+    let report = header(json)?;
+    if (report.started_unix_ms, report.elapsed_ms) != (started_unix_ms, elapsed_ms) {
+        return Err(CORRUPT.into());
+    }
+    Ok(report)
+}
+
+#[cfg(test)]
 pub(super) fn save(
     root: &Path,
     started_unix_ms: u64,
     elapsed_ms: u64,
     json: &[u8],
 ) -> Result<(), String> {
-    let report = header(json)?;
-    if (report.started_unix_ms, report.elapsed_ms) != (started_unix_ms, elapsed_ms) {
-        return Err(CORRUPT.into());
-    }
+    validated_header(json, started_unix_ms, elapsed_ms)?;
     let dir = directory(root, true)?.ok_or(UNSAFE)?;
-    let usage = inventory(&dir.path)?;
-    if usage.files == MAX_FILES || usage.bytes == MAX_BYTES {
-        return Err(FULL.into());
-    }
-    let next = usage.last.checked_add(1).ok_or(CORRUPT)?;
-    let mut encoder = zstd::bulk::Compressor::new(9).map_err(io_error)?;
-    encoder
-        .set_parameter(zstd_safe::CParameter::ChecksumFlag(true))
-        .map_err(io_error)?;
-    let compressed = encoder.compress(json).map_err(io_error)?;
-    if compressed.len() as u64 > MAX_BYTES - usage.bytes {
-        return Err(FULL.into());
-    }
-    let mut staged = tempfile::NamedTempFile::new_in(&dir.path).map_err(io_error)?;
-    staged.write_all(&compressed).map_err(io_error)?;
-    staged.as_file().sync_all().map_err(io_error)?;
-    staged
-        .persist_noclobber(dir.path.join(name(next)))
-        .map_err(|e| io_error(e.error))?;
-    #[cfg(unix)]
-    dir.file.sync_all().map_err(io_error)?;
-    Ok(())
+    dir.save(json)
 }
 
+#[cfg(test)]
 pub(super) fn latest(root: &Path) -> Result<Option<(Header, Bytes)>, String> {
     let Some(dir) = directory(root, false)? else {
         return Ok(None);
     };
-    let last = inventory(&dir.path)?.last;
-    if last == 0 {
-        return Ok(None);
-    }
-    let file = open(&dir.path.join(name(last))).map_err(io_error)?;
-    let info = file.metadata().map_err(io_error)?;
-    if !info.is_file() || linked(&info) || info.len() > zstd_safe::compress_bound(MAX_JSON) as u64 {
-        return Err(CORRUPT.into());
-    }
-    let mut compressed = Vec::with_capacity(info.len() as usize + 1);
-    file.take(info.len() + 1)
-        .read_to_end(&mut compressed)
-        .map_err(io_error)?;
-    if compressed.len() as u64 != info.len()
-        || zstd_safe::find_frame_compressed_size(&compressed) != Ok(compressed.len())
-    {
-        return Err(CORRUPT.into());
-    }
-    // The one-shot decoder uses the bounded output as its history window.
-    let size = zstd_safe::get_frame_content_size(&compressed)
-        .ok()
-        .flatten()
-        .filter(|&size| size <= MAX_JSON as u64)
-        .ok_or(CORRUPT)?;
-    let json = zstd::bulk::decompress(&compressed, size as usize).map_err(|_| CORRUPT)?;
-    Ok(Some((header(&json)?, Bytes::from(json))))
+    dir.latest()
 }
 
 #[cfg(test)]
