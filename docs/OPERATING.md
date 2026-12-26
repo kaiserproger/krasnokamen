@@ -1241,11 +1241,13 @@ freeing the archive for new saves:
    ```
 
    Retirement re-verifies the source inventory, export inventory and all
-   hashes against the receipt. It refuses without `--confirm-release`, and on
-   any mismatch it leaves the source archive untouched. On success only the
-   verified source entries are removed; the export remains byte-identical.
-   Keep the export outside `profiler_dir` so it is not treated as a live
-   archive.
+   hashes against the receipt. It refuses without `--confirm-release`, and any
+   verification mismatch leaves the remaining source entries untouched. After
+   verification passes, verified source entries are removed one by one. If a
+   removal is interrupted or fails, the verified export remains complete and
+   rerunning the same command with the same receipt resumes removing only the
+   remaining verified source entries. Keep the export outside `profiler_dir`
+   so it is not treated as a live archive.
 
 3. Restart and start the next capture. The emptied archive loads nothing and
    saves a new report numbered from 1; restarting again restores that saved

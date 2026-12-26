@@ -358,19 +358,68 @@ fn check_identity(path: &Path, identity: FileIdentity, error: &str) -> Result<()
     Ok(())
 }
 
+fn source_indices(
+    source_entries: &[(String, u64)],
+    entries: &[ExportEntry],
+) -> Result<Vec<usize>, String> {
+    let mut indices = Vec::with_capacity(source_entries.len());
+    let mut next = 0usize;
+    for (name, bytes) in source_entries {
+        while next < entries.len() && entries[next].name.as_str() < name.as_str() {
+            next += 1;
+        }
+        let Some(entry) = entries.get(next) else {
+            return Err(SOURCE_CHANGED.into());
+        };
+        if entry.name != *name || entry.bytes != *bytes {
+            return Err(SOURCE_CHANGED.into());
+        }
+        indices.push(next);
+        next += 1;
+    }
+    Ok(indices)
+}
+
+fn verify_source_present(
+    root: &Path,
+    entries: &[ExportEntry],
+) -> Result<Vec<(String, u64, FileIdentity)>, String> {
+    let (current, _) = read_entries(root, false)?;
+    let indices = source_indices(&current, entries)?;
+    let mut verified = Vec::with_capacity(current.len());
+    for ((name, bytes), index) in current.iter().zip(indices) {
+        let (sha256, identity) = file_sha256(root, name, *bytes)?;
+        if sha256 != entries[index].sha256 {
+            return Err(SOURCE_CHANGED.into());
+        }
+        verified.push((name.clone(), *bytes, identity));
+    }
+    for (name, _, identity) in &verified {
+        check_identity(&root.join(name), *identity, SOURCE_CHANGED)?;
+    }
+    Ok(verified)
+}
+
+fn remove_verified(root: &Path, verified: &[(String, u64, FileIdentity)]) -> Result<(), String> {
+    for (name, _, identity) in verified {
+        check_identity(&root.join(name), *identity, SOURCE_CHANGED)?;
+        fs::remove_file(root.join(name)).map_err(io_error)?;
+    }
+    Ok(())
+}
+
 fn validate_receipt(
     receipt: &ExportReceipt,
     source: &Path,
     export: &Path,
-    source_entries: &[(String, u64)],
     export_entries: &[(String, u64)],
-    bytes: u64,
+    export_bytes: u64,
 ) -> Result<(), String> {
     if receipt.schema != SCHEMA
         || receipt.source != text(source)?
         || receipt.export != text(export)?
         || receipt.files != receipt.entries.len()
-        || receipt.bytes != bytes
+        || receipt.bytes != export_bytes
         || receipt.entries.len() > MAX_FILES
     {
         return Err(RECEIPT_BAD.into());
@@ -387,15 +436,13 @@ fn validate_receipt(
         }
         previous = Some(&entry.name);
     }
-    let matches = |entries: &[(String, u64)]| {
-        entries.len() == receipt.entries.len()
-            && entries
-                .iter()
-                .zip(&receipt.entries)
-                .all(|((name, bytes), entry)| *name == entry.name && *bytes == entry.bytes)
-    };
-    if !matches(source_entries) || !matches(export_entries) {
-        return Err(SOURCE_CHANGED.into());
+    if export_entries.len() != receipt.entries.len()
+        || export_entries
+            .iter()
+            .zip(&receipt.entries)
+            .any(|((name, bytes), entry)| *name != entry.name || *bytes != entry.bytes)
+    {
+        return Err(COPY_BAD.into());
     }
     Ok(())
 }
@@ -504,45 +551,25 @@ pub(crate) fn retire(
         return Err(RECEIPT_PATH.into());
     }
     let receipt = read_receipt(&receipt_path)?;
-    let (source_entries, source_bytes) = read_entries(&archive.dir.path, true)?;
-    let (export_entries, _) = read_entries(&export_lease.dir.path, true)?;
-    validate_receipt(
-        &receipt,
-        &source,
-        &export,
-        &source_entries,
-        &export_entries,
-        source_bytes,
-    )?;
-    let source_ids = verify_completed(&archive.dir.path, &receipt.entries, SOURCE_CHANGED)?;
+    let (export_entries, export_bytes) = read_entries(&export_lease.dir.path, true)?;
+    validate_receipt(&receipt, &source, &export, &export_entries, export_bytes)?;
     let export_ids = verify_completed(&export_lease.dir.path, &receipt.entries, COPY_BAD)?;
-    for ((entry, identity), export_identity) in
-        receipt.entries.iter().zip(&source_ids).zip(&export_ids)
-    {
-        check_identity(
-            &archive.dir.path.join(&entry.name),
-            *identity,
-            SOURCE_CHANGED,
-        )?;
+    let source_verified = verify_source_present(&archive.dir.path, &receipt.entries)?;
+    for (entry, identity) in receipt.entries.iter().zip(&export_ids) {
         check_identity(
             &export_lease.dir.path.join(&entry.name),
-            *export_identity,
+            *identity,
             COPY_BAD,
         )?;
     }
-    for (entry, identity) in receipt.entries.iter().zip(&source_ids) {
-        check_identity(
-            &archive.dir.path.join(&entry.name),
-            *identity,
-            SOURCE_CHANGED,
-        )?;
-        fs::remove_file(archive.dir.path.join(&entry.name)).map_err(io_error)?;
+    for (name, _, identity) in &source_verified {
+        check_identity(&archive.dir.path.join(name), *identity, SOURCE_CHANGED)?;
     }
+    let files = source_verified.len();
+    let bytes = source_verified.iter().map(|(_, bytes, _)| *bytes).sum();
+    remove_verified(&archive.dir.path, &source_verified)?;
     archive.dir.sync()?;
-    Ok(RetireOutcome {
-        files: receipt.files,
-        bytes: receipt.bytes,
-    })
+    Ok(RetireOutcome { files, bytes })
 }
 
 #[cfg(test)]

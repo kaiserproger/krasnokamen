@@ -143,6 +143,53 @@ fn export_and_retire_verify_preserve_and_release_explicitly() {
 }
 
 #[test]
+fn retirement_resumes_after_first_removal_and_rejects_source_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("profiles");
+    save(&root, 5, 30, SNAPSHOT).unwrap();
+    save(&root, 5, 30, FINAL).unwrap();
+    fs::write(root.join(".tmpInterrupted"), b"staging bytes").unwrap();
+    let original = read_all(&root);
+    let export = dir.path().join("export");
+    let receipt = dir.path().join("receipt.json");
+    super::export(&root, &export, &receipt).unwrap();
+    let verified =
+        super::verify_source_present(&root, &super::read_receipt(&receipt).unwrap().entries)
+            .unwrap();
+
+    let removed = verified[0].0.clone();
+    let remaining_bytes: u64 = original
+        .iter()
+        .filter(|(name, _)| **name != removed)
+        .map(|(_, bytes)| bytes.len() as u64)
+        .sum();
+    super::remove_verified(&root, &verified[..1]).unwrap();
+    assert_eq!(read_all(&root).len(), original.len() - 1);
+    assert_eq!(read_all(&export), original);
+
+    fs::write(root.join(".unexpected"), b"x").unwrap();
+    let partial = read_all(&root);
+    assert_eq!(
+        super::retire(&root, &export, &receipt, true).unwrap_err(),
+        SOURCE_CHANGED
+    );
+    assert_eq!(read_all(&root), partial);
+    assert_eq!(read_all(&export), original);
+    fs::remove_file(root.join(".unexpected")).unwrap();
+
+    let retired = super::retire(&root, &export, &receipt, true).unwrap();
+    assert_eq!(retired.files, original.len() - 1);
+    assert_eq!(retired.bytes, remaining_bytes);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    assert_eq!(read_all(&export), original);
+    let repeated = super::retire(&root, &export, &receipt, true).unwrap();
+    assert_eq!(repeated.files, 0);
+    assert_eq!(repeated.bytes, 0);
+    assert_eq!(read_all(&root).len(), 0);
+    assert_eq!(read_all(&export), original);
+}
+
+#[test]
 fn export_refuses_a_live_archive_unsafe_paths_and_over_bound_sources() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("profiles");

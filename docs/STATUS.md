@@ -228,7 +228,8 @@ rendering environment.
   until Stop unless a short timer is selected. Archived snapshots survive
   restart. A failed archive write leaves the latest report in memory only.
   Offline `profiler export` copies a bounded archive with SHA-256 verification;
-  `profiler retire --confirm-release` removes only verified source entries
+  `profiler retire --confirm-release` re-verifies against the receipt, resumes
+  after partial removal and removes only remaining verified source entries
   after consumers release them, and the next capture archives from sequence 1.
   It is off by default; `/profile` does not start a capture. New CPU reports
   store stack names once per snapshot. The viewer also reads older reports.
