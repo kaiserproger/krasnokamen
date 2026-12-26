@@ -6,6 +6,6 @@ severity = "major"
 status = "open"
 repro = "client"
 source = "Friends owner, 2026-12-13, server binary 207c84cad5b682b60631598929b7b499c1979ff30f658b98758c086cb24add20. Client unspecified."
-regression = []
+regression = ["cargo:mc-core:bees::tests::flight_sweeps_glass_bookshelf_floor_ceiling_and_corner", "cargo:mc-core:bees::tests::flight_detours_through_opening_to_flower_and_back_to_nest", "cargo:mc-core:bees::tests::flight_cannot_sting_pollinate_or_enter_through_a_sealed_corner"]
 failing_first = "reported"
 repro_check = "Compare bee body bounds and actual client rendering while flying toward a flower and returning to a nest with a solid wall, a corner and a clear opening. Distinguish legitimate hive entry from solid block penetration."

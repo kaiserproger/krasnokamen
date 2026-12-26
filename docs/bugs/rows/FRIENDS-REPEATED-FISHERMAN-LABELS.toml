@@ -6,6 +6,6 @@ severity = "major"
 status = "open"
 repro = "client"
 source = "Friends owner, 2026-12-13. A photo shows three lines reading Мастерская · рыбак нет. A prior report concerned a farm around 258 110 -693; location of the new photo is unconfirmed."
-regression = []
+regression = ["cargo:mc-core:settlements::presentation::tests::certified_storage_counts_live_containers_once_not_fishermen", "cargo:mc-core:settlements::presentation::tests::certified_farm_and_house_ignore_nearby_barrels_and_beds_and_update_live"]
 failing_first = "reported"
 repro_check = "Compare server building certificates and raw job sites with the visible labels on a farm with barrels, a fisherman workshop, unassigned beds and barrels, and an unrelated site outside the village. Check changing workers and reconnect."
