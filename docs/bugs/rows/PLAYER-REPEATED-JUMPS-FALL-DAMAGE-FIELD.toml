@@ -5,7 +5,7 @@ area = "gameplay"
 severity = "major"
 status = "open"
 repro = "client"
-regression = []
+regression = ["cargo:mc-core:tick_tests::movement_tests::consecutive_jumps_on_flat_ground_deal_no_fall_damage"]
 failing_first = "reported"
 source = "Owner live Horizon 26.3 on Krasnokamen pin 32715cb08d01 (6488b9bba138), similar to archived repeated standing-jump damage report. Proof owner: D83 movement lane."
 # Related original owner TODO 1: воспроизвести/исправить причину без потери мира.
