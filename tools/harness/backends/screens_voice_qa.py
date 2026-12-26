@@ -460,7 +460,7 @@ class Run:
 
         sub = replace(self.ctx, artifact_dir=self.root / name, client_evidence={})
         display = self.display(name)
-        settings_path = sub.artifact_dir / "xdg" / "krasnokamen-client" / "client-settings.json"
+        settings_path = sub.artifact_dir / "xdg" / "solaris-client" / "client-settings.json"
         settings_path.parent.mkdir(parents=True)
         template = client_template()
         for entry in CLIENT_CONTENT_DIRS:

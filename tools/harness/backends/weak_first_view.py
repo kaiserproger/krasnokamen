@@ -61,7 +61,7 @@ def run(ctx: ProfileContext) -> dict:
     with server.open("rb") as executable:
         ctx.client_evidence["server_binary_sha256"] = hashlib.file_digest(executable, "sha256").hexdigest()
     ctx.client_evidence["server_binary_path"] = str(server)
-    root = artifact / "client-data" / "krasnokamen-client"
+    root = artifact / "client-data" / "solaris-client"
     root.mkdir(parents=True)
     source = runtime.sibling_root("client")
     for name in ("facts", "mojang", "resources", "assets", "data"):

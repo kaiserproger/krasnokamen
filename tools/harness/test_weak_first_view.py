@@ -31,7 +31,7 @@ class WeakFirstViewTests(unittest.TestCase):
             display_log = BytesIO()
 
             def fail_client(context, *_args, **_kwargs):
-                root = artifact / "client-data" / "krasnokamen-client"
+                root = artifact / "client-data" / "solaris-client"
                 self.assertEqual(os.environ["XDG_DATA_HOME"], str(root.parent))
                 self.assertEqual((root / "facts").resolve(), source / "facts")
                 context.commands.append(["client"])

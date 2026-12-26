@@ -104,7 +104,7 @@ def run(ctx: ProfileContext) -> dict:
     artifact = ctx.artifact_dir
     stage = artifact / "bin"
     stage.mkdir()
-    client_copy = stage / "krasnokamen-client"
+    client_copy = stage / "solaris-client"
     shutil.copy2(client_binary, client_copy)
     server_link = stage / "krasnokamen"
     pidfile = unit = None
@@ -112,7 +112,7 @@ def run(ctx: ProfileContext) -> dict:
         pidfile, unit = singleplayer_slow.stage_server(server, stage, artifact, slow=ctx.scenario_id == SLOW)
     else:
         server_link.symlink_to(server)
-    root = artifact / "data" / "krasnokamen-client"
+    root = artifact / "data" / "solaris-client"
     content = root / "servers" / "content"
     content.mkdir(parents=True)
     # The server's sidecar validation rejects directory symlinks.

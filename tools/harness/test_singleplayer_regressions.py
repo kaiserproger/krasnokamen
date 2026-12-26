@@ -89,7 +89,7 @@ class SingleplayerRegressionTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "fixture staged"):
                     sp.run(ctx)
-            staged = artifact / "data/krasnokamen-client/servers/content/26.3"
+            staged = artifact / "data/solaris-client/servers/content/26.3"
             self.assertFalse(staged.is_symlink())
             self.assertFalse((staged / "tags").is_symlink())
             self.assertEqual((staged / "tags/blocks.json").read_text(), "{}")

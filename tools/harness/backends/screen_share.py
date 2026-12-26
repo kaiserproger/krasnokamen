@@ -164,7 +164,7 @@ class Clients:
         sub.artifact_dir.mkdir()
         weston, display, _ = runtime.start_weston(sub.artifact_dir)
         self.cleanup.append(lambda: runtime.stop_process(weston))
-        settings_path = sub.artifact_dir / "xdg" / "krasnokamen-client" / "client-settings.json"
+        settings_path = sub.artifact_dir / "xdg" / "solaris-client" / "client-settings.json"
         settings_path.parent.mkdir(parents=True)
         template = client_template()
         for entry in CLIENT_CONTENT_DIRS:

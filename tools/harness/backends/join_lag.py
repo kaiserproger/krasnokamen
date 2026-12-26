@@ -417,19 +417,19 @@ def _moment(value: Any) -> datetime | None:
 
 
 def private_xdg_root(artifact: Path) -> str:
-    """A private XDG_DATA_HOME whose `krasnokamen-client/` links the content dirs, never copies.
+    """A private XDG_DATA_HOME whose `solaris-client/` links the content dirs, never copies.
 
-    The native client reads its facts and content under `$XDG_DATA_HOME/krasnokamen-client`;
+    The native client reads its facts and content under `$XDG_DATA_HOME/solaris-client`;
     a shared root leaks settings between runs and a missing one exits before MCP is ready
     (docs/development/real-client-gates.md).
     """
     from ..preflight import CLIENT_CONTENT_DIRS, client_template
 
-    source = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "krasnokamen-client"
+    source = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "solaris-client"
     if not (source / "facts").is_dir():
         source = client_template()
     root = artifact / "xdg-data"
-    target = root / "krasnokamen-client"
+    target = root / "solaris-client"
     target.mkdir(parents=True, exist_ok=True)
     for name in CLIENT_CONTENT_DIRS:
         link = target / name
