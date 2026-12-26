@@ -6,5 +6,5 @@ repro = "manual"
 severity = "major"
 status = "open"
 source = "Split out of DATAPACK-WORLDGEN-OVERRIDES on the final Opus review (2026-11-24, NB3): the fail-closed refusal/skip is fixed by 1d8e57dd8, but the underlying gap (no general terrain customization) remains open. docs/OPERATING.md Datapacks and command blocks and docs/COMPATIBILITY.md describe the limitation; the fix would need the generator to consume custom biomes/dimension types/noise settings/features."
-regression = []
+regression = ["cargo:mc-core:datapacks::tests::unsupported_worldgen_and_unknown_resources_fail_with_explicit_error", "cargo:mc-core:datapacks::command_tests::unsupported_worldgen_refuses_the_entire_pack_including_other_content", "cargo:mc-core:datapacks::worldgen::tests::reload_skips_a_new_worldgen_pack_and_applies_the_rest", "cargo:mc-core:datapacks::worldgen::tests::start_skips_a_new_worldgen_pack_it_cannot_prepare_and_loads_the_rest", "cargo:mc-core:datapacks::worldgen::tests::unsupported_worldgen_refusal_names_every_entry_and_supported_packs_load"]
 failing_first = "not recorded"

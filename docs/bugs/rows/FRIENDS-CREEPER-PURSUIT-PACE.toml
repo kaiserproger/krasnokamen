@@ -6,6 +6,6 @@ severity = "major"
 status = "open"
 repro = "client"
 source = "Friends owner, 2026-12-13."
-regression = []
+regression = ["cargo:mc-core:hostile_tests::creeper_chase_pace_on_stone", "cargo:mc-core:hostile_tests::creeper_chase_pace_in_deep_water", "cargo:mc-core:hostile_tests::creeper_chase_stops_when_the_fuse_takes_over", "cargo:mc-core:hostile_tests::creeper_stroll_uses_its_own_pace_without_a_target", "cargo:mc-core:hostile_tests::creeper_chase_switches_to_water_at_first_body_contact"]
 failing_first = "reported"
 repro_check = "Compare travel over equal ticks against vanilla in a dry lane and a water crossing. Check pursuit, stopping, idle travel, and the speed of other mobs."

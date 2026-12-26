@@ -1,0 +1,11 @@
+[[bug]]
+id = "MOB-PUSH-WIDE-BROAD-PHASE"
+title = "One wide mob overhead multiplies the neighbour work of a stationary herd below"
+area = "gameplay"
+severity = "major"
+status = "open"
+repro = "source"
+failing_first = "reported"
+source = "MainPushCost622/first/direct.stage.log (cd6d3ee5760a61d76555cf6ca285e1fef3e5be966a2ccbab02b311dfc36b21d7), test tree 54633814f067ca501cdc561497ceeee6aaf9c6b1. At 144 cows, changing a slime 36 blocks overhead from size 1 to 32 raised candidate chain visits from 1824 to 22064 on a grid and from 20880 to 127440 with coincident centres. The ground positions, velocities and carried impulses matched. These counts are not elapsed time."
+regression = ["cargo:mc-core:tick::entity_phase::entity_phase_tests::livestock_tests::mob_push_tests::wide_slime_overhead_does_not_multiply_contacts_on_the_ground", "cargo:mc-core:tick::entity_phase::entity_phase_tests::livestock_tests::mob_push_tests::distant_active_herd_has_local_work_and_does_not_wake_an_inactive_neighbour"]
+repro_check = "Run candidate_work_for_the_same_motion_with_and_without_a_wide_overhead_body from MainPushCost622/probe.patch with 16, 64 and 144 stationary cows, on a grid and with coincident centres. Compare real candidate visits at both widths. Preserve exact poses, impulses, velocities, slot order and the positive wide-body and fast-crossing contact cases."
