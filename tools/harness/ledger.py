@@ -544,7 +544,7 @@ def _client_control_env(env, scratch):
 
     A `client-test` control reverses the test-build guard, which re-enables exactly the side effect
     the guard suppresses: CLIENT-SETTINGS wrote `hotbar_2` into the operator's real
-    `~/.local/share/krasnokamen-client/client-settings.json`. Every writable root goes to `scratch`,
+    `~/.local/share/solaris-client/client-settings.json`. Every writable root goes to `scratch`,
     and the checkout override is dropped so nothing falls back to the operator's repository."""
     env = dict(env)
     env.pop('KRASNOKAMEN_CLIENT_ROOT', None)

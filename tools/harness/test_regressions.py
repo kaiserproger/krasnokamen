@@ -3686,12 +3686,12 @@ class LedgerToolTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         base = Path(directory.name)
-        caller = base / 'caller-xdg/krasnokamen-client'
+        caller = base / 'caller-xdg/solaris-client'
         (caller / 'facts').mkdir(parents=True)
         (caller / 'client-settings.json').write_text('{"fov": 110}')
         seen = []
         def run_command(argv, ctx, name, cwd=None, env=None):
-            client = Path(env['XDG_DATA_HOME']) / 'krasnokamen-client'
+            client = Path(env['XDG_DATA_HOME']) / 'solaris-client'
             seen.append((client, (client / 'facts').resolve(), (client / 'client-settings.json').exists()))
             (client / 'client-settings.json').write_text('{"fov": 30}')
             artifact = base / f'run-{len(ctx.logs)}'
@@ -3730,7 +3730,7 @@ class LedgerToolTests(unittest.TestCase):
         env = {'XDG_DATA_HOME': str(base / 'empty-xdg'), 'KRASNOKAMEN_CLIENT_DATA_DIR': str(template / 'data/vanilla')}
         with patch.dict(os.environ, env):
             root = regressions._fresh_client_data(ctx, env, 'regressions-client-0.log')
-        self.assertEqual((root / 'krasnokamen-client/facts').resolve(), (template / 'facts').resolve())
+        self.assertEqual((root / 'solaris-client/facts').resolve(), (template / 'facts').resolve())
 
     def uncommitted_fix(self):
         """Apply an uncommitted production fix over a re-broken HEAD with a committed extra test."""

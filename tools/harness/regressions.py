@@ -824,14 +824,14 @@ def _fresh_client_data(ctx, env, log_name):
     template that headless runs use."""
     from .preflight import CLIENT_CONTENT_DIRS, client_template
 
-    source = Path(env.get('XDG_DATA_HOME') or Path.home() / '.local/share') / 'krasnokamen-client'
+    source = Path(env.get('XDG_DATA_HOME') or Path.home() / '.local/share') / 'solaris-client'
     if not (source / 'facts').is_dir() and env.get('KRASNOKAMEN_CLIENT_DATA_DIR'):
         source = client_template()
     root = ctx.artifact_dir / f'xdg-{Path(log_name).stem}'
-    (root / 'krasnokamen-client').mkdir(parents=True)
+    (root / 'solaris-client').mkdir(parents=True)
     for name in CLIENT_CONTENT_DIRS:
         if (source / name).exists():
-            (root / 'krasnokamen-client' / name).symlink_to((source / name).resolve(), target_is_directory=(source / name).is_dir())
+            (root / 'solaris-client' / name).symlink_to((source / name).resolve(), target_is_directory=(source / name).is_dir())
     return root
 
 
