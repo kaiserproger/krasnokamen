@@ -6,6 +6,6 @@ severity = "major"
 status = "open"
 repro = "client"
 source = "Owner via Friends coordinator, 2026-12-13. Glass reported; other materials unconfirmed."
-regression = []
+regression = ["cargo:mc-edge:chunks::chunks_tests::rain_surface_follows_folded_glass_stone_and_open_columns_on_resend"]
 failing_first = "reported"
 repro_check = "Compare the same rain on Java under glass, a solid roof and open sky before and after changing the roof and rejoining. Capture client-visible particles and compare the block state and motion-blocking heightmap at the same columns."
