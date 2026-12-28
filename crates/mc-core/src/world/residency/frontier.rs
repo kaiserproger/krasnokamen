@@ -230,9 +230,12 @@ impl Frontier {
             admit: &self.recent,
             ready,
             dispatch: &self.window,
+            retained: Vec::new(),
         }
     }
 }
+
+type Probes = Vec<Arc<mc_chunk_loader::StartProbe>>;
 
 // Only the ranking survives a drain. The two consumers restart independently:
 // a pending head can become ready and a cancelled ticket can need re-offering.
@@ -240,6 +243,7 @@ pub(super) struct AdmissionPass<'a> {
     admit: &'a [Key],
     ready: &'a [Key],
     pub(super) dispatch: &'a [Key],
+    retained: Vec<(ChunkPos, u64, Probes)>,
 }
 
 impl<'a> AdmissionPass<'a> {
@@ -248,17 +252,49 @@ impl<'a> AdmissionPass<'a> {
             admit: missing,
             ready: &[],
             dispatch: missing,
+            retained: Vec::new(),
         }
     }
 
-    pub(super) fn head(&self) -> Option<ChunkPos> {
-        // A nearer recent hit suppresses recall just like a nearer ticket.
-        self.dispatch
-            .first()
-            .into_iter()
-            .chain(self.admit.first())
-            .min()
-            .map(|key| key.pos())
+    // Only interrupt the FIFO if its useful prefix changed. A newly
+    // urgent column can precede queued jobs even with a running head.
+    pub(super) fn reorder(&mut self, world: &mut ChunkWorld) {
+        let mut demand = self.dispatch.iter();
+        if world
+            .loader
+            .queue_matches(demand.by_ref().map(|key| key.pos()), |pos| {
+                world.in_flight.contains_key(&pos) || world.recent.chunks.contains_key(&pos)
+            })
+        {
+            // Every consumed key already has a ticket or a cached image.
+            // Admission can only make it resident or failed before the next drain.
+            self.dispatch = demand.as_slice();
+            return;
+        }
+        let bound = world.loader.pending();
+        world.loader.recall_queued(|pos, ticket, starts| {
+            if world.in_flight.get(&pos) == Some(&ticket) {
+                if self.retained.is_empty() {
+                    self.retained.reserve_exact(bound);
+                }
+                self.retained.push((pos, ticket, starts));
+            }
+        });
+    }
+
+    pub(super) fn take(&mut self, pos: ChunkPos) -> Option<(u64, Probes)> {
+        let index = self.retained.iter().position(|job| job.0 == pos)?;
+        let (_, ticket, starts) = self.retained.swap_remove(index);
+        Some((ticket, starts))
+    }
+
+    // A new prefix can displace a still-wanted tail. Release before the
+    // batch clock sample; a later light batch can offer it afresh.
+    pub(super) fn release_tail(&mut self, world: &mut ChunkWorld) {
+        for (pos, ticket, _) in self.retained.drain(..) {
+            world.in_flight.remove(&pos);
+            world.fortresses.finish(pos, ticket, false);
+        }
     }
 
     pub(super) fn next_admission(&mut self) -> Option<ChunkPos> {

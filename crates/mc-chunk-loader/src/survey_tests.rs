@@ -6,7 +6,8 @@ fn abandoned_survey_releases_its_ticket_without_authorizing_unread_starts() {
         jobs: Arc::new(Work::new(1)),
         next_worker: 0,
         done: tokio::sync::mpsc::unbounded_channel().1,
-        pending: 0,
+        pending: Vec::new(),
+        occupied: 0,
         workers: Vec::new(),
         native: true,
         survey: None,
@@ -43,7 +44,8 @@ fn reroute_releases_only_unclaimed_tickets_and_keeps_survey_priority() {
         jobs: Arc::new(Work::new(1)),
         next_worker: 0,
         done: tokio::sync::mpsc::unbounded_channel().1,
-        pending: 0,
+        pending: Vec::new(),
+        occupied: 0,
         workers: Vec::new(),
         native: true,
         survey: None,
@@ -56,14 +58,17 @@ fn reroute_releases_only_unclaimed_tickets_and_keeps_survey_priority() {
     assert!(loader.try_survey(pos, 31, 1, Vec::new()));
     assert!(!loader.try_submit(pos, 32, 1));
     let probe = loader.jobs.next(0).unwrap();
-    assert_eq!(probe.ticket, 31);
+    assert_eq!(probe.flight.ticket, 31);
     probe.survey.unwrap().send(Ok(())).unwrap();
     let mut released = Vec::new();
-    loader.recall_queued(|_, ticket| released.push(ticket));
+    loader.recall_queued(|_, ticket, _| released.push(ticket));
     assert_eq!(released, (2..=30).collect::<Vec<_>>());
-    assert_eq!(claimed.ticket, 1);
+    assert_eq!(claimed.flight.ticket, 1);
     assert_eq!(loader.pending(), 1);
     assert_eq!(loader.join_survey(false), Some((pos, 31)));
     assert!(loader.try_submit(pos, 32, 1));
-    assert_eq!(loader.jobs.loads.steal().success().unwrap().ticket, 32);
+    assert_eq!(
+        loader.jobs.loads.steal().success().unwrap().flight.ticket,
+        32
+    );
 }
