@@ -4,7 +4,12 @@ use super::height::HeightContext;
 
 use super::*;
 
-/// Plan-free columns used when admitting and projecting jigsaw starts.
+#[cfg(test)]
+mod tests;
+
+/// Plan-free columns for every consumer of a shared start, including locate.
+/// A surface-only callback would cache rejections for selected village sets
+/// that project onto the ocean floor or require a dry start.
 pub(super) struct JigsawHeightQuery<'a>(pub(super) &'a TerrainGenerator);
 
 impl crate::village::height_query::HeightQuery for JigsawHeightQuery<'_> {
@@ -31,10 +36,8 @@ impl TerrainGenerator {
     /// rectangle `min_chunk..=max_chunk`, as the plans this generator generates
     /// them from.
     ///
-    /// The two column queries the plan enumeration reads are this generator's
-    /// own plan-free ones ([`TerrainGenerator::first_free_height`] and
-    /// [`TerrainGenerator::base_biome`]), so a listed village is the village a
-    /// later chunk fill will actually place, and listing one generates nothing.
+    /// Enumeration uses the same plan-free heightmaps and noise biomes as
+    /// chunk generation and structure lookup, without generating any chunks.
     /// A generator with no village plans lists nothing.
     #[must_use]
     pub fn village_sites_in_region(
@@ -45,7 +48,7 @@ impl TerrainGenerator {
         let Some(source) = self.village_plans.as_ref() else {
             return Vec::new();
         };
-        let free_height = |x, z| self.first_free_height(x, z);
+        let free_height = JigsawHeightQuery(self);
         let biome_at = |x, y, z| self.noise_biome(x, y, z);
         source.sites_in_region(min_chunk, max_chunk, &free_height, &biome_at)
     }
@@ -54,7 +57,7 @@ impl TerrainGenerator {
     /// from: a single on-demand lookup per generated chunk.
     pub(super) fn village_plans_for_chunk(&self, pos: ChunkPos) -> Option<VillagePlanSet> {
         let source = self.village_plans.as_ref()?;
-        let free_height = |x, z| self.first_free_height(x, z);
+        let free_height = JigsawHeightQuery(self);
         let biome_at = |x, y, z| self.noise_biome(x, y, z);
         source.plans_for_chunk(pos.x, pos.z, &free_height, &biome_at)
     }
@@ -68,7 +71,7 @@ impl TerrainGenerator {
         world_z: i32,
     ) -> Option<VillagePlanSet> {
         let source = self.village_plans.as_ref()?;
-        let free_height = |x, z| self.first_free_height(x, z);
+        let free_height = JigsawHeightQuery(self);
         let biome_at = |x, y, z| self.noise_biome(x, y, z);
         source.plans_for_column(world_x, world_z, &free_height, &biome_at)
     }
