@@ -1,6 +1,57 @@
 use super::*;
 
 #[test]
+fn range_bands_keep_both_seams_and_shared_cave_inputs() {
+    use crate::vanilla_climate::noise::NoiseFactory;
+
+    // The constant arm covers -20..6: both boundary cells are mixed, with
+    // several uniform cells between. In the second graph the cave input is
+    // also read *after* the range, even at heights selecting the constant.
+    for (root, width) in [(5, 1), (5, 4), (6, 8)] {
+        let density = VanillaDensity::from_runtime(Arc::new(DensityRuntime {
+            nodes: vec![
+                Node::Gradient(-32, 32, -1.0, 1.0),
+                Node::Marker(Marker::Interpolated, 0),
+                Node::Constant(-0.125),
+                Node::Noise(0, 0.5, 0.25),
+                Node::Marker(Marker::Interpolated, 3),
+                Node::Range(1, -0.625, 0.1875, 2, 4),
+                Node::Binary(Binary::Add, 5, 4),
+            ],
+            noises: vec![NoiseFactory::new(42).normal("minecraft:temperature", -2, &[1.0])],
+            blended: vec![],
+            fields: HashMap::from([
+                ("final_density".into(), root),
+                ("sloped_cheese".into(), 3),
+                ("preliminary_surface_level".into(), 0),
+            ]),
+            min_y: -35,
+            height: 71,
+            sea_level: 0,
+            cell_width: width,
+            cell_height: 8,
+        }))
+        .unwrap();
+        let mut full = vec![0.0; 71 * 256];
+        let mut scalar = [0.0; 71];
+        let origins = [(-17, -3), (16, 16), (-17, -3)];
+        for ((x, z), mask) in origins
+            .into_iter()
+            .zip(density.solid_batch(origins.into_iter()))
+        {
+            density.fill_density_chunk(x, z, &mut full);
+            for col in 0..256 {
+                density.fill_density_column(x + col as i32 % 16, z + col as i32 / 16, &mut scalar);
+                for (y, expected) in scalar.iter().enumerate() {
+                    assert_eq!(full[y * 256 + col].to_bits(), expected.to_bits());
+                    assert_eq!(mask.solid(col, y), *expected > 0.0);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn positive_root_above_a_negative_slot_survives_cold_and_warm_masks() {
     // The first slot never becomes positive. A non-sign-preserving root
     // nevertheless produces a roof, so no air cut is valid here.

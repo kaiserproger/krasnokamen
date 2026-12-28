@@ -1,13 +1,13 @@
 //! Whole-chunk `final_density` in two phases, bit-identical to sampling every
 //! block through [`DensitySampler::sample_terrain`]:
 //!
-//! 1. every lattice corner of every `interpolated` input over the chunk, in
+//! 1. the demanded lattice corners of `interpolated` inputs over the chunk, in
 //!    full eight-lane batches of the lazy evaluator (its branches, bounds and
 //!    flat caches unchanged);
 //! 2. the graph outside `interpolated` (vanilla: 17 nodes, no noise) compiled
 //!    once into straight-line ops and run over whole 256-column layers. Its
-//!    nodes are pure, so evaluating both arms of a branch and selecting per
-//!    lane gives the lazy evaluator's values.
+//!    nodes are pure. A closed branch can disappear over a whole vertical
+//!    band; mixed bands still evaluate both arms and select per lane.
 //!
 //! Interpolation keeps `interpolate_corners`' operand order: Y lerps per
 //! corner column, then X per corner row, then Z, each `from + t * (to - from)`.
@@ -31,6 +31,7 @@ pub(crate) struct BlockProgram {
     slots: Vec<Slot>,
     columns: field_pages::Columns,
     levels: usize,
+    gate: Option<lattice::Gate>,
 }
 
 struct Slot {
@@ -65,9 +66,11 @@ impl BlockProgram {
             slots: Vec::new(),
             columns: field_pages::Columns::new(levels),
             levels,
+            gate: None,
         };
         let mut memo = HashMap::new();
         program.root = program.emit(runtime, field, &mut memo)?;
+        program.gate = lattice::Gate::compile(&program, runtime);
         Some(program)
     }
 
@@ -157,8 +160,6 @@ const LANES: usize = 256;
 struct Workspace {
     lattice: lattice::Lattice,
     regs: Vec<[f32; LANES]>,
-    y_lerped: Vec<f32>,
-    x_lerped: Vec<f32>,
 }
 
 thread_local! {
@@ -239,8 +240,10 @@ impl Workspace {
         let nx = ((min_x + 15).div_euclid(width) - corner_x + 2) as usize;
         let nz = ((min_z + 15).div_euclid(width) - corner_z + 2) as usize;
         self.regs.resize(program.ops.len(), [0.0; LANES]);
-        self.y_lerped.resize(nx, 0.0);
-        self.x_lerped.resize(nz * 16, 0.0);
+        // At most one corner per block plus the upper endpoint. A Z
+        // interpolation only needs the last two complete X rows.
+        let mut y_lerped = [0.0; 17];
+        let mut x_lerped = [[0.0; 16]; 2];
         let fraction = |v: i32, size: i32| (v - v.div_euclid(size) * size) as f32 / size as f32;
         let columns = |min: i32, corner: i32| -> [(usize, f32); 16] {
             std::array::from_fn(|i| {
@@ -257,38 +260,49 @@ impl Workspace {
             let y = runtime.min_y + offset as i32;
             let level = (y.div_euclid(height) - level_0) as usize;
             let ty = fraction(y, height);
-            for (slot, field) in program.slots.iter().enumerate() {
+            let folded = self.lattice.folded(program, level);
+            let slots = folded.map_or(&program.slots[..], |gate| &program.slots[..gate.slot]);
+            for (slot, field) in slots.iter().enumerate() {
                 let out = &mut self.regs[field.reg];
+                let mut z = 0;
                 for row in 0..nz {
-                    let z = corner_z + row as i32;
-                    let below = self.lattice.row(slot, level, corner_x, z, nx);
-                    let above = self.lattice.row(slot, level + 1, corner_x, z, nx);
-                    for ((lerped, from), to) in self.y_lerped.iter_mut().zip(below).zip(above) {
+                    let below = self.lattice.row(slot, level, row, nx);
+                    let above = self.lattice.row(slot, level + 1, row, nx);
+                    for ((lerped, from), to) in y_lerped.iter_mut().zip(below).zip(above) {
                         *lerped = lerp(ty, *from, *to);
                     }
                     for (x, &(cell, tx)) in column_x.iter().enumerate() {
-                        self.x_lerped[row * 16 + x] =
-                            lerp(tx, self.y_lerped[cell], self.y_lerped[cell + 1]);
+                        x_lerped[row % 2][x] = lerp(tx, y_lerped[cell], y_lerped[cell + 1]);
                     }
-                }
-                for (z, &(cell, tz)) in column_z.iter().enumerate() {
-                    for x in 0..16 {
-                        out[z * 16 + x] = lerp(
-                            tz,
-                            self.x_lerped[cell * 16 + x],
-                            self.x_lerped[(cell + 1) * 16 + x],
-                        );
+                    while z < 16 && column_z[z].0 + 1 == row {
+                        let from = &x_lerped[(row + 1) % 2];
+                        let to = &x_lerped[row % 2];
+                        for x in 0..16 {
+                            out[z * 16 + x] = lerp(column_z[z].1, from[x], to[x]);
+                        }
+                        z += 1;
                     }
                 }
             }
-            run(&program.ops, &mut self.regs, y);
+            if let Some(gate) = folded {
+                run(
+                    &program.ops[..program.slots[gate.slot].reg],
+                    &mut self.regs,
+                    y,
+                    0,
+                );
+                self.regs[gate.range].fill(gate.value);
+                run(&program.ops, &mut self.regs, y, gate.range + 1);
+            } else {
+                run(&program.ops, &mut self.regs, y, 0);
+            }
             emit(offset, &self.regs[program.root]);
         }
     }
 }
 
-fn run(ops: &[Op], regs: &mut [[f32; LANES]], y: i32) {
-    for (index, op) in ops.iter().enumerate() {
+fn run(ops: &[Op], regs: &mut [[f32; LANES]], y: i32, start: usize) {
+    for (index, op) in ops.iter().enumerate().skip(start) {
         let (done, rest) = regs.split_at_mut(index);
         let out = &mut rest[0];
         match *op {
