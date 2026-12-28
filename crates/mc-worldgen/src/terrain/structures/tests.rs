@@ -72,6 +72,14 @@ fn locate(g: &TerrainGenerator) -> Vec<mc_world::chunk::GeneratedStructureSite> 
 }
 
 fn compare_chunks(expected: &Chunk, actual: &Chunk) {
+    assert_eq!(
+        actual.highest_opaque.words(),
+        expected.highest_opaque.words()
+    );
+    assert_eq!(actual.heightmaps.len(), expected.heightmaps.len());
+    for (name, map) in &expected.heightmaps {
+        assert_eq!(actual.heightmaps[name].words(), map.words(), "{name}");
+    }
     assert_eq!(actual.extras, expected.extras);
     assert_eq!(actual.chests, expected.chests);
     assert_eq!(actual.block_entities, expected.block_entities);
@@ -99,16 +107,26 @@ fn village_starts_do_not_depend_on_locate_or_generation_order() {
         assert_eq!(locate(&cold), located);
         compare_chunks(&generated, &first.generate(START));
 
+        let adjacent = ChunkPos {
+            x: START.x - 1,
+            ..START
+        };
+        let neighbour = cold.generate(adjacent);
         let concurrent = fresh();
-        let gate = Barrier::new(2);
+        let gate = Barrier::new(3);
         std::thread::scope(|scope| {
             let worker = scope.spawn(|| {
                 gate.wait();
                 locate(&concurrent)
             });
+            let other = scope.spawn(|| {
+                gate.wait();
+                concurrent.generate(adjacent)
+            });
             gate.wait();
             let chunk = concurrent.generate(START);
             assert_eq!(worker.join().unwrap(), located);
+            compare_chunks(&neighbour, &other.join().unwrap());
             compare_chunks(&generated, &chunk);
         });
         if projection == "OCEAN_FLOOR_WG" {
@@ -130,6 +148,31 @@ fn village_starts_do_not_depend_on_locate_or_generation_order() {
 
 #[test]
 #[ignore = "requires the local licensed vanilla content cache"]
+fn projected_columns_agree_with_independent_probes_across_quart_boundaries() {
+    let g = generators(|_| {})();
+    let q = JigsawHeightQuery::new(&g);
+    let mut wet = false;
+    let mut dry = false;
+    let offsets = [
+        -33, -32, -31, -17, -9, -8, -7, -1, 0, 1, 7, 8, 9, 17, 31, 32, 33,
+    ];
+    for (x0, z0) in [(0, 0), (START.x * 16, START.z * 16), (-64, -64)] {
+        for d in offsets.into_iter().chain(offsets.into_iter().rev()) {
+            let (x, z) = (x0 + d, z0 - d);
+            let floor = g.base_surface_y(x, z);
+            let liquid = g.world_surface_y(floor) > floor;
+            wet |= liquid;
+            dry |= !liquid;
+            assert_eq!(q.ocean_floor(x, z), Some(floor + 1));
+            assert_eq!(q.top_is_liquid(x, z), Some(liquid));
+            assert_eq!(q.world_surface(x, z), g.first_free_height(x, z));
+        }
+    }
+    assert!(wet && dry);
+}
+
+#[test]
+#[ignore = "requires the local licensed vanilla content cache"]
 fn selected_village_liquid_gate_accepts_dry_land_but_rejects_water() {
     let fresh = generators(|json| {
         json["type"] = "moogs_structures:moogs_structures_generic_jigsaw_structure".into();
@@ -145,7 +188,7 @@ fn selected_village_liquid_gate_accepts_dry_land_but_rejects_water() {
     });
     let g = fresh();
     let placement = g.village_plan_source().unwrap().closure().placement;
-    let liquid = |(x, z)| JigsawHeightQuery(&g).top_is_liquid(16 * x + 7, 16 * z + 7);
+    let liquid = |(x, z)| JigsawHeightQuery::new(&g).top_is_liquid(16 * x + 7, 16 * z + 7);
     let dry = (START.x, START.z);
     assert_eq!(liquid(dry), Some(false));
     let wet = (-8..=8)

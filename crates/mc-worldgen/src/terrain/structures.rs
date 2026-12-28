@@ -10,20 +10,87 @@ mod tests;
 /// Plan-free columns for every consumer of a shared start, including locate.
 /// A surface-only callback would cache rejections for selected village sets
 /// that project onto the ocean floor or require a dry start.
-pub(super) struct JigsawHeightQuery<'a>(pub(super) &'a TerrainGenerator);
+pub(super) struct JigsawHeightQuery<'a> {
+    terrain: &'a TerrainGenerator,
+    window: RefCell<Option<ProjectionWindow<'a>>>,
+}
+
+struct ProjectionWindow<'a> {
+    x: i32,
+    z: i32,
+    radius: u32,
+    clustered: bool,
+    sampler: SurfaceHeightSampler<'a>,
+}
+
+impl<'a> JigsawHeightQuery<'a> {
+    pub(super) fn new(terrain: &'a TerrainGenerator) -> Self {
+        Self {
+            terrain,
+            window: RefCell::new(None),
+        }
+    }
+
+    /// Start with a single quart (one native interpolation cell). Only a
+    /// third nearby probe can expand the grid, so isolated starts and pairs
+    /// do not allocate a growth window. No column is evaluated speculatively.
+    fn ground(&self, x: i32, z: i32) -> i32 {
+        let Some((_, density)) = self.terrain.vanilla() else {
+            return self.terrain.base_surface_y(x, z);
+        };
+        let (qx, qz) = (x.div_euclid(4), z.div_euclid(4));
+        let mut slot = self.window.borrow_mut();
+        let distance = slot
+            .as_ref()
+            .map_or(u32::MAX, |w| qx.abs_diff(w.x).max(qz.abs_diff(w.z)));
+        // A run of requests within one chunk of the current centre. The
+        // expanded grid reaches two quarts to either side of its new centre.
+        let clustered = distance <= 4;
+        let grow = slot.as_ref().is_some_and(|w| w.clustered && clustered);
+        if let Some(window) = slot.as_mut() {
+            if distance > window.radius {
+                *slot = None;
+            } else {
+                window.clustered = true;
+            }
+        }
+        let window = slot.get_or_insert_with(|| {
+            // Leave the outer interpolation corner representable as well.
+            let room = i32::MAX / 4 - qx.abs().max(qz.abs());
+            let radius = if grow && room > 2 { 2 } else { 0 };
+            let bounds = |q: i32| ((q - radius) * 4, (q + radius) * 4 + 3);
+            let (min_x, max_x) = bounds(qx);
+            let (min_z, max_z) = bounds(qz);
+            ProjectionWindow {
+                x: qx,
+                z: qz,
+                radius: radius as u32,
+                clustered,
+                sampler: density.surface_height_sampler(min_x, min_z, max_x, max_z),
+            }
+        });
+        let geometry = self.terrain.geometry;
+        window
+            .sampler
+            .surface_height(x, z)
+            .clamp(geometry.min_y(), geometry.max_y() - 1)
+    }
+}
 
 impl crate::village::height_query::HeightQuery for JigsawHeightQuery<'_> {
     fn world_surface(&self, x: i32, z: i32) -> i32 {
-        self.0.first_free_height(x, z)
+        self.terrain
+            .world_surface_y(self.ground(x, z))
+            .saturating_add(1)
     }
 
     fn ocean_floor(&self, x: i32, z: i32) -> Option<i32> {
-        Some(self.0.base_surface_y(x, z).saturating_add(1))
+        Some(self.ground(x, z).saturating_add(1))
     }
 
     fn top_is_liquid(&self, x: i32, z: i32) -> Option<bool> {
-        let ground = self.0.base_surface_y(x, z);
-        Some(self.0.world_surface_y(ground) > ground)
+        let ground = self.ground(x, z);
+        Some(self.terrain.world_surface_y(ground) > ground)
     }
 
     fn sea_level(&self) -> Option<i32> {
@@ -48,7 +115,7 @@ impl TerrainGenerator {
         let Some(source) = self.village_plans.as_ref() else {
             return Vec::new();
         };
-        let free_height = JigsawHeightQuery(self);
+        let free_height = JigsawHeightQuery::new(self);
         let biome_at = |x, y, z| self.noise_biome(x, y, z);
         source.sites_in_region(min_chunk, max_chunk, &free_height, &biome_at)
     }
@@ -57,7 +124,7 @@ impl TerrainGenerator {
     /// from: a single on-demand lookup per generated chunk.
     pub(super) fn village_plans_for_chunk(&self, pos: ChunkPos) -> Option<VillagePlanSet> {
         let source = self.village_plans.as_ref()?;
-        let free_height = JigsawHeightQuery(self);
+        let free_height = JigsawHeightQuery::new(self);
         let biome_at = |x, y, z| self.noise_biome(x, y, z);
         source.plans_for_chunk(pos.x, pos.z, &free_height, &biome_at)
     }
@@ -71,7 +138,7 @@ impl TerrainGenerator {
         world_z: i32,
     ) -> Option<VillagePlanSet> {
         let source = self.village_plans.as_ref()?;
-        let free_height = JigsawHeightQuery(self);
+        let free_height = JigsawHeightQuery::new(self);
         let biome_at = |x, y, z| self.noise_biome(x, y, z);
         source.plans_for_column(world_x, world_z, &free_height, &biome_at)
     }
@@ -140,7 +207,7 @@ impl TerrainGenerator {
 
     pub(super) fn apply_jigsaw_structures(&self, chunk: &mut Chunk) {
         let surface = |x, z| self.first_free_height(x, z);
-        let query = JigsawHeightQuery(self);
+        let query = JigsawHeightQuery::new(self);
         let biome = |x, y, z| self.noise_biome(x, y, z);
         let mut touched = [false; 256];
         for source in &self.jigsaw_sources {
