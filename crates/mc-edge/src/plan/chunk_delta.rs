@@ -1,12 +1,9 @@
 //! Publish-wide chunk revision delta shared by every viewer.
 //!
-//! A viewer that was fully reconciled against the previous publish and has no
-//! outstanding delivery debt only needs the chunks that changed since. The
-//! log diffs consecutive resident-chunk lists once per publish (one merge walk
-//! over two sorted lists, none when the list is shared) instead of every
-//! viewer re-probing every held chunk. Anything unusual - a skipped publish, a
-//! moved window, a respawn, an overflowing list - falls back to the full
-//! viewer walk, which stays the authority.
+//! Diff consecutive resident lists once per publish. A continuous viewer
+//! reconciles changed held chunks plus its own unpaid work. Moving the
+//! window still requires ordered forgets, not a revision scan of the overlap.
+//! Gaps, blocked unloads, respawns and overflow require a full reconciliation.
 use super::*;
 use mc_core::dimensions::Dimension;
 
@@ -79,8 +76,9 @@ pub(super) struct ChunkSync {
     /// `loaded_chunks.len()` when the plan ended; a different size means
     /// someone else changed the held set since.
     pub(super) held: usize,
-    /// No repair, pending block, light, admission or unload debt remained and
-    /// every held chunk in the window carried its resident revision.
+    /// The window transition finished. Held geometry is reconciled modulo
+    /// explicitly retained block, light and repair debt; unseen slots are
+    /// indexed separately and never count as held.
     pub(super) quiet: bool,
 }
 
@@ -208,7 +206,7 @@ pub(crate) struct ChunkPlanStats {
     /// Chunk entries iterated by reconcile passes.
     pub(crate) visited: u64,
     /// Keyed lookups: held/want/repair membership, resident binary searches,
-    /// index and light-baseline probes.
+    /// index, spiral-slot searches and light-baseline probes.
     pub(crate) probes: u64,
 }
 

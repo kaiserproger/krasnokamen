@@ -466,6 +466,54 @@ async fn terrain_late_ack_retries_only_the_refused_admission_and_repair() {
 }
 
 #[tokio::test]
+async fn terrain_slow_ack_does_not_block_a_peer_or_lose_a_late_near_column() {
+    let mut pump = PumpFixture::new();
+    Arc::get_mut(&mut pump.server)
+        .unwrap()
+        .cfg
+        .server
+        .view_distance = 10;
+    let dimension = Dimension::Overworld;
+    let mut fast = pump.client(OBSERVER, dimension);
+    let mut slow = pump.client(BUILDER, dimension);
+    let mut line: Vec<_> = (-10..=10)
+        .filter(|&x| x != 0)
+        .map(|x| chunk(dimension, x, 1, false))
+        .collect();
+    pump.publish(&output(1, dimension, &line, vec![])).await;
+    let first = chunks_received(&fast.drain());
+    assert_eq!(first, [-1, 1, -2, 2, -3, 3, -4, 4, -5]);
+    assert_eq!(chunks_received(&slow.drain()), first);
+
+    // The writer returned both queues' slots. Only one client sent an ACK.
+    // The missing centre becomes resident behind both spiral cursors.
+    line.insert(10, chunk(dimension, 0, 2, true));
+    pump.acknowledge_batch(OBSERVER);
+    pump.publish(&output(2, dimension, &line, vec![])).await;
+    let second = chunks_received(&fast.drain());
+    assert_eq!(second, [0, 5, -6, 6, -7, 7, -8, 8, -9]);
+    assert!(chunks_received(&slow.drain()).is_empty());
+    pump.acknowledge_batch(OBSERVER);
+    pump.publish(&output(3, dimension, &line, vec![])).await;
+    let last = chunks_received(&fast.drain());
+    assert_eq!(last, [9, -10, 10]);
+    assert!(chunks_received(&slow.drain()).is_empty());
+
+    pump.acknowledge_batch(BUILDER);
+    pump.publish(&output(4, dimension, &line, vec![])).await;
+    assert_eq!(chunks_received(&slow.drain()), second);
+    assert!(chunks_received(&fast.drain()).is_empty());
+    pump.acknowledge_batch(BUILDER);
+    pump.publish(&output(5, dimension, &line, vec![])).await;
+    assert_eq!(chunks_received(&slow.drain()), last);
+    assert!(chunks_received(&fast.drain()).is_empty());
+    assert_eq!(
+        pump.viewers[&OBSERVER].loaded_chunks,
+        pump.viewers[&BUILDER].loaded_chunks
+    );
+}
+
+#[tokio::test]
 async fn terrain_trickle_accumulates_three_slots_without_losing_live_edits() {
     let mut pump = PumpFixture::new();
     let dimension = Dimension::Overworld;
