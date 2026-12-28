@@ -25,8 +25,8 @@
 //! ([`PlanCache`]), because the work is per start chunk while the questions
 //! arrive per column: a column query, an ore halo and a chunk's own fill all
 //! keep asking about the same candidates. A miss runs the solver and stores the
-//! plan; evicting is never observable, because a plan is a pure function
-//! of the world seed and its start chunk.
+//! plan; evicting is never observable, because within one source the world
+//! facts and the resulting plan for a start chunk are fixed.
 //!
 //! A chunk can need more than one village. Vanilla's `random_spread` grid puts
 //! candidates at `grid * spacing + spread` with `spread` in
@@ -84,9 +84,8 @@
 //! plan rather than gated per structure; the solver's RIGID pieces are the
 //! contributions it reads.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::Mutex;
 
 use mc_data::Identifier;
 use mc_data::village_data::{HeightmapType, ProcessorRef, Projection, StructureProcessorSpec};
@@ -110,6 +109,12 @@ use crate::village::piece::{
 };
 use crate::village::processors::{PieceElement, ProcessLevel};
 use crate::village::solver::{PlacedElement, Rotation, VillageAssembly, assemble_village};
+
+mod memo;
+#[cfg(test)]
+mod tests;
+
+use memo::{Lookup, PlanCache};
 
 /// How far, in chunks, a plan's affected box can reach from its start chunk.
 ///
@@ -455,11 +460,12 @@ impl VillagePlanSet {
 /// The per-chunk plan lookup. Constructed once per world and handed to
 /// [`crate::terrain::TerrainGenerator::with_village_plans`].
 ///
-/// Data only: the loaded closure, the world seed, the block registry and tag
-/// index the processors resolve against, and the biome tag contents the
-/// structure gate reads. The biome at a column is not stored here — every lookup
-/// takes it from the caller, so this source can never call back into the
-/// generator that holds it.
+/// The source instance is the identity of the whole plan-free world, not just
+/// the seed or the structure set. All its lookup methods must supply equivalent
+/// height, liquid and biome facts for a given position. Different generators
+/// with incompatible queries need separate sources, even for the same seed.
+/// The callbacks must not request plans: concurrent callers can share a single
+/// solve, including a rejected start, and a cache hit calls neither callback.
 pub struct VillagePlanSource {
     closure: Arc<VillageClosure>,
     decor: Arc<VillageDecor>,
@@ -467,67 +473,8 @@ pub struct VillagePlanSource {
     blocks: Arc<BlockRegistry>,
     block_tags: Arc<dyn BlockTagIndex + Send + Sync>,
     biome_tags: Arc<dyn BiomeTagIndex + Send + Sync>,
-    plans: Mutex<PlanCache>,
+    plans: PlanCache,
     neighbourhood_radius: i32,
-}
-
-/// How many start chunks' plans the memo keeps. Placement puts a village
-/// in roughly one chunk in 230 (`random_spread` spacing 34, separation 8, five
-/// structures), and a village's region spans a handful of chunks, so this holds
-/// the villages a sweep of the world keeps asking about and bounds what a long
-/// session can keep.
-const PLAN_CACHE_CAPACITY: usize = 64;
-
-/// The assembled plans, keyed by start chunk.
-///
-/// The lookup is asked about one chunk at a time, but the work is per *start*
-/// chunk: a column query re-derives its chunk's plan set, a chunk's plan set
-/// scans every candidate of the placement grid in reach, and each candidate that
-/// can start a village runs the whole solver — hundreds of candidate tests
-/// against a growing free shape. Every caller that asks about more than one
-/// column of the same neighbourhood (a mosaic pixel, a settlement layout row, an
-/// ore halo, a chunk being filled) would otherwise run the same assembly again
-/// for each of them.
-///
-/// An entry can be reused because an assembly is a pure function of the world
-/// seed and the start chunk: the two world facts it reads — the free height and
-/// the biome at a column — are [`VillagePlanSource`]'s caller's, and every
-/// caller in this engine derives them from the world's seed. A caller that
-/// answers differently for one position between two queries of the same world
-/// would invalidate it, which is why they are production terrain functions, not
-/// per-query state.
-///
-/// Only placement candidates enter the memo. Non-candidates cost the placement
-/// formula alone, while a real candidate rejected by every biome gate still
-/// projects start pieces through expensive terrain heights. Retain that exact
-/// negative result alongside successful plans, without filling the cache
-/// with every non-candidate column's empty answer.
-///
-/// Eviction is insertion-ordered and bounded: the memo is a cache, never a
-/// source of truth, so evicting an entry costs only the plan it holds.
-struct PlanCache {
-    order: VecDeque<(i32, i32)>,
-    entries: HashMap<(i32, i32), Option<Arc<VillagePlan>>>,
-}
-
-impl PlanCache {
-    fn new() -> Self {
-        Self {
-            order: VecDeque::new(),
-            entries: HashMap::new(),
-        }
-    }
-
-    fn insert(&mut self, key: (i32, i32), plan: &Option<Arc<VillagePlan>>) {
-        if self.entries.insert(key, plan.clone()).is_none() {
-            self.order.push_back(key);
-        }
-        while self.order.len() > PLAN_CACHE_CAPACITY {
-            if let Some(evicted) = self.order.pop_front() {
-                self.entries.remove(&evicted);
-            }
-        }
-    }
 }
 
 impl VillagePlanSource {
@@ -581,7 +528,7 @@ impl VillagePlanSource {
             blocks,
             block_tags,
             biome_tags,
-            plans: Mutex::new(PlanCache::new()),
+            plans: PlanCache::default(),
             neighbourhood_radius,
         };
         source.validate()?;
@@ -628,6 +575,16 @@ impl VillagePlanSource {
         biome_at: &dyn Fn(i32, i32, i32) -> Identifier,
     ) -> Option<VillagePlanSet> {
         let mut plans = Vec::new();
+        // A single shared start need not allocate a wait list.
+        let mut first_pending = None;
+        let mut pending = Vec::new();
+        let mut collect = |lookup| {
+            if let Some(plan) = self.resolve(lookup, free_height, biome_at)
+                && plan.affects_chunk(chunk_x, chunk_z)
+            {
+                plans.push(plan);
+            }
+        };
         let radius = self.neighbourhood_radius;
         let placement = self.closure.placement;
         let spacing = placement.spacing;
@@ -642,33 +599,21 @@ impl VillagePlanSource {
                 if (start_x - chunk_x).abs() > radius || (start_z - chunk_z).abs() > radius {
                     continue;
                 }
-                let Some(plan) =
-                    self.cached_plan_for_start_chunk(start_x, start_z, free_height, biome_at)
-                else {
-                    continue;
-                };
-                if plan.affects_chunk(chunk_x, chunk_z) {
-                    plans.push(plan);
+                // The grid just produced this candidate. Resolve every new
+                // start inline before waiting for neighbours already in work.
+                let lookup = self.plans.lookup((start_x, start_z));
+                match lookup {
+                    Lookup::Pending(..) if first_pending.is_none() => first_pending = Some(lookup),
+                    Lookup::Pending(..) => pending.push(lookup),
+                    _ => collect(lookup),
                 }
             }
         }
-        if plans.is_empty() {
-            return None;
+        for lookup in first_pending.into_iter().chain(pending) {
+            collect(lookup);
         }
-        // Ascending start-chunk order, so the set is a function of the chunk and
-        // not of the enumeration order.
         plans.sort_by_key(|plan| plan.start_chunk());
-        let mut affected_min = plans[0].affected_min;
-        let mut affected_max = plans[0].affected_max;
-        for plan in &plans[1..] {
-            affected_min = min_of(affected_min, plan.affected_min);
-            affected_max = max_of(affected_max, plan.affected_max);
-        }
-        Some(VillagePlanSet {
-            plans,
-            affected_min,
-            affected_max,
-        })
+        VillagePlanSet::from_plans(plans)
     }
 
     /// Every village whose start chunk lies in the inclusive chunk rectangle
@@ -736,7 +681,8 @@ impl VillagePlanSource {
                 if x < min_chunk.0 || x > max_chunk.0 || z < min_chunk.1 || z > max_chunk.1 {
                     continue;
                 }
-                if let Some(plan) = self.cached_plan_for_start_chunk(x, z, free_height, biome_at) {
+                let lookup = self.plans.lookup((x, z));
+                if let Some(plan) = self.resolve(lookup, free_height, biome_at) {
                     let assembly = plan.assembly();
                     sites.push(mc_world::chunk::GeneratedStructureSite {
                         structure: assembly.structure.clone(),
@@ -840,12 +786,8 @@ impl VillagePlanSource {
             .map(|plan| plan.as_ref().clone())
     }
 
-    /// The start chunk's plan, from the memo when this source has already run
-    /// it ([`PlanCache`]), or `None` when the chunk cannot start a village.
-    ///
-    /// A miss is solved outside the lock: two threads that miss the same start
-    /// chunk both run the solver and store equal plans, which is the same work
-    /// the memo removes for every other caller and never a wrong answer.
+    /// Arbitrary chunks, unlike starts taken directly from the placement
+    /// grid, must pass the placement gate before taking a memo slot.
     fn cached_plan_for_start_chunk(
         &self,
         chunk_x: i32,
@@ -860,33 +802,29 @@ impl VillagePlanSource {
         {
             return None;
         }
-        if let Some(hit) = self
-            .plans
-            .lock()
-            .expect("the plan memo is never held across a panic")
-            .entries
-            .get(&(chunk_x, chunk_z))
-        {
-            return hit.clone();
-        }
-        let biome_matches =
-            |tag: &Identifier, biome: &Identifier| self.biome_tags.biome_in_tag(tag, biome);
-        let plan = assemble_village(
-            &self.closure,
-            self.seed,
-            chunk_x,
-            chunk_z,
-            biome_at,
-            biome_matches,
-            free_height,
-        )
-        .and_then(|assembly| self.plan_from(Arc::new(assembly)))
-        .map(Arc::new);
-        self.plans
-            .lock()
-            .expect("the plan memo is never held across a panic")
-            .insert((chunk_x, chunk_z), &plan);
-        plan
+        let lookup = self.plans.lookup((chunk_x, chunk_z));
+        self.resolve(lookup, free_height, biome_at)
+    }
+
+    fn resolve(
+        &self,
+        lookup: Lookup,
+        free_height: &dyn HeightQuery,
+        biome_at: &dyn Fn(i32, i32, i32) -> Identifier,
+    ) -> Option<Arc<VillagePlan>> {
+        lookup.resolve(|(x, z)| {
+            assemble_village(
+                &self.closure,
+                self.seed,
+                x,
+                z,
+                biome_at,
+                |tag, biome| self.biome_tags.biome_in_tag(tag, biome),
+                free_height,
+            )
+            .and_then(|assembly| self.plan_from(Arc::new(assembly)))
+            .map(Arc::new)
+        })
     }
 
     /// Turn the solver's assembly into the plan, resolving per piece the
