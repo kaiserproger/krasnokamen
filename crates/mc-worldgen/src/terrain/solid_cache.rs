@@ -9,6 +9,10 @@ use mc_world::ChunkPos;
 use super::solids::{ChunkSolids, SolidGrid};
 use crate::vanilla_density::DensityRuntime;
 
+#[cfg(test)]
+#[path = "solid_cache_tests.rs"]
+mod tests;
+
 pub(crate) type Key = (i32, i32);
 
 // A 21x21 front fits twice, including returns. Keep the CPU mask payload
@@ -41,16 +45,16 @@ impl HeldSolids {
 
     #[cfg(feature = "gpu")]
     pub(crate) fn insert(&mut self, key: Key, solids: ChunkSolids) {
-        self.store(key, solids, 4096);
+        self.store(key, Arc::new(solids), 4096);
     }
 
-    fn store(&mut self, key: Key, solids: ChunkSolids, limit: usize) {
+    fn store(&mut self, key: Key, solids: Arc<ChunkSolids>, limit: usize) -> Option<Held> {
         let sequence = self.filled;
         self.filled += 1;
         self.held.insert(
             key,
             Held {
-                solids: Arc::new(solids),
+                solids,
                 #[cfg(feature = "gpu")]
                 readers: 0,
                 sequence,
@@ -61,30 +65,28 @@ impl HeldSolids {
         let current = |held: &HashMap<Key, Held>, (key, sequence): &(Key, u64)| {
             held.get(key).is_some_and(|h| h.sequence == *sequence)
         };
+        // One new key can evict at most one live entry: a router has a
+        // fixed height and hence a fixed limit. Release its payload later.
+        let mut retired = None;
         while held.len() > limit {
             let oldest = order.pop_front().unwrap();
             if current(held, &oldest) {
-                held.remove(&oldest.0);
+                retired = held.remove(&oldest.0);
             }
         }
         if order.len() > 2 * limit {
             order.retain(|entry| current(held, entry));
         }
+        retired
     }
 
-    fn ready(&self, keys: &[Key; 9]) -> SolidGrid {
-        let mut grid = SolidGrid::default();
-        for key in keys {
-            if let Some(held) = self.held.get(key) {
-                grid.insert(ChunkPos { x: key.0, z: key.1 }, Arc::clone(&held.solids));
-            }
-        }
-        grid
+    fn snapshot(&self, keys: &[Key; 9]) -> [Option<Arc<ChunkSolids>>; 9] {
+        keys.map(|key| self.held.get(&key).map(|held| Arc::clone(&held.solids)))
     }
 
     #[cfg(feature = "gpu")]
     pub(crate) fn read(&mut self, keys: &[Key; 9]) -> SolidGrid {
-        let grid = self.ready(keys);
+        let grid = SolidGrid::from_ring(keys[0], self.snapshot(keys));
         for key in keys {
             let held = self.held.get_mut(key).expect("every ring chunk is held");
             held.readers += 1;
@@ -120,13 +122,15 @@ impl SolidCache {
         let key = (pos.x, pos.z);
         let mut state = self.lock();
         // Loading a new router requires exclusive access to the generator.
-        if state.owner.as_ptr() != Arc::as_ptr(runtime) {
+        let previous = (state.owner.as_ptr() != Arc::as_ptr(runtime)).then(|| {
             state.owner = Arc::downgrade(runtime);
-            state.solids = HeldSolids::default();
-        }
+            std::mem::take(&mut state.solids)
+        });
         loop {
             if state.solids.contains(&key) {
-                return state.solids.ready(&keys);
+                let snapshot = state.solids.snapshot(&keys);
+                drop(state);
+                return SolidGrid::from_ring(keys[0], snapshot);
             }
             if state.filling.insert(key) {
                 break;
@@ -137,18 +141,29 @@ impl SolidCache {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         drop(state);
-        let _claim = Claim { cache: self, key };
-        let mask = fill();
+        let mut claim = Claim {
+            cache: self,
+            key: Some(key),
+        };
+        drop(previous);
+        let mask = Arc::new(fill());
         let bytes = 256 * ChunkSolids::words_per_column(mask.height()) * size_of::<u32>();
         let limit = (CPU_BYTES / bytes).min(CPU_MASKS);
         let mut state = self.lock();
-        if limit == 0 {
-            let mut grid = state.solids.ready(&keys);
-            grid.insert(pos, Arc::new(mask));
-            return grid;
-        }
-        state.solids.store(key, mask, limit);
-        state.solids.ready(&keys)
+        let (snapshot, retired) = if limit == 0 {
+            let mut snapshot = state.solids.snapshot(&keys);
+            snapshot[4] = Some(mask);
+            (snapshot, None)
+        } else {
+            let retired = state.solids.store(key, mask, limit);
+            (state.solids.snapshot(&keys), retired)
+        };
+        state.filling.remove(&key);
+        claim.key = None;
+        drop(state);
+        self.filled.notify_all();
+        drop(retired);
+        SolidGrid::from_ring(keys[0], snapshot)
     }
 
     fn lock(&self) -> MutexGuard<'_, CacheState> {
@@ -159,12 +174,14 @@ impl SolidCache {
 /// Release even on unwind. Only readers of the same requested centre wait.
 struct Claim<'a> {
     cache: &'a SolidCache,
-    key: Key,
+    key: Option<Key>,
 }
 
 impl Drop for Claim<'_> {
     fn drop(&mut self) {
-        self.cache.lock().filling.remove(&self.key);
-        self.cache.filled.notify_all();
+        if let Some(key) = self.key {
+            self.cache.lock().filling.remove(&key);
+            self.cache.filled.notify_all();
+        }
     }
 }

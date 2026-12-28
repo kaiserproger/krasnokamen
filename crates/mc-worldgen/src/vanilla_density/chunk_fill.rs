@@ -17,6 +17,8 @@ use crate::vanilla_density::VanillaDensity;
 
 #[path = "field_columns.rs"]
 mod field_columns;
+#[path = "field_pages.rs"]
+pub(in crate::vanilla_density) mod field_pages;
 #[path = "lattice.rs"]
 mod lattice;
 
@@ -27,7 +29,8 @@ pub(crate) struct BlockProgram {
     ops: Vec<Op>,
     root: usize,
     slots: Vec<Slot>,
-    columns: field_columns::Columns,
+    columns: field_pages::Columns,
+    levels: usize,
 }
 
 struct Slot {
@@ -53,11 +56,15 @@ enum Op {
 
 impl BlockProgram {
     pub(crate) fn compile(runtime: &DensityRuntime, field: Id) -> Option<Self> {
+        let bottom = runtime.min_y.div_euclid(runtime.cell_height);
+        let top = (runtime.min_y + runtime.height - 1).div_euclid(runtime.cell_height) + 1;
+        let levels = (top - bottom + 1) as usize;
         let mut program = Self {
             ops: Vec::new(),
             root: 0,
             slots: Vec::new(),
-            columns: field_columns::Columns::default(),
+            columns: field_pages::Columns::new(levels),
+            levels,
         };
         let mut memo = HashMap::new();
         program.root = program.emit(runtime, field, &mut memo)?;

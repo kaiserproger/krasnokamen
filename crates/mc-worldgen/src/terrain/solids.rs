@@ -87,15 +87,52 @@ impl ChunkSolids {
 #[derive(Default)]
 pub struct SolidGrid {
     chunks: HashMap<(i32, i32), Arc<ChunkSolids>>,
+    ring: Option<Ring>,
+}
+
+// The generation path always consumes a single 3x3 neighbourhood. Address it
+// directly; externally assembled grids may also hold arbitrary distant chunks.
+struct Ring {
+    min: (i32, i32),
+    slots: [Option<Arc<ChunkSolids>>; 9],
+}
+
+impl Ring {
+    fn index(&self, pos: ChunkPos) -> Option<usize> {
+        let x = pos.x.wrapping_sub(self.min.0) as usize;
+        let z = pos.z.wrapping_sub(self.min.1) as usize;
+        (x < 3 && z < 3).then(|| z * 3 + x)
+    }
 }
 
 impl SolidGrid {
+    pub(super) fn from_ring(min: (i32, i32), snapshot: [Option<Arc<ChunkSolids>>; 9]) -> Self {
+        Self {
+            chunks: HashMap::new(),
+            ring: Some(Ring {
+                min,
+                slots: snapshot,
+            }),
+        }
+    }
+
     pub fn insert(&mut self, pos: ChunkPos, solids: Arc<ChunkSolids>) {
-        self.chunks.insert((pos.x, pos.z), solids);
+        if let Some(ring) = &mut self.ring
+            && let Some(i) = ring.index(pos)
+        {
+            ring.slots[i] = Some(solids);
+        } else {
+            self.chunks.insert((pos.x, pos.z), solids);
+        }
     }
 
     #[must_use]
     pub fn chunk(&self, pos: ChunkPos) -> Option<&ChunkSolids> {
+        if let Some(ring) = &self.ring
+            && let Some(i) = ring.index(pos)
+        {
+            return ring.slots[i].as_deref();
+        }
         self.chunks.get(&(pos.x, pos.z)).map(Arc::as_ref)
     }
 

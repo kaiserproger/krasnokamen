@@ -29,7 +29,7 @@ impl Lattice {
         let (width, height) = (runtime.cell_width, runtime.cell_height);
         let bottom = runtime.min_y.div_euclid(height);
         let top = (runtime.min_y + runtime.height - 1).div_euclid(height) + 1;
-        self.levels = (top - bottom + 1) as usize;
+        self.levels = program.levels;
         self.left = x.div_euclid(width);
         self.back = z.div_euclid(width);
         let right = (x + 15).div_euclid(width) + 1;
@@ -47,8 +47,8 @@ impl Lattice {
             .resize(runtime.nodes.len(), batch::BatchMemo::default());
         let key = |i: usize| {
             (
-                (self.left + (i % self.stride) as i32) * width,
-                (self.back + (i / self.stride) as i32) * width,
+                self.left + (i % self.stride) as i32,
+                self.back + (i / self.stride) as i32,
             )
         };
         let mut layers = runtime.height as usize;
@@ -58,11 +58,17 @@ impl Lattice {
             if values.len() < self.levels * count {
                 values.resize(self.levels * count, 0.0);
             }
-            layers = program.first_field(&mut sampler, (0..count).map(key), |i, column| {
-                for (level, &value) in column.iter().enumerate() {
-                    values[level * count + i] = value;
-                }
-            });
+            let mut window = field_pages::Window::new(self.left, self.back, right, front);
+            layers = program.first_field(
+                &mut sampler,
+                &mut window,
+                (0..count).map(key),
+                |i, column| {
+                    for (level, &value) in column.iter().enumerate() {
+                        values[level * count + i] = value;
+                    }
+                },
+            );
             if layers == 0 {
                 return 0;
             }
@@ -87,9 +93,9 @@ impl Lattice {
                 let p = start + lane.min(len - 1);
                 let (x, z) = key(p % count);
                 Position {
-                    x,
+                    x: x * width,
                     y: (bottom + (p / count) as i32) * height,
-                    z,
+                    z: z * width,
                     mode: Mode::Lattice,
                 }
             });

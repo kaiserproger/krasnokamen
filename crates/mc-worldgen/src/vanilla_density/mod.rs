@@ -20,6 +20,7 @@ pub mod program;
 
 use blended::BlendedNoise;
 pub(crate) use evaluate::DensitySampler;
+use evaluate::chunk_fill::{BlockProgram, field_pages::Window};
 pub(crate) use evaluate::column::{RawColumnSampler, raw_y_free};
 
 type Id = usize;
@@ -137,13 +138,14 @@ pub struct VanillaDensity {
     lod_surface: Option<Id>,
     /// `final_density` outside `interpolated` as straight-line ops, when
     /// the router allows (vanilla does); `fill_density_chunk`'s fast path.
-    block_program: Option<Arc<evaluate::chunk_fill::BlockProgram>>,
+    block_program: Option<Arc<BlockProgram>>,
 }
 
 /// One bounded interpolation lattice shared by a chunk's lazy halo columns.
 pub(crate) struct SurfaceHeightSampler<'a> {
     sampler: DensitySampler<'a>,
-    program: Option<&'a evaluate::chunk_fill::BlockProgram>,
+    program: Option<&'a BlockProgram>,
+    window: Option<Window>,
     last_cell: Option<(i32, i32, i32)>,
     width: i32,
     field: Id,
@@ -165,7 +167,7 @@ impl SurfaceHeightSampler<'_> {
             return end;
         }
         let end = program
-            .prepare_cell(&mut self.sampler, cx, cz)
+            .prepare_cell(&mut self.sampler, &mut self.window, cx, cz)
             .unwrap_or(self.max_y);
         self.last_cell = Some((cx, cz, end));
         end
@@ -201,8 +203,7 @@ impl VanillaDensity {
             sloped_cheese: runtime.field("sloped_cheese")?,
             preliminary_surface: runtime.field("preliminary_surface_level")?,
             lod_surface: runtime.field("lod_surface").ok(),
-            block_program: evaluate::chunk_fill::BlockProgram::compile(&runtime, final_density)
-                .map(Arc::new),
+            block_program: BlockProgram::compile(&runtime, final_density).map(Arc::new),
             runtime,
         })
     }
@@ -275,6 +276,7 @@ impl VanillaDensity {
         SurfaceHeightSampler {
             sampler: DensitySampler::for_region(&self.runtime, min_x, min_z, max_x, max_z),
             program: self.block_program.as_deref(),
+            window: None,
             last_cell: None,
             width: self.runtime.cell_width,
             field: self.final_density,
