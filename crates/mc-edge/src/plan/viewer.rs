@@ -329,9 +329,13 @@ impl ViewerState {
     /// The client never received this chunk's packet: plan it again, and let
     /// the next plan walk the whole window.
     pub(crate) fn chunk_unsent(&mut self, pos: (i32, i32)) {
+        self.withdraw_admission(pos);
+        self.chunk_sync = None;
+    }
+
+    fn withdraw_admission(&mut self, pos: (i32, i32)) {
         self.loaded_chunks.remove(&pos);
         self.light_baseline.forget(pos);
-        self.chunk_sync = None;
     }
 
     /// Encoding or actual byte credit excluded this packet. A held repair
@@ -339,10 +343,19 @@ impl ViewerState {
     pub(crate) fn defer_chunk(&mut self, pos: (i32, i32)) {
         if let Some(i) = self.scratch.admissions.iter().position(|&new| new == pos) {
             self.scratch.admissions.swap_remove(i);
-            self.chunk_unsent(pos);
+            self.withdraw_admission(pos);
+            // The encoder rejected only this provisional slot. The rest of
+            // the plan still describes the same authoritative publication.
+            if let Some(sync) = &mut self.chunk_sync {
+                sync.held = self.loaded_chunks.len();
+                self.window.reopen(pos);
+                #[cfg(test)]
+                {
+                    self.chunk_stats.probes += 1;
+                }
+            }
         } else {
             self.chunk_repairs.insert(pos);
-            self.chunk_sync = None;
         }
     }
 

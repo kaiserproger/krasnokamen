@@ -275,23 +275,14 @@ fn plan_viewer_inner(
     // Chunk unloads: a chunk left without credit stays held and is
     // forgotten by a later plan.
     let window_moved = viewer.window.update(center, view_distance);
-    // The window is unmoved and the viewer held nothing outside it, so only
-    // the chunks the publish delta names can have moved on.
-    let fast = followed && !window_moved;
     let mut unload_debt = false;
-    let mut light_debt = false;
-    let mut admission_debt = false;
-    let mut admit = !fast;
-    chunk_stat!(stats.plans += 1);
-    chunk_stat!(stats.delta_plans += u64::from(fast));
-    chunk_stat!(stats.full_walks += u64::from(!fast));
     // A center change or radius shrink must not evict columns that the client
     // still sees under its acknowledged window, nor forget only a prefix of
     // them when world credit runs out.
     let changing = viewer
         .center_sent
         .is_some_and(|old| old != center || viewer.radius_sent.is_some_and(|sent| radius < sent));
-    if !fast && !scratch.respawn {
+    if (!followed || window_moved) && !scratch.respawn {
         chunk_stat!(stats.visited += viewer.loaded_chunks.len());
         chunk_stat!(stats.probes += viewer.loaded_chunks.len());
         scratch.forget_start = out.len();
@@ -346,6 +337,14 @@ fn plan_viewer_inner(
     // Stop extending the old batch tail; do not wait for ACK, unrelated
     // world traffic, or a discarded generation after a level replacement.
     let window_blocked = changing && (queued || unload_debt);
+    // A finished shift only removed columns: the retained overlap has
+    // exactly the same revision proof as a stationary window. Never carry
+    // that proof across a blocked transition with out-of-window holdings.
+    let settled = !window_blocked && !unload_debt;
+    let fast = followed && settled;
+    chunk_stat!(stats.plans += 1);
+    chunk_stat!(stats.delta_plans += u64::from(fast));
+    chunk_stat!(stats.full_walks += u64::from(!fast));
     if !window_blocked {
         if scratch.respawn || viewer.center_sent != Some(center) {
             push_reliable(
@@ -371,6 +370,7 @@ fn plan_viewer_inner(
     let skip_base = viewer.skip_base.take();
     scratch.touched.clear();
     scratch.touched.extend(viewer.block_entity_updates.drain());
+    let owed_light = scratch.delta_chunks.len();
     if let Some(delta) = delta.filter(|_| fast) {
         // Walk the shared change lists, not this viewer's held chunks.
         for (chunk, changes_in_chunk) in &index.blocks {
@@ -391,7 +391,6 @@ fn plan_viewer_inner(
                 viewer.pending_blocks.extend(revealed.iter().copied());
             }
         }
-        scratch.delta_chunks.clear();
         for change in delta.changes() {
             chunk_stat!(stats.visited += 1);
             if change.kind == ChunkChangeKind::Unloaded {
@@ -405,11 +404,11 @@ fn plan_viewer_inner(
             if viewer.loaded_chunks.contains_key(&change.pos) {
                 scratch.delta_chunks.push(change.pos);
             } else {
-                // Newly resident inside the window: admission owns it.
-                admit = true;
+                chunk_stat!(stats.probes += 1);
+                viewer.window.reopen(change.pos);
             }
         }
-        for &pos in &scratch.delta_chunks {
+        for &pos in &scratch.delta_chunks[owed_light..] {
             chunk_stat!(stats.visited += 1);
             chunk_stat!(stats.probes += 2);
             let Some(held) = viewer.loaded_chunks.get_mut(&pos) else {
@@ -420,6 +419,12 @@ fn plan_viewer_inner(
             };
             if *held == current.revision {
                 continue;
+            }
+            if !viewer.chunk_repairs.is_empty() {
+                chunk_stat!(stats.probes += 1);
+                if viewer.chunk_repairs.contains(&pos) {
+                    continue;
+                }
             }
             chunk_stat!(stats.probes += 2);
             let light_changed = viewer.light_baseline.observe(pos, &current.chunk);
@@ -433,8 +438,9 @@ fn plan_viewer_inner(
                 viewer.chunk_repairs.insert(pos);
             }
         }
-        admit |= !viewer.chunk_repairs.is_empty();
     } else {
+        viewer.window.restart_admissions();
+        scratch.delta_chunks.clear();
         for chunk in viewer.loaded_chunks.keys() {
             chunk_stat!(stats.visited += 1);
             chunk_stat!(stats.probes += 2);
@@ -616,27 +622,31 @@ fn plan_viewer_inner(
     }
     // A full repair covers its own newest baked light. Other light debt
     // survives exhausted credit without replacing a chunk admission. Light
-    // moves only with a chunk revision, so the delta names every candidate.
+    // moves only with a chunk revision. Merge unpaid positions with those
+    // newly named by the delta; pay each at most once, in current spiral order.
     if fast {
-        scratch
-            .delta_chunks
-            .sort_unstable_by_key(|&(x, z)| ((x - center.0).abs().max((z - center.1).abs()), x, z));
-        for &pos in &scratch.delta_chunks {
-            chunk_stat!(stats.visited += 1);
-            chunk_stat!(stats.probes += 3);
-            if !viewer.chunk_repairs.contains(&pos)
-                && let Some(resident) = find_chunk(&snapshot.chunks, pos)
-            {
-                light_debt |= !viewer.light_baseline.update(
-                    pos,
-                    &resident.chunk,
-                    resident.revision,
-                    conn,
-                    &mut out,
-                    &mut credit,
-                );
-            }
+        if window_moved || scratch.delta_chunks.len() != owed_light {
+            scratch
+                .delta_chunks
+                .sort_unstable_by_key(|&pos| viewer.window.priority(pos));
+            scratch.delta_chunks.dedup();
         }
+        scratch.delta_chunks.retain(|&pos| {
+            chunk_stat!(stats.visited += 1);
+            chunk_stat!(stats.probes += 3 + usize::from(window_moved));
+            (!window_moved || viewer.loaded_chunks.contains_key(&pos))
+                && !viewer.chunk_repairs.contains(&pos)
+                && find_chunk(&snapshot.chunks, pos).is_some_and(|resident| {
+                    !viewer.light_baseline.update(
+                        pos,
+                        &resident.chunk,
+                        resident.revision,
+                        conn,
+                        &mut out,
+                        &mut credit,
+                    )
+                })
+        });
     } else {
         for &pos in &viewer.window.order {
             chunk_stat!(stats.visited += 1);
@@ -649,15 +659,17 @@ fn plan_viewer_inner(
                 continue;
             }
             chunk_stat!(stats.probes += 2);
-            if let Some(resident) = find_chunk(&snapshot.chunks, pos) {
-                light_debt |= !viewer.light_baseline.update(
+            if let Some(resident) = find_chunk(&snapshot.chunks, pos)
+                && !viewer.light_baseline.update(
                     pos,
                     &resident.chunk,
                     resident.revision,
                     conn,
                     &mut out,
                     &mut credit,
-                );
+                )
+            {
+                scratch.delta_chunks.push(pos);
             }
         }
     }
@@ -671,7 +683,7 @@ fn plan_viewer_inner(
         credit = granted;
     }
     let eligible = !window_blocked && !yield_batch && allowance > 0;
-    let mut chunks_left = if eligible { allowance } else { 0 };
+    let mut chunks_left = allowance;
     // Two framing slots travel atomically with the chunks. Reserve them
     // before admission; unused reservations are returned below.
     let batch_credit = credit;
@@ -685,38 +697,40 @@ fn plan_viewer_inner(
     }
     let batch_start = out.len();
     let mut cold = false;
-    for repairs in [false, true] {
-        if !admit {
+    'admit: for repairs in [false, true] {
+        if !eligible || granted.spent() {
             break;
         }
-        for &pos in &viewer.window.order {
-            chunk_stat!(stats.visited += 1);
-            chunk_stat!(stats.probes += 1);
-            if if repairs {
-                !viewer.chunk_repairs.contains(&pos)
-            } else {
-                viewer.loaded_chunks.contains_key(&pos)
-            } {
-                continue;
-            }
-            if chunks_left == 0 || credit.spent() || credit.bytes <= reserved_bytes {
-                if eligible && out.len() == batch_start && !granted.spent() {
-                    // A generation hole owes no turn or full-window retry.
-                    // A load delta will revisit it when it becomes resident.
-                    chunk_stat!(stats.probes += 1);
-                    if find_chunk(&snapshot.chunks, pos).is_none() {
-                        continue;
-                    }
-                    viewer.credit_turn = viewer::CreditTurn::Chunk(pos);
-                }
-                admission_debt = true;
+        if repairs {
+            if viewer.chunk_repairs.is_empty() {
                 break;
             }
-            // Missing resident chunks do not spend client quota.
-            chunk_stat!(stats.probes += 1);
-            let Some(resident) = find_chunk(&snapshot.chunks, pos) else {
-                continue;
-            };
+            // The set remains authoritative even while a resident is absent.
+            chunk_stat!(stats.visited += viewer.chunk_repairs.len());
+            chunk_stat!(stats.probes += viewer.chunk_repairs.len());
+            scratch.order_repairs(viewer);
+        }
+        while let Some(pos) = if repairs {
+            scratch.repairs.pop()
+        } else {
+            viewer.window.next_unseen()
+        } {
+            chunk_stat!(stats.visited += 1);
+            let needed = repairs || !viewer.loaded_chunks.contains_key(&pos);
+            chunk_stat!(stats.probes += usize::from(!repairs) + usize::from(needed));
+            let resident = needed.then(|| find_chunk(&snapshot.chunks, pos)).flatten();
+            // Only a resident can reserve a turn. Leave its bit armed if
+            // prefix traffic took the credit before the first admission.
+            if resident.is_some()
+                && (chunks_left == 0 || credit.spent() || credit.bytes <= reserved_bytes)
+            {
+                viewer.credit_turn = viewer::CreditTurn::Chunk(pos);
+                break;
+            }
+            if !repairs {
+                viewer.window.advance_unseen();
+            }
+            let Some(resident) = resident else { continue };
             chunks_left -= 1;
             let data = chunk_cache
                 .get(
@@ -746,6 +760,9 @@ fn plan_viewer_inner(
             viewer
                 .light_baseline
                 .record(pos, &resident.chunk, resident.revision);
+            if chunks_left == 0 || credit.spent() || credit.bytes <= reserved_bytes {
+                break 'admit;
+            }
         }
     }
     if out.len() == batch_start {
@@ -754,14 +771,8 @@ fn plan_viewer_inner(
         viewer.batch_start = Some(batch_start);
     }
     if let Some(delta) = delta {
-        let quiet = !window_blocked
-            && !unload_debt
-            && !light_debt
-            && !admission_debt
-            && viewer.chunk_repairs.is_empty()
-            && viewer.pending_blocks.is_empty()
-            && viewer.pending_block_entities.is_empty();
-        viewer.chunk_sync = Some(delta.sync(snapshot.dimension, viewer.loaded_chunks.len(), quiet));
+        viewer.chunk_sync =
+            Some(delta.sync(snapshot.dimension, viewer.loaded_chunks.len(), settled));
     }
     #[cfg(test)]
     viewer.chunk_stats.add(stats);

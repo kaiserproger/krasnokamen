@@ -10,6 +10,9 @@ use mc_core::dimensions::Dimension;
 use mc_world::chunk::{BlockPos, ChunkPos, LightSection};
 use std::collections::BTreeMap;
 
+#[path = "stream_tests.rs"]
+mod stream_tests;
+
 struct Registries {
     biomes: mc_data::Registry,
     blocks: mc_world::BlockRegistry,
@@ -298,6 +301,9 @@ impl Rig {
                 "viewer {} owed",
                 a.connection.0
             );
+            assert_eq!(a.pending_block_entities, b.pending_block_entities);
+            assert_eq!(a.center_sent, b.center_sent);
+            assert_eq!(a.radius_sent, b.radius_sent);
             assert_eq!(a.skipped, b.skipped);
         }
         delta
@@ -537,8 +543,8 @@ fn idle_viewers_probe_nothing_and_edits_cost_in_proportion_to_changes() {
         one_percent.probes
     );
 
-    // One viewer in ten steps a chunk east/west every tick: those walk
-    // their new window in full, the other ninety stay at the edit cost.
+    // One viewer in ten steps a chunk east/west every tick. Only the
+    // movers should pay for forgets and incoming terrain.
     rig.reset_stats();
     for tick in 0..ticks {
         let step = if tick % 2 == 0 { 16.0 } else { -16.0 };
@@ -570,10 +576,8 @@ fn idle_viewers_probe_nothing_and_edits_cost_in_proportion_to_changes() {
             delta.full_walks
         );
         if movers {
-            assert_eq!(
-                delta.full_walks, delta.plans,
-                "a moved window is walked in full"
-            );
+            assert_eq!(delta.delta_plans, delta.plans);
+            assert!(delta.probes * 3 < full.probes);
         } else {
             assert_eq!((delta.probes, delta.visited), (0, 0));
         }
@@ -603,12 +607,42 @@ fn moving_viewer_walks_its_new_window_then_goes_quiet_again() {
     }
     let moved = rig.delta.viewers[0].chunk_stats;
     let still = rig.delta.viewers[1].chunk_stats;
-    assert!(
-        moved.full_walks >= 1,
-        "a moved window is reconciled in full"
-    );
-    assert!(moved.delta_plans >= 1, "then follows the delta again");
+    assert_eq!(moved.delta_plans, moved.plans);
+    assert!(moved.probes > 0 && moved.probes < rig.full.viewers[0].chunk_stats.probes);
     assert_eq!((still.probes, still.visited), (0, 0));
+}
+
+#[test]
+fn a_diagonal_shift_with_late_loads_and_partial_rings_keeps_the_nearest_first() {
+    let mut world = World::square(-7, 8);
+    world.unload(0, 0);
+    let mut rig = Rig::new(5, &[[8., 64., 8.]]);
+    let mut inputs = Inputs::all(1);
+    for (x, z, radius, slots) in [
+        (0, 0, 5, 12),
+        (0, 0, 5, 22),
+        (-1, -1, 5, 7),
+        (1, -2, 5, 18),
+        (2, 1, 3, 0),
+        (2, 1, 3, 64),
+        (-2, 2, 5, 64),
+    ] {
+        if (x, z) == (-1, -1) {
+            world.load(0, 0);
+            world.relight(1, 0, 7);
+        }
+        rig.each(|_, viewer| {
+            viewer.position = [f64::from(16 * x + 8), 64., f64::from(16 * z + 8)];
+            viewer.view_distance = Some(radius);
+        });
+        inputs.credit[0] = slots;
+        rig.publish(&world.publish(), &inputs);
+        if (x, z) == (-1, -1) {
+            assert!(rig.delta.viewers[0].loaded_chunks.contains_key(&(0, 0)));
+        }
+    }
+    rig.settle(&mut world);
+    assert_eq!(rig.delta.viewers[0].loaded_chunks.len(), 121);
 }
 
 #[test]
