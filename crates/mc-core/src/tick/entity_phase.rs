@@ -13,6 +13,9 @@ mod rest;
 pub(super) mod sounds;
 mod step;
 mod worker;
+mod writeback;
+#[cfg(test)]
+mod writeback_tests;
 pub(crate) use coreperf::coreperf_block_region;
 use coreperf::{coreperf_active_chunks, coreperf_index, coreperf_region, coreperf_slot_region};
 pub(super) use coreperf::{coreperf_damage_observation, coreperf_productive_changes};
@@ -34,10 +37,8 @@ mod sensor_bench_tests;
 #[path = "../entity_prephase_tests.rs"]
 mod entity_prephase_tests;
 
-/// Entity phase: every simulated entity reads the snapshot and emits its own
-/// next state plus intents. Parallel by data over scoped threads; workers
-/// return owned writes applied in slot order afterwards. No locks: the only
-/// synchronization is the scope join.
+/// Step the shared snapshot first. After push corrections, independent mobs
+/// commit disjoint motion ranges; effects retain their original slot order.
 pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> {
     #[cfg(all(test, debug_assertions))]
     sensor_bench_tests::COUNTS.set((0, 0));
@@ -73,7 +74,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         coreperf: _,
         mut rest_proofs,
         mut land_goals,
-        mut arms,
+        mut ranges,
     } = std::mem::take(&mut state.entity_phase_scratch);
     periods.resize(state.entities.len(), 0);
     rest_proofs.begin(state.entities.len(), state.entity_phase_revision);
@@ -273,7 +274,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
             fluid,
             coreperf,
             rest_proofs,
-            arms,
+            ranges,
         };
         return Vec::new();
     }
@@ -459,169 +460,132 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     let mob_audio = sim && !state.players.is_empty();
     rest::writeback(state, &mut resting, mob_audio);
     laps.lap("resting_writeback");
-    // Zombie arms (PerfEntity2). Bottleneck: the serial writeback read the body,
-    // cold row and appearance of every stepped zombie to learn that nothing
-    // changes (3 ms of 12 at 48,000 rows in the native-100-like micro). Boundary:
-    // the decision only; the writes below stay serial and in row order. Fence:
-    // `zombie_arms_update` is a pure read of the store and the target table;
-    // a row's own earlier target insert is folded in as `chase_target.is_some()`
-    // and no other row's writeback touches this row's appearance or id, so the
-    // decision equals the in-loop one. Removal path: call `set_zombie_aggressive`
-    // per row as the small-population path below does.
-    if ordered.len() >= PARALLEL_PREP_MIN {
-        use rayon::prelude::*;
-        let (entities, registry, targets) =
-            (&state.entities, &*state.registry, &state.hostile.targets);
-        ordered
-            .par_iter()
-            .map(|entry| {
-                let (write, _) = entry.as_ref()?;
-                crate::hostile::zombie_arms_update(
-                    entities,
-                    registry,
-                    write.slot,
-                    write.chase_target.is_some()
-                        || targets.contains_key(&entities.body(write.slot).id),
-                )
-            })
-            .collect_into_vec(&mut arms);
-    } else {
-        arms.clear();
-    }
+    let wide = ordered.len() >= PARALLEL_PREP_MIN;
     if sim {
         land_goals.begin_writeback(tick);
     }
-    for (index, _) in mob_push::slot_order(&rows, pushes.woken.iter().map(|row| row.slot)) {
-        let Some((write, mut raw)) = ordered[index].take() else {
-            continue;
-        };
-        let row = rows
-            .get(index)
-            .unwrap_or_else(|| &pushes.woken[index - rows.len()]);
-        if let Some((target, distance)) = write.chase_target {
-            state.hostile.targets.insert(
-                state.entities.body(write.slot).id,
-                crate::hostile::ChaseTarget::seen(target, distance),
-            );
-            crate::hostile::set_zombie_aggressive(state, write.slot, true);
-        }
-        if arms.is_empty() {
-            let aggressive = write.chase_target.is_some()
-                || state
-                    .hostile
-                    .targets
-                    .contains_key(&state.entities.body(write.slot).id);
-            crate::hostile::set_zombie_aggressive(state, write.slot, aggressive);
-        } else if let Some((id, next)) = arms[index] {
-            crate::hostile::set_zombie_arms(state, write.slot, id, next);
-        }
-        let attack_cooldown = raw
-            .iter()
-            .any(|intent| {
-                matches!(
-                    intent.kind,
-                    IntentKind::DamageEntity {
-                        kind: mc_survival::DamageKind::Melee,
-                        ..
-                    }
-                )
-            })
-            .then(|| u32::from(row.melee_interval));
-        let was_ground = state.entities.ground(write.slot);
-        let old = state.entities.apply_motion_result(
-            write.slot,
-            &crate::entities::MotionResult {
-                pos: write.pos,
-                vel: write.vel,
-                yaw: write.rotation[0],
-                pitch: write.rotation[1],
-                head_yaw: write.rotation[2],
-                ground: write.ground,
-                horizontal_impulse: write.horizontal_impulse,
-                air_supply: write.air_supply,
-                attack_cooldown,
-            },
-        );
-        write.commit_goal_state(state, row, &mut land_goals);
-        if mob_audio {
-            if write.ground && !write.snapped {
-                sounds::after_step(state, write.slot, old, write.pos);
+    writeback::apply(
+        state,
+        &rows,
+        &pushes.woken,
+        &mut ordered,
+        &mut ranges,
+        sim,
+        |state, row, write, mut raw, arms| {
+            if let Some((target, distance)) = write.chase_target {
+                state.hostile.targets.insert(
+                    state.entities.body(write.slot).id,
+                    crate::hostile::ChaseTarget::seen(target, distance),
+                );
+                crate::hostile::set_zombie_aggressive(state, write.slot, true);
             }
-            sounds::tick_ambient(state, write.slot);
-        }
-        if row.item_entity {
-            if state
-                .entities
-                .advance_new_item_age(write.slot)
-                .is_some_and(crate::natural_spawn::item_expired)
+            // The original wide pass published the precomputed change even
+            // when a new chase had already raised the arms above.
+            if (wide || write.chase_target.is_none())
+                && let Some((id, next)) = arms
             {
-                // An authored Age can expire on the first step. Exclude the
-                // drop before pickup, but keep staged dense slots until commit.
-                state.entities.body_mut(write.slot).alive = false;
-                state.pending_removals.push(row.id);
-            } else {
-                crate::redstone::containers::item_moved(&mut state.redstone_containers, write.pos);
+                crate::hostile::set_zombie_arms(state, write.slot, id, next);
             }
-        }
-        let (fall, stalagmite) = if write.snapped {
-            (0.0, false)
-        } else {
-            crate::mob_fall::after_move(
-                state,
-                write.slot,
-                old,
-                write.pos,
-                was_ground,
-                write.ground,
-                write.wall_climbing,
-            )
-        };
-        if fall > 0.0 {
-            let actor = state.entities.body(write.slot).id;
-            raw.push(RawIntent {
-                actor,
-                kind: IntentKind::DamageEntity {
-                    target: actor,
-                    amount: fall,
-                    kind: if stalagmite {
-                        mc_survival::DamageKind::Stalagmite
-                    } else {
-                        mc_survival::DamageKind::Fall
+            let attack_cooldown = raw
+                .iter()
+                .any(|intent| {
+                    matches!(
+                        intent.kind,
+                        IntentKind::DamageEntity {
+                            kind: mc_survival::DamageKind::Melee,
+                            ..
+                        }
+                    )
+                })
+                .then(|| u32::from(row.melee_interval));
+            let was_ground = state.entities.ground(write.slot);
+            let old = state
+                .entities
+                .apply_motion_result(write.slot, &write.motion(attack_cooldown));
+            write.commit_goal_state(state, row, &mut land_goals);
+            if mob_audio {
+                if write.ground && !write.snapped {
+                    sounds::after_step(state, write.slot, old, write.pos);
+                }
+                sounds::tick_ambient(state, write.slot);
+            }
+            if row.item_entity {
+                if state
+                    .entities
+                    .advance_new_item_age(write.slot)
+                    .is_some_and(crate::natural_spawn::item_expired)
+                {
+                    // An authored Age can expire on the first step. Exclude the
+                    // drop before pickup, but keep staged dense slots until commit.
+                    state.entities.body_mut(write.slot).alive = false;
+                    state.pending_removals.push(row.id);
+                } else {
+                    crate::redstone::containers::item_moved(
+                        &mut state.redstone_containers,
+                        write.pos,
+                    );
+                }
+            }
+            let (fall, stalagmite) = if write.snapped {
+                (0.0, false)
+            } else {
+                crate::mob_fall::after_move(
+                    state,
+                    write.slot,
+                    old,
+                    write.pos,
+                    was_ground,
+                    write.ground,
+                    write.wall_climbing,
+                )
+            };
+            if fall > 0.0 {
+                let actor = state.entities.body(write.slot).id;
+                raw.push(RawIntent {
+                    actor,
+                    kind: IntentKind::DamageEntity {
+                        target: actor,
+                        amount: fall,
+                        kind: if stalagmite {
+                            mc_survival::DamageKind::Stalagmite
+                        } else {
+                            mc_survival::DamageKind::Fall
+                        },
+                        source: None,
                     },
-                    source: None,
-                },
-                footprint: Footprint {
-                    entity_writes: vec![actor],
-                    ..Default::default()
-                },
-            });
-        }
-        // Only a player or a body wearing armor can spend movement stamina;
-        // the hot flags answer that without dereferencing the row's
-        // appearance (a cache miss per unarmored mob).
-        if !write.snapped
-            && physical_profiles
-            && state.entities.motion_flags(write.slot)
-                & (crate::entities::MOTION_PLAYER | crate::entities::MOTION_ARMORED)
-                != 0
-        {
-            crate::physical_defense::accepted_movement(
-                state,
-                write.slot,
-                mth::length2(write.pos[0] - old[0], write.pos[2] - old[2]),
-            );
-        }
-        for raw_intent in raw {
-            let next = seq.get(&raw_intent.actor).copied().unwrap_or(0);
-            seq.insert(raw_intent.actor, next + 1);
-            intents.push(Intent {
-                actor: raw_intent.actor,
-                seq: next,
-                kind: raw_intent.kind,
-                footprint: raw_intent.footprint,
-            });
-        }
-    }
+                    footprint: Footprint {
+                        entity_writes: vec![actor],
+                        ..Default::default()
+                    },
+                });
+            }
+            // Only a player or a body wearing armor can spend movement stamina;
+            // the hot flags answer that without dereferencing the row's
+            // appearance (a cache miss per unarmored mob).
+            if !write.snapped
+                && physical_profiles
+                && state.entities.motion_flags(write.slot)
+                    & (crate::entities::MOTION_PLAYER | crate::entities::MOTION_ARMORED)
+                    != 0
+            {
+                crate::physical_defense::accepted_movement(
+                    state,
+                    write.slot,
+                    mth::length2(write.pos[0] - old[0], write.pos[2] - old[2]),
+                );
+            }
+            for raw_intent in raw {
+                let next = seq.get(&raw_intent.actor).copied().unwrap_or(0);
+                seq.insert(raw_intent.actor, next + 1);
+                intents.push(Intent {
+                    actor: raw_intent.actor,
+                    seq: next,
+                    kind: raw_intent.kind,
+                    footprint: raw_intent.footprint,
+                });
+            }
+        },
+    );
     ordered.clear();
     pushes.finish_resting(state);
     laps.lap("ordered_writeback");
@@ -705,7 +669,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
         coreperf,
         rest_proofs,
         land_goals,
-        arms,
+        ranges,
     };
     intents
 }

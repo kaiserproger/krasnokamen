@@ -122,6 +122,19 @@ pub(in crate::tick) struct MoveWrite {
 }
 
 impl MoveWrite {
+    pub(super) fn motion(&self, attack_cooldown: Option<u32>) -> crate::entities::MotionResult {
+        crate::entities::MotionResult {
+            pos: self.pos,
+            vel: self.vel,
+            yaw: self.rotation[0],
+            pitch: self.rotation[1],
+            head_yaw: self.rotation[2],
+            ground: self.ground,
+            horizontal_impulse: self.horizontal_impulse,
+            air_supply: self.air_supply,
+            attack_cooldown,
+        }
+    }
     /// Commit the worker's transient MOVE decisions after its motion, in row order.
     pub(super) fn commit_goal_state(
         &self,
@@ -165,8 +178,7 @@ pub(in crate::tick) struct EntityPhaseScratch {
     pub(in crate::tick) coreperf: Option<std::sync::Arc<crate::boundary::CorePerfTick>>,
     pub(super) rest_proofs: RestProofs,
     pub(super) land_goals: land_route::Goals,
-    /// Zombie-arms decisions of the serial writeback (capacity reused tick to tick).
-    pub(super) arms: Vec<Option<(EntityId, i8)>>,
+    pub(super) ranges: Vec<super::writeback::RangeEffects>,
 }
 
 /// Memo of the idle-rest physics proof ([`idle_wander_motion_unchanged`]).
