@@ -798,7 +798,15 @@ fn blocking_bulk_uses_full_oracle_then_returns_to_incremental_admission() {
         }
     }
     let mut workspace = mc_world::light::LightWorkspace::new();
-    for (pos, actual) in engine.admit_blocking(&chunks, &loaded) {
+    let order: Vec<_> = super::admission_targets(&chunks, &loaded)
+        .into_keys()
+        .collect();
+    let updates = engine.admit_blocking(&chunks, &loaded);
+    assert_eq!(
+        updates.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(),
+        order
+    );
+    for (pos, actual) in updates {
         let expected = mc_world::light::compute_chunk_light_in(
             &mut workspace,
             super::neighbours(&chunks, pos),

@@ -5,12 +5,15 @@
 //! Baked arrays live in the authoritative chunks, so snapshots and Anvil writes
 //! see the same light. WAL block post-images reproduce derived light on replay.
 
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 use mc_data::block_light::BlockLightTable;
 use mc_world::light::{
     ChunkLight, LightCache, LightWorkspace, apply_block_change_to_light, compute_chunk_light_in,
+    compute_light_tile_in,
 };
 use mc_world::{BlockStateId, Chunk, ChunkPos};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -141,6 +144,9 @@ impl LightEngine {
             .map(|(index, pos)| (*pos, index))
             .collect();
         let mut slots = Vec::with_capacity(positions.len());
+        // Missing columns have identical intrinsic sky and no emission.
+        // Materialize a private layer pair only on actual block ingress.
+        let air = OnceCell::new();
         for pos in &positions {
             let chunk = chunks.get(pos).map(Arc::as_ref);
             let seed = loaded.contains(pos)
@@ -158,11 +164,11 @@ impl LightEngine {
                     "lighting neighbourhood chunks must share skylight policy"
                 );
                 if let Some(light) = self.cache.get(*pos) {
-                    light.clone()
+                    Cow::Borrowed(light)
                 } else if has_complete_light(chunk)
                     && let Some(light) = ChunkLight::from_chunk(chunk)
                 {
-                    light
+                    Cow::Owned(light)
                 } else {
                     // Raw test/checkpoint insertions may bypass workers.
                     // Never rebake a complete prepared chunk on the tick.
@@ -170,14 +176,14 @@ impl LightEngine {
                     {
                         self.full_recomputes += 1;
                     }
-                    compute_chunk_light_in(
+                    Cow::Owned(compute_chunk_light_in(
                         &mut self.workspace,
                         [[None; 3], [None, Some(chunk), None], [None; 3]],
                         &self.table,
-                    )
+                    ))
                 }
             } else {
-                ChunkLight::filled_for_geometry(sky, 0, geometry)
+                Cow::Borrowed(air.get_or_init(|| ChunkLight::filled_for_geometry(sky, 0, geometry)))
             };
             slots.push(AdmissionSlot {
                 outside_sky: sky,
@@ -214,12 +220,13 @@ impl LightEngine {
         }
         self.admission_removal.clear();
         // Classify the original seam residuals before draining either wave.
-        // Keep every seed for addition: a presently unchanged seed may supply
-        // an adjacent cell after removal. Newly queued peers go behind the
-        // original seeds and are not classified a second time.
+        // Examine both directions during the same six reads. A seed that
+        // cannot improve any peer need not visit them all again for refill:
+        // every subsequent decrease schedules surviving neighbours, and
+        // every improvement schedules the receiver. Appended peers go
+        // behind the original seeds and are not classified a second time.
         for _ in 0..self.admission_queue.len() {
             let cell = self.admission_queue.pop_front().unwrap();
-            self.admission_queue.push_back(cell); // Still marked for addition.
             let old = admission_light(&slots, cell, layout);
             // No incoming face can exceed a full emitter. Keep it as a
             // source for the refill; do not infer emission from saved light.
@@ -228,15 +235,23 @@ impl LightEngine {
                 && admission_block(&slots, cell, layout).and_then(|id| self.table.emission(id.0))
                     == Some(15)
             {
+                self.admission_queue.push_back(cell);
                 continue;
             }
             let peers = admission_neighbours(&slots, cell, layout);
+            let mut spreads = false;
             // A level of one never survives the receiving cost. Intrinsic
             // sky already wins regardless of the incoming faces.
             let mut strongest = (if old.0 == 15 { 15_u8 } else { 1 }, 1_u8);
             for (direction, peer) in peers.iter().enumerate() {
                 if let Some(peer) = peer {
                     let light = admission_light(&slots, *peer, layout);
+                    if !spreads && (old.0 > light.0 + 1 || old.1 > light.1 + 1) {
+                        let cost =
+                            admission_cost(admission_block(&slots, *peer, layout), &self.table);
+                        spreads = old.0.saturating_sub(cost) > light.0
+                            || old.1.saturating_sub(cost) > light.1;
+                    }
                     // A dominated peer cannot change either maximum, whatever
                     // its material. Avoid its block and face-occlusion reads.
                     if light.0 <= strongest.0 && light.1 <= strongest.1 {
@@ -259,6 +274,11 @@ impl LightEngine {
                 } else if direction < 4 && sky != 0 {
                     strongest.0 = sky;
                 }
+            }
+            if spreads {
+                self.admission_queue.push_back(cell);
+            } else {
+                self.admission_queued[cell / 8] &= !(1 << (cell % 8));
             }
             if old.1 == 0 && strongest.1 <= 1 && (old.0 == 15 || (old.0 == 0 && strongest.0 <= 1)) {
                 continue;
@@ -295,6 +315,9 @@ impl LightEngine {
                 if desired.1 != old.1 { emission } else { old.1 },
             );
             set_admission_light(&mut slots, cell, layout, old, next);
+            if !spreads && (next.0 > old.0 || next.1 > old.1) {
+                enqueue_admission(&mut self.admission_queue, &mut self.admission_queued, cell);
+            }
             let removed = (
                 if next.0 < old.0 { old.0 } else { 0 },
                 if next.1 < old.1 { old.1 } else { 0 },
@@ -302,9 +325,12 @@ impl LightEngine {
             if removed != (0, 0) {
                 self.admission_removal
                     .push_back((cell, removed.0, removed.1));
-            }
-            for peer in peers.into_iter().flatten() {
-                enqueue_admission(&mut self.admission_queue, &mut self.admission_queued, peer);
+            } else {
+                // Removal queues surviving suppliers itself. Only a pure
+                // increase needs its peers scheduled here.
+                for peer in peers.into_iter().flatten() {
+                    enqueue_admission(&mut self.admission_queue, &mut self.admission_queued, peer);
+                }
             }
         }
 
@@ -367,7 +393,13 @@ impl LightEngine {
                 })
             })
         {
-            self.refill_sky(&mut slots, layout);
+            Self::refill_sky(
+                &mut self.admission_queue,
+                &mut self.admission_queued,
+                &mut slots,
+                layout,
+                &self.table,
+            );
         } else {
             while let Some(cell) = self.admission_queue.pop_front() {
                 self.admission_queued[cell / 8] &= !(1 << (cell % 8));
@@ -390,15 +422,17 @@ impl LightEngine {
             if !targets.contains_key(&pos) {
                 continue;
             }
-            if eviction {
-                if self.cache.get(pos) == Some(&slot.light) {
-                    continue;
-                }
-            } else {
-                self.dirty_seams.remove(&pos);
+            if eviction && self.cache.get(pos) == Some(slot.light.as_ref()) {
+                continue;
             }
-            self.cache.insert(pos, slot.light.clone());
-            updates.push((pos, slot.light));
+            updates.push((pos, slot.light.into_owned()));
+        }
+        // All halo borrows have ended. Commit in the original sorted order.
+        for (pos, light) in &updates {
+            if !eviction {
+                self.dirty_seams.remove(pos);
+            }
+            self.cache.insert(*pos, light.clone());
         }
         if eviction {
             targets.clear();
@@ -407,13 +441,19 @@ impl LightEngine {
         updates
     }
 
-    fn refill_sky(&mut self, slots: &mut [AdmissionSlot<'_>], layout: AdmissionLayout) {
+    fn refill_sky(
+        queue: &mut VecDeque<usize>,
+        queued: &mut [u8],
+        slots: &mut [AdmissionSlot<'_>],
+        layout: AdmissionLayout,
+        table: &BlockLightTable,
+    ) {
         // Every receiving cost is positive. Process levels 15..2 in order:
         // improvements can only enter strictly lower, still-pending levels.
         // Release this scratch at the fence rather than pinning a bulk peak.
         let mut buckets: [Vec<usize>; 14] = std::array::from_fn(|_| Vec::new());
-        while let Some(cell) = self.admission_queue.pop_front() {
-            self.admission_queued[cell / 8] &= !(1 << (cell % 8));
+        while let Some(cell) = queue.pop_front() {
+            queued[cell / 8] &= !(1 << (cell % 8));
             let level = admission_channels(slots, cell, layout, (true, false)).0;
             if level > 1 {
                 buckets[usize::from(level - 2)].push(cell);
@@ -424,19 +464,12 @@ impl LightEngine {
                 if admission_channels(slots, cell, layout, (true, false)).0 != level {
                     continue; // Already processed at a stronger level.
                 }
-                spread_admission(
-                    slots,
-                    cell,
-                    layout,
-                    (level, 0),
-                    &self.table,
-                    |peer, next| {
-                        // Do not deduplicate against a pending weaker entry.
-                        if next > 1 {
-                            buckets[usize::from(next - 2)].push(peer);
-                        }
-                    },
-                );
+                spread_admission(slots, cell, layout, (level, 0), table, |peer, next| {
+                    // Do not deduplicate against a pending weaker entry.
+                    if next > 1 {
+                        buckets[usize::from(next - 2)].push(peer);
+                    }
+                });
             }
         }
     }
@@ -447,14 +480,53 @@ impl LightEngine {
         chunks: &FxHashMap<ChunkPos, Arc<Chunk>>,
         loaded: &[ChunkPos],
     ) -> Vec<(ChunkPos, ChunkLight)> {
-        // Blocking startup callers already wait for the complete joined
-        // batch, so solve each target's final 3x3 directly. Tick admission
-        // instead reconciles cached seams with removal/addition waves.
+        // Join the pure solves, never the publications. Preserve the original
+        // targets' iteration order for installation, cache and revisions.
         let targets = admission_targets(chunks, loaded);
         let mut updates = Vec::with_capacity(targets.len());
-        for pos in targets.into_keys() {
-            let light =
-                compute_chunk_light_in(&mut self.workspace, neighbours(chunks, pos), &self.table);
+        let mut pending = FxHashMap::default();
+        // Anchor to this batch rather than a global even origin: a pair
+        // spanning -1..0 must share a tile just like one spanning 0..1.
+        let (x0, z0) = targets
+            .keys()
+            .fold((i32::MAX, i32::MAX), |(x, z), p| (x.min(p.x), z.min(p.z)));
+        for &pos in targets.keys() {
+            let light = pending.remove(&pos).unwrap_or_else(|| {
+                let x = pos.x - (pos.x.abs_diff(x0) % 2) as i32;
+                let z = pos.z - (pos.z.abs_diff(z0) % 2) as i32;
+                let positions: [_; 4] = std::array::from_fn(|i| ChunkPos {
+                    x: x + (i % 2) as i32,
+                    z: z + (i / 2) as i32,
+                });
+                let mask = positions.map(|p| targets.contains_key(&p));
+                if mask.iter().filter(|&&active| active).count() == 1 {
+                    return compute_chunk_light_in(
+                        &mut self.workspace,
+                        neighbours(chunks, pos),
+                        &self.table,
+                    );
+                }
+                let tile = std::array::from_fn(|dz| {
+                    std::array::from_fn(|dx| {
+                        chunks
+                            .get(&ChunkPos {
+                                x: x.checked_add(dx as i32 - 1)?,
+                                z: z.checked_add(dz as i32 - 1)?,
+                            })
+                            .map(Arc::as_ref)
+                    })
+                });
+                let mut solved =
+                    compute_light_tile_in(&mut self.workspace, tile, mask, &self.table);
+                let index = ((pos.z - z) * 2 + (pos.x - x)) as usize;
+                let current = solved[index].take().unwrap();
+                for (peer, light) in positions.into_iter().zip(solved) {
+                    if let Some(light) = light {
+                        pending.insert(peer, light);
+                    }
+                }
+                current
+            });
             #[cfg(any(test, feature = "light-counters"))]
             {
                 self.full_recomputes += 1;
@@ -544,7 +616,7 @@ fn admission_targets(
 
 struct AdmissionSlot<'a> {
     chunk: Option<&'a Chunk>,
-    light: ChunkLight,
+    light: Cow<'a, ChunkLight>,
     seed: bool,
     exposed: u8,
     outside_sky: u8,
@@ -616,7 +688,10 @@ fn set_admission_light(
     old: (u8, u8),
     next: (u8, u8),
 ) {
-    let light = &mut slots[layout.slot(cell)].light;
+    if old == next {
+        return;
+    }
+    let light = slots[layout.slot(cell)].light.to_mut();
     let local = layout.local(cell);
     let (x, y, z) = (local % 16, local / 256, local / 16 % 16);
     if next.0 != old.0 {
