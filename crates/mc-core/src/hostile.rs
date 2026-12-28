@@ -72,10 +72,8 @@ pub(crate) fn special_of(blueprint: &MobBlueprint) -> Option<Special> {
             GoalKind::RangedAttack => ranged = true,
             GoalKind::Swell => swell = true,
             GoalKind::Projectile => projectile = true,
-            kind if crate::special_mobs::is_native_goal(kind) => {
-                if native.is_none() {
-                    native = Some(kind);
-                }
+            kind if crate::special_mobs::is_native_goal(kind) && native.is_none() => {
+                native = Some(kind);
             }
             _ => {}
         }
@@ -410,7 +408,6 @@ pub(crate) fn refresh_targets(state: &mut TickState) {
         }
         keep
     });
-    drop(reader);
     wolves::select(state, &mut targets);
     state.hostile.targets = targets;
     avoidance::prepare(state, sky_darken);

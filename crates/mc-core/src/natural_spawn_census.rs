@@ -323,8 +323,8 @@ fn refresh_chunks(state: &mut TickState, rebuild: bool) {
         p.merge(chunk, cell);
         // Count from the previous live cell, including immediate births.
         // After a whole window of deltas, rescan each observer instead.
-        for i in 0..7 {
-            census.global[i] = census.global[i] - old[i] + chunk.counts[i];
+        for (i, &previous) in old.iter().enumerate() {
+            census.global[i] = census.global[i] - previous + chunk.counts[i];
         }
         if chunk.width > census.max_half_width {
             census.max_half_width = chunk.width;

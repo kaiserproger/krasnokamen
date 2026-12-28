@@ -185,15 +185,6 @@ impl EntityStore {
         self.dirty_flag[slot.0 as usize]
     }
 
-    /// Villager presence from the derived column while the slot is clean.
-    /// `None` means the slot was mutated after the last hint refresh and the
-    /// caller must read the live cold row instead.
-    #[inline]
-    pub(crate) fn clean_has_villager(&self, slot: EntitySlot) -> Option<bool> {
-        let index = slot.0 as usize;
-        (!self.dirty_flag[index]).then(|| self.hot[index].has_villager())
-    }
-
     /// Clean villager target eligibility without a cold-row read.
     pub(crate) fn clean_villager_target(&self, slot: EntitySlot) -> Option<bool> {
         let index = slot.0 as usize;
@@ -289,9 +280,7 @@ impl EntityStore {
             };
             let flags = motion_gate::motion_flags_for(
                 self,
-                body,
-                row,
-                self.impulse[index],
+                (body, row, self.impulse[index]),
                 blueprint,
                 special,
                 chicken,

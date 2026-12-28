@@ -110,7 +110,7 @@ impl PopulationBench {
             id if id == villager_type => 1.0e9,
             _ => 10.0,
         };
-        let mut layout = Layout(0x504F5055_4C4154_45);
+        let mut layout = Layout(0x504F_5055_4C41_5445);
         for index in 0..total_mobs {
             let kind = if index < zombies {
                 zombie_type

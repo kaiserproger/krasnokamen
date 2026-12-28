@@ -90,9 +90,7 @@ fn motion_life(body: &Body, row: &ColdRow, tadpole: Option<u32>) -> bool {
 
 pub(super) fn motion_flags_for(
     entities: &EntityStore,
-    body: &Body,
-    row: &ColdRow,
-    impulse: [f64; 2],
+    (body, row, impulse): (&Body, &ColdRow, [f64; 2]),
     blueprint: Option<&MobBlueprint>,
     special: Option<crate::hostile::Special>,
     chicken: Option<u32>,

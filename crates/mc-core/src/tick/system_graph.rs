@@ -89,10 +89,9 @@ fn execute(ctx: &StepCtx<'_>, output: &mut Vec<RowOutput>, parallel: bool) {
         ctx.rows
             .par_iter()
             .with_min_len(ENTITY_STEP.min_partition)
-            .map_init(
-                || new_reader(),
-                |reader, row| row.alive.then(|| step_entity(row, ctx, reader)),
-            )
+            .map_init(new_reader, |reader, row| {
+                row.alive.then(|| step_entity(row, ctx, reader))
+            })
             .collect_into_vec(output);
     } else {
         let reader = new_reader();
