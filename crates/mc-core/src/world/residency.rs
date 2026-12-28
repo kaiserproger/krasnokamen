@@ -1,26 +1,11 @@
 //! Chunk admission, materialization, load errors and resident rejection.
-//! Moved verbatim from `world.rs`.
 
 use super::*;
 use std::sync::atomic::Ordering;
 
-// One sorted demand snapshot, two independent consumers. Only the next
-// loader drain can supply another ready result, and recent hits can only
-// become resident or failed during this pass. Never retain either cursor
-// across calls to ensure, even if the tickets appear unchanged.
-struct AdmissionPass<'a> {
-    admit: &'a [(i32, ChunkPos)],
-    dispatch: &'a [(i32, ChunkPos)],
-}
-
-impl<'a> AdmissionPass<'a> {
-    fn new(missing: &'a [(i32, ChunkPos)]) -> Self {
-        Self {
-            admit: missing,
-            dispatch: missing,
-        }
-    }
-}
+mod frontier;
+pub(super) use frontier::TickDemand;
+use frontier::{AdmissionPass, Frontier, Key};
 
 impl ChunkWorld {
     /// Join finished off-tick loads for wanted chunks and request the
@@ -155,8 +140,16 @@ impl ChunkWorld {
             .then(std::time::Instant::now);
         #[cfg(target_os = "linux")]
         let cpu_start = phase_start.map(|_| admission_thread_cpu_us());
-        let missing = self.admission_candidates(want);
-        let mut pass = AdmissionPass::new(&missing);
+        self.drain_loads(want);
+        let mut frontier = self
+            .demand
+            .as_mut()
+            .filter(|demand| demand.owns(want))
+            .and_then(|demand| demand.frontier.take())
+            .unwrap_or_else(|| Frontier::new(self, want));
+        let mut ready = [Key::EMPTY; mc_chunk_loader::READY_LOADS_MAX];
+        let mut pass = frontier.live(self, want, &mut ready);
+        self.recall_changed_route(want, &pass);
         let mut loaded = Vec::new();
         let mut limit = self.admission_limit();
         let mut batch_start = admission_start;
@@ -205,6 +198,11 @@ impl ChunkWorld {
             batch_start = batch_end;
         };
         self.admission_tick_elapsed += admission_end.saturating_duration_since(admission_start);
+        if let Some(demand) = &mut self.demand
+            && demand.owns(want)
+        {
+            demand.frontier = Some(frontier);
+        }
         if let Some(start) = phase_start
             && !loaded.is_empty()
         {
@@ -266,19 +264,17 @@ impl ChunkWorld {
     /// the first wanted chunk whose load has not finished, so the admission
     /// (and revision stamp) order never depends on worker completion order.
     pub(super) fn admit_ready(&mut self, want: &HashMap<ChunkPos, i32>) -> Vec<ChunkPos> {
-        let missing = self.admission_candidates(want);
+        self.drain_loads(want);
+        let mut missing: Vec<_> = Frontier::missing(self, want).collect();
+        missing.sort_unstable();
+        let mut pass = AdmissionPass::blocking(&missing);
+        self.recall_changed_route(want, &pass);
         let mut loaded = Vec::new();
-        self.admit_ready_into(
-            want,
-            &mut AdmissionPass::new(&missing),
-            usize::MAX,
-            true,
-            &mut loaded,
-        );
+        self.admit_ready_into(want, &mut pass, usize::MAX, true, &mut loaded);
         loaded
     }
 
-    fn admission_candidates(&mut self, want: &HashMap<ChunkPos, i32>) -> Vec<(i32, ChunkPos)> {
+    fn drain_loads(&mut self, want: &HashMap<ChunkPos, i32>) {
         if let Some((pos, ticket)) = self.loader.join_survey(false) {
             self.fortresses.finish(pos, ticket, true);
         }
@@ -298,17 +294,14 @@ impl ChunkWorld {
                 index += 1;
             }
         }
-        let mut missing: Vec<(i32, ChunkPos)> = want
-            .iter()
-            .filter(|(pos, _)| !self.chunks.contains_key(pos) && !self.failed.contains_key(pos))
-            .map(|(pos, priority)| (*priority, *pos))
-            .collect();
-        missing.sort_unstable_by_key(|(priority, pos)| (*priority, pos.x, pos.z));
+    }
+
+    fn recall_changed_route(&mut self, want: &HashMap<ChunkPos, i32>, pass: &AdmissionPass<'_>) {
         // A teleport or a newly urgent head must not sit behind the old
         // route's speculative tail. Re-offer unstarted work in the new
         // order below. Running jobs retain their normal completion fence.
         if self.loader.pending() == 0 {
-            return missing;
+            return;
         }
         let previous = self.in_flight.len();
         self.in_flight.retain(|pos, &mut ticket| {
@@ -319,8 +312,8 @@ impl ChunkWorld {
             keep
         });
         if previous != self.in_flight.len()
-            || missing.first().is_some_and(|(_, p)| {
-                !self.in_flight.contains_key(p) && !self.recent.chunks.contains_key(p)
+            || pass.head().is_some_and(|pos| {
+                !self.in_flight.contains_key(&pos) && !self.recent.chunks.contains_key(&pos)
             })
         {
             self.loader.recall_queued(|pos, ticket| {
@@ -330,7 +323,6 @@ impl ChunkWorld {
                 self.fortresses.finish(pos, ticket, false);
             });
         }
-        missing
     }
 
     fn admit_ready_into(
@@ -343,23 +335,22 @@ impl ChunkWorld {
     ) {
         let previous = loaded.len();
         while loaded.len() - previous < limit
-            && let Some(((_, pos), tail)) = pass.admit.split_first()
+            && let Some(pos) = pass.next_admission()
         {
-            pass.admit = tail;
-            if self.chunks.contains_key(pos) || self.failed.contains_key(pos) {
+            if self.chunks.contains_key(&pos) || self.failed.contains_key(&pos) {
                 continue;
             }
-            if let Some(index) = self.ready.iter().position(|entry| entry.0 == *pos) {
+            if let Some(index) = self.ready.iter().position(|entry| entry.0 == pos) {
                 let (pos, ticket, result) = self.ready.swap_remove(index);
                 if self.accept(pos, ticket, result, want) {
                     loaded.push(pos);
                 }
-            } else if let Some(mut chunk) = self.recent.take(*pos) {
-                if !self.apply_inhabited_image(*pos, &mut chunk) {
+            } else if let Some(mut chunk) = self.recent.take(pos) {
+                if !self.apply_inhabited_image(pos, &mut chunk) {
                     continue;
                 }
-                self.admit_resident(*pos, chunk);
-                loaded.push(*pos);
+                self.admit_resident(pos, chunk);
+                loaded.push(pos);
             } else if ordered {
                 // Only ensure_blocking requires a contiguous priority prefix.
                 // After a change of demand every slot can hold a still-wanted
@@ -369,8 +360,8 @@ impl ChunkWorld {
                 if self.ready.len() < mc_chunk_loader::READY_LOADS_MAX {
                     break;
                 }
-                if self.load_immediately(*pos) {
-                    loaded.push(*pos);
+                if self.load_immediately(pos) {
+                    loaded.push(pos);
                 }
             }
         }
@@ -397,7 +388,8 @@ impl ChunkWorld {
         // their existing bounded cache and never dispatch another load.
         // On backpressure, leave the first unsent job at the front: another
         // light batch in this same tick can make room for it.
-        while let Some((&(_, pos), tail)) = pass.dispatch.split_first() {
+        while let Some((&key, tail)) = pass.dispatch.split_first() {
+            let pos = key.pos();
             if self.chunks.contains_key(&pos)
                 || self.in_flight.contains_key(&pos)
                 || self.failed.contains_key(&pos)

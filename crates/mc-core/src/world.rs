@@ -191,6 +191,7 @@ pub struct ChunkWorld {
     /// Eviction only revisits changed chunks, removed wants and checkpoint ACKs.
     eviction_check: HashSet<ChunkPos>,
     previous_want: HashSet<ChunkPos>,
+    demand: Option<Box<residency::TickDemand>>,
     /// The last published chunk list; rebuilt after resident storage changes.
     published: Option<Arc<Vec<crate::boundary::SnapshotChunk>>>,
     /// Clean chunks evicted lately, so a player turning back does not pay
@@ -724,6 +725,7 @@ impl ChunkWorld {
             pending_gameplay: Default::default(),
             eviction_check: HashSet::default(),
             previous_want: HashSet::default(),
+            demand: None,
             published: None,
             recent: RecentChunks::default(),
             generated: Vec::new(),
@@ -844,15 +846,7 @@ impl ChunkWorld {
     ) -> Vec<ChunkPos> {
         let mut evicted = Vec::new();
         let mut check = std::mem::take(&mut self.eviction_check);
-        self.previous_want.retain(|pos| {
-            if want.contains_key(pos) {
-                true
-            } else {
-                check.insert(*pos);
-                false
-            }
-        });
-        self.previous_want.extend(want.keys().copied());
+        self.update_eviction_demand(want, &mut check);
         for pos in check.drain() {
             if want.contains_key(&pos)
                 || self.dirty.contains(&pos)

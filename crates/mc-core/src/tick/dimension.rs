@@ -166,7 +166,7 @@ fn run_dimension_tick_inner<'a>(
     // Desired chunks from players + tickets; load/unload.
     let chunk_start = std::time::Instant::now();
     let mut chunk_laps = Laps::phase(phase_log.is_some(), chunk_start, "chunks");
-    let want = state.desired_chunks();
+    let want = state.tick_demand();
     chunk_laps.lap("desired_chunks");
     let loaded = state.world.ensure(&want);
     chunk_laps.lap("ensure");
