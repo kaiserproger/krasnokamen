@@ -3,11 +3,12 @@
 //! input step).
 //!
 //! Workers share the native store's read-only access and immutable inputs;
-//! they pull the next job from one bounded demand window. The tick can recall
-//! unstarted work; completed work still requires a matching ticket and demand.
+//! they pull the next job from one bounded demand window. The tick can reorder
+//! queued work and revoke a running ticket between stages. A claimed job keeps
+//! its credit until its worker returns, even when it returns no column.
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
@@ -63,7 +64,15 @@ impl ChunkSource {
     /// Generate only when the native store reports no coverage. Failed reads
     /// remain failed, including imported all-air and malformed stored chunks.
     pub fn load_unlit(&self, pos: ChunkPos) -> Result<Produced, ChunkLoadError> {
-        let (chunk, generated) = match self.load_native(pos)? {
+        self.finish_unlit(pos, self.load_native(pos)?)
+    }
+
+    fn finish_unlit(
+        &self,
+        pos: ChunkPos,
+        native: Option<Chunk>,
+    ) -> Result<Produced, ChunkLoadError> {
+        let (chunk, generated) = match native {
             Some(chunk) => (chunk, false),
             None => (self.generate(pos), true),
         };
@@ -79,6 +88,11 @@ impl ChunkSource {
     /// Prepare a validated column for admission or terrain publication.
     pub fn load_or_generate(&self, pos: ChunkPos) -> Result<Produced, ChunkLoadError> {
         let (mut chunk, generated) = self.load_unlit(pos)?;
+        self.prepare_light(&mut chunk, generated);
+        Ok((chunk, generated))
+    }
+
+    fn prepare_light(&self, chunk: &mut Chunk, generated: bool) {
         // A complete pre-upgrade image may still contain daylight in the Nether.
         // Correct the effective copy here: terrain sampling and deferred saves
         // never go through resident light admission. Keep the original base.
@@ -105,8 +119,7 @@ impl ChunkSource {
                 }
             }
         }
-        mc_light::bake_missing(&mut chunk, &self.light);
-        Ok((chunk, generated))
+        mc_light::bake_missing(chunk, &self.light);
     }
 
     fn generate(&self, pos: ChunkPos) -> Chunk {
@@ -192,17 +205,24 @@ impl ChunkSource {
 /// passes its ready count back to dispatch, so draining the channel cannot
 /// accidentally remove backpressure.
 pub const READY_LOADS_MAX: usize = 32;
+const _: () = assert!(READY_LOADS_MAX <= u32::BITS as usize);
 
 /// One produced chunk and whether it was generated (not read from disk).
 pub type Produced = (Chunk, bool);
 pub type Ready = (ChunkPos, u64, Result<Produced, ChunkLoadError>);
 
-/// One finished load: position, the request's ticket, and the load result
-/// (or the worker's panic, resumed on the tick thread).
-pub(crate) type Loaded = (
-    ChunkPos,
-    u64,
-    std::thread::Result<Result<Produced, ChunkLoadError>>,
+// The bit identifies a credit, not a position or a ticket modulo 32. Only
+// the producer recycles it, after withdrawing the actual Job or joining it.
+#[derive(Clone, Copy)]
+struct Flight {
+    pos: ChunkPos,
+    ticket: u64,
+    bit: u32,
+}
+
+type Loaded = (
+    Flight,
+    std::thread::Result<Result<Option<Produced>, ChunkLoadError>>,
 );
 
 /// Overlapping requests share each metadata read, but each ticket waits for
@@ -233,8 +253,7 @@ impl StartProbe {
 }
 
 struct Job {
-    pos: ChunkPos,
-    ticket: u64,
+    flight: Flight,
     starts: Vec<Arc<StartProbe>>,
     survey: Option<oneshot::Sender<std::thread::Result<()>>>,
 }
@@ -255,10 +274,28 @@ impl Job {
         }
     }
 
-    fn run(self, source: &ChunkSource) -> Result<Produced, ChunkLoadError> {
-        let produced = source.load_or_generate(self.pos)?;
-        self.read_starts(source);
-        Ok(produced)
+    fn run(
+        self,
+        source: &ChunkSource,
+        revoked: &AtomicU32,
+    ) -> Result<Option<Produced>, ChunkLoadError> {
+        let stale = || revoked.load(Ordering::Acquire) & self.flight.bit != 0;
+        if stale() {
+            return Ok(None);
+        }
+        let native = source.load_native(self.flight.pos)?;
+        if stale() {
+            return Ok(None);
+        }
+        let (mut chunk, generated) = source.finish_unlit(self.flight.pos, native)?;
+        if stale() {
+            return Ok(None);
+        }
+        source.prepare_light(&mut chunk, generated);
+        if !self.starts.is_empty() && !stale() {
+            self.read_starts(source);
+        }
+        Ok(Some((chunk, generated)))
     }
 }
 
@@ -273,6 +310,7 @@ struct Survey {
 struct Work {
     loads: Injector<Job>,
     survey: Injector<Job>,
+    revoked: AtomicU32,
     closed: AtomicBool,
     idle: Box<[AtomicBool]>,
 }
@@ -282,6 +320,7 @@ impl Work {
         Self {
             loads: Injector::new(),
             survey: Injector::new(),
+            revoked: AtomicU32::new(0),
             closed: AtomicBool::new(false),
             idle: (0..workers).map(|_| AtomicBool::new(false)).collect(),
         }
@@ -316,7 +355,10 @@ pub struct ChunkLoader {
     jobs: Arc<Work>,
     next_worker: usize,
     done: tokio::sync::mpsc::UnboundedReceiver<Loaded>,
-    pending: usize,
+    // Submission order, minus joined and withdrawn jobs. The unclaimed
+    // injector tail is always a suffix, even with out-of-order completion.
+    pending: Vec<Flight>,
+    occupied: u32,
     workers: Vec<JoinHandle<()>>,
     native: bool,
     survey: Option<Survey>,
@@ -342,9 +384,10 @@ impl ChunkLoader {
                                 })));
                                 continue;
                             }
-                            let (pos, ticket) = (job.pos, job.ticket);
-                            let chunk = catch_unwind(AssertUnwindSafe(|| job.run(&source)));
-                            if done_tx.send((pos, ticket, chunk)).is_err() {
+                            let flight = job.flight;
+                            let chunk =
+                                catch_unwind(AssertUnwindSafe(|| job.run(&source, &jobs.revoked)));
+                            if done_tx.send((flight, chunk)).is_err() {
                                 return;
                             }
                         }
@@ -356,7 +399,8 @@ impl ChunkLoader {
             jobs,
             next_worker: 0,
             done,
-            pending: 0,
+            pending: Vec::with_capacity(READY_LOADS_MAX),
+            occupied: 0,
             workers: handles,
             native: source.native.is_some(),
             survey: None,
@@ -378,10 +422,14 @@ impl ChunkLoader {
         ready: usize,
         starts: Vec<Arc<StartProbe>>,
     ) -> bool {
+        let flight = Flight {
+            pos,
+            ticket,
+            bit: (!self.occupied).isolate_lowest_one(),
+        };
         if !self.post(
             Job {
-                pos,
-                ticket,
+                flight,
                 starts,
                 survey: None,
             },
@@ -389,7 +437,8 @@ impl ChunkLoader {
         ) {
             return false;
         }
-        self.pending += 1;
+        self.occupied |= flight.bit;
+        self.pending.push(flight);
         true
     }
 
@@ -409,8 +458,11 @@ impl ChunkLoader {
         let (tx, done) = oneshot::channel();
         if !self.post(
             Job {
-                pos,
-                ticket,
+                flight: Flight {
+                    pos,
+                    ticket,
+                    bit: 0,
+                },
                 starts,
                 survey: Some(tx),
             },
@@ -457,7 +509,7 @@ impl ChunkLoader {
 
     fn post(&mut self, job: Job, ready: usize) -> bool {
         if (!self.native && !job.starts.is_empty())
-            || self.pending + ready + usize::from(self.surveying()) >= READY_LOADS_MAX
+            || self.pending() + ready + usize::from(self.surveying()) >= READY_LOADS_MAX
         {
             return false;
         }
@@ -477,54 +529,123 @@ impl ChunkLoader {
         true
     }
 
-    /// Withdraw unclaimed loads for a changed route. A concurrent claimant
-    /// owns its ticket until completion. Never wait for workers or surveys.
-    pub fn recall_queued(&mut self, mut release: impl FnMut(ChunkPos, u64)) {
-        // A competing worker may win the head. Bound the entire operation
-        // by the original outstanding count, including any racing claims.
-        for _ in 0..self.pending {
+    /// Revoke one exact outstanding request. A racing claimant may have
+    /// passed its last cancellation point; join still rejects its result.
+    pub fn revoke(&mut self, pos: ChunkPos, ticket: u64) {
+        if let Some(flight) = self
+            .pending
+            .iter()
+            .find(|f| (f.pos, f.ticket) == (pos, ticket))
+        {
+            self.jobs.revoked.fetch_or(flight.bit, Ordering::Release);
+        }
+    }
+
+    /// Scheduling hint only: workers can claim more of this prefix at any
+    /// time. Ask about coverage only for gaps (running, ready or cached).
+    pub fn queue_matches(
+        &self,
+        mut demand: impl Iterator<Item = ChunkPos>,
+        covered: impl Fn(ChunkPos) -> bool,
+    ) -> bool {
+        let first = self.pending.len() - self.jobs.loads.len();
+        let revoked = self.jobs.revoked.load(Ordering::Relaxed);
+        for flight in &self.pending[first..] {
+            if revoked & flight.bit != 0 {
+                return false;
+            }
+            loop {
+                let Some(pos) = demand.next() else {
+                    return false;
+                };
+                if pos == flight.pos {
+                    break;
+                }
+                if !covered(pos) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Transfer only unclaimed jobs, including their start reservations, to
+    /// the producer for reordering. A racing claimant retains its credit.
+    pub fn recall_queued(&mut self, mut take: impl FnMut(ChunkPos, u64, Vec<Arc<StartProbe>>)) {
+        for _ in 0..self.pending() {
             match self.jobs.loads.steal() {
                 Steal::Empty => break,
                 Steal::Retry => continue,
                 Steal::Success(job) => {
-                    self.pending -= 1;
-                    release(job.pos, job.ticket);
+                    self.release(job.flight);
+                    take(job.flight.pos, job.flight.ticket, job.starts);
                 }
             }
         }
+    }
+
+    fn release(&mut self, flight: Flight) -> bool {
+        let index = self
+            .pending
+            .iter()
+            .position(|f| f.bit == flight.bit)
+            .unwrap();
+        self.pending.remove(index);
+        self.occupied &= !flight.bit;
+        // Only the producer mutates this mask. Don't invalidate workers'
+        // shared read cache line when returning an ordinary live credit.
+        let revoked = self.jobs.revoked.load(Ordering::Relaxed);
+        if revoked & flight.bit == 0 {
+            return false;
+        }
+        self.jobs
+            .revoked
+            .store(revoked & !flight.bit, Ordering::Relaxed);
+        true
+    }
+
+    fn join(&mut self, (flight, result): Loaded) -> Option<Ready> {
+        let revoked = self.release(flight);
+        let result = match result {
+            Ok(chunk) => chunk,
+            Err(panic) => resume_unwind(panic),
+        };
+        if revoked {
+            return None;
+        }
+        result
+            .transpose()
+            .map(|image| (flight.pos, flight.ticket, image))
     }
 
     /// Finished loads since the last call; never blocks.
     pub fn drain(&mut self) -> Vec<Ready> {
         let mut out = Vec::new();
         while let Ok(loaded) = self.done.try_recv() {
-            self.pending -= 1;
-            out.push(unwrap_loaded(loaded));
+            if let Some(ready) = self.join(loaded) {
+                out.push(ready);
+            }
         }
         out
     }
 
     pub fn pending(&self) -> usize {
-        self.pending
+        self.pending.len()
     }
 
-    /// Block until the next finished load (offline tools/tests; never on the tick).
+    /// Join exactly one credit, including a revoked worker's empty return.
+    /// For blocking admission only, never on the tick.
+    pub fn recv_event(&mut self) -> Option<Ready> {
+        let loaded = self
+            .done
+            .blocking_recv()
+            .expect("chunk loader workers alive");
+        self.join(loaded)
+    }
+
+    /// Offline producers without revocation expect an image for every job.
     pub fn recv(&mut self) -> Ready {
-        self.pending -= 1;
-        unwrap_loaded(
-            self.done
-                .blocking_recv()
-                .expect("chunk loader workers alive"),
-        )
-    }
-}
-
-fn unwrap_loaded(
-    (pos, ticket, chunk): Loaded,
-) -> (ChunkPos, u64, Result<Produced, ChunkLoadError>) {
-    match chunk {
-        Ok(chunk) => (pos, ticket, chunk),
-        Err(panic) => resume_unwind(panic),
+        self.recv_event().expect("load was revoked")
     }
 }
 

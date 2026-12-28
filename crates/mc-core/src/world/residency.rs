@@ -125,7 +125,7 @@ impl ChunkWorld {
     pub(crate) fn wait_for_ready_for_test(&mut self, pos: ChunkPos) {
         while !self.ready.iter().any(|entry| entry.0 == pos) {
             assert!(self.loader.pending() > 0, "chunk {pos:?} was not submitted");
-            self.ready.push(self.loader.recv());
+            self.ready.extend(self.loader.recv_event());
         }
     }
 
@@ -149,7 +149,7 @@ impl ChunkWorld {
             .unwrap_or_else(|| Frontier::new(self, want));
         let mut ready = [Key::EMPTY; mc_chunk_loader::READY_LOADS_MAX];
         let mut pass = frontier.live(self, want, &mut ready);
-        self.recall_changed_route(want, &pass);
+        self.recall_changed_route(want, &mut pass);
         let mut loaded = Vec::new();
         let mut limit = self.admission_limit();
         let mut batch_start = admission_start;
@@ -277,7 +277,7 @@ impl ChunkWorld {
         let mut missing: Vec<_> = Frontier::missing(self, want).collect();
         missing.sort_unstable();
         let mut pass = AdmissionPass::blocking(&missing);
-        self.recall_changed_route(want, &pass);
+        self.recall_changed_route(want, &mut pass);
         let mut loaded = Vec::new();
         self.admit_ready_into(want, &mut pass, usize::MAX, true, &mut loaded);
         loaded
@@ -305,33 +305,23 @@ impl ChunkWorld {
         }
     }
 
-    fn recall_changed_route(&mut self, want: &HashMap<ChunkPos, i32>, pass: &AdmissionPass<'_>) {
-        // A teleport or a newly urgent head must not sit behind the old
-        // route's speculative tail. Re-offer unstarted work in the new
-        // order below. Running jobs retain their normal completion fence.
+    fn recall_changed_route(
+        &mut self,
+        want: &HashMap<ChunkPos, i32>,
+        pass: &mut AdmissionPass<'_>,
+    ) {
         if self.loader.pending() == 0 {
             return;
         }
-        let previous = self.in_flight.len();
         self.in_flight.retain(|pos, &mut ticket| {
             let keep = want.contains_key(pos);
             if !keep {
+                self.loader.revoke(*pos, ticket);
                 self.fortresses.finish(*pos, ticket, false);
             }
             keep
         });
-        if previous != self.in_flight.len()
-            || pass.head().is_some_and(|pos| {
-                !self.in_flight.contains_key(&pos) && !self.recent.chunks.contains_key(&pos)
-            })
-        {
-            self.loader.recall_queued(|pos, ticket| {
-                if self.in_flight.get(&pos) == Some(&ticket) {
-                    self.in_flight.remove(&pos);
-                }
-                self.fortresses.finish(pos, ticket, false);
-            });
-        }
+        pass.reorder(self);
     }
 
     fn admit_ready_into(
@@ -399,36 +389,50 @@ impl ChunkWorld {
         // light batch in this same tick can make room for it.
         while let Some((&key, tail)) = pass.dispatch.split_first() {
             let pos = key.pos();
+            if self.loader.pending() + self.ready.len() + usize::from(self.loader.surveying())
+                >= mc_chunk_loader::READY_LOADS_MAX
+            {
+                break;
+            }
             if self.chunks.contains_key(&pos)
-                || self.in_flight.contains_key(&pos)
                 || self.failed.contains_key(&pos)
                 || self.recent.chunks.contains_key(&pos)
             {
                 pass.dispatch = tail;
                 continue;
             }
-            let ticket = self.next_ticket + 1;
-            if self.loader.pending() + self.ready.len() >= mc_chunk_loader::READY_LOADS_MAX {
-                break;
-            }
-            let starts = if self.native_nether() {
-                self.fortresses.request(pos, ticket)
+            let (ticket, starts) = if self.in_flight.contains_key(&pos) {
+                let Some(retained) = pass.take(pos) else {
+                    pass.dispatch = tail;
+                    continue;
+                };
+                retained
             } else {
-                Vec::new()
+                let ticket = self.next_ticket + 1;
+                let starts = if self.native_nether() {
+                    self.fortresses.request(pos, ticket)
+                } else {
+                    Vec::new()
+                };
+                (ticket, starts)
             };
             if !self
                 .loader
                 .try_submit_with_starts(pos, ticket, self.ready.len(), starts)
             {
+                self.in_flight.remove(&pos);
                 self.fortresses.finish(pos, ticket, false);
                 break;
             }
-            #[cfg(test)]
-            self.fortresses.measure_dispatch(pos, ticket);
-            self.next_ticket = ticket;
-            self.in_flight.insert(pos, ticket);
+            if ticket > self.next_ticket {
+                #[cfg(test)]
+                self.fortresses.measure_dispatch(pos, ticket);
+                self.next_ticket = ticket;
+                self.in_flight.insert(pos, ticket);
+            }
             pass.dispatch = tail;
         }
+        pass.release_tail(self);
     }
 
     /// [`Self::ensure`], then block until wanted chunks are resident or have
@@ -459,8 +463,7 @@ impl ChunkWorld {
                     self.loader.pending() > 0,
                     "wanted chunks neither loading nor resident"
                 );
-                let finished = self.loader.recv();
-                self.ready.push(finished);
+                self.ready.extend(self.loader.recv_event());
             }
         }
         self.relight_admitted(&loaded, true);
@@ -502,6 +505,7 @@ impl ChunkWorld {
 
     pub(super) fn cancel_load(&mut self, pos: ChunkPos) {
         if let Some(ticket) = self.in_flight.remove(&pos) {
+            self.loader.revoke(pos, ticket);
             self.fortresses.finish(pos, ticket, false);
         }
     }
