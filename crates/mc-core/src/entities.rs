@@ -20,7 +20,7 @@ use {mc_blueprint::MovementClass, mc_domain::EntityId};
 
 mod chunk_index;
 mod hot;
-mod motion;
+pub(crate) mod motion;
 mod motion_gate;
 mod views;
 

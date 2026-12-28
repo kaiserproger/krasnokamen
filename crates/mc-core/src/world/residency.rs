@@ -198,6 +198,7 @@ impl ChunkWorld {
             batch_start = batch_end;
         };
         self.admission_tick_elapsed += admission_end.saturating_duration_since(admission_start);
+        self.last_ensure_elapsed = admission_end.saturating_duration_since(admission_start);
         if let Some(demand) = &mut self.demand
             && demand.owns(want)
         {
@@ -245,6 +246,14 @@ impl ChunkWorld {
 
     pub(crate) fn admission_elapsed(&self) -> std::time::Duration {
         self.admission_tick_elapsed
+    }
+
+    pub(crate) fn last_ensure_elapsed(&self) -> std::time::Duration {
+        self.last_ensure_elapsed
+    }
+
+    pub(crate) fn chunk_load_active(&self) -> bool {
+        self.loader.pending() > 0 || !self.ready.is_empty()
     }
 
     pub(super) fn admission_limit(&self) -> usize {

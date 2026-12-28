@@ -768,7 +768,20 @@ pub(crate) fn zombie_arms_update(
     slot: EntitySlot,
     aggressive: bool,
 ) -> Option<(EntityId, i8)> {
-    let body = entities.body(slot);
+    zombie_arms_update_row(
+        entities.body(slot),
+        entities.row(slot),
+        registry,
+        aggressive,
+    )
+}
+
+pub(crate) fn zombie_arms_update_row(
+    body: &crate::entities::Body,
+    row: &crate::entities::ColdRow,
+    registry: &crate::registry::CoreRegistry,
+    aggressive: bool,
+) -> Option<(EntityId, i8)> {
     let EntityKind::Mob { type_id } = body.kind else {
         return None;
     };
@@ -778,8 +791,7 @@ pub(crate) fn zombie_arms_update(
     {
         return None;
     }
-    let flags = entities
-        .row(slot)
+    let flags = row
         .appearance
         .extra
         .iter()

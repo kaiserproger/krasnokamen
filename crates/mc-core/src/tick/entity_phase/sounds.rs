@@ -5,7 +5,8 @@ use mc_physics::mth;
 use rustc_hash::FxHashMap;
 
 use crate::boundary::EntityEvent;
-use crate::entities::{EntityKind, EntitySlot};
+use crate::entities::{EntityKind, EntitySlot, motion::SoundClock};
+use crate::registry::CoreRegistry;
 use crate::tick::TickState;
 
 #[derive(Default)]
@@ -160,37 +161,14 @@ fn species_step(species: &str) -> Option<(&'static str, f32, f32)> {
 }
 
 pub(super) fn after_step(state: &mut TickState, slot: EntitySlot, old: [f64; 3], pos: [f64; 3]) {
-    if old[0] == pos[0] && old[2] == pos[2] {
-        return;
-    }
-    let body = state.entities.body(slot);
-    let EntityKind::Mob { type_id } = body.kind else {
-        return;
-    };
-    if !body.alive {
-        return;
-    }
-    let Some(blueprint) = state.registry.blueprint(type_id) else {
-        return;
-    };
-    let friendly = blueprint.category.is_friendly();
-    let Some(species) = blueprint.name.strip_prefix("minecraft:") else {
-        return;
-    };
-    let cue = species_step(species);
-    if cue.is_none() && !inherited_block_step(species) {
-        return;
-    }
-    // Entity's vanilla walk distance advances at 0.6 times horizontal travel.
-    let travel = mth::length2(pos[0] - old[0], pos[2] - old[2]) as f32;
-    if state.entities.crossed_step_sound(slot, travel * 0.6)
-        && state.entities.row(slot).entity_life.mount.vehicle.is_none()
-        && let Some(cue) = cue.or_else(|| block_step(state, pos))
-    {
-        state
-            .hostile
-            .events
-            .extend(event(state, slot, friendly, cue));
+    if let Some(due) = advance(
+        &state.registry,
+        state.entities.sound_clock(slot),
+        state.tick,
+        Some((old, pos)),
+        false,
+    ) {
+        emit(state, slot, pos, due);
     }
 }
 
@@ -200,23 +178,57 @@ pub(super) fn ambient_turn(tick: u64, id: mc_domain::EntityId) -> bool {
 }
 
 pub(super) fn tick_ambient(state: &mut TickState, slot: EntitySlot) {
-    let body = state.entities.body(slot);
-    let EntityKind::Mob { type_id } = body.kind else {
-        return;
-    };
-    if !body.alive || !ambient_turn(state.tick, body.id) {
-        return;
+    if let Some(due) = advance(
+        &state.registry,
+        state.entities.sound_clock(slot),
+        state.tick,
+        None,
+        true,
+    ) {
+        emit(state, slot, state.entities.pos(slot), due);
     }
-    let Some(blueprint) = state.registry.blueprint(type_id) else {
-        return;
-    };
-    let Some(species) = blueprint.name.strip_prefix("minecraft:") else {
-        return;
-    };
-    let friendly = blueprint.category.is_friendly();
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Due {
+    step: bool,
+    ambient: bool,
+}
+
+/// Advance both clocks at the owning slot. The uncommon due cue is resolved
+/// only after the motion join, at its position in the ordered event stream.
+pub(super) fn advance(
+    registry: &CoreRegistry,
+    mut clock: SoundClock<'_>,
+    tick: u64,
+    movement: Option<([f64; 3], [f64; 3])>,
+    ambient: bool,
+) -> Option<Due> {
+    let (id, type_id) = clock.mob()?;
+    let ambient = ambient && ambient_turn(tick, id);
+    let movement = movement.filter(|(a, b)| a[0] != b[0] || a[2] != b[2]);
+    if !ambient && movement.is_none() {
+        return None;
+    }
+    let blueprint = registry.blueprint(type_id)?;
+    let species = blueprint.name.strip_prefix("minecraft:")?;
+    let step = movement.is_some_and(|(old, pos)| {
+        if species_step(species).is_none() && !inherited_block_step(species) {
+            return false;
+        }
+        // Vanilla walk distance advances at 0.6 times horizontal travel.
+        let travel = mth::length2(pos[0] - old[0], pos[2] - old[2]) as f32;
+        clock.crossed_step_sound(travel * 0.6)
+    });
+    let ambient =
+        ambient && ambient_due(&mut clock, tick, species, blueprint.category.is_friendly());
+    (step || ambient).then_some(Due { step, ambient })
+}
+
+fn ambient_due(clock: &mut SoundClock<'_>, tick: u64, species: &str, friendly: bool) -> bool {
     let interval = match species {
         // These use activity sounds in Java, not Mob.baseTick's idle cue.
-        "hoglin" | "piglin" => return,
+        "hoglin" | "piglin" => return false,
         "donkey" | "horse" | "llama" | "mule" | "skeleton_horse" | "trader_llama"
         | "zombie_horse" => 400,
         "ocelot" => 900,
@@ -227,19 +239,36 @@ pub(super) fn tick_ambient(state: &mut TickState, slot: EntitySlot) {
         _ if friendly => 120,
         _ => 80,
     };
-    let Some(Sounds {
-        ambient: Some(base),
-        alternate,
-        ..
-    }) = SOUNDS.get(species)
-    else {
-        return;
+    SOUNDS
+        .get(species)
+        .is_some_and(|sounds| sounds.ambient.is_some())
+        && clock.ambient_sound_due(tick, interval)
+}
+
+pub(super) fn emit(state: &mut TickState, slot: EntitySlot, pos: [f64; 3], due: Due) {
+    let EntityKind::Mob { type_id } = state.entities.body(slot).kind else {
+        unreachable!("only a mob advances a sound clock")
     };
-    if !state.entities.ambient_sound_due(slot, state.tick, interval) {
-        return;
+    let blueprint = state.registry.blueprint(type_id).unwrap();
+    let species = blueprint.name.strip_prefix("minecraft:").unwrap();
+    let friendly = blueprint.category.is_friendly();
+    if due.step
+        && state.entities.row(slot).entity_life.mount.vehicle.is_none()
+        && let Some(cue) = species_step(species).or_else(|| block_step(state, pos))
+    {
+        state
+            .hostile
+            .events
+            .extend(event(state, slot, friendly, cue));
     }
-    if let Some((sound, volume)) =
-        ambient_cue(state, slot, species, base, alternate.map(String::as_str))
+    if due.ambient
+        && let Some(Sounds {
+            ambient: Some(base),
+            alternate,
+            ..
+        }) = SOUNDS.get(species)
+        && let Some((sound, volume)) =
+            ambient_cue(state, slot, species, base, alternate.map(String::as_str))
     {
         state
             .hostile
