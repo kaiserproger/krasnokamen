@@ -15,6 +15,8 @@ use super::*;
 use crate::terrain::ChunkSolids;
 use crate::vanilla_density::VanillaDensity;
 
+#[path = "field_columns.rs"]
+mod field_columns;
 #[path = "lattice.rs"]
 mod lattice;
 
@@ -24,8 +26,14 @@ mod lattice;
 pub(crate) struct BlockProgram {
     ops: Vec<Op>,
     root: usize,
-    /// Input node and destination register of each `interpolated` slot.
-    slots: Vec<(Id, usize)>,
+    slots: Vec<Slot>,
+    columns: field_columns::Columns,
+}
+
+struct Slot {
+    marker: Id,
+    input: Id,
+    reg: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -49,6 +57,7 @@ impl BlockProgram {
             ops: Vec::new(),
             root: 0,
             slots: Vec::new(),
+            columns: field_columns::Columns::default(),
         };
         let mut memo = HashMap::new();
         program.root = program.emit(runtime, field, &mut memo)?;
@@ -65,7 +74,7 @@ impl BlockProgram {
                 Op::Mul(a, b) if matches!(self.ops[a], Op::Constant(v) if v.is_finite() && v >= 0.0) => {
                     b
                 }
-                Op::Slot => return reg == self.slots[0].1,
+                Op::Slot => return reg == self.slots[0].reg,
                 _ => return false,
             };
         }
@@ -109,11 +118,15 @@ impl BlockProgram {
                 self.emit(runtime, *outside, memo)?,
             ),
             Node::Marker(Marker::Interpolated, input) => {
-                if let Some(&(_, reg)) = self.slots.iter().find(|(node, _)| node == input) {
-                    memo.insert(id, reg);
-                    return Some(reg);
+                if let Some(slot) = self.slots.iter().find(|slot| slot.input == *input) {
+                    memo.insert(id, slot.reg);
+                    return Some(slot.reg);
                 }
-                self.slots.push((*input, self.ops.len()));
+                self.slots.push(Slot {
+                    marker: id,
+                    input: *input,
+                    reg: self.ops.len(),
+                });
                 Op::Slot
             }
             // Terrain-mode evaluation treats these as transparent.
@@ -142,8 +155,7 @@ struct Workspace {
 }
 
 thread_local! {
-    // One scratch per generation worker. Only corners for the identical
-    // immutable router may be reused across neighbouring claims.
+    // Scratch only. Reusable field values belong to the immutable program.
     static WORK: std::cell::RefCell<Workspace> = std::cell::RefCell::default();
 }
 
@@ -157,9 +169,7 @@ pub(crate) fn fill(
 ) {
     WORK.with_borrow_mut(|work| {
         let origin = (min_x, min_z);
-        let layers = work
-            .lattice
-            .evaluate(runtime, program, std::iter::once(origin), false);
+        let layers = work.lattice.evaluate(runtime, program, origin, false);
         let output = output.as_chunks_mut::<LANES>().0;
         work.layers(runtime, program, origin, layers, |i, layer| {
             output[i] = *layer
@@ -168,47 +178,40 @@ pub(crate) fn fill(
 }
 
 impl VanillaDensity {
-    /// Missing CPU solids in one cache claim, in claim order. The caller
-    /// bounds the footprint to the current chunk and its eight neighbours.
+    /// Evaluate only demanded masks, even for a disjoint front. Adjacent
+    /// masks share corner columns rather than requiring a rectangular batch.
     pub(crate) fn solid_batch(
         &self,
-        origins: impl Iterator<Item = (i32, i32)> + Clone,
-    ) -> Vec<ChunkSolids> {
+        origins: impl ExactSizeIterator<Item = (i32, i32)>,
+    ) -> impl ExactSizeIterator<Item = ChunkSolids> {
         let height = self.height() as usize;
-        let Some(program) = &self.block_program else {
-            let mut values = vec![0.0; height * LANES];
-            return origins
-                .map(|(x, z)| {
-                    self.fill_density_chunk(x, z, &mut values);
-                    ChunkSolids::from_densities(&values, height)
-                })
-                .collect();
-        };
-        WORK.with_borrow_mut(|work| {
-            let layers = work
-                .lattice
-                .evaluate(&self.runtime, program, origins.clone(), true);
-            let stride = ChunkSolids::words_per_column(height);
-            origins
-                .map(|origin| {
-                    // Pack one contiguous SIMD layer at a time, transposing to
-                    // column-major only when a whole word is ready.
-                    let mut words = vec![0; LANES * stride].into_boxed_slice();
-                    let mut bits = [0u32; LANES];
-                    work.layers(&self.runtime, program, origin, layers, |i, layer| {
-                        for (word, &density) in bits.iter_mut().zip(layer) {
-                            *word |= u32::from(density > 0.0) << (i % 32);
+        let mut values = Vec::new();
+        origins.map(move |origin| {
+            let Some(program) = &self.block_program else {
+                values.resize(height * LANES, 0.0);
+                self.fill_density_chunk(origin.0, origin.1, &mut values);
+                return ChunkSolids::from_densities(&values, height);
+            };
+            WORK.with_borrow_mut(|work| {
+                let layers = work.lattice.evaluate(&self.runtime, program, origin, true);
+                let stride = ChunkSolids::words_per_column(height);
+                // Pack one contiguous SIMD layer at a time, transposing to
+                // column-major only when a whole word is ready.
+                let mut words = vec![0; LANES * stride].into_boxed_slice();
+                let mut bits = [0u32; LANES];
+                work.layers(&self.runtime, program, origin, layers, |i, layer| {
+                    for (word, &density) in bits.iter_mut().zip(layer) {
+                        *word |= u32::from(density > 0.0) << (i % 32);
+                    }
+                    if i % 32 == 31 || i + 1 == layers {
+                        for (col, &word) in bits.iter().enumerate() {
+                            words[col * stride + i / 32] = word;
                         }
-                        if i % 32 == 31 || i + 1 == layers {
-                            for (col, &word) in bits.iter().enumerate() {
-                                words[col * stride + i / 32] = word;
-                            }
-                            bits.fill(0);
-                        }
-                    });
-                    ChunkSolids::from_words(words, height)
-                })
-                .collect()
+                        bits.fill(0);
+                    }
+                });
+                ChunkSolids::from_words(words, height)
+            })
         })
     }
 }
@@ -247,8 +250,8 @@ impl Workspace {
             let y = runtime.min_y + offset as i32;
             let level = (y.div_euclid(height) - level_0) as usize;
             let ty = fraction(y, height);
-            for (slot, &(_, reg)) in program.slots.iter().enumerate() {
-                let out = &mut self.regs[reg];
+            for (slot, field) in program.slots.iter().enumerate() {
+                let out = &mut self.regs[field.reg];
                 for row in 0..nz {
                     let z = corner_z + row as i32;
                     let below = self.lattice.row(slot, level, corner_x, z, nx);

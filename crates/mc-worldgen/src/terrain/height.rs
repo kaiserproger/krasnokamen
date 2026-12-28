@@ -164,6 +164,14 @@ impl<'h> HeightContext<'h> {
         self
     }
 
+    /// Unlike the ore exposure test, aquifer pressure needs the actual f32.
+    pub(super) fn pressure_density(&mut self, x: i32, y: i32, z: i32) -> f32 {
+        self.native_sampler
+            .as_mut()
+            .expect("vanilla aquifer")
+            .density(x, y, z)
+    }
+
     /// Whether native terrain density leaves one block empty (`<= 0`), from
     /// held solids or the shared halo sampler; `None` without vanilla density.
     pub(super) fn native_empty(&mut self, world_x: i32, y: i32, world_z: i32) -> Option<bool> {
