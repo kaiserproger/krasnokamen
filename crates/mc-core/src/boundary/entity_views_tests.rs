@@ -208,6 +208,38 @@ fn slot_freed_and_reused_inside_one_batch_changes_both_identities() {
     assert_eq!(views.len(), 10);
 }
 
+#[test]
+fn replacing_whole_pages_clears_every_old_image_before_reusing_slots() {
+    let appearance = shared_appearance();
+    let n = (ROWS_PER_PAGE * 32) as i32;
+    let mut views: EntityViews = (0..n)
+        .map(|id| view(id, -0.25, 0.5, appearance))
+        .collect::<Vec<_>>()
+        .into();
+    let retained = views.clone();
+    let batch: Vec<_> = (0..2 * n).map(|id| (EntityId(id), id)).collect();
+    views.publish_projected(
+        &batch,
+        None::<fn(i32) -> usize>,
+        |&(id, src)| (id, (id.0 >= n).then_some(src)),
+        |id, old| {
+            assert!(old.is_none(), "the previous occupant must be gone");
+            Some(view(id, 16.0, 0.5, appearance))
+        },
+    );
+    assert!(views.changed().iter().copied().eq((0..2 * n).map(EntityId)));
+    assert_eq!(views.base_revision(), retained.revision());
+    assert!(views.free.is_empty());
+    assert!(views.in_chunk(ChunkPos { x: -1, z: 0 }).next().is_none());
+    assert!(retained.in_chunk(ChunkPos { x: 1, z: 0 }).next().is_none());
+    for id in 0..n {
+        let next = EntityId(n + id);
+        assert_eq!(views.rows[&next], (n - 1 - id) as usize);
+        assert_eq!(views.get(next).unwrap().id, next);
+        assert_eq!(retained.get(EntityId(id)).unwrap().position[0], -0.25);
+    }
+}
+
 /// A batch above every parallel threshold must be indistinguishable from the
 /// serial one-candidate-at-a-time replacement in the same ID order.
 #[test]
@@ -386,8 +418,7 @@ fn views_change_census() {
 fn build_page_reference<S: Copy>(
     old: Option<&[Option<EntityView>]>,
     page: usize,
-    group: &[Entry],
-    resolved: &[Resolved<S>],
+    group: &[Edit<S>],
     project: &impl Fn(S) -> EntityView,
 ) -> PageOut {
     let base = page * ROWS_PER_PAGE;
@@ -395,27 +426,15 @@ fn build_page_reference<S: Copy>(
     let mut changed = Vec::with_capacity(group.len());
     let mut moves = Vec::new();
     let mut len = old.map_or(0, <[_]>::len);
-    for entry in group {
-        let cell = entry.slot - base;
-        let row = &resolved[entry.index as usize];
+    for row in group {
+        let cell = row.slot - base;
         let current = match &staged[cell] {
             Some(staged) => staged.as_ref(),
             None => old.and_then(|old| old.get(cell)?.as_ref()),
         };
         let before = current.map(|view| chunk(view.position));
-        if entry.clear {
-            staged[cell] = Some(None);
-            changed.push(row.id);
-            if before.is_some() {
-                moves.push(ChunkMove {
-                    id: row.id,
-                    slot: entry.slot,
-                    before,
-                    after: None,
-                });
-            }
-        } else {
-            let next = project(row.src.expect("set entry has a source"));
+        if let Some(src) = row.src {
+            let next = project(src);
             if current.is_some_and(|current| view_eq(current, &next)) {
                 continue;
             }
@@ -426,9 +445,20 @@ fn build_page_reference<S: Copy>(
             if before != Some(after) {
                 moves.push(ChunkMove {
                     id: row.id,
-                    slot: entry.slot,
+                    slot: row.slot,
                     before,
                     after: Some(after),
+                });
+            }
+        } else {
+            staged[cell] = Some(None);
+            changed.push(row.id);
+            if before.is_some() {
+                moves.push(ChunkMove {
+                    id: row.id,
+                    slot: row.slot,
+                    before,
+                    after: None,
                 });
             }
         }
@@ -459,8 +489,7 @@ fn build_page_reference<S: Copy>(
 struct PageCase {
     old: Option<Vec<Option<EntityView>>>,
     page: usize,
-    entries: Vec<Entry>,
-    resolved: Vec<Resolved<(i32, i32)>>,
+    entries: Vec<Edit<(i32, i32)>>,
 }
 
 fn shared_appearance() -> &'static Arc<EntityAppearance> {
@@ -502,17 +531,11 @@ fn page_case(next: &mut impl FnMut() -> u64, appearance: &Arc<EntityAppearance>)
         })
         .collect();
     let mut entries = Vec::new();
-    let mut resolved = Vec::new();
-    let mut push = |slot: usize, clear: bool, id: i32, x: i32, set: bool| {
-        entries.push(Entry {
+    let mut push = |slot: usize, id: i32, src: Option<i32>| {
+        entries.push(Edit {
             slot,
-            index: resolved.len() as u32,
-            clear,
-        });
-        resolved.push(Resolved {
             id: EntityId(id),
-            src: set.then_some((id, x)),
-            slot: Some(slot),
+            src: src.map(|x| (id, x)),
         });
     };
     let density = next() % 100;
@@ -523,34 +546,27 @@ fn page_case(next: &mut impl FnMut() -> u64, appearance: &Arc<EntityAppearance>)
         let slot = base + cell;
         let id = slot as i32 + 1;
         match (image, next() % 5) {
-            (Some(image), 0) => push(slot, false, id, image.position[0] as i32, true),
-            (Some(_), 1) => push(slot, false, id, (next() % 64) as i32 * 16, true),
-            (Some(_), 2) => push(slot, true, id, 0, false),
+            (Some(image), 0) => push(slot, id, Some(image.position[0] as i32)),
+            (Some(_), 1) => push(slot, id, Some((next() % 64) as i32 * 16)),
+            (Some(_), 2) => push(slot, id, None),
             (Some(_), 3) => {
-                push(slot, true, id, 0, false);
-                push(slot, false, id + 1000, (next() % 64) as i32 * 16, true);
+                push(slot, id, None);
+                push(slot, id + 1000, Some((next() % 64) as i32 * 16));
             }
-            (None, _) => push(slot, false, id, (next() % 64) as i32 * 16, true),
+            (None, _) => push(slot, id, Some((next() % 64) as i32 * 16)),
             (Some(_), _) => {}
         }
     }
     for cell in old_len..old_len + (next() % 4) as usize {
         if cell < ROWS_PER_PAGE {
             let slot = base + cell;
-            push(
-                slot,
-                false,
-                slot as i32 + 1,
-                (next() % 64) as i32 * 16,
-                true,
-            );
+            push(slot, slot as i32 + 1, Some((next() % 64) as i32 * 16));
         }
     }
     PageCase {
         old: has_old.then(|| std::mem::take(&mut old)),
         page,
         entries,
-        resolved,
     }
 }
 
@@ -584,10 +600,10 @@ fn streaming_build_page_matches_reference() {
             old,
             case.page,
             &case.entries,
-            &case.resolved,
+            &|entry| *entry,
             &project_changed,
         );
-        let b = build_page_reference(old, case.page, &case.entries, &case.resolved, &project);
+        let b = build_page_reference(old, case.page, &case.entries, &project);
         assert_eq!(a.page, b.page);
         assert_eq!(a.next.as_deref(), b.next.as_deref());
         assert_eq!(a.changed, b.changed);
@@ -618,19 +634,13 @@ fn streaming_build_page_micro() {
                 })
                 .collect();
             let mut entries = Vec::new();
-            let mut resolved = Vec::new();
             for cell in 0..ROWS_PER_PAGE {
                 if next() % 100 < 90 {
                     let slot = base + cell;
-                    entries.push(Entry {
+                    entries.push(Edit {
                         slot,
-                        index: resolved.len() as u32,
-                        clear: false,
-                    });
-                    resolved.push(Resolved {
                         id: EntityId(slot as i32 + 1),
                         src: Some((slot as i32 + 1, (next() % 1024) as i32)),
-                        slot: Some(slot),
                     });
                 }
             }
@@ -638,7 +648,6 @@ fn streaming_build_page_micro() {
                 old: Some(old),
                 page,
                 entries,
-                resolved,
             }
         })
         .collect();
@@ -654,11 +663,11 @@ fn streaming_build_page_micro() {
                         old,
                         case.page,
                         &case.entries,
-                        &case.resolved,
+                        &|entry| *entry,
                         &project_changed,
                     )
                 } else {
-                    build_page_reference(old, case.page, &case.entries, &case.resolved, &project)
+                    build_page_reference(old, case.page, &case.entries, &project)
                 };
                 sink += out.changed.len();
             }
@@ -741,6 +750,115 @@ fn publish_rejects_a_duplicate_id_that_would_free_one_slot_twice() {
         message.contains("strictly ascending and unique"),
         "duplicates name the same contract: {message}"
     );
+}
+
+#[test]
+fn projection_requires_both_the_live_source_and_the_matching_wire_cell() {
+    let n = PARALLEL_RESOLVE_MIN;
+    let appearance = shared_appearance();
+    let mut initial: EntityViews = (0..=n + 1)
+        .map(|i| view(i as i32, 0.5, 0.5, appearance))
+        .collect::<Vec<_>>()
+        .into();
+    publish(&mut initial, vec![((n - 1) as i32, None)]);
+    let last = EntityId(n as i32);
+    let mut ids: Vec<_> = (0..n - 1).map(|i| (EntityId(i as i32), i)).collect();
+    ids.push((last, n));
+
+    // In order: aligned, stale source, hole, other occupant, outside
+    // the partial page, and outside the directory. Hints stay increasing.
+    for (hint, live) in [
+        (n, n),
+        (n, n + 2),
+        (n - 1, n - 1),
+        (n + 1, n + 1),
+        (n + 2, n + 2),
+        (n + 64, n + 64),
+    ] {
+        let mut views = initial.clone();
+        ids[n - 1].1 = hint;
+        views.publish_projected(
+            &ids,
+            Some(|slot| slot),
+            |&(id, slot)| (id, Some(if id == last { live } else { slot })),
+            |source, old| {
+                let current = old.unwrap();
+                if current.id == last {
+                    assert_eq!(source, live);
+                    Some(view(last.0, -16.25, -0.5, appearance))
+                } else {
+                    None
+                }
+            },
+        );
+        assert_eq!(views.changed(), &[last]);
+        assert_eq!(views.get(last).unwrap().position[0], -16.25);
+        assert_eq!(initial.get(last).unwrap().position[0], 0.5);
+        assert_eq!(shared_pages(&views, &initial), initial.pages.len() - 1);
+        assert!(Arc::ptr_eq(&initial.rows, &views.rows));
+        assert!(Arc::ptr_eq(&initial.free, &views.free));
+    }
+}
+
+#[test]
+fn increasing_addresses_do_not_excuse_a_descending_id_at_a_parallel_seam() {
+    let n = PARALLEL_RESOLVE_MIN;
+    let appearance = shared_appearance();
+    let mut views: EntityViews = (0..n)
+        .map(|i| view(i as i32, 0.5, 0.5, appearance))
+        .collect::<Vec<_>>()
+        .into();
+    let new_id = n as i32;
+    publish(
+        &mut views,
+        vec![
+            (1023, None),
+            (new_id, Some(view(new_id, 0.5, 0.5, appearance))),
+        ],
+    );
+    let old = views.clone();
+    let ids: Vec<_> = (0..n).map(|i| (views.at_slot(i).id, i)).collect();
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        views.publish_projected(
+            &ids,
+            Some(|slot| slot),
+            |&(id, hint)| (id, Some(hint)),
+            |_, _| panic!("must reject before projection"),
+        );
+    }))
+    .expect_err("wire-address order is not identity order");
+    assert!(panic_text(&*err).contains(&format!("got 1024 after {new_id}")));
+    assert!(Arc::ptr_eq(&views.pages, &old.pages));
+    assert!(Arc::ptr_eq(&views.changed, &old.changed));
+    assert_eq!(views.revision(), old.revision());
+}
+
+#[test]
+fn invalid_ids_after_removals_leave_the_whole_publication_untouched() {
+    let appearance = shared_appearance();
+    let n = PARALLEL_RESOLVE_MIN as i32 + 1;
+    let mut views: EntityViews = (0..n)
+        .map(|id| view(id, 0.5, 0.5, appearance))
+        .collect::<Vec<_>>()
+        .into();
+    publish(&mut views, vec![(0, None)]);
+    let old = views.clone();
+    for bad in [1023, 1022] {
+        let mut ids: Vec<_> = (0..n).map(|id| (id, None)).collect();
+        ids[1024].0 = bad;
+        let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            publish_verbatim(&mut views, &ids);
+        }))
+        .expect_err("a late contract breach must reject the batch");
+        assert!(panic_text(&*err).contains(&format!("got {bad} after 1023")));
+        assert!(Arc::ptr_eq(&views.rows, &old.rows));
+        assert!(Arc::ptr_eq(&views.free, &old.free));
+        assert!(Arc::ptr_eq(&views.pages, &old.pages));
+        assert!(Arc::ptr_eq(&views.chunks, &old.chunks));
+        assert!(Arc::ptr_eq(views.changed_arc(), old.changed_arc()));
+        assert_eq!(views.base_revision(), old.base_revision());
+        assert_eq!(views.revision(), old.revision());
+    }
 }
 
 #[test]

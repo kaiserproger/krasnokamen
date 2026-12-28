@@ -85,21 +85,9 @@ impl EntityViews {
     /// entity is gone); `project` builds the after-image from a source. Both run
     /// on the rayon pool for large batches, so they must be pure reads.
     ///
-    /// Wire slots and the identity index change serially in ID order (the same
-    /// assignment as one-at-a-time replacement). Every touched page is then
-    /// built once: changed cells take the new after-image by move, the others
-    /// are cloned from the previous page. Pages of earlier versions are never
-    /// mutated, and nothing is visible to `self` readers until the batch is
-    /// complete. The version/revision advances only if an image actually changed.
-    ///
-    /// The ascending, duplicate-free order is enforced in **every** build, not
-    /// only with debug assertions: one comparison per row, on the same serial
-    /// walk that assigns the slots, before that row mutates anything. A
-    /// duplicate ID captures its slot before this batch's mutations and would
-    /// free the same slot twice (two cells and the identity index then
-    /// disagree); an out-of-order batch silently changes slot assignment
-    /// between versions that share a slot. A violation is a contract breach in
-    /// the caller, so it panics with this message.
+    /// Check strict ID order before changing any slots, in every build.
+    /// A duplicate could otherwise free a slot twice. Lifecycle edits always
+    /// follow ID order; publication and chunk moves follow wire-slot order.
     pub(crate) fn publish<'c, C, S>(
         &mut self,
         candidates: &'c [C],
@@ -109,87 +97,124 @@ impl EntityViews {
         C: Sync,
         S: Copy + Send + Sync,
     {
-        self.publish_projected(candidates, resolve, |src, current| {
+        self.route(candidates, resolve, |src, current| {
             let next = project(src);
             (!current.is_some_and(|current| view_eq(current, &next))).then_some(next)
         });
     }
 
-    /// Like [`Self::publish`], but `project` sees the previous image of the
-    /// candidate's slot so it can compare borrowed source fields before taking
-    /// ownership of the projected appearance. `None` means the candidate
-    /// reproduces `current` and is only valid when `current` is `Some`.
-    pub(crate) fn publish_projected<'c, C, S>(
+    /// `project` may decline an unchanged existing image, keeping its Arc.
+    /// The pending slice itself can drive the page builder if each live
+    /// source is already at the corresponding wire address, in both orders.
+    pub(crate) fn publish_projected<S: Copy + Eq + Send + Sync>(
+        &mut self,
+        candidates: &[(EntityId, S)],
+        hint_slot: Option<impl Fn(S) -> usize + Sync>,
+        resolve: impl Fn(&(EntityId, S)) -> (EntityId, Option<S>) + Sync,
+        project: impl Fn(S, Option<&EntityView>) -> Option<EntityView> + Sync,
+    ) {
+        if candidates.len() >= PARALLEL_RESOLVE_MIN
+            && let Some(slot) = hint_slot
+            && self.aligned(candidates, &slot, &resolve)
+        {
+            self.publish_pages(
+                candidates,
+                |&(id, src)| Edit {
+                    slot: slot(src),
+                    id,
+                    src: Some(src),
+                },
+                project,
+                true,
+            );
+        } else {
+            self.route(candidates, resolve, project);
+        }
+    }
+
+    fn aligned<S: Copy + Eq + Sync>(
+        &self,
+        candidates: &[(EntityId, S)],
+        slot: &(impl Fn(S) -> usize + Sync),
+        resolve: &(impl Fn(&(EntityId, S)) -> (EntityId, Option<S>) + Sync),
+    ) -> bool {
+        assert!(u32::try_from(candidates.len()).is_ok());
+        // Native and wire slots are independent. The rows index is a
+        // bijection onto occupied cells: route assigns a free or new cell
+        // only for a birth, and clears the old occupant before reuse. Thus
+        // a matching old cell proves the wire address without a hash probe.
+        let pages = &*self.pages;
+        let matches = |i: usize| {
+            let (id, hint) = candidates[i];
+            let address = slot(hint);
+            if i != 0 {
+                let (prev, source) = candidates[i - 1];
+                if prev >= id || slot(source) >= address {
+                    return false;
+                }
+            }
+            pages
+                .get(address / ROWS_PER_PAGE)
+                .and_then(|page| page.get(address % ROWS_PER_PAGE))
+                .and_then(Option::as_ref)
+                .is_some_and(|old| old.id == id)
+                && resolve(&candidates[i]) == (id, Some(hint))
+        };
+        // Swap-removal can move the tail to a hole and a high new ID
+        // can inherit an early wire slot. Check both ends before dispatch.
+        let last = candidates.len() - 1;
+        matches(last) && matches(0) && (1..last).into_par_iter().with_min_len(1024).all(matches)
+    }
+
+    fn route<'c, C: Sync, S: Copy + Send + Sync>(
         &mut self,
         candidates: &'c [C],
         resolve: impl Fn(&'c C) -> (EntityId, Option<S>) + Sync,
         project: impl Fn(S, Option<&EntityView>) -> Option<EntityView> + Sync,
-    ) where
-        C: Sync,
-        S: Copy + Send + Sync,
-    {
+    ) {
         if candidates.is_empty() {
             return;
         }
+        assert!(u32::try_from(candidates.len()).is_ok());
         let rows = &*self.rows;
         let lookup = |candidate: &'c C| {
             let (id, src) = resolve(candidate);
-            Resolved {
+            Edit {
                 id,
                 src,
-                slot: rows.get(&id).copied(),
+                slot: rows.get(&id).copied().unwrap_or(UNASSIGNED),
             }
         };
-        let mut resolved: Vec<Resolved<S>> = Vec::new();
-        if candidates.len() >= PARALLEL_RESOLVE_MIN {
+        let mut edits: Vec<_> = if candidates.len() >= PARALLEL_RESOLVE_MIN {
             candidates
                 .par_iter()
                 .with_min_len(1024)
-                .map(&lookup)
-                .collect_into_vec(&mut resolved);
+                .map(lookup)
+                .collect()
         } else {
-            resolved.extend(candidates.iter().map(&lookup));
+            candidates.iter().map(lookup).collect()
+        };
+        for pair in edits.windows(2) {
+            assert!(
+                pair[0].id < pair[1].id,
+                "EntityViews::publish: entity view ids must be strictly ascending and unique; \
+                 got {} after {}. Slots are assigned in this order, so a duplicate frees one \
+                 slot twice and an out-of-order batch reorders slot assignment",
+                pair[1].id.0,
+                pair[0].id.0
+            );
         }
-        assert!(u32::try_from(resolved.len()).is_ok());
 
-        // Serial, ID-ordered lifecycle: slot reuse and appends are deterministic.
         let mut next_append = self.pages.last().map_or(0, |last| {
             (self.pages.len() - 1) * ROWS_PER_PAGE + last.len()
         });
-        let mut entries = Vec::with_capacity(resolved.len());
-        let mut previous_id: Option<EntityId> = None;
-        for (index, row) in resolved.iter().enumerate() {
-            let index = index as u32;
-            // One comparison per row on the walk that is already serial, and
-            // before this row mutates anything. Always on: see `publish`.
-            if let Some(previous) = previous_id {
-                assert!(
-                    previous < row.id,
-                    "EntityViews::publish: entity view ids must be strictly ascending and unique; \
-                     got {} after {}. Slots are assigned in this order, so a duplicate frees one \
-                     slot twice and an out-of-order batch reorders slot assignment",
-                    row.id.0,
-                    previous.0
-                );
-            }
-            previous_id = Some(row.id);
-            match (row.slot, row.src.is_some()) {
-                (Some(slot), true) => entries.push(Entry {
-                    slot,
-                    index,
-                    clear: false,
-                }),
-                (Some(slot), false) => {
-                    entries.push(Entry {
-                        slot,
-                        index,
-                        clear: true,
-                    });
-                    Arc::make_mut(&mut self.rows).remove(&row.id);
-                    Arc::make_mut(&mut self.free).push(slot);
-                }
-                (None, true) => {
-                    let slot = if self.free.is_empty() {
+        let mut ordered = true;
+        let mut previous = 0;
+        edits.retain_mut(|edit| {
+            match (edit.slot, edit.src.is_some()) {
+                (UNASSIGNED, false) => return false,
+                (UNASSIGNED, true) => {
+                    edit.slot = if self.free.is_empty() {
                         next_append += 1;
                         next_append - 1
                     } else {
@@ -197,56 +222,67 @@ impl EntityViews {
                             .pop()
                             .expect("non-empty free list")
                     };
-                    Arc::make_mut(&mut self.rows).insert(row.id, slot);
-                    entries.push(Entry {
-                        slot,
-                        index,
-                        clear: false,
-                    });
+                    Arc::make_mut(&mut self.rows).insert(edit.id, edit.slot);
                 }
-                (None, false) => {}
+                (slot, false) => {
+                    Arc::make_mut(&mut self.rows).remove(&edit.id);
+                    Arc::make_mut(&mut self.free).push(slot);
+                }
+                (_, true) => {}
             }
+            ordered &= previous <= edit.slot;
+            previous = edit.slot;
+            true
+        });
+        if !ordered {
+            // Stable: a clear precedes the birth which takes its slot.
+            edits.sort_by_key(|edit| edit.slot);
         }
-        // Stable: a slot freed and reused in this batch keeps clear-then-set order.
-        entries.sort_by_key(|entry| entry.slot);
+        self.publish_pages(&edits, |edit| *edit, project, ordered);
+    }
 
-        let mut groups: Vec<(usize, &[Entry])> = Vec::new();
-        let mut start = 0;
-        while start < entries.len() {
-            let page = entries[start].slot / ROWS_PER_PAGE;
-            let mut end = start + 1;
-            while end < entries.len() && entries[end].slot / ROWS_PER_PAGE == page {
-                end += 1;
-            }
-            groups.push((page, &entries[start..end]));
-            start = end;
-        }
+    fn publish_pages<T: Sync, S: Copy>(
+        &mut self,
+        entries: &[T],
+        edit: impl Fn(&T) -> Edit<S> + Sync,
+        project: impl Fn(S, Option<&EntityView>) -> Option<EntityView> + Sync,
+        ordered: bool,
+    ) {
+        let page_of = |row: &T| edit(row).slot / ROWS_PER_PAGE;
+        let same_page = |a: &T, b: &T| page_of(a) == page_of(b);
         let pages = &*self.pages;
-        let build = |&(page, group): &(usize, &[Entry])| {
-            build_page(
+        let build = |group: &[T]| {
+            let page = page_of(&group[0]);
+            let out = build_page(
                 pages.get(page).map(|old| old.as_slice()),
                 page,
                 group,
-                &resolved,
+                &edit,
                 &project,
-            )
+            );
+            out.next.is_some().then_some(out)
         };
-        let built: Vec<PageOut> = if entries.len() >= PARALLEL_PAGE_MIN_ENTRIES
-            && groups.len() >= PARALLEL_PAGE_MIN_GROUPS
+        // A cell has at most two edits (clear + set). Only small batches
+        // can require a bounded prefix check for the parallel threshold.
+        let built: Vec<_> = if entries.len() >= PARALLEL_PAGE_MIN_ENTRIES
+            && (entries.len() >= 2 * ROWS_PER_PAGE * PARALLEL_PAGE_MIN_GROUPS
+                || entries
+                    .chunk_by(same_page)
+                    .nth(PARALLEL_PAGE_MIN_GROUPS - 1)
+                    .is_some())
         {
-            groups.par_iter().with_min_len(4).map(&build).collect()
+            entries.par_chunk_by(same_page).filter_map(build).collect()
         } else {
-            groups.iter().map(&build).collect()
+            entries.chunk_by(same_page).filter_map(build).collect()
         };
-
-        if built.iter().all(|out| out.next.is_none()) {
+        if built.is_empty() {
             return;
         }
         let mut changed = Vec::with_capacity(built.iter().map(|out| out.changed.len()).sum());
         let mut moves = Vec::new();
         let pages = Arc::make_mut(&mut self.pages);
         for out in built {
-            let Some(page) = out.next else { continue };
+            let page = out.next.expect("changed page");
             if out.page == pages.len() {
                 pages.push(page);
             } else {
@@ -256,34 +292,28 @@ impl EntityViews {
             moves.extend(out.moves);
         }
         apply_moves(&mut self.chunks, moves);
-        self.finish(changed);
-    }
-
-    fn finish(&mut self, mut changed: Vec<EntityId>) {
-        static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        if changed.len() >= PARALLEL_SORT_MIN {
-            changed.par_sort_unstable();
-        } else {
-            changed.sort_unstable();
+        if !ordered {
+            if changed.len() >= PARALLEL_SORT_MIN {
+                changed.par_sort_unstable();
+            } else {
+                changed.sort_unstable();
+            }
         }
+        static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         self.base_revision = self.revision;
         self.revision = REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.changed = Arc::new(changed);
     }
 }
 
-struct Resolved<S> {
+// Not a possible Vec index; only present until lifecycle assignment.
+const UNASSIGNED: usize = usize::MAX;
+
+#[derive(Clone, Copy)]
+struct Edit<S> {
+    slot: usize,
     id: EntityId,
     src: Option<S>,
-    slot: Option<usize>,
-}
-
-/// One cell write: set from `resolved[index].src`, or clear the cell of the
-/// entity `resolved[index].id` that left.
-struct Entry {
-    slot: usize,
-    index: u32,
-    clear: bool,
 }
 
 struct ChunkMove {
@@ -301,87 +331,72 @@ struct PageOut {
     moves: Vec<ChunkMove>,
 }
 
-fn build_page<S: Copy>(
+fn build_page<T, S: Copy>(
     old: Option<&[Option<EntityView>]>,
     page: usize,
-    group: &[Entry],
-    resolved: &[Resolved<S>],
+    group: &[T],
+    edit: &impl Fn(&T) -> Edit<S>,
     project: &impl Fn(S, Option<&EntityView>) -> Option<EntityView>,
 ) -> PageOut {
     let base = page * ROWS_PER_PAGE;
     let old_len = old.map_or(0, <[_]>::len);
-    let mut changed = Vec::with_capacity(group.len());
+    let mut changed = Vec::new();
     let mut moves = Vec::new();
-    // Built on the first effective change; an unchanged page stays shared.
-    // `copied` old cells are already in `cells` (cloned or replaced).
-    let mut cells: Option<Vec<Option<EntityView>>> = None;
+    // Lazily stream into the final allocation. Gaps are cloned only on a
+    // changed page; a reused cell immediately follows its own clear.
+    let mut cells: Option<Page> = None;
     let mut copied = 0;
-    // `group` is stably sorted by slot: entries of one cell are adjacent and
-    // keep their clear-then-set order.
-    let mut start = 0;
-    while start < group.len() {
-        let slot = group[start].slot;
-        let mut end = start + 1;
-        while end < group.len() && group[end].slot == slot {
-            end += 1;
-        }
+    for row in group {
+        let Edit { slot, id, src } = edit(row);
         let cell = slot - base;
-        let mut staged: Option<Option<EntityView>> = None;
-        for entry in &group[start..end] {
-            let row = &resolved[entry.index as usize];
-            let current = match &staged {
-                Some(staged) => staged.as_ref(),
-                None => old.and_then(|old| old.get(cell)?.as_ref()),
-            };
-            if entry.clear {
-                debug_assert!(current.is_some());
-                let before = current.map(|view| chunk(view.position));
-                staged = Some(None);
-                changed.push(row.id);
-                if before.is_some() {
-                    moves.push(ChunkMove {
-                        id: row.id,
-                        slot,
-                        before,
-                        after: None,
-                    });
-                }
-            } else {
-                let Some(next) = project(row.src.expect("set entry has a source"), current) else {
+        let current = if cell < copied {
+            None
+        } else {
+            old.and_then(|old| old.get(cell)?.as_ref())
+        };
+        let next = match src {
+            Some(src) => {
+                let Some(image) = project(src, current) else {
                     debug_assert!(
                         current.is_some(),
                         "project may only decline an existing image"
                     );
                     continue;
                 };
-                let before = current.map(|view| chunk(view.position));
-                let after = chunk(next.position);
-                staged = Some(Some(next));
-                changed.push(row.id);
-                if before != Some(after) {
-                    moves.push(ChunkMove {
-                        id: row.id,
-                        slot,
-                        before,
-                        after: Some(after),
-                    });
-                }
+                Some(image)
             }
-        }
-        if let Some(image) = staged {
-            let cells = cells.get_or_insert_with(|| {
-                // Final length: appends are contiguous, so the last entry's cell bounds it.
-                Vec::with_capacity(old_len.max(group[group.len() - 1].slot - base + 1))
+            None => {
+                debug_assert!(current.is_some());
+                None
+            }
+        };
+        let before = current.map(|view| chunk(view.position));
+        let after = next.as_ref().map(|view| chunk(view.position));
+        if before != after {
+            moves.push(ChunkMove {
+                id,
+                slot,
+                before,
+                after,
             });
+        }
+        let cells = cells.get_or_insert_with(|| {
+            changed.reserve_exact(group.len());
+            Vec::with_capacity(old_len.max(edit(&group[group.len() - 1]).slot - base + 1))
+        });
+        changed.push(id);
+        if cell < copied {
+            debug_assert!(cell + 1 == copied && cells[cell].is_none());
+            cells[cell] = next;
+        } else {
             if copied < cell {
                 cells.extend_from_slice(
                     &old.expect("unassigned cell has a previous page")[copied..cell],
                 );
             }
-            cells.push(image);
+            cells.push(next);
             copied = cell + 1;
         }
-        start = end;
     }
     let next = cells.map(|mut cells| {
         if copied < old_len {
