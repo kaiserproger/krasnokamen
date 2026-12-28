@@ -13,13 +13,14 @@ fn packed_light_population_matches_cell_reads_at_every_palette_width() {
         }
         let section = ChunkSection::from_indirect(palette, indices, BlockStateId(0));
         let mut ws = LightWorkspace::new();
-        populate_section(2, 1, 368, &section, &table, &mut ws);
+        ws.reset_grids(N_VOL);
+        populate_section::<N_X>(32, 16, 368, &section, &table, &mut ws);
         let mut expected_emitters = Vec::new();
         for y in 0..16 {
             for z in 0..16 {
                 for x in 0..16 {
                     let state = section.get(x, y, z);
-                    let idx = grid_idx(32 + x as usize, 368 + y as usize, 16 + z as usize);
+                    let idx = grid_idx::<N_X>(32 + x as usize, 368 + y as usize, 16 + z as usize);
                     assert_eq!(ws.opacity[idx] & 15, table.opacity(state.0).unwrap_or(0));
                     assert_eq!(
                         ws.opacity[idx] & BLOCKS_SKY == 0,
@@ -42,7 +43,7 @@ fn extract_centre_reference(sky: &[u8], block: &[u8]) -> ChunkLight {
     for local_y in 0..WORLD_HEIGHT {
         for local_z in 0..SECTION_DIM {
             for local_x in 0..SECTION_DIM {
-                let source = grid_idx(SECTION_DIM + local_x, local_y, SECTION_DIM + local_z);
+                let source = grid_idx::<N_X>(SECTION_DIM + local_x, local_y, SECTION_DIM + local_z);
                 out.set_sky_local(local_x, local_y, local_z, sky[source]);
                 out.set_block_local(local_x, local_y, local_z, block[source]);
             }
@@ -109,13 +110,13 @@ fn scalar_and_portable_extraction_are_bit_identical() {
         *value = (state & 0x0f) as u8;
     }
 
-    let scalar = extract_centre_with_backend(
+    let scalar = extract_centre_with_backend::<N_X>(
         Some(&sky),
         Some(&block),
         LightKernelBackend::Scalar,
         OVERWORLD_GEOMETRY,
     );
-    let portable = extract_centre_with_backend(
+    let portable = extract_centre_with_backend::<N_X>(
         Some(&sky),
         Some(&block),
         LightKernelBackend::PortableSimd,
@@ -465,6 +466,42 @@ fn roofed_tunnel_matches_exact_light_with_seams_in_either_order() {
                 expected.set_block_local(at(x).into(), 15, 7, block);
             }
             assert_eq!(actual, expected, "{mirror} {incoming} {lamps} {sealed}");
+        }
+    }
+}
+
+#[test]
+fn isolated_light_returns_through_air_along_a_wall_and_around_a_corner() {
+    use crate::section::ChunkSection;
+
+    let table = tiny_table();
+    let mut workspace = LightWorkspace::new();
+    for (mut chunk, skylight) in [(air_chunk(), true), (custom_air_chunk(), false)] {
+        let geometry = chunk.geometry();
+        let floor = geometry.min_y();
+        chunk.has_skylight = skylight;
+        chunk
+            .sections
+            .fill(ChunkSection::filled(BlockStateId(1), BlockStateId(0)));
+        // The only light paths leave the chunk. The second one needs the
+        // outside corner itself and a vertical leg between section heights.
+        chunk.set_block(0, floor, 4, BlockStateId(3));
+        chunk.set_block(0, floor, 6, BlockStateId(0));
+        chunk.set_block(15, floor + 14, 13, BlockStateId(3));
+        chunk.set_block(13, floor + 17, 15, BlockStateId(4));
+        let isolated = [[None; 3], [None, Some(&chunk), None], [None; 3]];
+        let expected = solve_grid::<N_X>(&mut workspace, &isolated, &table, geometry);
+        assert_eq!(expected.block_at(0, floor, 6), 11);
+        assert_eq!(expected.block_at(13, floor + 17, 15), 4);
+        assert_eq!(
+            expected.sky_at(13, floor + 17, 15),
+            if skylight { 14 } else { 0 }
+        );
+        for backend in [LightKernelBackend::Scalar, LightKernelBackend::PortableSimd] {
+            workspace.kernel_backend = backend;
+            let actual = compute_chunk_light_in(&mut workspace, isolated, &table);
+            assert_eq!(actual.block_at(13, floor + 17, 15), 4);
+            assert_eq!(actual, expected);
         }
     }
 }
