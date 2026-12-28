@@ -62,6 +62,14 @@ use super::shapes::{Aabb, BooleanOp, VoxelShape};
 use crate::structures::{BlockFace, Joint, StructureTemplate};
 use crate::vanilla_features::{LegacyRandom, RandomSource};
 
+#[path = "solver_space.rs"]
+mod space;
+#[path = "solver_targets.rs"]
+mod targets;
+
+use space::FreeSpace;
+use targets::{Target, TargetPool};
+
 /// `Rotation`, in vanilla's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rotation {
@@ -756,6 +764,11 @@ fn grow_start(
 
     let mut placer = Placer {
         closure,
+        pools: closure
+            .pools
+            .iter()
+            .map(|(id, pool)| (id, TargetPool::new(pool)))
+            .collect(),
         spec,
         aliases,
         random,
@@ -766,7 +779,7 @@ fn grow_start(
         placing: PriorityQueue::default(),
         candidate_attempts: &mut assembly.candidate_attempts,
     };
-    let context_free: FreeShape = Rc::new(RefCell::new(root));
+    let context_free = Rc::new(RefCell::new(FreeSpace::new(root)));
     placer.grow(&center_piece, &context_free, 0);
     while let Some(state) = placer.placing.pop() {
         placer.grow(&state.piece, &state.free, state.depth);
@@ -789,7 +802,7 @@ pub struct Jigsaw {
 
 /// One free-space handle: vanilla's `MutableObject<VoxelShape>`, which several
 /// queued pieces share and grow in place.
-type FreeShape = Rc<RefCell<VoxelShape>>;
+type FreeShape = Rc<RefCell<FreeSpace>>;
 
 /// One queued piece: the piece, the free shape it grows into and its depth.
 struct PieceState {
@@ -829,6 +842,7 @@ impl PriorityQueue {
 /// `JigsawPlacement$Placer`.
 struct Placer<'a> {
     closure: &'a VillageClosure,
+    pools: BTreeMap<&'a Identifier, TargetPool<'a>>,
     spec: &'a StructureSpec,
     aliases: &'a BTreeMap<Identifier, Identifier>,
     random: &'a mut LegacyRandom,
@@ -855,6 +869,7 @@ impl Placer<'_> {
             source.rotation,
             self.random,
         );
+        let mut target_jigsaws = Vec::new();
         'source_jigsaw: for source_jigsaw in source_jigsaws {
             let source_jigsaw_pos = source_jigsaw.pos;
             let front = source_jigsaw.front.step();
@@ -869,28 +884,29 @@ impl Placer<'_> {
                 .aliases
                 .get(&source_jigsaw.pool)
                 .unwrap_or(&source_jigsaw.pool);
-            let Some(target_pool) = self.closure.pool(pool_id) else {
+            let Some(target_pool) = self.pools.get(pool_id) else {
                 continue;
             };
             if self.spec.moog_start_checks.is_some()
-                && target_pool.elements.is_empty()
+                && target_pool.source.elements.is_empty()
                 && pool_id.as_str() != "minecraft:empty"
             {
                 continue;
             }
-            let fallback = self.closure.pool(&target_pool.fallback);
+            let fallback = self.pools.get(&target_pool.source.fallback);
             let attach_inside = inside(source, target_jigsaw_pos);
             let children_free: FreeShape = if attach_inside {
                 source_free
                     .get_or_insert_with(|| {
-                        Rc::new(RefCell::new(VoxelShape::create(Aabb::of(
+                        let initial = VoxelShape::create(Aabb::of(
                             source.bounds_min.x,
                             source.bounds_min.y,
                             source.bounds_min.z,
                             source.bounds_max.x,
                             source.bounds_max.y,
                             source.bounds_max.z,
-                        ))))
+                        ));
+                        Rc::new(RefCell::new(FreeSpace::new(initial)))
                     })
                     .clone()
             } else {
@@ -900,45 +916,37 @@ impl Placer<'_> {
             let mut target_elements = if self.spec.moog_start_checks.is_some() {
                 CandidateStream::Moog {
                     primary: (depth != self.spec.size)
-                        .then(|| WeightedCandidates::new(target_pool)),
-                    fallback: fallback.map(WeightedCandidates::new),
+                        .then(|| WeightedCandidates::new(target_pool.entries())),
+                    fallback: fallback.map(|pool| WeightedCandidates::new(pool.entries())),
                 }
             } else {
                 let mut elements = Vec::new();
                 if depth != self.spec.size {
-                    elements.extend(shuffled_templates(target_pool, self.random));
+                    target_pool.append_shuffled(&mut elements, self.random);
                 }
                 if let Some(fallback) = fallback {
-                    elements.extend(shuffled_templates(fallback, self.random));
+                    fallback.append_shuffled(&mut elements, self.random);
                 }
                 CandidateStream::Vanilla(elements.into_iter())
             };
-            while let Some(target_element) = target_elements.next(self.random) {
+            while let Some(target) = target_elements.next(self.random) {
+                let target_element = &target.element;
                 if matches!(target_element, PlacedElement::Empty) {
                     break;
                 }
                 for target_rotation in Rotation::get_shuffled(self.random) {
                     *self.candidate_attempts += 1;
-                    let target_jigsaws = jigsaws_for(
-                        &target_element,
-                        self.closure,
-                        BlockPos { x: 0, y: 0, z: 0 },
+                    let Some(expand_to) = target.matching(
                         target_rotation,
+                        &source_jigsaw,
+                        self.closure,
+                        self.spec.use_expansion_hack,
                         self.random,
-                    );
-                    let Some((hack_min, hack_max)) = element_bounds(
-                        &target_element,
-                        self.closure,
-                        BlockPos { x: 0, y: 0, z: 0 },
-                        target_rotation,
+                        &mut target_jigsaws,
                     ) else {
                         continue;
                     };
-                    let expand_to = self.expand_to(hack_min, hack_max, &target_jigsaws);
-                    for target_jigsaw in &target_jigsaws {
-                        if !can_attach(&source_jigsaw, target_jigsaw) {
-                            continue;
-                        }
+                    for (_, target_jigsaw) in &target_jigsaws {
                         let target_local = target_jigsaw.pos;
                         let raw_position = BlockPos {
                             x: target_jigsaw_pos.x - target_local.x,
@@ -946,7 +954,7 @@ impl Placer<'_> {
                             z: target_jigsaw_pos.z - target_local.z,
                         };
                         let Some((raw_min, _)) = element_bounds(
-                            &target_element,
+                            target_element,
                             self.closure,
                             raw_position,
                             target_rotation,
@@ -975,7 +983,7 @@ impl Placer<'_> {
                             z: raw_position.z,
                         };
                         let Some((target_min, mut target_max)) = element_bounds(
-                            &target_element,
+                            target_element,
                             self.closure,
                             target_position,
                             target_rotation,
@@ -998,26 +1006,9 @@ impl Placer<'_> {
                         {
                             continue;
                         }
-                        let target_box = Aabb::of(
-                            target_min.x,
-                            target_min.y,
-                            target_min.z,
-                            target_max.x,
-                            target_max.y,
-                            target_max.z,
-                        );
-                        if VoxelShape::join_is_not_empty(
-                            &children_free.borrow(),
-                            &VoxelShape::create(target_box.deflate(0.25)),
-                            BooleanOp::OnlySecond,
-                        ) {
+                        if !children_free.borrow_mut().reserve(target_min, target_max) {
                             continue;
                         }
-                        let grown = children_free.borrow().join_unoptimized(
-                            &VoxelShape::create(target_box),
-                            BooleanOp::OnlyFirst,
-                        );
-                        *children_free.borrow_mut() = grown.clone();
                         let target_ground_level_delta = if target_rigid {
                             source_ground_level_delta - delta_y
                         } else {
@@ -1089,43 +1080,6 @@ impl Placer<'_> {
             }
         }
     }
-
-    /// `use_expansion_hack`'s `expandTo`: the tallest pool size among the target
-    /// jigsaws whose front position lands inside the candidate's own box.
-    fn expand_to(&self, min: BlockPos, max: BlockPos, jigsaws: &[Jigsaw]) -> i32 {
-        if !self.spec.use_expansion_hack || max.y - min.y + 1 > 16 {
-            return 0;
-        }
-        let mut expand_to = 0;
-        for jigsaw in jigsaws {
-            let front = jigsaw.front.step();
-            let front_pos = BlockPos {
-                x: jigsaw.pos.x + front[0],
-                y: jigsaw.pos.y + front[1],
-                z: jigsaw.pos.z + front[2],
-            };
-            if front_pos.x < min.x
-                || front_pos.x > max.x
-                || front_pos.y < min.y
-                || front_pos.y > max.y
-                || front_pos.z < min.z
-                || front_pos.z > max.z
-            {
-                continue;
-            }
-            let pool_size = self
-                .closure
-                .pool(&jigsaw.pool)
-                .map_or(0, |pool| pool.max_size);
-            let fallback_size = self
-                .closure
-                .pool(&jigsaw.pool)
-                .and_then(|pool| self.closure.pool(&pool.fallback))
-                .map_or(0, |pool| pool.max_size);
-            expand_to = expand_to.max(pool_size.max(fallback_size));
-        }
-        expand_to
-    }
 }
 
 /// Whether `pos` is inside the piece's bounding box (`BoundingBox.isInside`).
@@ -1145,38 +1099,35 @@ fn pick_random_template(
     pool: &ClosurePool,
     random: &mut impl RandomSource,
 ) -> Option<PlacedElement> {
-    let flat = pool_elements(pool);
-    if flat.is_empty() {
+    let total = pool.elements.iter().try_fold(0_i32, |sum, (weight, _)| {
+        sum.checked_add(i32::try_from((*weight).max(1)).ok()?)
+    })?;
+    if total == 0 {
         return None;
     }
-    let index = random.next_int_bounded(i32::try_from(flat.len()).ok()?);
-    Some(flat[index as usize].clone())
-}
-
-/// `StructureTemplatePool.getShuffledTemplates`: a shuffled copy of the
-/// weight-expanded element list.
-fn shuffled_templates(pool: &ClosurePool, random: &mut impl RandomSource) -> Vec<PlacedElement> {
-    let mut flat = pool_elements(pool);
-    shuffle(&mut flat, random);
-    flat
+    let mut index = random.next_int_bounded(total) as u32;
+    for (weight, element) in &pool.elements {
+        let count = (*weight).max(1);
+        if index < count {
+            return Some(placed_element(element, &pool.id));
+        }
+        index -= count;
+    }
+    unreachable!("the draw is within the weight-expanded pool")
 }
 
 /// Moog draws weighted raw entries without replacement, interleaving each draw
 /// with the attempted piece's rotation and connector randomness.
 struct WeightedCandidates<'a> {
-    pool: &'a ClosurePool,
+    pool: &'a [Target],
     remaining: Vec<usize>,
     total: i64,
 }
 
 impl<'a> WeightedCandidates<'a> {
-    fn new(pool: &'a ClosurePool) -> Self {
-        let remaining = (0..pool.elements.len()).collect();
-        let total = pool
-            .elements
-            .iter()
-            .map(|(weight, _)| i64::from(*weight))
-            .sum();
+    fn new(pool: &'a [Target]) -> Self {
+        let remaining = (0..pool.len()).collect();
+        let total = pool.iter().map(|target| i64::from(target.weight)).sum();
         Self {
             pool,
             remaining,
@@ -1184,7 +1135,7 @@ impl<'a> WeightedCandidates<'a> {
         }
     }
 
-    fn next(&mut self, random: &mut LegacyRandom) -> Option<PlacedElement> {
+    fn next(&mut self, random: &mut LegacyRandom) -> Option<&'a Target> {
         if self.remaining.is_empty() || self.total <= 0 {
             return None;
         }
@@ -1192,59 +1143,47 @@ impl<'a> WeightedCandidates<'a> {
         let mut choice = i64::from(random.next_int_bounded(bound)) + 1;
         let mut selected = self.remaining.len() - 1;
         for (slot, &index) in self.remaining.iter().enumerate() {
-            choice -= i64::from(self.pool.elements[index].0);
+            choice -= i64::from(self.pool[index].weight);
             if choice <= 0 {
                 selected = slot;
                 break;
             }
         }
         let index = self.remaining.remove(selected);
-        let (weight, element) = &self.pool.elements[index];
-        self.total -= i64::from(*weight);
-        Some(placed_element(element, &self.pool.id))
+        let target = &self.pool[index];
+        self.total -= i64::from(target.weight);
+        Some(target)
     }
 }
 
 enum CandidateStream<'a> {
-    Vanilla(std::vec::IntoIter<PlacedElement>),
+    Vanilla(std::vec::IntoIter<&'a Target>),
     Moog {
         primary: Option<WeightedCandidates<'a>>,
         fallback: Option<WeightedCandidates<'a>>,
     },
 }
 
-impl CandidateStream<'_> {
-    fn next(&mut self, random: &mut LegacyRandom) -> Option<PlacedElement> {
+impl<'a> CandidateStream<'a> {
+    fn next(&mut self, random: &mut LegacyRandom) -> Option<&'a Target> {
         match self {
             Self::Vanilla(elements) => elements.next(),
             Self::Moog { primary, fallback } => {
                 if let Some(candidates) = primary {
-                    if let Some(element) = candidates.next(random)
-                        && !matches!(element, PlacedElement::Empty)
+                    if let Some(target) = candidates.next(random)
+                        && !matches!(target.element, PlacedElement::Empty)
                     {
-                        return Some(element);
+                        return Some(target);
                     }
                     *primary = None;
                 }
                 fallback
                     .as_mut()?
                     .next(random)
-                    .filter(|element| !matches!(element, PlacedElement::Empty))
+                    .filter(|target| !matches!(target.element, PlacedElement::Empty))
             }
         }
     }
-}
-
-/// The pool's elements, each repeated `weight` times, in vanilla's order.
-fn pool_elements(pool: &ClosurePool) -> Vec<PlacedElement> {
-    let mut flat = Vec::new();
-    for (weight, element) in &pool.elements {
-        let placed = placed_element(element, &pool.id);
-        for _ in 0..(*weight).max(1) {
-            flat.push(placed.clone());
-        }
-    }
-    flat
 }
 
 fn placed_element(element: &ClosureElement, owner: &Identifier) -> PlacedElement {
@@ -1407,15 +1346,27 @@ pub(crate) fn jigsaws_for(
     rotation: Rotation,
     random: &mut impl RandomSource,
 ) -> Vec<Jigsaw> {
+    let mut ranked = ranked_jigsaws(element, closure, position, rotation);
+    shuffle(&mut ranked, random);
+    ranked.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    ranked.into_iter().map(|(_, jigsaw)| jigsaw).collect()
+}
+
+fn ranked_jigsaws(
+    element: &PlacedElement,
+    closure: &VillageClosure,
+    position: BlockPos,
+    rotation: Rotation,
+) -> Vec<(i32, Jigsaw)> {
     match element {
         PlacedElement::List { elements, .. } => elements.first().map_or_else(Vec::new, |first| {
-            jigsaws_for(first, closure, position, rotation, random)
+            ranked_jigsaws(first, closure, position, rotation)
         }),
         PlacedElement::Single { template, .. } => {
             let Some(template) = closure.piece(template) else {
                 return Vec::new();
             };
-            let mut ranked: Vec<(i32, Jigsaw)> = template
+            template
                 .jigsaws()
                 .iter()
                 .map(|jigsaw| {
@@ -1439,21 +1390,21 @@ pub(crate) fn jigsaws_for(
                         },
                     )
                 })
-                .collect();
-            shuffle(&mut ranked, random);
-            ranked.sort_by_key(|entry| std::cmp::Reverse(entry.0));
-            ranked.into_iter().map(|(_, jigsaw)| jigsaw).collect()
+                .collect()
         }
-        PlacedElement::Feature { .. } => vec![Jigsaw {
-            pos: position,
-            front: BlockFace::Down,
-            top: BlockFace::South,
-            joint: Joint::Rollable,
-            name: static_id("minecraft:bottom"),
-            target: static_id("minecraft:empty"),
-            pool: static_id("minecraft:empty"),
-            placement_priority: 0,
-        }],
+        PlacedElement::Feature { .. } => vec![(
+            0,
+            Jigsaw {
+                pos: position,
+                front: BlockFace::Down,
+                top: BlockFace::South,
+                joint: Joint::Rollable,
+                name: static_id("minecraft:bottom"),
+                target: static_id("minecraft:empty"),
+                pool: static_id("minecraft:empty"),
+                placement_priority: 0,
+            },
+        )],
         PlacedElement::Empty => Vec::new(),
     }
 }
@@ -1565,6 +1516,14 @@ fn biomes_tag(structure: &StructureSpec) -> Identifier {
 pub fn placement_seed(seed: i64, chunk_x: i32, chunk_z: i32, salt: i64) -> i64 {
     set_large_feature_with_salt(seed, chunk_x, chunk_z, salt)
 }
+
+#[cfg(test)]
+#[path = "solver_space_tests.rs"]
+mod space_tests;
+
+#[cfg(test)]
+#[path = "solver_targets_tests.rs"]
+mod target_tests;
 
 #[cfg(test)]
 #[path = "solver_modern_tests.rs"]

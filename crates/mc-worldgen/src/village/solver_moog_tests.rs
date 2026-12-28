@@ -26,11 +26,15 @@ fn moog_candidates_draw_raw_weighted_entries_without_replacement() {
         "mvs:pool",
         vec![(1, feature("mvs:a")), (5, feature("mvs:b"))],
     );
-    let mut candidates = WeightedCandidates::new(&p);
+    let pool = TargetPool::new(&p);
+    let mut candidates = WeightedCandidates::new(pool.entries());
     let mut random = LegacyRandom::new(45);
     let first = candidates.next(&mut random).unwrap();
     let second = candidates.next(&mut random).unwrap();
-    assert_ne!(first, second, "a weighted raw entry is not attempted twice");
+    assert_ne!(
+        first.element, second.element,
+        "a weighted raw entry is not attempted twice"
+    );
     assert!(candidates.next(&mut random).is_none());
 }
 
@@ -38,13 +42,15 @@ fn moog_candidates_draw_raw_weighted_entries_without_replacement() {
 fn moog_empty_primary_advances_to_weighted_fallback() {
     let primary = pool("mvs:primary", vec![(1, ClosureElement::Empty)]);
     let fallback = pool("mvs:fallback", vec![(1, feature("mvs:lower"))]);
+    let primary = TargetPool::new(&primary);
+    let fallback = TargetPool::new(&fallback);
     let mut candidates = CandidateStream::Moog {
-        primary: Some(WeightedCandidates::new(&primary)),
-        fallback: Some(WeightedCandidates::new(&fallback)),
+        primary: Some(WeightedCandidates::new(primary.entries())),
+        fallback: Some(WeightedCandidates::new(fallback.entries())),
     };
     let mut random = LegacyRandom::new(7);
     assert!(
-        matches!(candidates.next(&mut random), Some(PlacedElement::Feature { placed_feature, .. }) if placed_feature == id("mvs:lower"))
+        matches!(&candidates.next(&mut random).unwrap().element, PlacedElement::Feature { placed_feature, .. } if *placed_feature == id("mvs:lower"))
     );
     assert!(candidates.next(&mut random).is_none());
 }

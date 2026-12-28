@@ -748,9 +748,9 @@ impl VoxelShape {
     }
 
     /// `Shapes.joinUnoptimized`: the merged-grid combination, without the
-    /// `optimize` re-discretisation. This is what the jigsaw placer stores as
-    /// the running free space, and its grid is the merged coordinate lists of
-    /// both operands.
+    /// `optimize` re-discretisation. This is the reference for the placer's
+    /// running free space: the solver keeps the initial grid and records
+    /// accepted integer child boxes instead of materialising each merged grid.
     #[must_use]
     pub fn join_unoptimized(&self, other: &VoxelShape, op: BooleanOp) -> VoxelShape {
         join_unoptimized(self, other, op.into())
