@@ -5,11 +5,12 @@
 //! `StructureTemplate.placeInWorld` does when
 //! `SinglePoolElement.place`/`LegacySinglePoolElement.place` call it:
 //!
-//! 1. every template block is transformed by the piece's rotation (and mirror)
+//! 1. each template block is transformed by the piece's rotation (and mirror)
 //!    around the rotation pivot and offset by the piece's world position
 //!    (`StructureTemplate.processBlockInfos`'s
 //!    `calculateRelativePosition(settings, blockInfo.pos).offset(position)`);
-//! 2. the piece's processor list runs over every block in list order
+//! 2. the piece's processor list runs in list order on the columns required
+//!    by the clip, water sealing and capped selection
 //!    ([`crate::village::processors::apply_processors`]), with the *unrotated*
 //!    template state as the input — rotation is applied to the processor's
 //!    result, not before it;
@@ -83,7 +84,8 @@ use thiserror::Error;
 use crate::structures::{StructureTemplate, TemplateChest, TemplateEntity};
 use crate::vanilla_features::{BlockSemantics, CompileError, RandomSource};
 use crate::village::processors::{
-    PieceBlock, PieceElement, ProcessLevel, apply_processors_with_metadata, piece_processors,
+    PieceBlock, PieceElement, ProcessLevel, Processor, apply_processors_with_metadata,
+    piece_processors,
 };
 use crate::village::solver::Rotation;
 
@@ -419,12 +421,11 @@ impl BlockClip {
     /// Vanilla `BoundingBox.isInside(BlockPos)`.
     #[must_use]
     pub fn contains(&self, pos: BlockPos) -> bool {
-        pos.x >= self.min[0]
-            && pos.x <= self.max[0]
-            && pos.y >= self.min[1]
-            && pos.y <= self.max[1]
-            && pos.z >= self.min[2]
-            && pos.z <= self.max[2]
+        self.contains_column(pos) && pos.y >= self.min[1] && pos.y <= self.max[1]
+    }
+
+    fn contains_column(&self, pos: BlockPos) -> bool {
+        pos.x >= self.min[0] && pos.x <= self.max[0] && pos.z >= self.min[2] && pos.z <= self.max[2]
     }
 }
 
@@ -534,6 +535,16 @@ pub enum PieceError {
     UnresolvableState { pos: BlockPos, state: BlockStateId },
 }
 
+fn is_source(registry: &BlockRegistry, state: BlockStateId) -> bool {
+    registry.by_id(state).is_some_and(|resolved| {
+        resolved.block.id.path() == "water"
+            && resolved
+                .properties
+                .iter()
+                .any(|(name, value)| name == "level" && value == "0")
+    })
+}
+
 /// Vanilla `StructurePoolElement.place` for one piece.
 ///
 /// Runs `SinglePoolElement.place`/`LegacySinglePoolElement.place`: the template
@@ -569,50 +580,66 @@ pub fn place_piece(
         settings.element,
     )?;
 
-    // `placeInWorld` walks `settings.getRandomPalette(...).blocks()`, which is
-    // every palette entry; the loader keeps the jigsaw entries in their own list,
-    // so they are appended. Order is immaterial to the outcome: every processor
-    // that draws seeds from the block's own position.
-    let mut blocks = Vec::with_capacity(template.blocks().len() + template.jigsaws().len());
-    for block in template.blocks() {
-        blocks.push(PieceBlock {
-            pos: world_position(block.pos, settings),
-            template_y: block.pos[1],
-            state: block.state,
-            jigsaw_final_state: None,
-        });
-    }
-    if settings.element == PieceElement::Single {
-        let air = semantics
-            .blocks()
-            .block(&Identifier::parse("minecraft:air").expect("static id"))
-            .expect("the block registry contains air")
-            .default;
-        blocks.extend(template.air_cells().iter().map(|pos| PieceBlock {
-            pos: world_position(*pos, settings),
-            template_y: pos[1],
-            state: air,
-            jigsaw_final_state: None,
-        }));
-    }
-    for jigsaw in template.jigsaws() {
-        blocks.push(PieceBlock {
-            pos: world_position(jigsaw.pos, settings),
-            template_y: jigsaw.pos[1],
-            state: jigsaw.state,
-            jigsaw_final_state: Some(jigsaw.final_state),
-        });
+    // Gravity changes only Y. Other per-block processors are position-seeded,
+    // with no shared stream or writes. Capped delegates instead shuffle all
+    // surviving blocks before the clip, so always keep their whole template.
+    let columns = settings.clip.filter(|_| {
+        !processors
+            .iter()
+            .any(|p| matches!(p, Processor::Capped { .. }))
+    });
+    let process = |outside: bool| {
+        let mut blocks = Vec::with_capacity(template.blocks().len() + template.jigsaws().len());
+        let mut append = |local: [i32; 3], state, jigsaw_final_state| {
+            let pos = world_position(local, settings);
+            if columns.is_some_and(|clip| !clip.contains_column(pos)) == outside {
+                blocks.push(PieceBlock {
+                    pos,
+                    template_y: local[1],
+                    state,
+                    jigsaw_final_state,
+                });
+            }
+        };
+        for block in template.blocks() {
+            append(block.pos, block.state, None);
+        }
+        if settings.element == PieceElement::Single {
+            let air = semantics
+                .blocks()
+                .block(&Identifier::parse("minecraft:air").expect("static id"))
+                .expect("the block registry contains air")
+                .default;
+            for &pos in template.air_cells() {
+                append(pos, air, None);
+            }
+        }
+        for jigsaw in template.jigsaws() {
+            append(jigsaw.pos, jigsaw.state, Some(jigsaw.final_state));
+        }
+        apply_processors_with_metadata(
+            semantics,
+            writer,
+            &blocks,
+            &processors,
+            settings.reference_pos,
+        )
+    };
+    let (mut processed, processor_loot, processor_spawners) = process(false);
+    // A legacy source can depend transitively on blocks beyond the clip.
+    // Only a surviving source *inside* can observe them. Complete the other
+    // columns once, before any world mutation, preserving order per column
+    // (including last-wins duplicates in the water index).
+    let visible = processed.len();
+    if settings.element == PieceElement::LegacySingle
+        && let Some(clip) = columns
+        && processed
+            .iter()
+            .any(|b| clip.contains(b.pos) && is_source(semantics.blocks(), b.state))
+    {
+        processed.extend(process(true).0);
     }
 
-    let (processed, processor_loot, processor_spawners) = apply_processors_with_metadata(
-        semantics,
-        writer,
-        &blocks,
-        &processors,
-        settings.reference_pos,
-    );
-
-    let mut processed = processed;
     // Rigid pieces keep their own ground level, so the terrain inside their
     // footprint is cleared where the template authors air (see
     // [`clear_footprint`]); a water source the piece leaves open to the side or
@@ -632,6 +659,7 @@ pub fn place_piece(
     };
     if settings.element == PieceElement::LegacySingle {
         seal_exposed_water(semantics, writer, &mut processed, &carved);
+        processed.truncate(visible);
     }
     clear_footprint(semantics, writer, &carved, settings.clip);
 
@@ -826,19 +854,10 @@ fn seal_exposed_water(
     carved: &HashSet<BlockPos>,
 ) {
     let registry = semantics.blocks();
-    let is_source = |state: BlockStateId| {
-        registry.by_id(state).is_some_and(|resolved| {
-            resolved.block.id.path() == "water"
-                && resolved
-                    .properties
-                    .iter()
-                    .any(|(name, value)| name == "level" && value == "0")
-        })
-    };
     let mut sources: Vec<usize> = blocks
         .iter()
         .enumerate()
-        .filter(|(_, block)| is_source(block.state))
+        .filter(|(_, block)| is_source(registry, block.state))
         .map(|(index, _)| index)
         .collect();
     if sources.is_empty() {

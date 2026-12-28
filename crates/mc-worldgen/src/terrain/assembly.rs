@@ -34,7 +34,7 @@ impl ChunkGenerator for TerrainGenerator {
                     |x, y, z| self.noise_biome(x, y, z),
                 )
             });
-        let surface = JigsawHeightQuery(self);
+        let surface = JigsawHeightQuery::new(self);
         let biome = |x, y, z| self.noise_biome(x, y, z);
         for source in &self.jigsaw_sources {
             sites.extend(source.structure_sites_in_region(min, max, &surface, &biome));
@@ -77,7 +77,7 @@ impl ChunkGenerator for TerrainGenerator {
                     |x, y, z| self.noise_biome(x, y, z),
                 )
             });
-        let surface = JigsawHeightQuery(self);
+        let surface = JigsawHeightQuery::new(self);
         let biome = |x, y, z| self.noise_biome(x, y, z);
         for source in self.village_plans.iter().chain(self.jigsaw_sources.iter()) {
             sites.extend(source.structure_sites_at(targets, start_chunk, &surface, &biome));
