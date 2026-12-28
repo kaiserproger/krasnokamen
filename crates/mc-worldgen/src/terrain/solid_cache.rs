@@ -1,24 +1,21 @@
-//! Chunk solids shared by every thread generating chunks. A chunk reads its
-//! own and its eight neighbours' solids (ore halo, tree footprint, surface
-//! heights), so each chunk's density is evaluated once and then read from here
-//! by all nine generations instead of being re-searched column by column.
+//! CPU requests own a single mask. Already completed neighbours are free to
+//! use, but missing or in-flight ones are served by sparse lattice samples.
+//! The GPU service still batches and reads complete rings.
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 
 use mc_world::ChunkPos;
 
 use super::solids::{ChunkSolids, SolidGrid};
+use crate::vanilla_density::DensityRuntime;
 
-/// Chunk coordinates.
 pub(crate) type Key = (i32, i32);
 
-/// Solids kept for later readers (12 KiB each in the overworld). A chunk
-/// leaves earlier once all [`READERS`] generations that read it are done.
-const CACHE_CHUNKS: usize = 4096;
-/// Generations that read one chunk's solids: its own and its 8 neighbours'.
-const READERS: u8 = 9;
+// A 21x21 front fits twice, including returns. Keep the CPU mask payload
+// below 12 MiB even with a nonstandard router height.
+const CPU_MASKS: usize = 1024;
+const CPU_BYTES: usize = 12 << 20;
 
-/// `pos` and its eight neighbours.
 pub(crate) fn ring(pos: ChunkPos) -> [Key; 9] {
     std::array::from_fn(|i| (pos.x + i as i32 % 3 - 1, pos.z + i as i32 / 3 - 1))
 }
@@ -26,14 +23,13 @@ pub(crate) fn ring(pos: ChunkPos) -> [Key; 9] {
 #[derive(Default)]
 pub(crate) struct HeldSolids {
     held: HashMap<Key, Held>,
-    /// Fill order of `held`, oldest first, for eviction. Entries whose
-    /// sequence no longer matches were released or refilled since.
     order: VecDeque<(Key, u64)>,
     filled: u64,
 }
 
 struct Held {
     solids: Arc<ChunkSolids>,
+    #[cfg(feature = "gpu")]
     readers: u8,
     sequence: u64,
 }
@@ -43,13 +39,19 @@ impl HeldSolids {
         self.held.contains_key(key)
     }
 
+    #[cfg(feature = "gpu")]
     pub(crate) fn insert(&mut self, key: Key, solids: ChunkSolids) {
+        self.store(key, solids, 4096);
+    }
+
+    fn store(&mut self, key: Key, solids: ChunkSolids, limit: usize) {
         let sequence = self.filled;
         self.filled += 1;
         self.held.insert(
             key,
             Held {
                 solids: Arc::new(solids),
+                #[cfg(feature = "gpu")]
                 readers: 0,
                 sequence,
             },
@@ -59,28 +61,34 @@ impl HeldSolids {
         let current = |held: &HashMap<Key, Held>, (key, sequence): &(Key, u64)| {
             held.get(key).is_some_and(|h| h.sequence == *sequence)
         };
-        while held.len() > CACHE_CHUNKS {
-            let Some(oldest) = order.pop_front() else {
-                break;
-            };
+        while held.len() > limit {
+            let oldest = order.pop_front().unwrap();
             if current(held, &oldest) {
                 held.remove(&oldest.0);
             }
         }
-        if order.len() > 2 * CACHE_CHUNKS {
+        if order.len() > 2 * limit {
             order.retain(|entry| current(held, entry));
         }
     }
 
-    /// The grid of `keys` (all held) for one generation, counting it as a
-    /// reader of each.
-    pub(crate) fn read(&mut self, keys: &[Key; 9]) -> SolidGrid {
+    fn ready(&self, keys: &[Key; 9]) -> SolidGrid {
         let mut grid = SolidGrid::default();
         for key in keys {
+            if let Some(held) = self.held.get(key) {
+                grid.insert(ChunkPos { x: key.0, z: key.1 }, Arc::clone(&held.solids));
+            }
+        }
+        grid
+    }
+
+    #[cfg(feature = "gpu")]
+    pub(crate) fn read(&mut self, keys: &[Key; 9]) -> SolidGrid {
+        let grid = self.ready(keys);
+        for key in keys {
             let held = self.held.get_mut(key).expect("every ring chunk is held");
-            grid.insert(ChunkPos { x: key.0, z: key.1 }, Arc::clone(&held.solids));
             held.readers += 1;
-            if held.readers >= READERS {
+            if held.readers >= keys.len() as u8 {
                 self.held.remove(key);
             }
         }
@@ -88,8 +96,6 @@ impl HeldSolids {
     }
 }
 
-/// CPU fills: a generation fills the ring chunks nobody else is filling on its
-/// own thread and waits for the rest.
 #[derive(Default)]
 pub(crate) struct SolidCache {
     state: Mutex<CacheState>,
@@ -98,49 +104,51 @@ pub(crate) struct SolidCache {
 
 #[derive(Default)]
 struct CacheState {
+    owner: Weak<DensityRuntime>,
     solids: HeldSolids,
     filling: HashSet<Key>,
 }
 
 impl SolidCache {
-    pub(crate) fn around(
+    pub(super) fn around(
         &self,
         pos: ChunkPos,
-        fill: impl Fn(&[Key]) -> Vec<ChunkSolids>,
+        runtime: &Arc<DensityRuntime>,
+        fill: impl FnOnce() -> ChunkSolids,
     ) -> SolidGrid {
         let keys = ring(pos);
+        let key = (pos.x, pos.z);
         let mut state = self.lock();
+        // Loading a new router requires exclusive access to the generator.
+        if state.owner.as_ptr() != Arc::as_ptr(runtime) {
+            state.owner = Arc::downgrade(runtime);
+            state.solids = HeldSolids::default();
+        }
         loop {
-            let mut claimed = Vec::new();
-            for key in keys {
-                if !state.solids.contains(&key) && state.filling.insert(key) {
-                    claimed.push(key);
-                }
+            if state.solids.contains(&key) {
+                return state.solids.ready(&keys);
             }
-            if !claimed.is_empty() {
-                drop(state);
-                let claims = Claims {
-                    cache: self,
-                    keys: claimed,
-                };
-                let filled = fill(&claims.keys);
-                state = self.lock();
-                for (&key, solids) in claims.keys.iter().zip(filled) {
-                    state.solids.insert(key, solids);
-                }
-                drop(state);
-                drop(claims);
-                state = self.lock();
-                continue;
-            }
-            if keys.iter().all(|key| state.solids.contains(key)) {
-                return state.solids.read(&keys);
+            if state.filling.insert(key) {
+                break;
             }
             state = self
                 .filled
                 .wait(state)
                 .unwrap_or_else(PoisonError::into_inner);
         }
+        drop(state);
+        let _claim = Claim { cache: self, key };
+        let mask = fill();
+        let bytes = 256 * ChunkSolids::words_per_column(mask.height()) * size_of::<u32>();
+        let limit = (CPU_BYTES / bytes).min(CPU_MASKS);
+        let mut state = self.lock();
+        if limit == 0 {
+            let mut grid = state.solids.ready(&keys);
+            grid.insert(pos, Arc::new(mask));
+            return grid;
+        }
+        state.solids.store(key, mask, limit);
+        state.solids.ready(&keys)
     }
 
     fn lock(&self) -> MutexGuard<'_, CacheState> {
@@ -148,20 +156,15 @@ impl SolidCache {
     }
 }
 
-/// Keys one generation is filling. Released (and waiters woken) when the
-/// fills are stored or when a fill unwinds, so no waiter is left behind.
-struct Claims<'a> {
+/// Release even on unwind. Only readers of the same requested centre wait.
+struct Claim<'a> {
     cache: &'a SolidCache,
-    keys: Vec<Key>,
+    key: Key,
 }
 
-impl Drop for Claims<'_> {
+impl Drop for Claim<'_> {
     fn drop(&mut self) {
-        let mut state = self.cache.lock();
-        for key in &self.keys {
-            state.filling.remove(key);
-        }
-        drop(state);
+        self.cache.lock().filling.remove(&self.key);
         self.cache.filled.notify_all();
     }
 }

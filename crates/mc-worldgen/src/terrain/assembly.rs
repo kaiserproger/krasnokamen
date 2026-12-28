@@ -104,11 +104,13 @@ impl ChunkGenerator for TerrainGenerator {
             return self.generate_with_solids(pos, Some(&grid));
         }
         match self.vanilla() {
-            Some((_, density)) => {
-                let grid = self.solid_cache.around(pos, |claims| {
-                    density.solid_batch(claims.iter().map(|&(x, z)| {
-                        (world_block_coordinate(x, 0), world_block_coordinate(z, 0))
-                    }))
+            Some((climate, density)) => {
+                let grid = self.solid_cache.around(pos, &climate.runtime(), || {
+                    let origin = (
+                        world_block_coordinate(pos.x, 0),
+                        world_block_coordinate(pos.z, 0),
+                    );
+                    density.solid_batch(std::iter::once(origin)).next().unwrap()
                 });
                 self.generate_with_solids(pos, Some(&grid))
             }
@@ -284,11 +286,12 @@ impl TerrainGenerator {
                         }
                     } else {
                         use crate::vanilla_density::aquifer::Fluid;
-                        match aquifer
-                            .as_mut()
-                            .expect("vanilla aquifer")
-                            .substance(plan.wx, y, plan.wz)
-                        {
+                        match aquifer.as_mut().expect("vanilla aquifer").substance(
+                            plan.wx,
+                            y,
+                            plan.wz,
+                            || heights.pressure_density(plan.wx, y, plan.wz),
+                        ) {
                             Fluid::Air => self.air,
                             Fluid::Water => self.water,
                             Fluid::Lava => self.cave_lava,

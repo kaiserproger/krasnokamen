@@ -2,7 +2,7 @@
 //!
 //! Cell geometry, fluid levels and pressure follow the 26.3
 //! `Aquifer.NoiseBasedAquifer` implementation. The solid grid contains only
-//! density signs, so barrier comparisons resample the density on the CPU.
+//! density signs, so barrier comparisons use the numeric terrain sampler.
 use std::collections::HashMap;
 
 use super::{DensitySampler, Id, VanillaDensity};
@@ -216,7 +216,13 @@ impl<'a> Aquifer<'a> {
         };
         2.0 * (noise + gradient)
     }
-    pub(crate) fn substance(&mut self, x: i32, y: i32, z: i32) -> Fluid {
+    pub(crate) fn substance(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        density: impl FnOnce() -> f32,
+    ) -> Fluid {
         if y < -54 {
             return Fluid::Lava;
         }
@@ -266,13 +272,7 @@ impl<'a> Aquifer<'a> {
                 pressure = pressure.max(sim12 * sim23 * self.pressure(x, y, z, second, third));
             }
         }
-        if pressure > 0.0
-            && f64::from(
-                self.sampler
-                    .sample_terrain(self.density.final_density, x, y, z),
-            ) + pressure
-                > 0.0
-        {
+        if pressure > 0.0 && f64::from(density()) + pressure > 0.0 {
             Fluid::Solid
         } else {
             first.at(y)

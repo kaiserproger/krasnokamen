@@ -12,6 +12,8 @@ pub(crate) mod aquifer;
 mod blended;
 mod compile;
 mod evaluate;
+#[cfg(test)]
+mod field_tests;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod program;
@@ -141,14 +143,37 @@ pub struct VanillaDensity {
 /// One bounded interpolation lattice shared by a chunk's lazy halo columns.
 pub(crate) struct SurfaceHeightSampler<'a> {
     sampler: DensitySampler<'a>,
+    program: Option<&'a evaluate::chunk_fill::BlockProgram>,
+    last_cell: Option<(i32, i32, i32)>,
+    width: i32,
     field: Id,
     min_y: i32,
     max_y: i32,
 }
 
 impl SurfaceHeightSampler<'_> {
+    /// Seed the numeric interpolation corners. Only top searches use the
+    /// returned exclusive bound; pressure must see the full density.
+    fn prepare(&mut self, x: i32, z: i32) -> i32 {
+        let Some(program) = self.program else {
+            return self.max_y;
+        };
+        let (cx, cz) = (x.div_euclid(self.width), z.div_euclid(self.width));
+        if let Some((px, pz, end)) = self.last_cell
+            && (cx, cz) == (px, pz)
+        {
+            return end;
+        }
+        let end = program
+            .prepare_cell(&mut self.sampler, cx, cz)
+            .unwrap_or(self.max_y);
+        self.last_cell = Some((cx, cz, end));
+        end
+    }
+
     pub(crate) fn surface_height(&mut self, x: i32, z: i32) -> i32 {
-        for y in (self.min_y..self.max_y).rev() {
+        let end = self.prepare(x, z);
+        for y in (self.min_y..end).rev() {
             if self.sampler.sample_terrain(self.field, x, y, z) > 0.0 {
                 return y;
             }
@@ -159,6 +184,7 @@ impl SurfaceHeightSampler<'_> {
     /// Terrain density at one block through the region's shared lattice
     /// corners: the same value [`VanillaDensity::density`] computes.
     pub(crate) fn density(&mut self, x: i32, y: i32, z: i32) -> f32 {
+        self.prepare(x, z);
         self.sampler.sample_terrain(self.field, x, y, z)
     }
 }
@@ -248,6 +274,9 @@ impl VanillaDensity {
     ) -> SurfaceHeightSampler<'_> {
         SurfaceHeightSampler {
             sampler: DensitySampler::for_region(&self.runtime, min_x, min_z, max_x, max_z),
+            program: self.block_program.as_deref(),
+            last_cell: None,
+            width: self.runtime.cell_width,
             field: self.final_density,
             min_y: self.min_y(),
             max_y: self.min_y() + self.height(),
@@ -257,13 +286,9 @@ impl VanillaDensity {
     /// Top solid block, before aquifers, surfaces, structures and carvers.
     /// Unlike a first-free heightmap this returns the solid block's Y itself.
     pub fn surface_height(&self, x: i32, z: i32) -> i32 {
-        let mut sampler = self.runtime.sampler();
-        for y in (self.min_y()..self.min_y() + self.height()).rev() {
-            if sampler.sample_terrain(self.final_density, x, y, z) > 0.0 {
-                return y;
-            }
-        }
-        self.min_y() - 1
+        // Standalone structure probes occupy just one interpolation cell.
+        // They share the same corners even before a chunk has been demanded.
+        self.surface_height_sampler(x, z, x, z).surface_height(x, z)
     }
 
     pub fn density(&self, x: i32, y: i32, z: i32) -> f32 {
