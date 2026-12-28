@@ -1,8 +1,23 @@
 //! Retained interest and delivery debt; ordinary publishes visit changed rows only.
 use super::*;
-use std::{cmp::Reverse, collections::BinaryHeap};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeSet, BinaryHeap},
+};
 
 type Order = (i32, i32, i32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Visible {
+    chunk: (i32, i32),
+    spawning: bool,
+}
+
+impl Visible {
+    fn order(self, id: EntityId) -> Order {
+        (self.chunk.0, self.chunk.1, id.0)
+    }
+}
 
 #[cfg(test)]
 pub(crate) mod walk_probes {
@@ -80,8 +95,10 @@ pub(super) struct EntityInterest {
     /// Distinct tracking ranges of the tracked kinds (a handful): a linear probe replaces the hash of
     /// every `changed` call (1.9 % of the fanout threads' self time, window c); order never matters.
     ranges: Vec<i32>,
-    visible: HashMap<EntityId, Order>,
-    spawns: HashSet<EntityId>,
+    visible: HashMap<EntityId, Visible>,
+    // Preserve the old chunk/id INPUT to nearest selection after partial
+    // delivery. Its unstable partition need not send ties in that order.
+    spawns: BTreeSet<Order>,
     removals: HashSet<EntityId>,
     bosses: HashSet<EntityId>,
     dirty: HashSet<EntityId>,
@@ -202,27 +219,7 @@ impl EntityInterest {
             self.held.extend(viewer.loaded_chunks.keys().copied());
         } else {
             if !self.seeded {
-                let previous = self.previous.as_ref().expect("interest baseline");
-                for &id in &self.seed {
-                    #[cfg(test)]
-                    walk_probes::seed_row();
-                    let entity = previous.get(id).expect("retained visible entity");
-                    self.visible.insert(id, order(entity));
-                    if let Some(tracked) = viewer.tracked_entities.get(&id)
-                        && tracked.same_incarnation(entity)
-                    {
-                        if tracked.resend
-                            || !Arc::ptr_eq(&tracked.appearance, &entity.appearance)
-                            || entity_movement(entity, tracked.baseline).is_some()
-                            || tracked.head_yaw != pack_degrees(entity.head_yaw)
-                        {
-                            self.dirty.insert(id);
-                        }
-                    } else if id != viewer.entity_id {
-                        self.spawns.insert(id);
-                    }
-                }
-                self.seeded = true;
+                self.seed_interest(viewer);
             }
             scratch.visible.clear();
             scratch.visible.append(&mut self.profile_changes);
@@ -298,7 +295,7 @@ impl EntityInterest {
             self.order.extend(
                 self.dirty
                     .iter()
-                    .filter_map(|id| self.visible.get(id).copied()),
+                    .filter_map(|&id| self.visible.get(&id).map(|row| row.order(id))),
             );
             self.order.sort_unstable();
             scratch.visible.clear();
@@ -308,25 +305,18 @@ impl EntityInterest {
             scratch.spawns.clear();
             scratch.pending_spawns = self.spawns.len();
             if credit > 0 {
-                self.order.clear();
-                self.order
-                    .extend(self.spawns.iter().map(|id| self.visible[id]));
-                self.order.sort_unstable();
-                for key in &self.order {
-                    let id = EntityId(key.2);
-                    let entity = snapshot.entities.get(id).expect("pending spawn");
-                    let distance = entity
-                        .position
-                        .iter()
-                        .zip(viewer.position)
-                        .map(|(a, b)| (a - b).powi(2))
-                        .sum();
-                    scratch.spawns.push((id, distance));
+                // Retain only order, never a viewer's old squared distances
+                // or a previous publication's wire images.
+                for &(_, _, id) in &self.spawns {
+                    let entity = snapshot.entities.get(EntityId(id)).expect("pending spawn");
+                    scratch.push_spawn(entity, viewer.position);
                 }
             }
             scratch.bosses.clear();
             scratch.bosses.extend(self.bosses.iter().copied());
-            scratch.bosses.sort_unstable_by_key(|id| self.visible[id]);
+            scratch
+                .bosses
+                .sort_unstable_by_key(|&id| self.visible[&id].order(id));
         }
         scratch.removed.clear();
         scratch.removed.extend(self.removals.iter().map(|id| id.0));
@@ -339,6 +329,40 @@ impl EntityInterest {
         if cameras_changed {
             self.cameras = Some(Arc::clone(&snapshot.cameras));
         }
+    }
+
+    fn seed_interest(&mut self, viewer: &ViewerState) {
+        let previous = self.previous.as_ref().expect("interest baseline");
+        // The full walk already visited chunks and their rows in order.
+        // Bulk-build from that stream instead of a tree descent per insert.
+        self.spawns = self
+            .seed
+            .drain(..)
+            .filter_map(|id| {
+                #[cfg(test)]
+                walk_probes::seed_row();
+                let entity = previous.get(id).expect("retained visible entity");
+                let tracked = viewer
+                    .tracked_entities
+                    .get(&id)
+                    .filter(|tracked| tracked.same_incarnation(entity));
+                let row = Visible {
+                    chunk: entity_chunk(entity.position),
+                    spawning: tracked.is_none() && id != viewer.entity_id,
+                };
+                self.visible.insert(id, row);
+                if let Some(tracked) = tracked
+                    && (tracked.resend
+                        || !Arc::ptr_eq(&tracked.appearance, &entity.appearance)
+                        || entity_movement(entity, tracked.baseline).is_some()
+                        || tracked.head_yaw != pack_degrees(entity.head_yaw))
+                {
+                    self.dirty.insert(id);
+                }
+                row.spawning.then_some(row.order(id))
+            })
+            .collect();
+        self.seeded = true;
     }
 
     fn delta(
@@ -354,11 +378,10 @@ impl EntityInterest {
             self.changed(snapshot, viewer, distance, id, spectators);
             return;
         }
-        let was_visible = self.visible.contains_key(&id);
+        let paired = self.visible.get(&id).is_some_and(|row| !row.spawning);
         let range = f64::from(effective_range(delta.range, distance, viewer.recorder)) * 16.0;
         let interior = delta.membership_same
-            && was_visible
-            && !self.spawns.contains(&id)
+            && paired
             && delta.chunk.is_some_and(|(x, z)| {
                 let min = [f64::from(x) * 16.0, f64::from(z) * 16.0];
                 min[0] >= viewer.position[0] - range
@@ -471,35 +494,59 @@ impl EntityInterest {
                 && broadcast_to(snapshot, entity, viewer.entity_id, spectators)
         });
         if let Some(entity) = entity {
-            self.visible.insert(id, order(entity));
             if entity_type_flags::is_boss(entity.type_id) {
                 self.bosses.insert(id);
             } else {
                 self.bosses.remove(&id);
             }
-            if viewer
-                .tracked_entities
-                .get(&id)
-                .is_some_and(|sent| sent.same_incarnation(entity))
-            {
+            let tracked = viewer.tracked_entities.get(&id);
+            let same = tracked.is_some_and(|sent| sent.same_incarnation(entity));
+            let row = Visible {
+                chunk: entity_chunk(entity.position),
+                spawning: !same && id != viewer.entity_id,
+            };
+            let old = self.visible.insert(id, row);
+            self.update_spawn_order(id, old, Some(row));
+            if same {
                 self.removals.remove(&id);
-                self.spawns.remove(&id);
                 self.dirty.insert(id);
-            } else if id != viewer.entity_id {
-                if viewer.tracked_entities.contains_key(&id) {
+            } else if row.spawning {
+                if tracked.is_some() {
                     self.removals.insert(id);
                 }
-                self.spawns.insert(id);
                 self.dirty.remove(&id);
             }
         } else {
-            self.visible.remove(&id);
-            self.spawns.remove(&id);
+            let old = self.visible.remove(&id);
+            self.update_spawn_order(id, old, None);
             self.bosses.remove(&id);
             self.clean(id);
             if id != viewer.entity_id && viewer.tracked_entities.contains_key(&id) {
                 self.removals.insert(id);
             }
+        }
+    }
+
+    /// Only membership and chunk crossings change the ordered projection.
+    /// The id lookup stays constant-time even on a dense motion delta.
+    fn update_spawn_order(&mut self, id: EntityId, old: Option<Visible>, new: Option<Visible>) {
+        if old == new {
+            return;
+        }
+        if let Some(old) = old.filter(|row| row.spawning) {
+            self.spawns.remove(&old.order(id));
+        }
+        if let Some(new) = new.filter(|row| row.spawning) {
+            self.spawns.insert(new.order(id));
+        }
+    }
+
+    fn set_spawning(&mut self, id: EntityId, spawning: bool) {
+        if let Some(row) = self.visible.get_mut(&id) {
+            let old = *row;
+            row.spawning = spawning;
+            let new = *row;
+            self.update_spawn_order(id, Some(old), Some(new));
         }
     }
 
@@ -520,9 +567,7 @@ impl EntityInterest {
     /// the unchanged snapshot schedules neither.
     pub(super) fn respawn_tracked(&mut self, id: EntityId) {
         self.removals.insert(id);
-        if self.visible.contains_key(&id) {
-            self.spawns.insert(id);
-        }
+        self.set_spawning(id, true);
         self.clean(id);
     }
 
@@ -534,12 +579,12 @@ impl EntityInterest {
     }
 
     pub(super) fn spawned(&mut self, id: EntityId) {
-        self.spawns.remove(&id);
+        self.set_spawning(id, false);
         self.clean(id);
     }
 
     pub(super) fn spawning(&self, id: EntityId) -> bool {
-        self.spawns.contains(&id)
+        self.visible.get(&id).is_some_and(|row| row.spawning)
     }
 
     pub(super) fn ready(&self, id: EntityId) -> bool {
@@ -612,11 +657,6 @@ pub(super) fn broadcast_to(
     } else {
         !spectators.contains(&entity.id)
     }
-}
-
-fn order(entity: &EntityView) -> Order {
-    let chunk = entity_chunk(entity.position);
-    (chunk.0, chunk.1, entity.id.0)
 }
 
 /// Tracking radius in chunks of an entity type for one viewer, `None` for a

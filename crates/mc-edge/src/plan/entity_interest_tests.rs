@@ -444,6 +444,217 @@ fn spawns_left_without_credit_count_as_deferred() {
     assert_eq!((sent, viewer.deferred_updates), (1, 0));
 }
 
+#[test]
+fn a_deferred_spawn_crossing_chunks_follows_each_viewers_admission_once() {
+    let mut mover = Mover::new();
+    let mut both = viewer_at(2, [8.0, 64.0, 8.0]);
+    let mut origin = viewer_at(3, both.position);
+    both.loaded_chunks.insert((-1, 0), 0);
+    for viewer in [&mut both, &mut origin] {
+        viewer.loaded_chunks.insert((0, 0), 0);
+        // Establish interest without delivering the subject.
+        for _ in 0..2 {
+            assert!(plan_entities_for(&mover.out, viewer, 0).is_empty());
+            assert_eq!(viewer.deferred_updates, 1);
+        }
+    }
+    mover.store.set_pos(mover.slot, [-2.0, 64.0, 8.0]);
+    let snapshot = Arc::get_mut(&mut mover.out.snapshot).unwrap();
+    snapshot.tick += 1;
+    snapshot.entities = mover.store.views();
+    assert!(plan_entities_for(&mover.out, &mut origin, 32).is_empty());
+    assert_eq!(origin.deferred_updates, 0);
+    let adds = |packets: &[PlannedPacket]| {
+        packets
+            .iter()
+            .filter(|p| p.id == AddEntity::ID)
+            .map(|p| {
+                let add = AddEntity::decode(&mut body_of(p)).unwrap();
+                (add.entity_id, add.x)
+            })
+            .collect::<Vec<_>>()
+    };
+    let packets = plan_entities_for(&mover.out, &mut both, 32);
+    assert_eq!(adds(&packets), [(mover.id.0, -2.0)]);
+    assert_eq!(both.deferred_updates, 0);
+    both.world_frame_unsent(0);
+    assert!(plan_entities_for(&mover.out, &mut both, 1).is_empty());
+    let repair = plan_entities_for(&mover.out, &mut both, 32);
+    assert_eq!(repair[0].id, RemoveEntities::ID);
+    assert_eq!(adds(&repair), [(mover.id.0, -2.0)]);
+    assert!(plan_entities_for(&mover.out, &mut both, 32).is_empty());
+}
+
+#[test]
+fn equal_distance_spawn_debt_keeps_chunk_order_after_range_changes() {
+    let out = output(
+        vec![],
+        vec![
+            entity(10, [73.0, 64.0, 8.0]),
+            entity(11, [-56.0, 64.0, 8.0]),
+            entity(12, [-55.0, 64.0, 8.0]),
+        ],
+        ChangeSet::default(),
+    );
+    let mut viewer = viewer_at(1, [8.0, 64.0, 8.0]);
+    viewer.loaded_chunks.insert((-4, 0), 0);
+    viewer.loaded_chunks.insert((4, 0), 0);
+    for _ in 0..2 {
+        assert!(plan_entities_for(&out, &mut viewer, 0).is_empty());
+        assert_eq!(viewer.deferred_updates, 2);
+    }
+    // Still in the same chunk. 11 leaves; 10 enters tied with 12.
+    viewer.position[0] = 9.0;
+    let packets = plan_entities_for(&out, &mut viewer, 32);
+    let ids: Vec<_> = packets
+        .iter()
+        .filter(|p| p.id == AddEntity::ID)
+        .map(|p| AddEntity::decode(&mut body_of(p)).unwrap().entity_id)
+        .collect();
+    assert_eq!(ids, [12, 10]);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct TieBatch {
+    frames: Vec<bytes::Bytes>,
+    accepted: usize,
+    credit: WorldCredit,
+    deferred: usize,
+}
+
+fn tied_spawn_trace(out: &TickOutput, full: bool, inspect_before: Option<usize>) -> Vec<TieBatch> {
+    let mut viewer = viewer_at(1, [0.0, 64.0, 0.0]);
+    let mut pending = HashSet::default();
+    for row in out.snapshot.entities.iter() {
+        pending.insert(row.id);
+        viewer.loaded_chunks.insert(entity_chunk(row.position), 0);
+    }
+    let mut client = HashSet::default();
+    let mut trace = Vec::new();
+    let mut scratch = PlanScratch::default();
+    for step in 0..=32 {
+        // Vary an empty held chunk to force real rescans without changing
+        // eligibility. Step zero establishes a base with all spawns pending.
+        if full && step % 2 == 1 {
+            viewer.loaded_chunks.insert((4, 4), 0);
+        } else {
+            viewer.loaded_chunks.remove(&(4, 4));
+        }
+        viewer.begin_entity_plan();
+        let index = TickPlanIndex::with_previous(out, viewer.previous_entities());
+        let frames = match step {
+            0 => 0,
+            2 => 1, // Cannot fit a whole group.
+            _ => 10,
+        };
+        if inspect_before == Some(step) {
+            // Inspect only a replayed prefix, never prepare the measured
+            // consumer twice. The oracle is the canonical live chunk stream.
+            let mut interest = std::mem::take(&mut viewer.entity_interest);
+            interest.prepare(&out.snapshot, &mut viewer, 4, &index, &mut scratch, frames);
+            let expected: Vec<_> = out
+                .snapshot
+                .entities
+                .iter()
+                .filter(|row| pending.contains(&row.id))
+                .map(|row| (row.id, 1664.0))
+                .collect();
+            assert_eq!(scratch.spawns, expected, "pre-partition input at {step}");
+            return trace;
+        }
+        let mut credit = WorldCredit::frames(frames);
+        let mut packets = Vec::new();
+        plan_entities(
+            &out.snapshot,
+            &mut viewer,
+            4,
+            &mut scratch,
+            &index,
+            &mut packets,
+            &mut credit,
+        );
+        assert_eq!(viewer.rescans, if full { step as u64 + 1 } else { 1 });
+        assert_eq!(scratch.pending_spawns, pending.len());
+        assert_eq!(packets.len() + credit.frames, frames);
+        if step == 2 {
+            assert!(packets.is_empty());
+        }
+        let accepted = if step == 1 {
+            // Refuse the third cow's metadata and the rest of the FIFO.
+            assert_eq!(packets.len(), 10);
+            assert_eq!(packets[4].id, AddEntity::ID);
+            assert_eq!(packets[5].id, ClientboundSetEntityData::ID);
+            viewer.world_frame_unsent(5);
+            5
+        } else {
+            packets.len()
+        };
+        for packet in &packets[..accepted] {
+            let mut body = body_of(packet);
+            match packet.id {
+                RemoveEntities::ID => {
+                    for id in RemoveEntities::decode(&mut body).unwrap().entity_ids {
+                        assert!(pending.contains(&EntityId(id)));
+                        client.remove(&id);
+                    }
+                }
+                AddEntity::ID => {
+                    assert!(client.insert(AddEntity::decode(&mut body).unwrap().entity_id));
+                }
+                ClientboundSetEntityData::ID => {
+                    let id = ClientboundSetEntityData::decode(&mut body)
+                        .unwrap()
+                        .entity_id;
+                    assert!(client.contains(&id));
+                    assert!(pending.remove(&EntityId(id)));
+                }
+                other => panic!("unexpected spawn frame {other}"),
+            }
+        }
+        trace.push(TieBatch {
+            frames: packets.into_iter().map(|p| p.data).collect(),
+            accepted,
+            credit,
+            deferred: viewer.deferred_updates,
+        });
+        if pending.is_empty() {
+            assert_eq!(viewer.deferred_updates, 0);
+            assert_eq!(client.len(), 32);
+            assert!(plan_entities_for(out, &mut viewer, 10).is_empty());
+            return trace;
+        }
+    }
+    panic!("spawn debt did not drain: {pending:?}");
+}
+
+#[test]
+fn partial_equal_distance_spawns_preserve_input_and_replay_each_delivery_history() {
+    let mut rows = Vec::new();
+    let cow = type_id_of("minecraft:cow");
+    // Thirty-two distinct positions at squared distance 1664, including
+    // pairs sharing x/z. ID order disagrees with signed chunk order.
+    let offsets = [[8, 24, 32], [24, 32, 8], [32, 8, 24], [32, 24, 8]];
+    for [x, y, z] in offsets {
+        for signs in 0..8 {
+            let signed = |n: i32, bit| f64::from(if signs & bit == 0 { n } else { -n });
+            let id = 10 + (rows.len() as i32 * 13) % 32;
+            let mut row = entity(id, [signed(x, 1), 64.0 + signed(y, 2), signed(z, 4)]);
+            row.type_id = cow;
+            row.uuid = uuid::Uuid::from_u128(id as u128);
+            rows.push(row);
+        }
+    }
+    let out = output(vec![], rows, ChangeSet::default());
+    for full in [false, true] {
+        // No fixed stdlib tie permutation and no cross-mode wire promise.
+        let trace = tied_spawn_trace(&out, full, None);
+        assert_eq!(trace, tied_spawn_trace(&out, full, None));
+        for step in 1..trace.len() {
+            assert_eq!(tied_spawn_trace(&out, full, Some(step)), trace[..step]);
+        }
+    }
+}
+
 /// With no credit at all, the spawn the plan holds back and the removal it
 /// cannot send still count as deferred, on a rebuilt interest window and on
 /// an incremental one; both clear once credit returns.

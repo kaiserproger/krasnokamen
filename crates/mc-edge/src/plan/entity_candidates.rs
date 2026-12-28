@@ -35,7 +35,6 @@ pub(super) fn collect(
     }
     let stamp = viewer.plan_stamp;
     let own = viewer.entity_id;
-    let [vx, vy, vz] = viewer.position;
     let center = super::tick_index::entity_chunk(viewer.position);
     let distance = view_distance.max(0);
     let want_spawn = spawn_credit > 0;
@@ -79,10 +78,7 @@ pub(super) fn collect(
                 if entity.id != own && !known_same {
                     scratch.pending_spawns += 1;
                     if want_spawn {
-                        let dist = (entity.position[0] - vx).powi(2)
-                            + (entity.position[1] - vy).powi(2)
-                            + (entity.position[2] - vz).powi(2);
-                        scratch.spawns.push((entity.id, dist));
+                        scratch.push_spawn(entity, viewer.position);
                     }
                 }
                 if entity_type_flags::is_boss(entity.type_id) {
