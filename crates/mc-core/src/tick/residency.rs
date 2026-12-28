@@ -1,7 +1,9 @@
 //! Active-chunk refresh, inhabited time and desired residency.
-//! Moved verbatim from `tick.rs`.
 
 use super::*;
+
+#[cfg(test)]
+mod frontier_tests;
 
 fn add_desired_ring(want: &mut HashMap<ChunkPos, i32>, center: ChunkPos, radius: i32) {
     for z in center.z - radius..=center.z + radius {
@@ -128,15 +130,27 @@ impl TickState {
     /// configured view. Load priorities prefer the nearest player/ticket
     /// centre; demands union across players.
     pub fn desired_chunks(&self) -> HashMap<ChunkPos, i32> {
-        // Demand tracks residency closely: presize to it so the per-tick union
-        // of 100 view squares does not rehash its way up from empty.
-        let mut want: HashMap<ChunkPos, i32> = HashMap::with_capacity_and_hasher(
-            self.world.resident_count() + 256,
-            Default::default(),
-        );
-        // A dragon egg waiting for its sampled target chunk is the same demand
-        // one step earlier: highest priority, bounded by the record's lifetime.
-        let egg_chunks: Vec<ChunkPos> = self.pending_egg_chunks().collect();
+        self.union_demand(&self.residency_sources(), self.pending_egg_chunks(), |_| {})
+    }
+
+    /// Share an immutable priority image through admission, eviction and
+    /// gameplay. Compare the actual sources *after* inputs and player actions;
+    /// the activity refresh is earlier and has different membership rules.
+    pub(super) fn tick_demand(&mut self) -> Arc<HashMap<ChunkPos, i32>> {
+        let sources = self.residency_sources();
+        let eggs: Vec<_> = self.pending_egg_chunks().collect();
+        if let Some(want) = self.world.matching_demand(&sources, &eggs) {
+            return want;
+        }
+        let mut pins = Vec::new();
+        let want = self.union_demand(&sources, eggs.iter().copied(), |pos| pins.push(pos));
+        if !eggs.is_empty() {
+            pins.retain(|pos| want[pos] == i32::MAX);
+        }
+        self.world.remember_demand(sources, eggs, pins, want)
+    }
+
+    fn residency_sources(&self) -> Vec<(ChunkPos, i32)> {
         let mut sources: Vec<(ChunkPos, i32)> = Vec::with_capacity(
             self.dimension_globals.respawn_centers.len() + self.players.len() + 16,
         );
@@ -172,13 +186,26 @@ impl TickState {
         for (centre, load, _, _) in self.ticket_areas() {
             sources.push((centre, load));
         }
+        sources
+    }
+
+    fn union_demand(
+        &self,
+        sources: &[(ChunkPos, i32)],
+        eggs: impl Iterator<Item = ChunkPos>,
+        mut outside_pin: impl FnMut(ChunkPos),
+    ) -> HashMap<ChunkPos, i32> {
+        let mut want: HashMap<ChunkPos, i32> = HashMap::with_capacity_and_hasher(
+            self.world.resident_count() + 256,
+            Default::default(),
+        );
         let mut min_x = i64::MAX;
         let mut max_x = i64::MIN;
         let mut min_z = i64::MAX;
         let mut max_z = i64::MIN;
         let mut cells = 0_i64;
         let mut dense = !sources.is_empty();
-        for &(center, radius) in &sources {
+        for &(center, radius) in sources {
             if !(0..=4096).contains(&radius) {
                 dense = false;
                 break;
@@ -206,7 +233,7 @@ impl TickState {
         {
             let width = width as usize;
             let mut grid = vec![i32::MAX; area as usize];
-            for &(center, radius) in &sources {
+            for &(center, radius) in sources {
                 let cx = center.x - base_x;
                 let cz = center.z - base_z;
                 for dz in -radius..=radius {
@@ -237,14 +264,17 @@ impl TickState {
             built = true;
         }
         if !built {
-            for &(center, radius) in &sources {
+            for &(center, radius) in sources {
                 add_desired_ring(&mut want, center, radius);
             }
         }
         for chunk in self.world.active_positions().chain(self.world.dirty_pins()) {
-            want.entry(chunk).or_insert(i32::MAX);
+            if *want.entry(chunk).or_insert(i32::MAX) == i32::MAX {
+                outside_pin(chunk);
+            }
         }
-        for chunk in egg_chunks {
+        // A sampled egg target overrides even a storage-only pin.
+        for chunk in eggs {
             want.entry(chunk).and_modify(|best| *best = 0).or_insert(0);
         }
         want
