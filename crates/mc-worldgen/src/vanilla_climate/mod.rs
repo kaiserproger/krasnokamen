@@ -1,6 +1,9 @@
 //! Local-data overworld climate and multi-noise biome selection.
 #[cfg(test)]
 mod column_tests;
+mod depth;
+#[cfg(test)]
+mod depth_tests;
 pub(crate) mod noise;
 #[cfg(test)]
 mod numeric_bench;
@@ -22,6 +25,7 @@ pub struct VanillaClimate {
     biomes: Vec<String>,
     parameters: Vec<[[i64; 2]; 7]>,
     tree: Node,
+    depth_groups: Option<depth::DepthGroups>,
 }
 #[derive(Debug, Clone)]
 struct Node {
@@ -126,8 +130,8 @@ fn build(mut nodes: Vec<Node>) -> Node {
     sort(&mut selected, dimension, true);
     Node::branch(selected.into_iter().map(|n| build(n.children)).collect())
 }
-fn quantize(value: f64) -> i64 {
-    ((value as f32) * 10000.0f32) as i64
+fn quantize(value: f32) -> i64 {
+    (value * 10000.0f32) as i64
 }
 impl VanillaClimate {
     pub fn new(seed: u64, data_root: impl AsRef<Path>) -> Result<Self, String> {
@@ -194,7 +198,7 @@ impl VanillaClimate {
                         a[1].as_f64().ok_or("invalid interval max")?,
                     )
                 };
-                bounds[d] = [quantize(min), quantize(max)];
+                bounds[d] = [quantize(min as f32), quantize(max as f32)];
             }
             parameters.push(bounds);
             leaves.push(Node {
@@ -208,6 +212,7 @@ impl VanillaClimate {
             return Err("empty overworld biome parameter list".into());
         }
         let y_free = raw_y_free(&runtime);
+        let depth_groups = depth::DepthGroups::compile(&parameters, fields, &y_free);
         Ok(Self {
             runtime,
             y_free,
@@ -215,6 +220,7 @@ impl VanillaClimate {
             biomes,
             parameters,
             tree: build(leaves),
+            depth_groups,
         })
     }
     /// Block coordinates are floored to their containing biome quart, including negatives.
@@ -230,13 +236,13 @@ impl VanillaClimate {
         );
         self.select(climate, None, false).0
     }
-    /// Reuses only proven Y-independent raw density nodes. The previous leaf
-    /// only bounds the search: the result is the first nearest leaf in tree
-    /// order, exactly as [`Self::sample`] picks it.
+    /// Reuses Y-independent raw density nodes and, for eligible columns,
+    /// the nearest leaf per depth interval. Ties follow [`Self::sample`].
     pub(crate) fn column_sampler(&self) -> ClimateColumnSampler<'_> {
         ClimateColumnSampler {
             climate: self,
             density: RawColumnSampler::new(&self.runtime, &self.y_free),
+            projection: None,
             last: None,
         }
     }
@@ -250,7 +256,7 @@ impl VanillaClimate {
         last: Option<usize>,
         keep_last: bool,
     ) -> (ClimateSample<'_>, usize) {
-        let quantized = climate.map(|value| (value * 10000.0) as i64);
+        let quantized = climate.map(quantize);
         let mut target = [0; 7];
         target[..6].copy_from_slice(&quantized);
         let mut best = match last {
@@ -338,6 +344,7 @@ impl<'a> ClimateSampler<'a> {
 pub(crate) struct ClimateColumnSampler<'a> {
     climate: &'a VanillaClimate,
     density: RawColumnSampler<'a>,
+    projection: Option<depth::Projection>,
     last: Option<usize>,
 }
 impl<'a> ClimateColumnSampler<'a> {
@@ -348,6 +355,22 @@ impl<'a> ClimateColumnSampler<'a> {
             y.div_euclid(4).wrapping_mul(4),
             z.div_euclid(4).wrapping_mul(4),
         );
+        if let Some(groups) = &self.climate.depth_groups {
+            let quantized = climate.map(quantize);
+            if let Some(id) = depth::Projection::select(
+                &mut self.projection,
+                groups,
+                &self.climate.tree,
+                quantized,
+            ) {
+                self.last = Some(id);
+                return ClimateSample {
+                    climate,
+                    quantized,
+                    biome: &self.climate.biomes[id],
+                };
+            }
+        }
         let (sample, id) = self.climate.select(climate, self.last, false);
         self.last = Some(id);
         sample

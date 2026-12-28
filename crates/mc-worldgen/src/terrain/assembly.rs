@@ -148,7 +148,7 @@ impl TerrainGenerator {
             .insert("WORLD_SURFACE".into(), Heightmap::zeroed());
         #[cfg(test)]
         stage_clock.end(5);
-        let native_solids = self.vanilla().map(|(climate, noise)| {
+        let native = self.vanilla().map(|(climate, noise)| {
             let min_x = world_block_coordinate(pos.x, 0);
             let min_z = world_block_coordinate(pos.z, 0);
             let values = match solids.and_then(|solids| solids.chunk(pos)) {
@@ -161,45 +161,51 @@ impl TerrainGenerator {
             let density = noise;
             #[cfg(test)]
             stage_clock.end(0);
-            // Block columns grouped by biome quart: one column sampler then
-            // reuses each quart's Y-free climate fields for its 16 columns.
-            let mut sampler = climate.column_sampler();
+            // Surface, ore admission and section palettes all read the same
+            // quart samples. Preserve the diagnostic cache's insertion order.
             let mut parsed: Vec<(&str, Identifier)> = Vec::new();
-            for order in 0..256 {
-                let (quart, inner) = (order / 16, order % 16);
-                let idx = (quart / 4 * 4 + inner / 4) * 16 + quart % 4 * 4 + inner % 4;
-                let x = min_x + (idx % 16) as i32;
-                let z = min_z + (idx / 16) as i32;
-                let top = values
-                    .top_below(idx, high as usize)
-                    .filter(|offset| *offset as i32 >= low)
-                    .map_or(self.geometry.min_y(), |offset| {
-                        density.min_y() + offset as i32
-                    });
-                let native = sampler.sample(x, top, z);
-                let biome = match parsed.iter().find(|(name, _)| *name == native.biome) {
-                    Some((_, biome)) => biome.clone(),
-                    None => {
-                        let biome = Identifier::parse(native.biome)
-                            .expect("validated vanilla biome identifier");
-                        parsed.push((native.biome, biome.clone()));
-                        biome
+            let biomes = surface::NativeBiomes::sample(
+                climate,
+                pos,
+                self.geometry,
+                |quart, names, humidity| {
+                    for inner in 0..16 {
+                        let idx = (quart / 4 * 4 + inner / 4) * 16 + quart % 4 * 4 + inner % 4;
+                        let x = min_x + (idx % 16) as i32;
+                        let z = min_z + (idx / 16) as i32;
+                        let top = values
+                            .top_below(idx, high as usize)
+                            .filter(|offset| *offset as i32 >= low)
+                            .map_or(self.geometry.min_y(), |offset| {
+                                density.min_y() + offset as i32
+                            });
+                        let q = ((top - self.geometry.min_y()) / 4) as usize;
+                        let name = names[q];
+                        let biome = match parsed.iter().find(|(seen, _)| *seen == name) {
+                            Some((_, biome)) => biome.clone(),
+                            None => {
+                                let biome = Identifier::parse(name)
+                                    .expect("validated vanilla biome identifier");
+                                parsed.push((name, biome.clone()));
+                                biome
+                            }
+                        };
+                        let vegetation_density = self
+                            .biome_supports_land_vegetation(&biome)
+                            .then(|| self.vegetation_density(x, z, f64::from(humidity[q])));
+                        self.diagnostic_cache.insert(
+                            x,
+                            z,
+                            TerrainDiagnosticSample {
+                                surface_y: top,
+                                biome,
+                                vegetation_density,
+                            },
+                        );
                     }
-                };
-                let vegetation_density = self
-                    .biome_supports_land_vegetation(&biome)
-                    .then(|| self.vegetation_density(x, z, f64::from(native.climate[1])));
-                self.diagnostic_cache.insert(
-                    x,
-                    z,
-                    TerrainDiagnosticSample {
-                        surface_y: top,
-                        biome,
-                        vegetation_density,
-                    },
-                );
-            }
-            values
+                },
+            );
+            (values, biomes)
         });
         #[cfg(test)]
         stage_clock.end(6);
@@ -260,7 +266,7 @@ impl TerrainGenerator {
         });
 
         for plan in &columns {
-            if let (Some(values), Some((_, density))) = (&native_solids, self.vanilla()) {
+            if let (Some((values, _)), Some((_, density))) = (&native, self.vanilla()) {
                 let idx = usize::from(plan.lz) * 16 + usize::from(plan.lx);
                 let badlands = plan.biome.path().contains("badlands");
                 for y in self.geometry.min_y()..=plan.top_non_air {
@@ -322,6 +328,7 @@ impl TerrainGenerator {
         }
         #[cfg(test)]
         stage_clock.end(1);
+        let biomes = native.map(|(_, biomes)| biomes);
         if self.geological_ores.is_some() {
             self.apply_caves(&mut chunk, &columns);
             #[cfg(test)]
@@ -337,12 +344,12 @@ impl TerrainGenerator {
                 self.apply_caves_with_cache(&mut chunk, &columns, Some(&mut ore_cache));
                 #[cfg(test)]
                 stage_clock.end(2);
-                self.apply_ores_with_cache(&mut chunk, &mut ore_cache);
+                self.apply_ores_with_cache(&mut chunk, &mut ore_cache, biomes.as_ref());
             }
         }
         #[cfg(test)]
         stage_clock.end(3);
-        self.assign_biomes(&mut chunk, &columns);
+        self.assign_biomes(&mut chunk, &columns, biomes);
         #[cfg(test)]
         stage_clock.end(6);
         if let Some(plans) = village.as_ref() {

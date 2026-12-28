@@ -32,20 +32,36 @@ fn ore_boundary_culling_preserves_cells_and_exposure() {
             for dz in [-1, 0, 15, 16] {
                 let anchor = [pos.x * 16 + dx, -32, pos.z * 16 + dz];
                 for hash in 0..32 {
-                    g.place_ore_vein(&mut actual, &mut actual_cache, &rule, anchor, hash, 17);
+                    g.place_ore_vein(
+                        &mut actual,
+                        &mut actual_cache,
+                        &rule,
+                        ores::Vein {
+                            anchor,
+                            hash,
+                            size: 17,
+                            halo: None,
+                        },
+                    );
                     // Original ordering: query every offset, then reject
-                    // out-of-chunk writes in place_ore_cell.
+                    // out-of-chunk writes and collisions in the stone slab.
                     let mut offsets = [[0; 3]; MAX_ORE_VEIN_SIZE];
                     let count = ore_veins::ore_offsets(&mut offsets, hash, 17);
                     for (i, &offset) in offsets[..count].iter().enumerate() {
+                        let world = std::array::from_fn(|n| anchor[n] + i32::from(offset[n]));
+                        let [x, y, z] = world;
+                        let lx = x.rem_euclid(16) as u8;
+                        let lz = z.rem_euclid(16) as u8;
                         if g.ore_cell_can_generate(
                             &mut expected_cache,
                             &rule,
-                            anchor,
-                            offset,
+                            world,
                             hash ^ i as u64,
-                        ) {
-                            g.place_ore_cell(&mut expected, &rule, anchor, offset);
+                        ) && x.div_euclid(16) == pos.x
+                            && z.div_euclid(16) == pos.z
+                            && expected.get_block(lx, y, lz) == Some(g.stone)
+                        {
+                            expected.set_block(lx, y, lz, rule.normal).unwrap();
                         }
                     }
                 }
@@ -2353,11 +2369,11 @@ fn generated_spawn_window_debug_stage_profile() {
             caves += started.elapsed();
 
             let started = std::time::Instant::now();
-            g.apply_ores_with_cache(&mut chunk, &mut ore_cache);
+            g.apply_ores_with_cache(&mut chunk, &mut ore_cache, None);
             ores += started.elapsed();
 
             let started = std::time::Instant::now();
-            g.assign_biomes(&mut chunk, &columns);
+            g.assign_biomes(&mut chunk, &columns, None);
             biomes += started.elapsed();
 
             let started = std::time::Instant::now();

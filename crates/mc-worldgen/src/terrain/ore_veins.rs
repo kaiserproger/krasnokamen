@@ -13,6 +13,33 @@ use super::{MAX_ORE_VEIN_SIZE, ORE_VEIN_RADIUS};
 const SIDE: usize = (ORE_VEIN_RADIUS * 2 + 1) as usize;
 const VOLUME: usize = SIDE * SIDE * SIDE;
 
+/// Invert the possible block offsets to bound anchors for the receiving
+/// chunk. Every cell and slot has its own seed, so skipping whole cells
+/// leaves the order and random draws of reachable veins unchanged.
+pub(super) struct AnchorBounds {
+    pub(super) x: std::ops::RangeInclusive<i64>,
+    pub(super) z: std::ops::RangeInclusive<i64>,
+    pub(super) max_y: i32,
+}
+
+impl AnchorBounds {
+    pub(super) fn new(min_x: i64, min_z: i64, top: i32, size: usize) -> Self {
+        // |center_x,z| <= s/8, center_y >= -2, radius <= s/16 + 1/2.
+        // Block centres k+1/2 require k in [-1-3s/16, 3s/16] horizontally
+        // and k >= -3-s/16 vertically. Keep equality; the next excluded
+        // integer is at least 1/16 beyond the closed bound.
+        let s = size as i32;
+        let positive = i64::from((3 * s / 16).min(ORE_VEIN_RADIUS));
+        let negative = i64::from((1 + 3 * s / 16).min(ORE_VEIN_RADIUS));
+        let horizontal = |min: i64| min - positive..=min + 15 + negative;
+        Self {
+            x: horizontal(min_x),
+            z: horizontal(min_z),
+            max_y: top.saturating_add((3 + s / 16).min(ORE_VEIN_RADIUS)),
+        }
+    }
+}
+
 pub(super) fn ore_offsets(
     offsets: &mut [[i8; 3]; MAX_ORE_VEIN_SIZE],
     vein_hash: u64,

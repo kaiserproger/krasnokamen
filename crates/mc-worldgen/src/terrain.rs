@@ -36,6 +36,8 @@ mod gameplay_rules;
 mod geological_ores;
 #[cfg(feature = "gpu")]
 mod gpu_service;
+#[cfg(test)]
+mod ore_gate_tests;
 mod ore_rules;
 mod ore_veins;
 mod overworld;
@@ -55,6 +57,8 @@ mod sampling;
 mod spawn;
 mod structures;
 mod surface;
+#[cfg(test)]
+mod surface_tests;
 
 pub use biome_rules::BiomeRules;
 pub use gameplay_rules::{ClayRule, TreeRule};

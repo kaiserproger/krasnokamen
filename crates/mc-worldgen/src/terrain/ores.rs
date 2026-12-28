@@ -4,11 +4,20 @@ use super::height::HeightContext;
 
 use super::*;
 
+pub(super) struct Vein<'a> {
+    pub(super) anchor: [i32; 3],
+    pub(super) hash: u64,
+    pub(super) size: usize,
+    /// Only native, biome-gated anchors outside the chunk need a lookup.
+    pub(super) halo: Option<&'a VanillaClimate>,
+}
+
 pub(super) struct OreColumnCache<'a, 'h> {
     min_x: i64,
     min_z: i64,
     side: usize,
     columns: Vec<Option<ColumnPlan>>,
+    max_top: i32,
     /// The generation-local height context: ONE shared native sampler plus
     /// the village-plan memo, owned by the caller. The previous
     /// `native_heights: Option<SurfaceHeightSampler>` + `plans` fields lived
@@ -177,6 +186,13 @@ impl TerrainGenerator {
             min_z,
             side,
             columns: vec![None; side * side],
+            // Include the unconditional floor. Above top_non_air the
+            // pre-ore cell is air, so a replaceable air has no ceiling.
+            max_top: if self.stone == self.air || self.deepslate == self.air {
+                i32::MAX
+            } else {
+                self.geometry.min_y()
+            },
             heights,
             cave_min_y,
             cave_layers,
@@ -186,6 +202,7 @@ impl TerrainGenerator {
         };
         let center_offset = usize::try_from(ORE_COLUMN_HALO).expect("ore halo fits usize");
         for plan in chunk_columns {
+            cache.max_top = cache.max_top.max(plan.top_non_air);
             let local_x = center_offset + usize::from(plan.lx);
             let local_z = center_offset + usize::from(plan.lz);
             cache.columns[local_z * side + local_x] = Some(plan.clone());
@@ -197,18 +214,17 @@ impl TerrainGenerator {
         &self,
         chunk: &mut Chunk,
         column_cache: &mut OreColumnCache<'_, '_>,
+        biomes: Option<&surface::NativeBiomes<'_>>,
     ) {
         debug_assert!(self.geological_ores.is_none());
         let chunk_min_x = i64::from(chunk.pos.x) * 16;
         let chunk_min_z = i64::from(chunk.pos.z) * 16;
         // Re-evaluate nearby anchors so a vein crossing a chunk edge is derived
         // identically no matter which side is generated first.
-        let radius = i64::from(ORE_VEIN_RADIUS);
         let cell_edge = i64::from(ORE_ANCHOR_CELL_EDGE);
-        let min_cell_x = (chunk_min_x - radius).div_euclid(cell_edge);
-        let max_cell_x = (chunk_min_x + 15 + radius).div_euclid(cell_edge);
-        let min_cell_z = (chunk_min_z - radius).div_euclid(cell_edge);
-        let max_cell_z = (chunk_min_z + 15 + radius).div_euclid(cell_edge);
+        let cells = |range: &std::ops::RangeInclusive<i64>| {
+            range.start().div_euclid(cell_edge)..=range.end().div_euclid(cell_edge)
+        };
 
         for (rule_index, rule) in self.ores.rules().iter().enumerate() {
             let Some(first_stone_y) = checked_y_offset(self.geometry.min_y(), 1) else {
@@ -217,14 +233,20 @@ impl TerrainGenerator {
             let Some(inclusive_top) = checked_y_offset(self.geometry.max_y(), -1) else {
                 continue;
             };
-            let min_y = rule.y.min.max(first_stone_y);
-            let max_y = rule.y.max.min(inclusive_top);
-            if min_y > max_y {
-                continue;
-            }
             let vein_size = usize::try_from(rule.size)
                 .unwrap_or(MAX_ORE_VEIN_SIZE)
                 .clamp(1, MAX_ORE_VEIN_SIZE);
+            let bounds = ore_veins::AnchorBounds::new(
+                chunk_min_x,
+                chunk_min_z,
+                column_cache.max_top,
+                vein_size,
+            );
+            let min_y = rule.y.min.max(first_stone_y);
+            let max_y = rule.y.max.min(inclusive_top).min(bounds.max_y);
+            if min_y > max_y {
+                continue;
+            }
             let min_cell_y = min_y.div_euclid(ORE_ANCHOR_CELL_EDGE);
             let max_cell_y = max_y.div_euclid(ORE_ANCHOR_CELL_EDGE);
             let rule_salt = 0x0AE0_0000_u64 ^ rule_index as u64;
@@ -237,8 +259,8 @@ impl TerrainGenerator {
                 };
                 let spacing = rule.spacing.at_y(sample_y, rule.y).max(1);
                 let denominator = spacing.saturating_mul(vein_size as u64).max(1);
-                for cell_z in min_cell_z..=max_cell_z {
-                    for cell_x in min_cell_x..=max_cell_x {
+                for cell_z in cells(&bounds.z) {
+                    for cell_x in cells(&bounds.x) {
                         let cell_x_i32 =
                             i32::try_from(cell_x).expect("valid chunk halo cell x fits i32");
                         let cell_z_i32 =
@@ -273,20 +295,27 @@ impl TerrainGenerator {
                             ) else {
                                 continue;
                             };
-                            if !(min_y..=max_y).contains(&anchor_y) {
+                            if !(min_y..=max_y).contains(&anchor_y)
+                                || !bounds.x.contains(&i64::from(anchor_x))
+                                || !bounds.z.contains(&i64::from(anchor_z))
+                            {
                                 continue;
                             }
+                            let anchor = [anchor_x, anchor_y, anchor_z];
+                            let mut halo = None;
                             if !rule.biomes.is_any() {
-                                let matches = if let Some((climate, _)) = self.vanilla() {
-                                    rule.biomes.matches_name(
-                                        climate.sample(anchor_x, anchor_y, anchor_z).biome,
-                                    )
-                                } else {
-                                    column_cache
-                                        .get_or_plan(anchor_x, anchor_z)
-                                        .is_some_and(|column| rule.biomes.matches(&column.biome))
-                                };
-                                if !matches {
+                                if let Some(biomes) = biomes {
+                                    if let Some(name) = biomes.at_anchor(anchor) {
+                                        if !rule.biomes.matches_name(name) {
+                                            continue;
+                                        }
+                                    } else {
+                                        halo = Some(biomes.climate);
+                                    }
+                                } else if !column_cache
+                                    .get_or_plan(anchor_x, anchor_z)
+                                    .is_some_and(|column| rule.biomes.matches(&column.biome))
+                                {
                                     continue;
                                 }
                             }
@@ -301,9 +330,12 @@ impl TerrainGenerator {
                                 chunk,
                                 column_cache,
                                 rule,
-                                [anchor_x, anchor_y, anchor_z],
-                                vein_hash,
-                                vein_size,
+                                Vein {
+                                    anchor,
+                                    hash: vein_hash,
+                                    size: vein_size,
+                                    halo,
+                                },
                             );
                         }
                     }
@@ -317,32 +349,54 @@ impl TerrainGenerator {
         chunk: &mut Chunk,
         column_cache: &mut OreColumnCache<'_, '_>,
         rule: &OreRule,
-        anchor: [i32; 3],
-        vein_hash: u64,
-        vein_size: usize,
+        vein: Vein<'_>,
     ) {
+        let Vein {
+            anchor,
+            hash: vein_hash,
+            size: vein_size,
+            mut halo,
+        } = vein;
         let mut offsets = [[0_i8; 3]; MAX_ORE_VEIN_SIZE];
         let offset_count = ore_veins::ore_offsets(&mut offsets, vein_hash, vein_size);
         let min_x = i64::from(chunk.pos.x) * 16;
         let min_z = i64::from(chunk.pos.z) * 16;
         for (index, &offset) in offsets[..offset_count].iter().enumerate() {
-            // Off-chunk cells can never be written here. Reject them before
-            // reconstructing their density and exposure halo; the remaining
-            // in-chunk cells still query cross-boundary neighbours normally.
-            let x = i64::from(anchor[0]) + i64::from(offset[0]);
-            let z = i64::from(anchor[2]) + i64::from(offset[2]);
-            if !(min_x..min_x + 16).contains(&x) || !(min_z..min_z + 16).contains(&z) {
+            let [Some(x), Some(y), Some(z)] =
+                std::array::from_fn(|i| anchor[i].checked_add(i32::from(offset[i])))
+            else {
+                continue;
+            };
+            if !(rule.y.min..=rule.y.max).contains(&y)
+                || !(min_x..min_x + 16).contains(&i64::from(x))
+                || !(min_z..min_z + 16).contains(&i64::from(z))
+            {
                 continue;
             }
-            if self.ore_cell_can_generate(
-                column_cache,
-                rule,
-                anchor,
-                offset,
-                vein_hash ^ index as u64,
-            ) {
-                self.place_ore_cell(chunk, rule, anchor, offset);
+            // Query a neighbour's biome at its anchor, once, at the first
+            // in-chunk offset in the rule's band. Keep the original index
+            // for exposure and the original order of density queries, even
+            // on collisions: those queries can warm a neighbouring chunk.
+            if let Some(climate) = halo.take() {
+                let name = climate.sample(anchor[0], anchor[1], anchor[2]).biome;
+                if !rule.biomes.matches_name(name) {
+                    return;
+                }
             }
+            if !self.ore_cell_can_generate(column_cache, rule, [x, y, z], vein_hash ^ index as u64)
+            {
+                continue;
+            }
+            let lx = (i64::from(x) - min_x) as u8;
+            let lz = (i64::from(z) - min_z) as u8;
+            let Some(base) = chunk.get_block(lx, y, lz) else {
+                continue;
+            };
+            if base != self.stone && base != self.deepslate {
+                continue;
+            }
+            let ore = self.ore_variant(base, rule.normal, rule.deepslate);
+            let _ = chunk.set_block(lx, y, lz, ore);
         }
     }
 
@@ -350,22 +404,10 @@ impl TerrainGenerator {
         &self,
         column_cache: &mut OreColumnCache<'_, '_>,
         rule: &OreRule,
-        anchor: [i32; 3],
-        offset: [i8; 3],
+        [world_x, world_y, world_z]: [i32; 3],
         cell_hash: u64,
     ) -> bool {
-        let Some(world_x) = anchor[0].checked_add(i32::from(offset[0])) else {
-            return false;
-        };
-        let Some(world_y) = anchor[1].checked_add(i32::from(offset[1])) else {
-            return false;
-        };
-        let Some(world_z) = anchor[2].checked_add(i32::from(offset[2])) else {
-            return false;
-        };
-        if !(rule.y.min..=rule.y.max).contains(&world_y) {
-            return false;
-        }
+        // Source rock and exposure are independent of earlier ore writes.
         let Some(base) = self.generated_cell_before_ores(column_cache, world_x, world_y, world_z)
         else {
             return false;
@@ -374,37 +416,6 @@ impl TerrainGenerator {
             return false;
         }
         !self.should_discard_exposed_ore(column_cache, world_x, world_y, world_z, rule, cell_hash)
-    }
-
-    pub(super) fn place_ore_cell(
-        &self,
-        chunk: &mut Chunk,
-        rule: &OreRule,
-        anchor: [i32; 3],
-        offset: [i8; 3],
-    ) {
-        let world_x = i64::from(anchor[0]) + i64::from(offset[0]);
-        let Some(world_y) = anchor[1].checked_add(i32::from(offset[1])) else {
-            return;
-        };
-        let world_z = i64::from(anchor[2]) + i64::from(offset[2]);
-        let chunk_min_x = i64::from(chunk.pos.x) * 16;
-        let chunk_min_z = i64::from(chunk.pos.z) * 16;
-        if !(chunk_min_x..chunk_min_x + 16).contains(&world_x)
-            || !(chunk_min_z..chunk_min_z + 16).contains(&world_z)
-        {
-            return;
-        }
-        let lx = (world_x - chunk_min_x) as u8;
-        let lz = (world_z - chunk_min_z) as u8;
-        let Some(base) = chunk.get_block(lx, world_y, lz) else {
-            return;
-        };
-        if base != self.stone && base != self.deepslate {
-            return;
-        }
-        let ore = self.ore_variant(base, rule.normal, rule.deepslate);
-        let _ = chunk.set_block(lx, world_y, lz, ore);
     }
 
     fn should_discard_exposed_ore(

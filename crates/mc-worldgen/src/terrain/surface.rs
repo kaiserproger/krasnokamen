@@ -2,6 +2,67 @@
 
 use super::*;
 
+/// Raw names in vertical quart runs. Ore scopes compare the original name,
+/// before the section palette parses and deduplicates it.
+pub(super) struct NativeBiomes<'a> {
+    pub(super) climate: &'a VanillaClimate,
+    pos: ChunkPos,
+    min_y: i32,
+    quart_ys: usize,
+    names: Vec<&'a str>,
+}
+
+impl<'a> NativeBiomes<'a> {
+    pub(super) fn sample(
+        climate: &'a VanillaClimate,
+        pos: ChunkPos,
+        geometry: ChunkGeometry,
+        mut surface: impl FnMut(usize, &[&'a str], &[f32]),
+    ) -> Self {
+        let min_y = geometry.min_y();
+        let quart_ys = geometry.section_count() * BIOME_DIM;
+        let mut names = Vec::with_capacity(BIOME_DIM * BIOME_DIM * quart_ys);
+        // ChunkGeometry bounds the height by the heightmap representation.
+        // Only the current quart column needs its unquantized humidity.
+        let mut humidity = [0.0; (1 << mc_world::chunk::HEIGHTMAP_BITS) / 4];
+        let mut sampler = climate.column_sampler();
+        for column in 0..BIOME_DIM * BIOME_DIM {
+            let x = world_block_coordinate(pos.x, (column % BIOME_DIM * 4) as u8);
+            let z = world_block_coordinate(pos.z, (column / BIOME_DIM * 4) as u8);
+            let start = names.len();
+            for (q, value) in humidity[..quart_ys].iter_mut().enumerate() {
+                let sample = sampler.sample(x, min_y + q as i32 * 4, z);
+                names.push(sample.biome);
+                *value = sample.climate[1];
+            }
+            surface(column, &names[start..], &humidity[..quart_ys]);
+        }
+        Self {
+            climate,
+            pos,
+            min_y,
+            quart_ys,
+            names,
+        }
+    }
+
+    fn get(&self, cx: usize, q: usize, cz: usize) -> &'a str {
+        self.names[(cz * BIOME_DIM + cx) * self.quart_ys + q]
+    }
+
+    /// Admitted anchor Y is inside the same section-aligned geometry.
+    pub(super) fn at_anchor(&self, [x, y, z]: [i32; 3]) -> Option<&'a str> {
+        if x.div_euclid(16) != self.pos.x || z.div_euclid(16) != self.pos.z {
+            return None;
+        }
+        Some(self.get(
+            (x.rem_euclid(16) / 4) as usize,
+            ((y - self.min_y) / 4) as usize,
+            (z.rem_euclid(16) / 4) as usize,
+        ))
+    }
+}
+
 /// Number of dirt cells between grass cap and stone.
 const DIRT_DEPTH: i32 = 3;
 
@@ -156,25 +217,12 @@ impl TerrainGenerator {
         (self.grass_block, self.dirt)
     }
 
-    pub(super) fn assign_biomes(&self, chunk: &mut Chunk, columns: &[ColumnPlan; 256]) {
-        let quart_ys = chunk.biomes.len() * BIOME_DIM;
-        let quart_y =
-            |q: usize| i32::try_from(i64::from(self.geometry.min_y()) + q as i64 * 4 + 2).ok();
-        // Each quart column's whole height in one pass, so the column
-        // sampler computes its Y-free climate fields once per chunk instead
-        // of once per section. Indexed `(cz * 4 + cx) * quart_ys + q`.
-        let sampled = self.vanilla().map(|(climate, _)| {
-            let mut sampler = climate.column_sampler();
-            let mut sampled = Vec::with_capacity(BIOME_DIM * BIOME_DIM * quart_ys);
-            for column in 0..BIOME_DIM * BIOME_DIM {
-                let (cz, cx) = (column / BIOME_DIM, column % BIOME_DIM);
-                let plan = &columns[(cz * 4 + 2) * 16 + cx * 4 + 2];
-                for q in 0..quart_ys {
-                    sampled.push(quart_y(q).map(|y| sampler.sample(plan.wx, y, plan.wz).biome));
-                }
-            }
-            sampled
-        });
+    pub(super) fn assign_biomes(
+        &self,
+        chunk: &mut Chunk,
+        columns: &[ColumnPlan; 256],
+        sampled: Option<NativeBiomes<'_>>,
+    ) {
         for (section_idx, section) in chunk.biomes.iter_mut().enumerate() {
             let mut palette: Vec<Identifier> = Vec::with_capacity(4);
             // Raw biome names already resolved to a palette slot.
@@ -182,17 +230,14 @@ impl TerrainGenerator {
             let mut indices = PackedBitArray::zeroed(6, BIOME_VOLUME);
             for cy in 0..BIOME_DIM {
                 let q = section_idx * BIOME_DIM + cy;
-                let Some(y) = quart_y(q) else {
-                    continue;
-                };
+                let y = self.geometry.min_y() + q as i32 * 4 + 2;
                 for cz in 0..BIOME_DIM {
                     for cx in 0..BIOME_DIM {
                         let lx = cx * 4 + 2;
                         let lz = cz * 4 + 2;
                         let column = &columns[lz * 16 + lx];
                         let palette_idx = if let Some(sampled) = &sampled {
-                            let name = sampled[(cz * BIOME_DIM + cx) * quart_ys + q]
-                                .expect("same checked biome Y");
+                            let name = sampled.get(cx, q, cz);
                             match named.iter().find(|(seen, _)| *seen == name) {
                                 Some(&(_, slot)) => slot,
                                 None => {
