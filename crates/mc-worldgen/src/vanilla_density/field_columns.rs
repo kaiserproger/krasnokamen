@@ -119,7 +119,7 @@ impl BlockProgram {
         let [nx, _, nz] = grid.size;
         let window = window.get_or_insert_with(|| {
             let [x, _, z] = grid.min;
-            Window::new(x, z, x + (nx - 1) as i32, z + (nz - 1) as i32)
+            Window::new(x, z, x + (nx - 1) as i32, z + (nz - 1) as i32, Vec::new())
         });
         let mut grid = sampler.chunk.as_mut()?.corners.take()?;
         let keys = (0..4).map(|i| (cx + i % 2, cz + i / 2));

@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn positive_root_above_a_negative_slot_survives_cold_and_warm_masks() {
+    // The first slot never becomes positive. A non-sign-preserving root
+    // nevertheless produces a roof, so no air cut is valid here.
+    let density = VanillaDensity::from_runtime(Arc::new(DensityRuntime {
+        nodes: vec![
+            Node::Constant(-1.0),
+            Node::Marker(Marker::Interpolated, 0),
+            Node::Gradient(-8, 8, 0.0, 2.0),
+            Node::Binary(Binary::Add, 1, 2),
+        ],
+        noises: vec![],
+        blended: vec![],
+        fields: HashMap::from([
+            ("final_density".into(), 3),
+            ("sloped_cheese".into(), 1),
+            ("preliminary_surface_level".into(), 2),
+        ]),
+        min_y: -8,
+        height: 17,
+        sea_level: 0,
+        cell_width: 4,
+        cell_height: 8,
+    }))
+    .unwrap();
+    for mask in density.solid_batch([(-1, -1), (-1, -1)].into_iter()) {
+        for column in [0, 15, 240, 255] {
+            assert!(!mask.solid(column, 8));
+            assert!(mask.solid(column, 9));
+            assert_eq!(mask.top_below(column, 17), Some(16));
+        }
+    }
+    assert_eq!(density.surface_height(-1, -1), 8);
+}
+
+#[test]
 fn retained_halo_after_eviction_matches_unaligned_mask_and_numeric_samples() {
     use crate::vanilla_climate::noise::NoiseFactory;
     // Cheap, non-flat router: partial bottom and top cells and a different
@@ -32,9 +67,35 @@ fn retained_halo_after_eviction_matches_unaligned_mask_and_numeric_samples() {
     halo.surface_height(-17, -1);
     // More disjoint pages than the entire directory holds. The retained
     // sampler must still be able to populate the rest of its window.
-    for i in 1..=1100 {
-        density.surface_height(i * 16, -1);
-    }
+    let gate = std::sync::Barrier::new(4);
+    std::thread::scope(|scope| {
+        for lane in 0..4 {
+            let gate = &gate;
+            let density = &density;
+            scope.spawn(move || {
+                gate.wait();
+                for i in 1..=320 {
+                    let x = (i * 4 + lane) * 16;
+                    let mut reader = density.surface_height_sampler(x, -1, x + 4, 1);
+                    for y in [-7, 0, 13] {
+                        let expected = density.density(x, y, -1);
+                        let actual = reader.density(x, y, -1);
+                        assert_eq!(actual.to_bits(), expected.to_bits(), "{x},{y}");
+                    }
+                    if i % 16 == 0 {
+                        let mask = density
+                            .solid_batch(std::iter::once((-17, -1)))
+                            .next()
+                            .unwrap();
+                        for offset in 0..21 {
+                            let value = density.density(-17, offset - 7, -1);
+                            assert_eq!(mask.solid(0, offset as usize), value > 0.0);
+                        }
+                    }
+                }
+            });
+        }
+    });
     let mask = density
         .solid_batch(std::iter::once((-17, -1)))
         .next()

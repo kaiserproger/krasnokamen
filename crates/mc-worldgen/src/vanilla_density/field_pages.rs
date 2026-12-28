@@ -4,6 +4,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+#[cfg(test)]
+#[path = "field_pages_tests.rs"]
+mod tests;
+
 // Charge a full 4x4 page even when only one of its columns has been requested.
 // Bound both resident payload and address metadata; active readers, as with
 // solid masks, may finish using an evicted page.
@@ -51,7 +55,16 @@ impl Columns {
         if self.limit == 0 {
             return Arc::default();
         }
-        let shard = (key.0 ^ key.1.wrapping_mul(5)) as usize % self.shards.len();
+        // Permute each aligned 4x4 tile by a translation. The high product
+        // bits mix tile coordinates even on power-of-two strides; independent
+        // slopes avoid cancellation on diagonals. Each offset advances by at
+        // most one at a seam, so any neighbouring 3x3 still has distinct locks.
+        let (x, z) = key;
+        let local = (x & 3) + 4 * (z & 3);
+        let skew = |v: i32, slope| ((v >> 2) as u32).wrapping_mul(slope) >> 28;
+        // Fractional steps sqrt(2)-1 and (sqrt(5)-1)/2 in Q28, rounded odd.
+        let hash = local as u32 + skew(x, 0x06a0_9e67) + skew(z, 0x09e3_779b);
+        let shard = hash as usize & (self.shards.len() - 1);
         let lock = || {
             self.shards[shard]
                 .lock()
@@ -82,7 +95,7 @@ impl Columns {
 }
 
 #[derive(Default)]
-struct Lease {
+pub(super) struct Lease {
     page: Option<Arc<Page>>,
     // Set only when the entire numeric column was placed in *this* grid.
     // A scalar probe just outside the grid can seed individual corners too.
@@ -103,12 +116,12 @@ pub(super) struct Address {
 }
 
 impl Window {
-    pub(super) fn new(x: i32, z: i32, right: i32, front: i32) -> Self {
+    pub(super) fn new(x: i32, z: i32, right: i32, front: i32, mut leases: Vec<Lease>) -> Self {
         let left = x.div_euclid(SIDE);
         let back = z.div_euclid(SIDE);
         let stride = (right.div_euclid(SIDE) - left + 1) as usize;
         let rows = (front.div_euclid(SIDE) - back + 1) as usize;
-        let mut leases = Vec::new();
+        debug_assert!(leases.is_empty());
         leases.resize_with(stride * rows, Lease::default);
         Self {
             left,
@@ -116,6 +129,13 @@ impl Window {
             stride,
             leases,
         }
+    }
+
+    // Return capacity only. Never pin a page, or carry a destination's
+    // copied bits, into the next chunk on this worker.
+    pub(super) fn release(mut self) -> Vec<Lease> {
+        self.leases.clear();
+        self.leases
     }
 
     pub(super) fn resolve(&mut self, columns: &Columns, (x, z): Key) -> (Address, bool) {

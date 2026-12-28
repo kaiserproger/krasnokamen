@@ -10,6 +10,7 @@ pub(super) struct Lattice {
     count: usize,
     levels: usize,
     values: Vec<f32>,
+    leases: Vec<field_pages::Lease>,
 }
 
 impl Lattice {
@@ -58,7 +59,13 @@ impl Lattice {
             if values.len() < self.levels * count {
                 values.resize(self.levels * count, 0.0);
             }
-            let mut window = field_pages::Window::new(self.left, self.back, right, front);
+            let mut window = field_pages::Window::new(
+                self.left,
+                self.back,
+                right,
+                front,
+                std::mem::take(&mut self.leases),
+            );
             layers = program.first_field(
                 &mut sampler,
                 &mut window,
@@ -69,6 +76,7 @@ impl Lattice {
                     }
                 },
             );
+            self.leases = window.release();
             if layers == 0 {
                 return 0;
             }
