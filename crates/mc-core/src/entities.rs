@@ -1218,6 +1218,7 @@ impl EntityStore {
         }
         // All queued identities are consumed, including removal tombstones.
         self.wire_marked.fill(false);
+        let stable_roster = self.wire_removed.is_empty() && self.len() == self.wire_views.len();
         self.wire_removed.clear();
         // Item attribution (MC_CORE_PHASE_LOG only): how many queued candidates are items.
         let probe_start = mc_item_perf::start();
@@ -1250,6 +1251,7 @@ impl EntityStore {
         let mut views = std::mem::take(&mut self.wire_views);
         views.publish_projected(
             &pending,
+            stable_roster.then_some(|slot: EntitySlot| slot.0 as usize),
             |&(id, hint)| {
                 // Compaction, transfer, or rebirth can invalidate a mark-time slot.
                 // Stable slots avoid a second ID-index probe at publication.
