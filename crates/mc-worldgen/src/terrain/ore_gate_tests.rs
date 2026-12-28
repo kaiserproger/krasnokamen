@@ -59,6 +59,59 @@ fn shelf(g: &TerrainGenerator, pos: ChunkPos) -> ([ColumnPlan; 256], Chunk) {
 }
 
 #[test]
+#[ignore = "requires the imported vanilla content cache"]
+fn sampled_tunnel_across_a_seam_exposes_both_cells_of_the_layer() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla");
+    let blocks =
+        BlockRegistry::from_report(&mc_data::blocks::krasnokamen_required_blocks_report()).unwrap();
+    let mut g = TerrainGenerator::new(42, Arc::new(blocks));
+    g.load_vanilla_worldgen(&root).unwrap();
+    // The connected tunnel at x=-512 opens into the east face of this
+    // shelf. The other five neighbours of each target are closed.
+    let pos = ChunkPos { x: -33, z: -12 };
+    let (columns, original) = shelf(&g, pos);
+    let rule = OreRule {
+        y: YRange::new(-48, -24),
+        size: 9,
+        discard_chance_on_air_exposure: 0.5,
+        ..g.ores.rules()[0].clone()
+    };
+    let mut offsets = [[0; 3]; MAX_ORE_VEIN_SIZE];
+    assert!(ore_veins::ore_offsets(&mut offsets, 0, 9) > 0);
+    for y in [-36, -35] {
+        let target = [-513, y, -191];
+        let anchor = std::array::from_fn(|i| target[i] - i32::from(offsets[0][i]));
+        let mut heights = HeightContext::for_chunk(&g, pos, &[], None);
+        let mut cache = g.ore_column_cache(&original, &columns, &mut heights);
+        // Bit 63 changes the exposure draw from zero to exactly 1/2
+        // without changing the 48-bit geometry seed. Repeat on a warm halo.
+        for (hash, expected) in [
+            (1_u64 << 63, rule.deepslate),
+            (0, g.deepslate),
+            (0, g.deepslate),
+        ] {
+            let mut chunk = original.clone();
+            g.place_ore_vein(
+                &mut chunk,
+                &mut cache,
+                &rule,
+                ores::Vein {
+                    anchor,
+                    hash,
+                    size: 9,
+                    halo: None,
+                },
+            );
+            assert_eq!(
+                chunk.get_block(15, y, 1),
+                Some(expected),
+                "y={y}, hash={hash}"
+            );
+        }
+    }
+}
+
+#[test]
 fn replaceable_water_floor_and_air_remain_reachable() {
     let pos = ChunkPos { x: -1, z: 0 };
     let mut g = TerrainGenerator::new(42, tests::tiny_registry());

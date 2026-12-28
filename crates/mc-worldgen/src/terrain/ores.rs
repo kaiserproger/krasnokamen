@@ -1,8 +1,9 @@
 //! Ore placement: column cache, anchor cells, veins and exposure culling.
 
 use super::height::HeightContext;
-
 use super::*;
+
+const SAMPLE_END_Y: i32 = 32;
 
 pub(super) struct Vein<'a> {
     pub(super) anchor: [i32; 3],
@@ -13,17 +14,14 @@ pub(super) struct Vein<'a> {
 }
 
 pub(super) struct OreColumnCache<'a, 'h> {
-    min_x: i64,
-    min_z: i64,
+    pos: ChunkPos,
     side: usize,
-    columns: Vec<Option<ColumnPlan>>,
+    /// Borrow assembly's z-major plans instead of cloning their biome IDs.
+    columns: &'a [ColumnPlan; 256],
+    halo: HashMap<usize, ColumnPlan>,
     max_top: i32,
-    /// The generation-local height context: ONE shared native sampler plus
-    /// the village-plan memo, owned by the caller. The previous
-    /// `native_heights: Option<SurfaceHeightSampler>` + `plans` fields lived
-    /// here; they moved into the context so tree, ore and structure readers
-    /// share the same sampler and the same plan lookup instead of each
-    /// building their own.
+    project_exposure: bool,
+    /// Shared with tree and structure readers for the lifetime of this chunk.
     heights: &'a mut HeightContext<'h>,
     cave_min_y: i32,
     cave_layers: usize,
@@ -36,8 +34,8 @@ pub(super) struct OreColumnCache<'a, 'h> {
 
 impl OreColumnCache<'_, '_> {
     fn column_index(&self, world_x: i32, world_z: i32) -> Option<usize> {
-        let local_x = i64::from(world_x).checked_sub(self.min_x)?;
-        let local_z = i64::from(world_z).checked_sub(self.min_z)?;
+        let local_x = i64::from(world_x) - i64::from(self.pos.x) * 16 + i64::from(ORE_COLUMN_HALO);
+        let local_z = i64::from(world_z) - i64::from(self.pos.z) * 16 + i64::from(ORE_COLUMN_HALO);
         let local_x = usize::try_from(local_x).ok()?;
         let local_z = usize::try_from(local_z).ok()?;
         if local_x >= self.side || local_z >= self.side {
@@ -47,19 +45,19 @@ impl OreColumnCache<'_, '_> {
     }
 
     fn get_or_plan(&mut self, world_x: i32, world_z: i32) -> Option<&ColumnPlan> {
-        let index = self.column_index(world_x, world_z)?;
-        if self.columns[index].is_none() {
-            // The halo reaches into neighbouring chunks, so the plan is the
-            // column's own chunk's set — never this chunk's, and never a
-            // single column's filtered slice of it (`plan_column` applies the
-            // set per column anyway). The context memoizes the lookup per
-            // chunk and serves SOURCE heights from one shared sampler, so
-            // halo columns cost one plan lookup per chunk and one sampler
-            // query per column however many ore cells read them.
-            let column = self.heights.halo_column(world_x, world_z);
-            self.columns[index] = Some(column);
+        if world_x.div_euclid(16) == self.pos.x && world_z.div_euclid(16) == self.pos.z {
+            let index = world_z.rem_euclid(16) * 16 + world_x.rem_euclid(16);
+            return Some(&self.columns[index as usize]);
         }
-        self.columns[index].as_ref()
+        // Only materialize demanded halo columns, using their own chunk's
+        // plan set and the shared SOURCE height sampler. `column_index`
+        // bounds the sparse map even for custom rules.
+        let index = self.column_index(world_x, world_z)?;
+        Some(
+            self.halo
+                .entry(index)
+                .or_insert_with(|| self.heights.halo_column(world_x, world_z)),
+        )
     }
 
     fn cave_sample_index(&self, world_x: i32, sample_y: i32, world_z: i32) -> Option<usize> {
@@ -112,6 +110,22 @@ impl OreColumnCache<'_, '_> {
         }
     }
 
+    // Native water covers the whole sampled cave band. Without a tunnel
+    // there cannot be air here, regardless of the neighbour's terrain,
+    // surface material or village adjustment. Only open raw samples still
+    // depend on the actual column and its surface clearance.
+    fn covered_without_plan(&mut self, g: &TerrainGenerator, x: i32, y: i32, z: i32) -> bool {
+        if !self.project_exposure || y >= SAMPLE_END_Y {
+            return false;
+        }
+        if y < self.cave_min_y {
+            return true;
+        }
+        let sample_y = y - (y - self.cave_min_y) % CAVE_VERTICAL_SAMPLE_STEP;
+        sample_y <= g.geometry.min_y().saturating_add(10)
+            || !self.get_or_raw_cave(g, x, sample_y, z)
+    }
+
     fn get_or_cave(
         &mut self,
         generator: &TerrainGenerator,
@@ -141,7 +155,10 @@ impl OreColumnCache<'_, '_> {
             2 => true,
             _ => {
                 let cave = sample_y > generator.geometry.min_y().saturating_add(10)
-                    && sample_y < surface_y.saturating_sub(CAVE_SURFACE_CLEARANCE).min(32)
+                    && sample_y
+                        < surface_y
+                            .saturating_sub(CAVE_SURFACE_CLEARANCE)
+                            .min(SAMPLE_END_Y)
                     && self.get_or_raw_cave(generator, world_x, sample_y, world_z)
                     && [(-1, 0), (1, 0), (0, -1), (0, 1)]
                         .into_iter()
@@ -164,34 +181,44 @@ impl TerrainGenerator {
     pub(super) fn ore_column_cache<'a, 'h>(
         &self,
         chunk: &Chunk,
-        chunk_columns: &[ColumnPlan; 256],
+        chunk_columns: &'a [ColumnPlan; 256],
         heights: &'a mut HeightContext<'h>,
     ) -> OreColumnCache<'a, 'h> {
-        let min_x_i64 = i64::from(chunk.pos.x) * 16 - i64::from(ORE_COLUMN_HALO);
-        let min_z_i64 = i64::from(chunk.pos.z) * 16 - i64::from(ORE_COLUMN_HALO);
         let side = usize::try_from(16 + ORE_COLUMN_HALO * 2)
             .expect("bounded ore column cache side fits usize");
-        let min_x = min_x_i64;
-        let min_z = min_z_i64;
         let cave_min_y = self.geometry.min_y().saturating_add(8);
-        let cave_max_y = self.geometry.max_y().saturating_sub(1).min(31);
+        let cave_max_y = self.geometry.max_y().min(SAMPLE_END_Y).saturating_sub(1);
         let cave_layers = if cave_max_y < cave_min_y {
             0
         } else {
             usize::try_from((cave_max_y - cave_min_y) / CAVE_VERTICAL_SAMPLE_STEP + 1)
                 .expect("bounded cave layer count fits usize")
         };
-        let mut cache = OreColumnCache {
-            min_x,
-            min_z,
+        OreColumnCache {
+            pos: chunk.pos,
             side,
-            columns: vec![None; side * side],
+            columns: chunk_columns,
+            halo: HashMap::new(),
+            // A clipped geometry can seed the diagnostic cache differently
+            // from the halo's full-height search. Preserve its access order.
+            project_exposure: SEA_LEVEL >= SAMPLE_END_Y
+                && self.water != self.air
+                && self.stone != self.air
+                && self.deepslate != self.air
+                && self.vanilla().is_some_and(|(_, density)| {
+                    self.geometry.min_y() == density.min_y()
+                        && self.geometry.height() == density.height()
+                }),
             // Include the unconditional floor. Above top_non_air the
             // pre-ore cell is air, so a replaceable air has no ceiling.
             max_top: if self.stone == self.air || self.deepslate == self.air {
                 i32::MAX
             } else {
-                self.geometry.min_y()
+                chunk_columns
+                    .iter()
+                    .fold(self.geometry.min_y(), |top, column| {
+                        top.max(column.top_non_air)
+                    })
             },
             heights,
             cave_min_y,
@@ -199,15 +226,7 @@ impl TerrainGenerator {
             cave_samples: vec![0; side * side * cave_layers],
             raw_cave_samples: vec![0; side * side * cave_layers],
             dense_caves: std::collections::HashMap::new(),
-        };
-        let center_offset = usize::try_from(ORE_COLUMN_HALO).expect("ore halo fits usize");
-        for plan in chunk_columns {
-            cache.max_top = cache.max_top.max(plan.top_non_air);
-            let local_x = center_offset + usize::from(plan.lx);
-            let local_z = center_offset + usize::from(plan.lz);
-            cache.columns[local_z * side + local_x] = Some(plan.clone());
         }
-        cache
     }
 
     pub(super) fn apply_ores_with_cache(
@@ -437,11 +456,13 @@ impl TerrainGenerator {
         if chance >= 1.0 {
             return self.generated_cell_touches_air(column_cache, world_x, y, world_z);
         }
-        if !self.generated_cell_touches_air(column_cache, world_x, y, world_z) {
+        // A losing discard draw cannot observe any of the six neighbours.
+        // The draw uses the original offset hash, not a shared RNG stream.
+        let sample = (hash >> 11) as f64 * (1.0 / ((1_u64 << 53) as f64));
+        if column_cache.project_exposure && sample >= chance {
             return false;
         }
-        let sample = (hash >> 11) as f64 * (1.0 / ((1_u64 << 53) as f64));
-        sample < chance
+        self.generated_cell_touches_air(column_cache, world_x, y, world_z) && sample < chance
     }
 
     fn generated_cell_touches_air(
@@ -459,7 +480,8 @@ impl TerrainGenerator {
             let Some(((nx, ny), nz)) = neighbour else {
                 return true;
             };
-            self.generated_cell_before_ores(column_cache, nx, ny, nz) == Some(self.air)
+            !column_cache.covered_without_plan(self, nx, ny, nz)
+                && self.generated_cell_before_ores(column_cache, nx, ny, nz) == Some(self.air)
         })
     }
 
