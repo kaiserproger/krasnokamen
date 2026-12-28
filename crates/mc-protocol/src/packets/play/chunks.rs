@@ -43,6 +43,10 @@ impl Packet for ClientboundChunkBatchFinished {
 #[path = "chunk_batch_tests.rs"]
 mod chunk_batch_tests;
 
+#[cfg(test)]
+#[path = "chunk_frame_tests.rs"]
+mod chunk_frame_tests;
+
 /// `Clientbound Forget Level Chunk` (CB). Unloads one chunk from the
 /// client's currently loaded view.
 ///
@@ -246,18 +250,53 @@ impl LightData {
         Ok(words)
     }
 
-    fn encode_light_list<B: BufMut>(buf: &mut B, layers: &[Vec<u8>]) -> Result<(), CodecError> {
-        if layers.len() > 1024 {
-            return Err(CodecError::StringTooLong {
-                len: layers.len(),
-                max: 1024,
-            });
+    /// Full-column fast path: each present slot emits exactly one fixed-size
+    /// layer. A missing bake omits all masks, unlike a known zero bake.
+    pub fn encode_baked<I: ExactSizeIterator>(
+        buf: &mut Vec<u8>,
+        baked: Option<([i64; 4], [I; 2])>,
+        append: impl Fn(I::Item, &mut Vec<u8>),
+    ) -> Result<(), CodecError> {
+        let Some((masks, channels)) = baked else {
+            return Self::empty().encode(buf);
+        };
+        for mask in masks {
+            Self::encode_mask(buf, &[mask])?;
         }
-        let len = i32::try_from(layers.len()).map_err(|_| CodecError::StringTooLong {
-            len: layers.len(),
-            max: 1024,
-        })?;
-        buf.write_varint(len);
+        for layers in channels {
+            Self::encode_layer_count(buf, layers.len())?;
+            for layer in layers {
+                buf.write_varint(Self::LIGHT_LAYER_BYTES as i32);
+                let start = buf.len();
+                append(layer, buf);
+                let len = buf.len() - start;
+                if len < Self::LIGHT_LAYER_BYTES {
+                    return Err(CodecError::Underflow {
+                        needed: Self::LIGHT_LAYER_BYTES,
+                        available: len,
+                    });
+                }
+                if len > Self::LIGHT_LAYER_BYTES {
+                    return Err(CodecError::StringTooLong {
+                        len,
+                        max: Self::LIGHT_LAYER_BYTES,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn encode_layer_count<B: BufMut>(buf: &mut B, len: usize) -> Result<(), CodecError> {
+        if len > 1024 {
+            return Err(CodecError::StringTooLong { len, max: 1024 });
+        }
+        buf.write_varint(len as i32);
+        Ok(())
+    }
+
+    fn encode_light_list<B: BufMut>(buf: &mut B, layers: &[Vec<u8>]) -> Result<(), CodecError> {
+        Self::encode_layer_count(buf, layers.len())?;
         for layer in layers {
             if layer.len() > Self::LIGHT_LAYER_BYTES {
                 return Err(CodecError::StringTooLong {
@@ -306,58 +345,113 @@ pub struct LevelChunkWithLight {
     pub light: LightData,
 }
 
+impl LevelChunkWithLight {
+    /// Encode a snapshot without first materializing owned section and light
+    /// blobs. Both writers append to `scratch`; only the returned frame escapes.
+    pub fn encode_frame<E>(
+        scratch: &mut Vec<u8>,
+        compression: crate::frame::Compression,
+        pos: (i32, i32),
+        heightmaps: &[ChunkHeightmap],
+        block_entities: &[BlockEntityInfo],
+        sections: impl FnOnce(&mut Vec<u8>) -> Result<(), E>,
+        light: impl FnOnce(&mut Vec<u8>) -> Result<(), CodecError>,
+    ) -> Result<bytes::Bytes, E>
+    where
+        E: From<CodecError> + From<crate::frame::FramingError>,
+    {
+        use crate::codec::varint_encoded_len;
+        scratch.clear();
+        scratch.write_varint(Self::ID);
+        Self::encode_header(scratch, pos, heightmaps, block_entities.len())?;
+
+        // Reserve the largest legal data length prefix. Slide only the small
+        // header right to meet the shortest VarInt, never the section bytes.
+        let header = scratch.len();
+        let room = varint_encoded_len(MAX_CHUNK_DATA_LEN as i32);
+        let start = header + room;
+        scratch.resize(start, 0);
+        sections(scratch)?;
+        let len = scratch.len() - start;
+        Self::check_data_len(len)?;
+        let skip = room - varint_encoded_len(len as i32);
+        scratch.copy_within(..header, skip);
+        (&mut scratch[header + skip..start]).write_varint(len as i32);
+
+        Self::encode_entities(scratch, block_entities)?;
+        light(scratch)?;
+        Ok(crate::frame::frame_contiguous(
+            &scratch[skip..],
+            compression,
+        )?)
+    }
+
+    fn encode_header<B: BufMut>(
+        buf: &mut B,
+        (x, z): (i32, i32),
+        heightmaps: &[ChunkHeightmap],
+        entity_count: usize,
+    ) -> Result<(), CodecError> {
+        if heightmaps.len() > MAX_CHUNK_HEIGHTMAPS {
+            return Err(CodecError::StringTooLong {
+                len: heightmaps.len(),
+                max: MAX_CHUNK_HEIGHTMAPS,
+            });
+        }
+        if entity_count > MAX_CHUNK_BLOCK_ENTITIES {
+            return Err(CodecError::StringTooLong {
+                len: entity_count,
+                max: MAX_CHUNK_BLOCK_ENTITIES,
+            });
+        }
+        buf.write_i32(x);
+        buf.write_i32(z);
+        buf.write_varint(heightmaps.len() as i32);
+        for hm in heightmaps {
+            buf.write_varint(hm.type_id);
+            write_long_array(buf, &hm.data)?;
+        }
+        Ok(())
+    }
+
+    fn check_data_len(len: usize) -> Result<(), CodecError> {
+        if len > MAX_CHUNK_DATA_LEN {
+            return Err(CodecError::StringTooLong {
+                len,
+                max: MAX_CHUNK_DATA_LEN,
+            });
+        }
+        Ok(())
+    }
+
+    fn encode_entities<B: BufMut>(
+        buf: &mut B,
+        entities: &[BlockEntityInfo],
+    ) -> Result<(), CodecError> {
+        buf.write_varint(entities.len() as i32);
+        for be in entities {
+            be.encode(buf)?;
+        }
+        Ok(())
+    }
+}
+
 impl Packet for LevelChunkWithLight {
     // Id from `data/vanilla/reports/packets.json` (canonical 26.3):
     // CLIENTBOUND_LEVEL_CHUNK_WITH_LIGHT at game-CB index 46 = 0x2E.
     const ID: i32 = 0x2E;
 
     fn encode<B: BufMut>(&self, buf: &mut B) -> Result<(), CodecError> {
-        if self.heightmaps.len() > MAX_CHUNK_HEIGHTMAPS {
-            return Err(CodecError::StringTooLong {
-                len: self.heightmaps.len(),
-                max: MAX_CHUNK_HEIGHTMAPS,
-            });
-        }
-        if self.block_entities.len() > MAX_CHUNK_BLOCK_ENTITIES {
-            return Err(CodecError::StringTooLong {
-                len: self.block_entities.len(),
-                max: MAX_CHUNK_BLOCK_ENTITIES,
-            });
-        }
-        buf.write_i32(self.chunk_x);
-        buf.write_i32(self.chunk_z);
-
-        let hm_count =
-            i32::try_from(self.heightmaps.len()).map_err(|_| CodecError::StringTooLong {
-                len: self.heightmaps.len(),
-                max: MAX_CHUNK_HEIGHTMAPS,
-            })?;
-        buf.write_varint(hm_count);
-        for hm in &self.heightmaps {
-            buf.write_varint(hm.type_id);
-            write_long_array(buf, &hm.data)?;
-        }
-
-        if self.data.len() > MAX_CHUNK_DATA_LEN {
-            return Err(CodecError::StringTooLong {
-                len: self.data.len(),
-                max: MAX_CHUNK_DATA_LEN,
-            });
-        }
+        Self::encode_header(
+            buf,
+            (self.chunk_x, self.chunk_z),
+            &self.heightmaps,
+            self.block_entities.len(),
+        )?;
+        Self::check_data_len(self.data.len())?;
         buf.write_byte_array(&self.data)?;
-
-        let be_count =
-            i32::try_from(self.block_entities.len()).map_err(|_| CodecError::StringTooLong {
-                len: self.block_entities.len(),
-                max: MAX_CHUNK_BLOCK_ENTITIES,
-            })?;
-        buf.write_varint(be_count);
-        for be in &self.block_entities {
-            be.encode(buf)?;
-        }
-
-        self.light.encode(buf)?;
-        Ok(())
+        Self::encode_entities(buf, &self.block_entities)?;
+        self.light.encode(buf)
     }
 
     fn decode<B: Buf>(buf: &mut B) -> Result<Self, CodecError> {

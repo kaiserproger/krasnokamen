@@ -15,6 +15,9 @@ use mc_protocol::packets::play::{
 };
 use mc_world::chunk::{ChunkPos, LightSection, SectionLight};
 
+#[path = "cold_chunk_tests.rs"]
+mod cold_chunk_tests;
+
 struct Fixture {
     biomes: mc_data::Registry,
     blocks: BlockRegistry,

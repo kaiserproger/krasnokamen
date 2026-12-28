@@ -61,7 +61,7 @@ use thiserror::Error;
 
 use crate::block::{BlockRegistry, BlockStateId};
 use crate::chunk::{
-    BIOME_VOLUME, BiomeSection, BlockPos, Chunk, HEIGHTMAP_LEN, LIGHT_LAYER_BYTES, SECTION_COUNT,
+    BIOME_VOLUME, BiomeSection, BlockPos, Chunk, HEIGHTMAP_LEN, LightSection, SECTION_COUNT,
 };
 use crate::light::{ChunkLight, LightLayer};
 use crate::section::SECTION_DIM;
@@ -633,7 +633,6 @@ impl MotionBlocking {
         }
         let bits = bits_for_distinct_values(chunk.geometry().height() as usize + 1);
         pack_fixed_longs(bits, HEIGHTMAP_LEN, |column| tops[column])
-            .into_iter()
             .map(|word| word as i64)
             .collect()
     }
@@ -802,7 +801,9 @@ pub fn encode_chunk_data_with_block_projection(
     blocks: &BlockRegistry,
     project: &dyn Fn(crate::block::BlockStateId) -> crate::block::BlockStateId,
 ) -> Result<Vec<u8>, WireError> {
-    encode_chunk_data_inner(chunk, biomes, blocks, project, &[])
+    let mut buf = Vec::with_capacity(chunk.geometry().section_count() * 16);
+    encode_chunk_data_inner(&mut buf, chunk, biomes, blocks, project, &[])?;
+    Ok(buf)
 }
 
 /// Encode chunk data with some sections replaced on the wire (anti-xray hides
@@ -816,7 +817,21 @@ pub fn encode_chunk_data_with_sections(
     blocks: &BlockRegistry,
     overrides: &[Option<ChunkSection>],
 ) -> Result<Vec<u8>, WireError> {
-    encode_chunk_data_inner(chunk, biomes, blocks, &|state| state, overrides)
+    let mut buf = Vec::with_capacity(chunk.geometry().section_count() * 16);
+    append_chunk_data_with_sections(&mut buf, chunk, biomes, blocks, overrides)?;
+    Ok(buf)
+}
+
+/// Write the same projection directly into an in-progress chunk frame.
+/// On error the caller must discard the incomplete frame.
+pub fn append_chunk_data_with_sections(
+    buf: &mut Vec<u8>,
+    chunk: &Chunk,
+    biomes: &Registry,
+    blocks: &BlockRegistry,
+    overrides: &[Option<ChunkSection>],
+) -> Result<(), WireError> {
+    encode_chunk_data_inner(buf, chunk, biomes, blocks, &|state| state, overrides)
 }
 
 fn wire_sections<'a>(
@@ -836,25 +851,25 @@ fn wire_sections<'a>(
 }
 
 fn encode_chunk_data_inner(
+    buf: &mut Vec<u8>,
     chunk: &Chunk,
     biomes: &Registry,
     blocks: &BlockRegistry,
     project: &dyn Fn(crate::block::BlockStateId) -> crate::block::BlockStateId,
     overrides: &[Option<ChunkSection>],
-) -> Result<Vec<u8>, WireError> {
+) -> Result<(), WireError> {
     debug_assert_eq!(chunk.sections.len(), chunk.geometry().section_count());
     debug_assert_eq!(chunk.biomes.len(), chunk.geometry().section_count());
-    let mut buf = Vec::with_capacity(chunk.geometry().section_count() * 16);
     let direct_bits = bits_for_distinct_values(blocks.len());
     for (sec, bsec) in wire_sections(chunk, overrides).zip(&chunk.biomes) {
         // Both section counters are big-endian on the wire. The client uses
         // fluid_count as a fast gate before scanning entity/fluid overlap.
         buf.extend_from_slice(&(sec.non_air_count() as i16).to_be_bytes());
         buf.extend_from_slice(&(section_fluid_count(sec, blocks) as i16).to_be_bytes());
-        encode_block_palette(&mut buf, sec, direct_bits, project);
-        encode_biome_palette(&mut buf, bsec, biomes)?;
+        encode_block_palette(buf, sec, direct_bits, project);
+        encode_biome_palette(buf, bsec, biomes)?;
     }
-    Ok(buf)
+    Ok(())
 }
 
 fn section_fluid_count(section: &ChunkSection, blocks: &BlockRegistry) -> u16 {
@@ -876,13 +891,50 @@ fn section_fluid_count(section: &ChunkSection, blocks: &BlockRegistry) -> u16 {
             .by_id(state)
             .is_some_and(crate::block::BlockState::has_fluid)
     };
-    if !palette.iter().copied().any(has_fluid) {
+    let mut wet = palette
+        .iter()
+        .enumerate()
+        .filter(|(_, state)| has_fluid(**state));
+    let Some((index, _)) = wet.next() else {
         return 0;
+    };
+    // One water/lava state is common in generated sections. Count its lanes
+    // in the existing words instead of looking up every cell and allocating
+    // a second palette. Mixed fluids still use the full state predicate.
+    if wet.next().is_none() {
+        return count_index(indices, index as u64);
     }
     let fluid_palette = palette.iter().copied().map(has_fluid).collect::<Vec<_>>();
     (0..indices.len())
         .filter(|&index| fluid_palette[indices.get(index) as usize])
         .count() as u16
+}
+
+/// Exact equality per non-crossing lane, including non-power-of-two widths.
+/// XOR makes matches zero. Adding each lane's low-bit mask to its low bits
+/// sets the high bit iff any low bit was set; no carry crosses into a peer.
+fn count_index(indices: &PackedBitArray, index: u64) -> u16 {
+    let bits = usize::from(indices.bits_per_entry());
+    let lanes = 64 / bits;
+    let ones = (u64::MAX / ((1 << bits) - 1)) >> (64 % bits);
+    let high = ones << (bits - 1);
+    let low = high - ones;
+    let pattern = ones * index;
+    let matches = |word: u64| {
+        let x = word ^ pattern;
+        high & !(x | ((x & low) + low))
+    };
+    let (&tail, words) = indices
+        .words()
+        .split_last()
+        .expect("nonempty block section");
+    let used = (indices.len() - words.len() * lanes) * bits;
+    let last = (matches(tail) & (u64::MAX >> (64 - used))).count_ones();
+    (words
+        .iter()
+        .map(|&word| matches(word).count_ones())
+        .sum::<u32>()
+        + last) as u16
 }
 
 fn encode_block_palette(
@@ -944,14 +996,13 @@ fn encode_block_direct(
     bits: u8,
     project: &dyn Fn(crate::block::BlockStateId) -> crate::block::BlockStateId,
 ) {
-    let direct = pack_fixed_longs(bits, SECTION_VOLUME, |cell| {
-        let p = indices.get(cell) as usize;
-        project(palette[p]).0
-    });
     buf.push(bits);
     // GlobalPalette: no palette VarInts.
-    for word in direct {
-        buf.extend_from_slice(&(word as i64).to_be_bytes());
+    for word in pack_fixed_longs(bits, SECTION_VOLUME, |cell| {
+        let p = indices.get(cell) as usize;
+        project(palette[p]).0
+    }) {
+        buf.extend_from_slice(&word.to_be_bytes());
     }
 }
 
@@ -1001,22 +1052,23 @@ fn encode_biome_palette(
     Ok(())
 }
 
-fn pack_fixed_longs<F>(bits_per_entry: u8, len: usize, mut value_at: F) -> Vec<u64>
-where
-    F: FnMut(usize) -> u32,
-{
+fn pack_fixed_longs(
+    bits_per_entry: u8,
+    len: usize,
+    mut value_at: impl FnMut(usize) -> u32,
+) -> impl ExactSizeIterator<Item = u64> {
     let bits = bits_per_entry as usize;
     debug_assert!((1..=32).contains(&bits_per_entry));
-    let entries_per_word = (64 / bits).max(1);
+    let entries_per_word = 64 / bits;
     let mask = (1u64 << bits) - 1;
-    let mut words = vec![0u64; len.div_ceil(entries_per_word)];
-    for idx in 0..len {
-        let value = value_at(idx) as u64 & mask;
-        let word_index = idx / entries_per_word;
-        let bit_offset = (idx % entries_per_word) * bits;
-        words[word_index] |= value << bit_offset;
-    }
-    words
+    (0..len.div_ceil(entries_per_word)).map(move |word| {
+        let start = word * entries_per_word;
+        let mut packed = 0;
+        for idx in start..(start + entries_per_word).min(len) {
+            packed |= (u64::from(value_at(idx)) & mask) << ((idx - start) * bits);
+        }
+        packed
+    })
 }
 
 fn bits_for_distinct_values(len: usize) -> u8 {
@@ -1071,67 +1123,57 @@ pub const WIRE_LIGHT_SECTIONS: usize = SECTION_COUNT + 2;
 /// open sky only in dimensions with skylight. Block light is empty above.
 #[must_use]
 pub fn encode_chunk_light(light: &ChunkLight, has_skylight: bool) -> LightWire {
-    let section_count = light.section_count();
-    let wire_light_sections = section_count + 2;
-    assert!(wire_light_sections <= u64::BITS as usize);
-    let mut sky_mask: u64 = 0;
-    let mut block_mask: u64 = 0;
-    let mut empty_sky_mask: u64 = 0;
-    let mut empty_block_mask: u64 = 0;
-    let mut sky_updates: Vec<Vec<u8>> = Vec::new();
-    let mut block_updates: Vec<Vec<u8>> = Vec::new();
-
-    // Slot 0 (Y=-5, below world): empty for both channels.
-    empty_sky_mask |= 1 << 0;
-    empty_block_mask |= 1 << 0;
-
-    // In-world sections occupy slots 1..=section_count.
-    for section_idx in 0..section_count {
-        let slot = section_idx + 1;
-        let sky_layer = if has_skylight {
-            pack_section_layer(&light.sky, section_idx)
-        } else {
-            None
-        };
-        let block_layer = pack_section_layer(&light.block, section_idx);
-        if let Some(sky_layer) = sky_layer {
-            sky_mask |= 1 << slot;
-            sky_updates.push(sky_layer);
-        } else {
-            empty_sky_mask |= 1 << slot;
-        }
-        if let Some(block_layer) = block_layer {
-            block_mask |= 1 << slot;
-            block_updates.push(block_layer);
-        } else {
-            empty_block_mask |= 1 << slot;
-        }
-    }
-
-    let top_slot = section_count + 1;
-    if has_skylight {
-        sky_mask |= 1 << top_slot;
-        sky_updates.push(vec![0xFF; LIGHT_LAYER_BYTES]);
-    } else {
-        empty_sky_mask |= 1 << top_slot;
-    }
-    empty_block_mask |= 1 << top_slot;
-
+    let ([sky, block, empty_sky, empty_block], [sky_layers, block_layers]) =
+        chunk_light_layers(light, has_skylight);
     LightWire {
-        sky_y_mask: vec![sky_mask as i64],
-        block_y_mask: vec![block_mask as i64],
-        empty_sky_y_mask: vec![empty_sky_mask as i64],
-        empty_block_y_mask: vec![empty_block_mask as i64],
-        sky_updates,
-        block_updates,
+        sky_y_mask: vec![sky],
+        block_y_mask: vec![block],
+        empty_sky_y_mask: vec![empty_sky],
+        empty_block_y_mask: vec![empty_block],
+        sky_updates: sky_layers.map(LightSection::to_vec).collect(),
+        block_updates: block_layers.map(LightSection::to_vec).collect(),
     }
 }
 
-/// Expand nonzero light at the wire boundary. Known zero sections use the
-/// empty mask rather than a redundant array.
-fn pack_section_layer(channel: &LightLayer, section_idx: usize) -> Option<Vec<u8>> {
-    let layer = channel.section(section_idx)?;
-    (!layer.is_zero()).then(|| layer.to_vec())
+/// The four wire masks and the two corresponding nonzero layer streams
+/// (sky, block), ordered by increasing slot. No layer bytes are expanded.
+pub fn chunk_light_layers(
+    light: &ChunkLight,
+    has_skylight: bool,
+) -> ([i64; 4], [impl ExactSizeIterator<Item = &LightSection>; 2]) {
+    static OPEN_SKY: std::sync::LazyLock<LightSection> =
+        std::sync::LazyLock::new(|| LightSection::uniform(0xff));
+    let top = light.section_count() + 1;
+    assert!(top < u64::BITS as usize);
+    let all = u64::MAX >> (63 - top);
+    let present = |channel: &LightLayer| {
+        let mut mask = 0_u64;
+        for index in 0..light.section_count() {
+            if channel.section(index).is_some_and(|layer| !layer.is_zero()) {
+                mask |= 1 << (index + 1);
+            }
+        }
+        mask
+    };
+    let sky = if has_skylight {
+        present(&light.sky) | (1 << top)
+    } else {
+        0
+    };
+    let block = present(&light.block);
+    let masks = [sky, block, all ^ sky, all ^ block].map(|mask| mask as i64);
+    let layers = [(&light.sky, sky), (&light.block, block)].map(|(channel, mut mask)| {
+        (0..mask.count_ones()).map(move |_| {
+            let slot = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            if slot == top {
+                &*OPEN_SKY
+            } else {
+                channel.section(slot - 1).expect("present slot has a layer")
+            }
+        })
+    });
+    (masks, layers)
 }
 
 fn write_varint(buf: &mut Vec<u8>, value: i32) {

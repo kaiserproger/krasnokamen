@@ -5,7 +5,7 @@
 //! and authoritative baked light from the core snapshot.
 
 use mc_data::{Identifier, Registry};
-use mc_protocol::packets::play::{BlockEntityInfo, ChunkHeightmap, LevelChunkWithLight};
+use mc_protocol::packets::play::{BlockEntityInfo, ChunkHeightmap, LevelChunkWithLight, LightData};
 use mc_world::BlockRegistry;
 use mc_world::chunk::{Chunk, ChunkPos};
 
@@ -41,24 +41,75 @@ pub fn encode_chunk_packet_with_sections(
     inputs: EncodeInputs<'_>,
     sections: &[Option<mc_world::ChunkSection>],
 ) -> Result<LevelChunkWithLight, mc_world::wire::WireError> {
-    let EncodeInputs {
-        biomes,
-        blocks,
-        motion_blocking,
-        block_entity_types,
-    } = inputs;
-    let data = mc_world::wire::encode_chunk_data_with_sections(chunk, biomes, blocks, sections)?;
-    let heightmaps = mc_world::wire::client_heightmaps(chunk, motion_blocking, sections)
+    let data = mc_world::wire::encode_chunk_data_with_sections(
+        chunk,
+        inputs.biomes,
+        inputs.blocks,
+        sections,
+    )?;
+    let (heightmaps, block_entities) = sidecars(chunk, &inputs, sections);
+    Ok(LevelChunkWithLight {
+        chunk_x: pos.x,
+        chunk_z: pos.z,
+        heightmaps,
+        data,
+        block_entities,
+        light: crate::light::chunk_light(chunk),
+    })
+}
+
+/// The shared cache needs a frame, not an owned packet. Write sections and
+/// light once, directly into the job's contiguous zlib input.
+pub(crate) fn encode_chunk_frame(
+    scratch: &mut Vec<u8>,
+    pos: ChunkPos,
+    chunk: &Chunk,
+    inputs: EncodeInputs<'_>,
+    sections: &[Option<mc_world::ChunkSection>],
+) -> anyhow::Result<bytes::Bytes> {
+    let (heightmaps, block_entities) = sidecars(chunk, &inputs, sections);
+    LevelChunkWithLight::encode_frame(
+        scratch,
+        mc_protocol::frame::Compression::Threshold(256),
+        (pos.x, pos.z),
+        &heightmaps,
+        &block_entities,
+        |buf| {
+            mc_world::wire::append_chunk_data_with_sections(
+                buf,
+                chunk,
+                inputs.biomes,
+                inputs.blocks,
+                sections,
+            )?;
+            Ok(())
+        },
+        |buf| {
+            let baked = crate::light::baked_light(chunk);
+            let layers = baked
+                .as_ref()
+                .map(|light| mc_world::wire::chunk_light_layers(light, chunk.has_skylight));
+            LightData::encode_baked(buf, layers, mc_world::chunk::LightSection::append_to)
+        },
+    )
+}
+
+fn sidecars(
+    chunk: &Chunk,
+    inputs: &EncodeInputs<'_>,
+    sections: &[Option<mc_world::ChunkSection>],
+) -> (Vec<ChunkHeightmap>, Vec<BlockEntityInfo>) {
+    let heightmaps = mc_world::wire::client_heightmaps(chunk, inputs.motion_blocking, sections)
         .into_iter()
         .map(|h| ChunkHeightmap {
             type_id: h.type_id,
             data: h.data,
         })
         .collect();
-    let block_entities: Vec<BlockEntityInfo> = mc_world::wire::client_block_entities(chunk, blocks)
+    let block_entities = mc_world::wire::client_block_entities(chunk, inputs.blocks)
         .into_iter()
         .filter_map(|record| {
-            let type_id = block_entity_types.id_of(&record.type_name)?;
+            let type_id = inputs.block_entity_types.id_of(&record.type_name)?;
             let packed_xz =
                 ((record.pos.x.rem_euclid(16) as u8) << 4) | record.pos.z.rem_euclid(16) as u8;
             Some(BlockEntityInfo {
@@ -69,15 +120,7 @@ pub fn encode_chunk_packet_with_sections(
             })
         })
         .collect();
-    let light = crate::light::chunk_light(chunk);
-    Ok(LevelChunkWithLight {
-        chunk_x: pos.x,
-        chunk_z: pos.z,
-        heightmaps,
-        data,
-        block_entities,
-        light,
-    })
+    (heightmaps, block_entities)
 }
 
 /// Biome registry probe used by tests: a `worldgen/biome` registry over the

@@ -648,9 +648,16 @@ impl LightSection {
     /// Expand only at a vanilla serialization boundary.
     #[must_use]
     pub fn to_vec(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(LIGHT_LAYER_BYTES);
+        self.append_to(&mut bytes);
+        bytes
+    }
+
+    /// Append one packed layer directly to the packet's compression input.
+    pub fn append_to(&self, out: &mut Vec<u8>) {
         match &self.storage {
-            LightSectionStorage::Uniform(byte) => vec![*byte; LIGHT_LAYER_BYTES],
-            LightSectionStorage::Shared(bytes) => bytes.to_vec(),
+            LightSectionStorage::Uniform(byte) => out.resize(out.len() + LIGHT_LAYER_BYTES, *byte),
+            LightSectionStorage::Shared(bytes) => out.extend_from_slice(&bytes[..]),
         }
     }
 

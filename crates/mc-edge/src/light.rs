@@ -13,14 +13,21 @@ use rustc_hash::FxHashMap;
 
 use crate::plan::{PlannedPacket, WorldCredit, push_best_effort, push_reliable, try_push};
 
-/// Encode authoritative baked light; refuse an unbaked snapshot without panic.
-pub(crate) fn chunk_light(chunk: &Chunk) -> LightData {
-    let Some(baked) = mc_world::light::ChunkLight::from_chunk(chunk) else {
+/// Full frames and light-only repairs share the unbaked snapshot policy.
+pub(crate) fn baked_light(chunk: &Chunk) -> Option<mc_world::light::ChunkLight> {
+    let baked = mc_world::light::ChunkLight::from_chunk(chunk);
+    if baked.is_none() {
         tracing::warn!(
             chunk_x = chunk.pos.x,
             chunk_z = chunk.pos.z,
             "unbaked core snapshot: sending empty wire light"
         );
+    }
+    baked
+}
+
+pub(crate) fn chunk_light(chunk: &Chunk) -> LightData {
+    let Some(baked) = baked_light(chunk) else {
         return LightData::empty();
     };
     let wire = mc_world::wire::encode_chunk_light(&baked, chunk.has_skylight);

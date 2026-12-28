@@ -1,6 +1,8 @@
 use super::*;
 use crate::block::BlockStateId;
-use crate::chunk::{ChestBlockEntity, Chunk, ChunkGeometry, ChunkPos, FurnaceSlot, Heightmap};
+use crate::chunk::{
+    ChestBlockEntity, Chunk, ChunkGeometry, ChunkPos, FurnaceSlot, Heightmap, LIGHT_LAYER_BYTES,
+};
 use mc_data::Registry;
 use mc_data::blocks::{BlockReport, BlockStateReport};
 use mc_nbt::{ListTag, tag_type};
@@ -759,14 +761,15 @@ fn encodes_zero_chunk_as_all_empty_with_open_top() {
 fn nibble_packing_round_trips_low_first() {
     // Build a ChunkLight whose section 0 has cell index 0 = 1,
     // cell index 1 = 2, both in the layer's first byte. Then
-    // verify pack_section_layer puts them at low (0x01) and
+    // verify the wire layer puts them at low (0x01) and
     // high (0x20) nibbles → 0x21 in byte 0.
     let mut light = ChunkLight::zeroed();
     // cell 0 in section 0 = (sub_y=0, z=0, x=0).
     light.set_sky_local(0, 0, 0, 1);
     // cell 1 in section 0 = (sub_y=0, z=0, x=1).
     light.set_sky_local(1, 0, 0, 2);
-    let layer = pack_section_layer(&light.sky, 0).unwrap();
+    let wire = encode_chunk_light(&light, true);
+    let layer = &wire.sky_updates[0];
     assert_eq!(layer[0], 0x21);
     // Other bytes are untouched.
     assert!(layer[1..].iter().all(|&b| b == 0));
@@ -776,16 +779,17 @@ fn nibble_packing_round_trips_low_first() {
 fn pack_layer_sees_each_section_independently() {
     // Place value 15 at the very last cell of section 0
     // (sub_y=15, z=15, x=15) and value 7 at the very first cell
-    // of section 1 (sub_y=0, z=0, x=0). pack_section_layer(_, 0)
-    // must see only the 15; pack_section_layer(_, 1) only the 7.
+    // of section 1 (sub_y=0, z=0, x=0). The first update must
+    // see only the 15; the second only the 7.
     let mut light = ChunkLight::zeroed();
     // Section 0, sub_y=15 → chunk-light local_y = 15.
     light.set_sky_local(15, 15, 15, 15);
     // Section 1, sub_y=0 → chunk-light local_y = 16.
     light.set_sky_local(0, 16, 0, 7);
 
-    let s0 = pack_section_layer(&light.sky, 0).unwrap();
-    let s1 = pack_section_layer(&light.sky, 1).unwrap();
+    let wire = encode_chunk_light(&light, true);
+    let s0 = &wire.sky_updates[0];
+    let s1 = &wire.sky_updates[1];
     // Section 0: last cell is index 4095 in the section, byte 2047,
     // high nibble.
     assert_eq!(s0[2047], 0xF0);

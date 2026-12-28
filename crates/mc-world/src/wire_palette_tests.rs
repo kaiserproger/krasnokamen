@@ -15,6 +15,39 @@ fn read_varint(bytes: &[u8], cursor: &mut usize) -> u32 {
 }
 
 #[test]
+fn packed_fluid_count_ignores_storage_padding_and_adjacent_lane_carries() {
+    for bits in 1..=12 {
+        let per_word = 64 / usize::from(bits);
+        let max = (1_u32 << bits) - 1;
+        for padding in [0, u64::MAX] {
+            let mut packed = PackedBitArray::from_words(
+                bits,
+                SECTION_VOLUME,
+                vec![padding; SECTION_VOLUME.div_ceil(per_word)],
+            );
+            let mut counts = vec![0_u16; max as usize + 1];
+            for cell in 0..SECTION_VOLUME {
+                let index = match cell % 7 {
+                    0 => 0,
+                    1 => 1,
+                    2 => max,
+                    _ => (cell as u32 * 73) & max,
+                };
+                counts[index as usize] += 1;
+                packed.set(cell, index);
+            }
+            for (index, expected) in counts.into_iter().enumerate() {
+                assert_eq!(
+                    count_index(&packed, index as u64),
+                    expected,
+                    "width={bits} padding={padding} index={index}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn compact_block_palettes_emit_vanilla_words_and_projected_states() {
     // Both ends of each compact-width range and the indirect/direct boundary.
     for palette_len in [1, 2, 3, 4, 5, 8, 9, 16, 17, 256, 257] {

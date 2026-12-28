@@ -322,75 +322,85 @@ pub fn append_frame(
     body: &[u8],
     compression: Compression,
 ) -> Result<(), FramingError> {
-    let id_len = varint_encoded_len(id);
-    let uncompressed_len = id_len + body.len();
+    append_frame_parts(out, Some(id), body, compression)
+}
 
-    match compression {
-        Compression::Disabled => {
-            if uncompressed_len > MAX_PACKET_LENGTH {
-                return Err(FramingError::FrameTooLarge {
-                    got: uncompressed_len,
-                    max: MAX_PACKET_LENGTH,
-                });
-            }
-            out.reserve(varint_encoded_len(uncompressed_len as i32) + uncompressed_len);
-            out.write_varint(uncompressed_len as i32);
+/// A packet writer that already owns contiguous `[id | body]` storage
+/// can lend it straight to zlib. Keep the framing and the bounds common.
+pub(crate) fn frame_contiguous(
+    packet: &[u8],
+    compression: Compression,
+) -> Result<Bytes, FramingError> {
+    let mut out = BytesMut::new();
+    append_frame_parts(&mut out, None, packet, compression)?;
+    Ok(out.freeze())
+}
+
+fn append_frame_parts(
+    out: &mut BytesMut,
+    prepend_id: Option<i32>,
+    bytes: &[u8],
+    compression: Compression,
+) -> Result<(), FramingError> {
+    let len = prepend_id.map_or(0, varint_encoded_len) + bytes.len();
+    if compression
+        .threshold()
+        .is_none_or(|threshold| len < threshold)
+    {
+        let inner_len = usize::from(compression.header_present()) + len;
+        if inner_len > MAX_PACKET_LENGTH {
+            return Err(FramingError::FrameTooLarge {
+                got: inner_len,
+                max: MAX_PACKET_LENGTH,
+            });
+        }
+        out.reserve(varint_encoded_len(inner_len as i32) + inner_len);
+        out.write_varint(inner_len as i32);
+        if compression.header_present() {
+            out.write_varint(0);
+        }
+        if let Some(id) = prepend_id {
             out.write_varint(id);
-            out.put_slice(body);
-            Ok(())
         }
-        Compression::Threshold(threshold) | Compression::ThresholdWithLevel { threshold, .. } => {
-            if uncompressed_len < threshold {
-                // data_length = 0 sentinel; transmit plaintext.
-                let inner_len = 1 /* data_length zero */ + uncompressed_len;
-                if inner_len > MAX_PACKET_LENGTH {
-                    return Err(FramingError::FrameTooLarge {
-                        got: inner_len,
-                        max: MAX_PACKET_LENGTH,
-                    });
-                }
-                out.reserve(varint_encoded_len(inner_len as i32) + inner_len);
-                out.write_varint(inner_len as i32);
-                out.write_varint(0);
-                out.write_varint(id);
-                out.put_slice(body);
-                Ok(())
-            } else {
-                if uncompressed_len > MAX_DECOMPRESSED_BYTES {
-                    return Err(FramingError::FrameTooLarge {
-                        got: uncompressed_len,
-                        max: MAX_DECOMPRESSED_BYTES,
-                    });
-                }
-                // Build [VarInt id][body] then compress it.
-                let mut plain = Vec::with_capacity(uncompressed_len);
-                plain.write_varint(id);
-                plain.extend_from_slice(body);
-                let level = match compression {
-                    Compression::Threshold(_) => ZlibLevel::fast(),
-                    Compression::ThresholdWithLevel { level, .. } => ZlibLevel::new(level.min(9)),
-                    Compression::Disabled => unreachable!("compression branch already matched"),
-                };
-                let mut encoder = ZlibEncoder::new(Vec::new(), level);
-                encoder.write_all(&plain)?;
-                let compressed = encoder.finish()?;
-
-                let data_length = plain.len();
-                let inner_len = varint_encoded_len(data_length as i32) + compressed.len();
-                if inner_len > MAX_PACKET_LENGTH {
-                    return Err(FramingError::FrameTooLarge {
-                        got: inner_len,
-                        max: MAX_PACKET_LENGTH,
-                    });
-                }
-                out.reserve(varint_encoded_len(inner_len as i32) + inner_len);
-                out.write_varint(inner_len as i32);
-                out.write_varint(data_length as i32);
-                out.put_slice(&compressed);
-                Ok(())
-            }
-        }
+        out.put_slice(bytes);
+        return Ok(());
     }
+
+    if len > MAX_DECOMPRESSED_BYTES {
+        return Err(FramingError::FrameTooLarge {
+            got: len,
+            max: MAX_DECOMPRESSED_BYTES,
+        });
+    }
+    let mut joined;
+    let plain = if let Some(id) = prepend_id {
+        joined = Vec::with_capacity(len);
+        joined.write_varint(id);
+        joined.extend_from_slice(bytes);
+        joined.as_slice()
+    } else {
+        bytes
+    };
+    let level = match compression {
+        Compression::Threshold(_) => ZlibLevel::fast(),
+        Compression::ThresholdWithLevel { level, .. } => ZlibLevel::new(level.min(9)),
+        Compression::Disabled => unreachable!("disabled frames are plaintext"),
+    };
+    let mut encoder = ZlibEncoder::new(Vec::new(), level);
+    encoder.write_all(plain)?;
+    let compressed = encoder.finish()?;
+    let inner_len = varint_encoded_len(len as i32) + compressed.len();
+    if inner_len > MAX_PACKET_LENGTH {
+        return Err(FramingError::FrameTooLarge {
+            got: inner_len,
+            max: MAX_PACKET_LENGTH,
+        });
+    }
+    out.reserve(varint_encoded_len(inner_len as i32) + inner_len);
+    out.write_varint(inner_len as i32);
+    out.write_varint(len as i32);
+    out.put_slice(&compressed);
+    Ok(())
 }
 
 /// Number of bytes [`encode_frame`] would emit for an uncompressed frame.

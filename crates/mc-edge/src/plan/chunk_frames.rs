@@ -151,6 +151,9 @@ pub fn fill_chunk_packets(
             _ => None,
         })
         .collect();
+    if missing.is_empty() {
+        return Vec::new();
+    }
     missing.sort_unstable();
     missing.dedup();
     type Encoded = (
@@ -162,20 +165,40 @@ pub fn fill_chunk_packets(
     let motion_blocking = &cache.motion_blocking;
     let encoded: Vec<Encoded> = missing
         .into_par_iter()
-        .map(|(dimension, pos)| {
-            let Some(output) = output.in_dimension(dimension) else {
-                return ((dimension, pos), ChunkKey::default(), None);
-            };
-            let chunks = &output.snapshot.chunks;
-            let key = find_chunk(chunks, pos).map_or_else(ChunkKey::default, |chunk| {
-                chunk_key(policy, dimension, chunks, chunk)
-            });
-            (
-                (dimension, pos),
-                key,
-                encode_chunk(chunks, pos, dimension, registries, motion_blocking, policy),
-            )
-        })
+        // One reusable plaintext buffer per active Rayon job, not per
+        // viewer/cache entry. A large outlier lives at most until job end.
+        .map_init(
+            || Vec::with_capacity(64 * 1024),
+            |scratch, (dimension, pos)| {
+                let Some(output) = output.in_dimension(dimension) else {
+                    return ((dimension, pos), ChunkKey::default(), None);
+                };
+                let chunks = &output.snapshot.chunks;
+                let Some(centre) = find_chunk(chunks, pos) else {
+                    return ((dimension, pos), ChunkKey::default(), None);
+                };
+                let key = chunk_key(policy, dimension, chunks, centre);
+                let hidden = policy.map_or_else(Vec::new, |policy| {
+                    policy.hide(
+                        dimension,
+                        &crate::anti_xray::Surroundings::of(chunks, centre),
+                    )
+                });
+                let frame = crate::chunks::encode_chunk_frame(
+                    scratch,
+                    centre.pos,
+                    &centre.chunk,
+                    crate::chunks::EncodeInputs {
+                        biomes: registries.biomes,
+                        blocks: registries.blocks,
+                        motion_blocking,
+                        block_entity_types: registries.block_entity_types,
+                    },
+                    &hidden,
+                );
+                ((dimension, pos), key, frame.ok())
+            },
+        )
         .collect();
     let mut failed_chunks = HashSet::default();
     for (pos, key, frame) in encoded {
@@ -206,45 +229,6 @@ pub fn fill_chunk_packets(
         });
     }
     failed
-}
-
-/// Encode and frame (compress) one chunk packet, or `None` when the chunk
-/// is not resident or does not encode. `policy` hides enclosed ores.
-fn encode_chunk(
-    chunks: &[SnapshotChunk],
-    pos: (i32, i32),
-    dimension: mc_core::dimensions::Dimension,
-    registries: &PlanRegistries<'_>,
-    motion_blocking: &mc_world::wire::MotionBlocking,
-    policy: Option<&crate::anti_xray::AntiXray>,
-) -> Option<bytes::Bytes> {
-    let centre = find_chunk(chunks, pos)?;
-    let hidden = policy.map_or_else(Vec::new, |policy| {
-        policy.hide(
-            dimension,
-            &crate::anti_xray::Surroundings::of(chunks, centre),
-        )
-    });
-    let packet = crate::chunks::encode_chunk_packet_with_sections(
-        centre.pos,
-        &centre.chunk,
-        crate::chunks::EncodeInputs {
-            biomes: registries.biomes,
-            blocks: registries.blocks,
-            motion_blocking,
-            block_entity_types: registries.block_entity_types,
-        },
-        &hidden,
-    )
-    .ok()?;
-    let mut body = Vec::new();
-    packet.encode(&mut body).ok()?;
-    mc_protocol::frame::encode_frame(
-        mc_protocol::packets::play::LevelChunkWithLight::ID,
-        &body,
-        Compression::Threshold(256),
-    )
-    .ok()
 }
 
 /// Default chunk packets per viewer per publish, nearest-first (vanilla
