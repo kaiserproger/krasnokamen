@@ -687,22 +687,52 @@ fn send_reliable_change(
     id: ConnectionId,
     full_cause: &'static str,
 ) -> bool {
-    let reason = match frame {
-        Ok(None) => return true,
-        Ok(Some(frame)) => match handles.reliable_tx.try_send(frame) {
-            Ok(()) => return true,
-            Err(mpsc::error::TrySendError::Full(_)) => full_cause,
-            // The writer is already ending: evict it, count nothing.
-            Err(mpsc::error::TrySendError::Closed(_)) => return false,
-        },
-        Err(()) => "support-order-full",
-    };
-    server.connections.close(id, reason);
-    server
-        .net_counters
-        .reliable_drops
-        .fetch_add(1, Ordering::Relaxed);
-    false
+    match queue_reliable(frame, handles, full_cause) {
+        Ok(()) => true,
+        Err(end) => {
+            end.apply(server, id);
+            false
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SessionEnd {
+    Closed,
+    Overflow,
+    Full(&'static str),
+}
+
+impl SessionEnd {
+    fn apply(self, server: &EdgeServer, id: ConnectionId) {
+        let cause = match self {
+            Self::Closed => return,
+            Self::Overflow => "reliable-overflow",
+            Self::Full(cause) => cause,
+        };
+        server.connections.close(id, cause);
+        server
+            .net_counters
+            .reliable_drops
+            .fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn queue_reliable(
+    frame: Result<Option<bytes::Bytes>, ()>,
+    handles: &ConnectionHandles,
+    full_cause: &'static str,
+) -> Result<(), SessionEnd> {
+    if let Some(frame) = frame.map_err(|()| SessionEnd::Full("support-order-full"))? {
+        handles
+            .reliable_tx
+            .try_send(frame)
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => SessionEnd::Full(full_cause),
+                mpsc::error::TrySendError::Closed(_) => SessionEnd::Closed,
+            })?;
+    }
+    Ok(())
 }
 
 /// Counts are cumulative across published ticks, not just the latest impulse
@@ -785,25 +815,14 @@ async fn publish_and_route_inner(
     history: Option<&crate::plan::PublicationHistory>,
 ) {
     viewers.retain(|id, _| connections.contains_key(id));
-    // Give a previously reconciled control the next free slot before another
-    // plan can spend it. Controls drained this tick first see its terrain plan.
-    for (id, viewer) in viewers.iter_mut() {
-        flush_support(viewer, &connections[id].world_tx, out, true);
-    }
-    // Planning spends this credit (slots and bytes), but it is not exclusive:
-    // an LOD tile (`lod.rs`) also takes world-queue slots, at any time from
-    // this read until the send, which is the whole planning time of every
-    // viewer, so a planned frame can still find the queue full below.
+    // The routing view is fixed for this publication. Only negotiated radii
+    // need the registry lock, not the per-session credit or queue operations.
     {
         let registry = server.connections.inner.lock();
         for (id, viewer) in viewers.iter_mut() {
             viewer.view_distance = registry.view_distances.get(id).copied();
-            let handles = &connections[id];
-            viewer.chunk_batches.clone_from(&handles.chunk_batches);
-            viewer.sample_world_credit(&handles.world_tx);
         }
     }
-
     let view_distance = i32::from(server.cfg.server.view_distance);
     // Real sidecar registries: the `publish` single-biome fallback would
     // fail every non-plains chunk encode and send no terrain at all.
@@ -813,47 +832,69 @@ async fn publish_and_route_inner(
         items: &server.wire.items,
         block_entity_types: &server.wire.block_entity_types,
     };
-    let packets = pool.install(|| {
-        crate::fanout::publish_with_registries_chain(
+    let trace = tracing::enabled!(target: "mc_edge::server::terrain", tracing::Level::DEBUG);
+    let finish = |viewer: &mut crate::plan::ViewerState, handles: &ConnectionHandles| {
+        if trace {
+            viewer.trace_terrain(out);
+        }
+        flush_support(viewer, &handles.world_tx, out, false);
+    };
+    let ended: Vec<_> = pool.install(|| {
+        crate::fanout::publish_each(
             out,
-            viewers.values_mut().filter(|viewer| {
-                // A delayed pump may still be draining publications from
-                // before queue registration. Do not replay those impulses
-                // into the new client; its next eligible snapshot reconciles
-                // the world view without advancing it through this old tick.
-                !out.snapshot
+            viewers.values_mut().filter_map(|viewer| {
+                let handles = &connections[&viewer.connection];
+                // Previously reconciled controls get first use of free slots.
+                flush_support(viewer, &handles.world_tx, out, true);
+                viewer.chunk_batches.clone_from(&handles.chunk_batches);
+                viewer.sample_world_credit(&handles.world_tx);
+                // Registration can postdate a delayed impulse. Do not advance
+                // this viewer through that snapshot or replay its knockback.
+                if out
+                    .snapshot
                     .player_knockback_ticks
                     .get(&viewer.connection)
                     .is_some_and(|&(count, last_tick)| {
-                        last_tick == out.tick
-                            && count <= connections[&viewer.connection].knockback_baseline
+                        last_tick == out.tick && count <= handles.knockback_baseline
                     })
+                {
+                    finish(viewer, handles);
+                    return None;
+                }
+                Some(viewer)
             }),
             view_distance,
             &registries,
             chunk_cache,
             history,
+            |viewer, batch| {
+                if batch.overflows() {
+                    return Some(SessionEnd::Overflow);
+                }
+                let handles = &connections[&viewer.connection];
+                let mut packets = Vec::new();
+                batch.append_to(viewer, &mut packets);
+                let end = route_viewer(viewer, handles, packets.into_iter().enumerate()).err();
+                if end.is_none() {
+                    finish(viewer, handles);
+                }
+                end
+            },
         )
+        .filter_map(|(viewer, end)| end.map(|end| (viewer.connection, end)))
+        .collect()
     });
     let recorders = crate::recorder::RecorderTick::of(viewers.values());
-    // Reliable overflow takes precedence: disconnect victims first.
-    for victim in crate::fanout::reliable_overflow(&packets) {
-        server.connections.close(victim, "reliable-overflow");
-        connections.remove(&victim);
-        server
-            .net_counters
-            .reliable_drops
-            .fetch_add(1, Ordering::Relaxed);
-        viewers.remove(&victim);
-    }
-    route_planned_packets(server, viewers, connections, packets);
-    let trace_terrain =
-        tracing::enabled!(target: "mc_edge::server::terrain", tracing::Level::DEBUG);
-    for (id, viewer) in viewers.iter_mut() {
-        if trace_terrain {
-            viewer.trace_terrain(out);
+    // Registry mutations and accounting stay ordered on the pump. Overflow
+    // still wins before queue failures, independent of worker completion.
+    for overflow in [true, false] {
+        for &(id, end) in &ended {
+            if matches!(end, SessionEnd::Overflow) == overflow {
+                end.apply(server, id);
+                connections.remove(&id);
+                viewers.remove(&id);
+            }
         }
-        flush_support(viewer, &connections[id].world_tx, out, false);
     }
     flush_setup_world_fences(server, viewers, connections, out, view_distance);
     // Last: `/telemetry.jsonl` serves a tick only once its fanout is done.
@@ -863,98 +904,56 @@ async fn publish_and_route_inner(
 /// Preserve each viewer's world dependency order even if its writer frees
 /// queue slots after a refused frame. Reliable traffic and other viewers
 /// remain independent; snapshot repair retries the omitted world suffix.
-fn route_planned_packets(
-    server: &Arc<EdgeServer>,
-    viewers: &mut HashMap<ConnectionId, crate::plan::ViewerState>,
-    connections: &mut HashMap<ConnectionId, ConnectionHandles>,
-    packets: impl IntoIterator<Item = crate::fanout::AddressedPacket>,
-) {
+fn route_viewer(
+    viewer: &mut crate::plan::ViewerState,
+    handles: &ConnectionHandles,
+    mut packets: impl Iterator<Item = (usize, crate::fanout::AddressedPacket)>,
+) -> Result<(), SessionEnd> {
     use crate::fanout::Priority;
-    let mut refused = std::collections::HashSet::new();
-    let mut packets = packets.into_iter().enumerate();
+    let mut refused = false;
     while let Some((at, packet)) = packets.next() {
-        let reliable = matches!(packet.priority, Priority::Reliable | Priority::Impulse);
-        let skip = !connections.contains_key(&packet.connection)
-            || (!reliable && refused.contains(&packet.connection));
-        if skip {
-            // A skipped group still owns its following chunk/finished frames.
-            // Do not enqueue them separately or charge unacknowledged debt.
-            if let Priority::ChunkBatch(chunks) = packet.priority {
-                for _ in packets.by_ref().take(chunks + 1) {}
-            }
-            continue;
-        }
-        let handles = &connections[&packet.connection];
+        debug_assert_eq!(packet.connection, viewer.connection);
         let world_refused = match packet.priority {
-            Priority::Impulse => {
-                let frame = viewers[&packet.connection]
-                    .support_order
-                    .attach_motion(&handles.world_tx, packet.data);
-                if !send_reliable_change(
-                    frame,
-                    handles,
-                    server,
-                    packet.connection,
-                    "reliable-queue-full",
-                ) {
-                    connections.remove(&packet.connection);
-                    viewers.remove(&packet.connection);
-                }
-                false
-            }
-            Priority::Reliable => {
-                match handles.reliable_tx.try_send(packet.data) {
-                    Ok(()) => {}
-                    Err(mpsc::error::TrySendError::Full(_)) => {
-                        server
-                            .connections
-                            .close(packet.connection, "reliable-queue-full");
-                        server
-                            .net_counters
-                            .reliable_drops
-                            .fetch_add(1, Ordering::Relaxed);
-                        connections.remove(&packet.connection);
-                        viewers.remove(&packet.connection);
-                    }
-                    // The session is already ending (its writer released the
-                    // receivers before the routing view advanced): leave the
-                    // local view and count nothing.
-                    Err(mpsc::error::TrySendError::Closed(_)) => {
-                        connections.remove(&packet.connection);
-                        viewers.remove(&packet.connection);
-                    }
-                }
-                false
+            Priority::Impulse | Priority::Reliable => {
+                let frame = if packet.priority == Priority::Impulse {
+                    viewer
+                        .support_order
+                        .attach_motion(&handles.world_tx, packet.data)
+                } else {
+                    Ok(Some(packet.data))
+                };
+                queue_reliable(frame, handles, "reliable-queue-full")?;
+                continue;
             }
             Priority::ChunkBatch(chunks) => {
+                let group = packets.by_ref().take(chunks + 1);
+                if refused {
+                    // A skipped group still owns its chunk and finish frames.
+                    group.for_each(drop);
+                    continue;
+                }
                 let mut frames = Vec::with_capacity(chunks + 2);
                 frames.push(packet.data);
-                frames.extend(
-                    packets
-                        .by_ref()
-                        .take(chunks + 1)
-                        .map(|(_, packet)| packet.data),
-                );
+                frames.extend(group.map(|(_, packet)| packet.data));
                 let accepted = handles
                     .world_tx
                     .try_send_chunk_batch(&frames, chunks, &handles.chunk_batches)
                     .is_ok();
                 tracing::debug!(target: "mc_edge::server::terrain", connection = packet.connection.0,
                     chunks, accepted, "terrain batch admission");
-                if accepted && let Some(viewer) = viewers.get_mut(&packet.connection) {
+                if accepted {
                     viewer.chunk_batch_queued();
                 }
                 !accepted
             }
-            Priority::BestEffort => handles.world_tx.try_send(packet.data).is_err(),
+            Priority::BestEffort => !refused && handles.world_tx.try_send(packet.data).is_err(),
         };
         if world_refused {
-            refused.insert(packet.connection);
-            if let Some(viewer) = viewers.get_mut(&packet.connection) {
-                viewer.world_frame_unsent(at);
-            }
+            refused = true;
+            viewer.world_frame_unsent(at);
         }
     }
+    Ok(())
 }
 
 /// Broadcast tab-list latencies at vanilla cadence: every
@@ -1488,6 +1487,9 @@ pub(super) mod roster_seed_tests {
 #[cfg(test)]
 #[path = "pump_delivery_tests.rs"]
 mod delivery_tests;
+
+#[cfg(test)]
+use delivery_tests::route_planned_packets;
 
 #[cfg(test)]
 #[path = "pump_support_order_tests.rs"]

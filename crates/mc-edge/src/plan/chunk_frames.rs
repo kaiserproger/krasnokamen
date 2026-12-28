@@ -4,6 +4,9 @@
 //! every viewer; the cache is owned by the pump.
 use super::*;
 
+#[path = "chunk_flights.rs"]
+mod flights;
+
 /// Cross-viewer framed chunk cache, owned by the pump. A chunk revision
 /// includes its authoritative baked light; neighbour light changes are
 /// reflected by the core in the affected chunk's own revision. With anti-xray
@@ -17,6 +20,18 @@ pub struct ChunkPacketCache {
     pub(super) anti_xray: Option<Arc<crate::anti_xray::AntiXray>>,
     /// Chunk revision deltas between consecutive publishes of this cache.
     pub(crate) deltas: ChunkDeltaLog,
+    #[cfg(test)]
+    probe: Option<EncodeProbe>,
+}
+
+#[cfg(test)]
+struct EncodeProbe(Box<dyn Fn((i32, i32)) + Send + Sync>);
+
+#[cfg(test)]
+impl std::fmt::Debug for EncodeProbe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EncodeProbe")
+    }
 }
 
 /// What an encoded chunk frame was computed from.
@@ -47,6 +62,8 @@ impl ChunkPacketCache {
             motion_blocking,
             anti_xray,
             deltas: ChunkDeltaLog::default(),
+            #[cfg(test)]
+            probe: None,
         }
     }
 
@@ -58,6 +75,47 @@ impl ChunkPacketCache {
     #[cfg(test)]
     pub(crate) fn with_anti_xray(policy: Option<Arc<crate::anti_xray::AntiXray>>) -> Self {
         Self::for_world(crate::chunks::TEST_MOTION_BLOCKING.clone(), policy)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn observe_encode(&mut self, probe: impl Fn((i32, i32)) + Send + Sync + 'static) {
+        self.probe = Some(EncodeProbe(Box::new(probe)));
+    }
+
+    fn encode(
+        &self,
+        output: &TickOutput,
+        registries: &PlanRegistries<'_>,
+        (dimension, pos): (mc_core::dimensions::Dimension, (i32, i32)),
+        scratch: &mut Vec<u8>,
+    ) -> Option<CachedChunk> {
+        let chunks = &output.in_dimension(dimension)?.snapshot.chunks;
+        let centre = find_chunk(chunks, pos)?;
+        let key = self.key(dimension, chunks, centre);
+        #[cfg(test)]
+        if let Some(probe) = &self.probe {
+            (probe.0)(pos);
+        }
+        let hidden = self.anti_xray().map_or_else(Vec::new, |policy| {
+            policy.hide(
+                dimension,
+                &crate::anti_xray::Surroundings::of(chunks, centre),
+            )
+        });
+        let frame = crate::chunks::encode_chunk_frame(
+            scratch,
+            centre.pos,
+            &centre.chunk,
+            crate::chunks::EncodeInputs {
+                biomes: registries.biomes,
+                blocks: registries.blocks,
+                motion_blocking: &self.motion_blocking,
+                block_entity_types: registries.block_entity_types,
+            },
+            &hidden,
+        )
+        .ok()?;
+        Some(CachedChunk { key, frame })
     }
 
     /// The anti-xray policy of this cache's chunks, if any dimension has one.
@@ -142,89 +200,28 @@ pub fn fill_chunk_packets(
     registries: &PlanRegistries<'_>,
     cache: &mut ChunkPacketCache,
 ) -> Vec<(ConnectionId, (i32, i32))> {
-    use rayon::prelude::*;
-    let mut missing: Vec<(mc_core::dimensions::Dimension, (i32, i32))> = planned
-        .iter()
-        .flat_map(|(_, packets)| packets.iter())
-        .filter_map(|packet| match packet.chunk {
-            Some(pos) if packet.data.is_empty() => Some((packet.chunk_dimension, pos)),
-            _ => None,
-        })
-        .collect();
-    if missing.is_empty() {
-        return Vec::new();
-    }
-    missing.sort_unstable();
-    missing.dedup();
-    type Encoded = (
-        (mc_core::dimensions::Dimension, (i32, i32)),
-        ChunkKey,
-        Option<bytes::Bytes>,
+    cache.for_each_ready(
+        output,
+        registries,
+        planned,
+        |(_, packets), _| {
+            let start = packets
+                .iter()
+                .position(|p| p.chunk.is_some() && p.data.is_empty());
+            (std::mem::take(packets), start)
+        },
+        |(_, destination), packets| *destination = packets,
+        false,
     );
-    let policy = cache.anti_xray.as_deref();
-    let motion_blocking = &cache.motion_blocking;
-    let encoded: Vec<Encoded> = missing
-        .into_par_iter()
-        // One reusable plaintext buffer per active Rayon job, not per
-        // viewer/cache entry. A large outlier lives at most until job end.
-        .map_init(
-            || Vec::with_capacity(64 * 1024),
-            |scratch, (dimension, pos)| {
-                let Some(output) = output.in_dimension(dimension) else {
-                    return ((dimension, pos), ChunkKey::default(), None);
-                };
-                let chunks = &output.snapshot.chunks;
-                let Some(centre) = find_chunk(chunks, pos) else {
-                    return ((dimension, pos), ChunkKey::default(), None);
-                };
-                let key = chunk_key(policy, dimension, chunks, centre);
-                let hidden = policy.map_or_else(Vec::new, |policy| {
-                    policy.hide(
-                        dimension,
-                        &crate::anti_xray::Surroundings::of(chunks, centre),
-                    )
-                });
-                let frame = crate::chunks::encode_chunk_frame(
-                    scratch,
-                    centre.pos,
-                    &centre.chunk,
-                    crate::chunks::EncodeInputs {
-                        biomes: registries.biomes,
-                        blocks: registries.blocks,
-                        motion_blocking,
-                        block_entity_types: registries.block_entity_types,
-                    },
-                    &hidden,
-                );
-                ((dimension, pos), key, frame.ok())
-            },
-        )
-        .collect();
-    let mut failed_chunks = HashSet::default();
-    for (pos, key, frame) in encoded {
-        match frame {
-            Some(frame) => {
-                cache.entries.insert(pos, CachedChunk { key, frame });
-            }
-            None => {
-                failed_chunks.insert(pos);
-            }
-        }
-    }
     let mut failed = Vec::new();
-    for (connection, packets) in planned.iter_mut() {
-        packets.retain_mut(|packet| {
-            let Some(pos) = packet.chunk else {
-                return true;
-            };
-            if !packet.data.is_empty() {
-                return true;
-            }
-            if failed_chunks.contains(&(packet.chunk_dimension, pos)) {
+    for (connection, packets) in planned {
+        packets.retain(|packet| {
+            if let Some(pos) = packet.chunk
+                && packet.data.is_empty()
+            {
                 failed.push((*connection, pos));
                 return false;
             }
-            packet.data = cache.entries[&(packet.chunk_dimension, pos)].frame.clone();
             true
         });
     }

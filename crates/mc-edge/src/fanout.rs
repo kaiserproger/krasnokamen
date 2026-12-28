@@ -13,7 +13,7 @@
 //!   knockback epochs identify affected recipients for an explicit disconnect;
 //!   unaffected viewers reconcile against retained snapshots.
 //!
-//! `publish` plans with `rayon` (one viewer per thread); each packet is
+//! `publish` plans with `rayon` (one owner per viewer); each packet is
 //! framed once at plan time with threshold-256 compression, and encoded
 //! chunk frames are shared across viewers by refcount.
 //! The adaptation point for a future reliable-channel split in
@@ -24,7 +24,7 @@ use std::collections::HashMap;
 
 use mc_core::boundary::TickOutput;
 use mc_domain::ConnectionId;
-use rayon::prelude::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::plan::{PlanRegistries, PlannedPacket, TickPlanIndex, ViewerState, plan_viewer_indexed};
 
@@ -103,8 +103,7 @@ pub(crate) fn publish<'a>(
 /// [`publish`] with explicit registries (tests + future server wiring).
 /// `chunk_cache` is owned by the caller across publishes: framed chunk
 /// packets (including authoritative baked light) are reused by revision.
-/// Viewers plan in parallel against the read-only cache; misses are then
-/// encoded once per chunk and filled in (`plan::fill_chunk_packets`).
+/// Viewers plan against a frozen cache and resume on their own last miss.
 pub fn publish_with_registries<'a>(
     output: &TickOutput,
     viewers: impl Iterator<Item = &'a mut ViewerState> + Send,
@@ -134,6 +133,48 @@ pub(crate) fn publish_with_registries_chain<'a>(
     chunk_cache: &mut crate::plan::ChunkPacketCache,
     history: Option<&crate::plan::PublicationHistory>,
 ) -> Vec<AddressedPacket> {
+    let rows = publish_each(
+        output,
+        viewers,
+        view_distance,
+        registries,
+        chunk_cache,
+        history,
+        |_, batch| batch,
+    );
+    // The collecting API promises input order and global refusal offsets.
+    // The pump instead addresses a single session as soon as it is ready.
+    let mut packets = Vec::new();
+    for (viewer, batch) in rows {
+        batch.append_to(viewer, &mut packets);
+    }
+    packets
+}
+
+pub(crate) struct ViewerBatch {
+    packets: Vec<PlannedPacket>,
+    marker: Option<bytes::Bytes>,
+}
+
+#[derive(Default)]
+struct PlanCounts {
+    packets: AtomicUsize,
+    chunks: AtomicUsize,
+    unplanned: AtomicUsize,
+    bytes: AtomicUsize,
+}
+
+/// Release a session immediately. Only the small, ordered result of each
+/// owner crosses the final publication fence on the pump path.
+pub(crate) fn publish_each<'a, R: Send + Sync>(
+    output: &TickOutput,
+    viewers: impl Iterator<Item = &'a mut ViewerState> + Send,
+    view_distance: i32,
+    registries: &PlanRegistries<'_>,
+    chunk_cache: &mut crate::plan::ChunkPacketCache,
+    history: Option<&crate::plan::PublicationHistory>,
+    deliver: impl Fn(&mut ViewerState, ViewerBatch) -> R + Sync,
+) -> impl Iterator<Item = (&'a mut ViewerState, R)> {
     let probe = crate::plan::item_probe::enabled().then(std::time::Instant::now);
     chunk_cache.retain_resident(output);
     chunk_cache.deltas.begin();
@@ -149,7 +190,12 @@ pub(crate) fn publish_with_registries_chain<'a>(
                     .map(std::sync::Arc::new)
             });
     }
-    let mut viewers: Vec<&mut ViewerState> = viewers.collect();
+    let mut rows: Vec<_> = viewers
+        .map(|v| {
+            let reserved = v.recorder && v.world_credit > 0;
+            (v, reserved, None)
+        })
+        .collect();
     let index_start = probe.map(|_| std::time::Instant::now());
     let cache = &*chunk_cache;
     let indices: HashMap<_, _> = std::iter::once(output)
@@ -166,9 +212,9 @@ pub(crate) fn publish_with_registries_chain<'a>(
             let mut direct = None;
             let mut current = None;
             let mut behind = false;
-            for viewer in viewers
+            for (viewer, ..) in rows
                 .iter()
-                .filter(|viewer| viewer.dimension == dimension)
+                .filter(|(viewer, ..)| viewer.dimension == dimension)
             {
                 let Some(previous) = viewer.previous_entities() else {
                     continue;
@@ -193,10 +239,9 @@ pub(crate) fn publish_with_registries_chain<'a>(
                 let bridge = TickPlanIndex::bridge(
                     chain,
                     entities.revision(),
-                    viewers
-                        .iter()
-                        .filter(|viewer| viewer.dimension == dimension)
-                        .filter_map(|viewer| viewer.previous_entities()),
+                    rows.iter()
+                        .filter(|(viewer, ..)| viewer.dimension == dimension)
+                        .filter_map(|(viewer, ..)| viewer.previous_entities()),
                 );
                 if let Some((base, _, changed)) = bridge {
                     index = TickPlanIndex::with_chain(projection, base, &changed);
@@ -215,9 +260,9 @@ pub(crate) fn publish_with_registries_chain<'a>(
     // slot and bytes are reserved before planning so the bounds hold;
     // without a free slot nothing else is planned either, and that tick has
     // no marker.
-    let marker = viewers
+    let marker = rows
         .iter()
-        .any(|viewer| viewer.recorder)
+        .any(|(viewer, ..)| viewer.recorder)
         .then(|| crate::recorder::tick_marker_frame(output.tick, output.times.wall_start_unix_ns));
     let marker_bytes = marker.as_ref().map_or(0, bytes::Bytes::len);
     // Counters for the plan debug line: a rescan is per-viewer O(chunk square), so its
@@ -227,29 +272,26 @@ pub(crate) fn publish_with_registries_chain<'a>(
     // leaves off, and the line would never be written.
     let plan_debug = tracing::enabled!(target: "mc_edge::server::plan", tracing::Level::DEBUG);
     let rescans_before = if plan_debug {
-        viewers.iter().map(|viewer| viewer.rescans).sum::<u64>()
+        rows.iter().map(|(v, ..)| v.rescans).sum::<u64>()
     } else {
         0
     };
     let scanned_before = if plan_debug {
-        viewers
-            .iter()
-            .map(|viewer| viewer.entities_scanned)
-            .sum::<u64>()
+        rows.iter().map(|(v, ..)| v.entities_scanned).sum::<u64>()
     } else {
         0
     };
-    // Independent of the item probe: plan_us must be measured whenever the line is going to
-    // be written, and MC_CORE_PHASE_LOG is never set on a measured leg.
-    let plan_clock = plan_debug.then(std::time::Instant::now);
-    let mut planned: Vec<(ConnectionId, Vec<PlannedPacket>)> = Vec::with_capacity(viewers.len());
-    let mut marked: Vec<ConnectionId> = Vec::new();
-    let mut cold = false;
-    for (connection, packets, reserved, paused) in viewers
-        .par_iter_mut()
-        .map(|viewer| {
-            let reserved = viewer.recorder && viewer.world_credit > 0;
-            if reserved {
+    let counts = PlanCounts::default();
+    // Planning, encoding and delivery now overlap. Report the inclusive
+    // pipeline wall and the disjoint cache publication tail, never their sum
+    // with individual worker intervals.
+    let plan_clock = (plan_debug || probe.is_some()).then(std::time::Instant::now);
+    let fill_time = chunk_cache.for_each_ready(
+        output,
+        registries,
+        &mut rows,
+        |(viewer, reserved, _), cache| {
+            if *reserved {
                 viewer.world_credit -= 1;
                 viewer.world_bytes = viewer.world_bytes.saturating_sub(marker_bytes);
             }
@@ -267,64 +309,56 @@ pub(crate) fn publish_with_registries_chain<'a>(
                         registries,
                     )
                 });
-            (
-                viewer.connection,
-                packets,
-                reserved,
-                viewer.cold_batch.is_some(),
-            )
-        })
-        .collect::<Vec<_>>()
-    {
-        if reserved {
-            marked.push(connection);
-        }
-        cold |= paused;
-        planned.push((connection, packets));
-    }
-    let fill_start = plan_clock.map(|_| std::time::Instant::now());
-    let failed = if cold {
-        crate::plan::fill_chunk_packets(output, &mut planned, registries, chunk_cache)
-    } else {
-        Vec::new()
-    };
-    let fill_time = fill_start.map(|start| start.elapsed());
-    for (connection, pos) in failed {
-        if let Some(viewer) = viewers
-            .iter_mut()
-            .find(|viewer| viewer.connection == connection)
-        {
-            viewer.defer_chunk(pos);
-        }
-    }
-    if cold {
-        planned.par_iter_mut().zip(viewers.par_iter_mut()).for_each(
-            |((connection, packets), viewer)| {
-                debug_assert_eq!(*connection, viewer.connection);
-                if viewer.cold_batch.is_some() {
-                    let dimension = viewer.dimension;
-                    let projection = output.in_dimension(dimension).expect("planned dimension");
-                    viewer.finish_cold_batch(projection, &indices[&dimension], registries, packets);
+            (packets, viewer.cold_batch.map(|(start, _, _)| start))
+        },
+        |(viewer, reserved, result), mut packets| {
+            if viewer.cold_batch.is_some() {
+                packets.retain(|packet| {
+                    if let Some(pos) = packet.chunk
+                        && packet.data.is_empty()
+                    {
+                        viewer.defer_chunk(pos);
+                        return false;
+                    }
+                    true
+                });
+                let dimension = viewer.dimension;
+                let projection = output.in_dimension(dimension).expect("planned dimension");
+                viewer.finish_cold_batch(
+                    projection,
+                    &indices[&dimension],
+                    registries,
+                    &mut packets,
+                );
+            }
+            if plan_clock.is_some() {
+                counts.packets.fetch_add(packets.len(), Ordering::Relaxed);
+                counts
+                    .unplanned
+                    .fetch_add(usize::from(packets.is_empty()), Ordering::Relaxed);
+                counts.chunks.fetch_add(
+                    packets.iter().filter(|p| p.chunk.is_some()).count(),
+                    Ordering::Relaxed,
+                );
+                if probe.is_some() {
+                    counts.bytes.fetch_add(
+                        packets.iter().map(|p| p.data.len()).sum(),
+                        Ordering::Relaxed,
+                    );
                 }
-            },
-        );
-    }
-    // Include both halves of a cold viewer plan, but not shared encoding.
+            }
+            let marker = marker.as_ref().filter(|_| *reserved).cloned();
+            *result = Some(deliver(viewer, ViewerBatch { packets, marker }));
+        },
+        plan_clock.is_some(),
+    );
     let plan_time = plan_clock
-        .zip(fill_time)
-        .map(|(start, fill)| start.elapsed().saturating_sub(fill))
+        .map(|start| start.elapsed().saturating_sub(fill_time))
         .unwrap_or_default();
+    let packets = counts.packets.into_inner();
     if plan_debug {
-        let packets: usize = planned.iter().map(|(_, packets)| packets.len()).sum();
-        let chunk_packets: usize = planned
-            .iter()
-            .flat_map(|(_, packets)| packets.iter())
-            .filter(|packet| packet.chunk.is_some())
-            .count();
-        let viewers_unplanned = planned
-            .iter()
-            .filter(|(_, packets)| packets.is_empty())
-            .count();
+        let chunk_packets = counts.chunks.into_inner();
+        let viewers_unplanned = counts.unplanned.into_inner();
         let (hit, miss) = indices.values().fold((0u64, 0u64), |(hit, miss), index| {
             let (h, m) = index.move_tallies();
             (hit + h, miss + m)
@@ -332,49 +366,33 @@ pub(crate) fn publish_with_registries_chain<'a>(
         tracing::debug!(
             target: "mc_edge::server::plan",
             tick = output.tick,
-            viewers = viewers.len(),
+            viewers = rows.len(),
             viewers_unplanned,
             packets,
             chunk_packets,
             plan_ns = plan_time.as_nanos() as u64,
             plan_us = plan_time.as_micros() as u64,
-            rescans = viewers.iter().map(|viewer| viewer.rescans).sum::<u64>() - rescans_before,
-            entities_scanned = viewers.iter().map(|viewer| viewer.entities_scanned).sum::<u64>()
+            rescans = rows.iter().map(|(v, ..)| v.rescans).sum::<u64>() - rescans_before,
+            entities_scanned = rows.iter().map(|(v, ..)| v.entities_scanned).sum::<u64>()
                 - scanned_before,
-            rescan_gap = viewers.iter().map(|viewer| viewer.rescans_gap).sum::<u64>(),
-            rescan_no_history = viewers
-                .iter()
-                .map(|viewer| viewer.rescans_no_history)
-                .sum::<u64>(),
+            rescan_gap = rows.iter().map(|(v, ..)| v.rescans_gap).sum::<u64>(),
+            rescan_no_history = rows.iter().map(|(v, ..)| v.rescans_no_history).sum::<u64>(),
             move_hits = hit,
             move_misses = miss,
             "pump plan"
         );
     }
-    if let (Some(start), Some(index_start), Some(plan_clock), Some(fill_time)) =
-        (probe, index_start, plan_clock, fill_time)
-    {
+    if let (Some(start), Some(index_start), Some(plan_clock)) = (probe, index_start, plan_clock) {
         let total_time = start.elapsed();
-        let (packets, bytes) = planned
-            .iter()
-            .fold((0u64, 0u64), |(count, bytes), (_, row)| {
-                (
-                    count + row.len() as u64,
-                    bytes
-                        + row
-                            .iter()
-                            .map(|packet| packet.data.len() as u64)
-                            .sum::<u64>(),
-                )
-            });
+        let bytes = counts.bytes.into_inner();
         let (item_pairs, all_pairs) =
-            crate::plan::item_probe::tracked_item_pairs(viewers.iter().map(|viewer| &**viewer));
+            crate::plan::item_probe::tracked_item_pairs(rows.iter().map(|(viewer, ..)| &**viewer));
         eprintln!(
             "edge items: tick={} viewers={} packets={packets} bytes={bytes} item_pairs={item_pairs} \
              all_pairs={all_pairs} {} prelude_ms={:.3} index_ms={:.3} plan_ms={:.3} fill_ms={:.3} \
              total_ms={:.3} probe_ms={:.3}",
             output.tick,
-            viewers.len(),
+            rows.len(),
             crate::plan::item_probe::take_line(),
             index_start.duration_since(start).as_secs_f64() * 1000.0,
             plan_clock.duration_since(index_start).as_secs_f64() * 1000.0,
@@ -384,20 +402,38 @@ pub(crate) fn publish_with_registries_chain<'a>(
             (start.elapsed() - total_time).as_secs_f64() * 1000.0,
         );
     }
-    let mut addressed = Vec::new();
-    for ((connection, packets), viewer) in planned.into_iter().zip(viewers) {
-        if let Some(marker) = marker.as_ref().filter(|_| marked.contains(&connection)) {
-            addressed.push(AddressedPacket {
-                connection,
-                data: marker.clone(),
-                priority: Priority::BestEffort,
-            });
-        }
-        viewer.address_world_prefix(addressed.len());
+    rows.into_iter().map(|(viewer, _, result)| {
+        (
+            viewer,
+            result.expect("every viewer released before publication ends"),
+        )
+    })
+}
+
+impl ViewerBatch {
+    /// Refuse an overflowing session before exposing any of its frames.
+    pub(crate) fn overflows(&self) -> bool {
+        self.packets.len() > RELIABLE_QUEUE_BOUND
+            && self.packets.iter().filter(|packet| packet.reliable).count() > RELIABLE_QUEUE_BOUND
+    }
+
+    pub(crate) fn append_to(self, viewer: &mut ViewerState, addressed: &mut Vec<AddressedPacket>) {
+        let connection = viewer.connection;
+        let Self { marker, packets } = self;
         let count = packets
             .iter()
             .filter(|packet| packet.chunk.is_some())
             .count();
+        addressed
+            .reserve(packets.len() + usize::from(marker.is_some()) + 2 * usize::from(count > 0));
+        if let Some(marker) = marker {
+            addressed.push(AddressedPacket {
+                connection,
+                data: marker,
+                priority: Priority::BestEffort,
+            });
+        }
+        viewer.address_world_prefix(addressed.len());
         let mut chunks_left = count;
         let mut started = false;
         for packet in packets {
@@ -454,7 +490,6 @@ pub(crate) fn publish_with_registries_chain<'a>(
             }
         }
     }
-    addressed
 }
 
 /// Connections whose reliable output exceeds the bound. The caller must

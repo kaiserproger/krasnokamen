@@ -1,6 +1,29 @@
 use super::*;
 use crate::fanout::{AddressedPacket, Priority};
 
+/// Feed the collecting API's addressed ranges into the same per-session
+/// owner the pump uses. Keep the original offsets for prefix rollback.
+pub(super) fn route_planned_packets(
+    server: &EdgeServer,
+    viewers: &mut HashMap<ConnectionId, crate::plan::ViewerState>,
+    connections: &mut HashMap<ConnectionId, ConnectionHandles>,
+    packets: impl IntoIterator<Item = AddressedPacket>,
+) {
+    let mut packets = packets.into_iter().enumerate().peekable();
+    while let Some((_, packet)) = packets.peek() {
+        let id = packet.connection;
+        let mut row = std::iter::from_fn(|| packets.next_if(|(_, p)| p.connection == id));
+        if let Some(viewer) = viewers.get_mut(&id)
+            && let Err(end) = route_viewer(viewer, &connections[&id], &mut row)
+        {
+            end.apply(server, id);
+            connections.remove(&id);
+            viewers.remove(&id);
+        }
+        row.for_each(drop);
+    }
+}
+
 fn packet(connection: ConnectionId, data: &'static [u8], priority: Priority) -> AddressedPacket {
     AddressedPacket {
         connection,
