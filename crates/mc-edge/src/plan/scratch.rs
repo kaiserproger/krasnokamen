@@ -33,6 +33,13 @@ pub(super) struct PlanScratch {
 }
 
 impl PlanScratch {
+    pub(super) fn push_spawn(&mut self, entity: &EntityView, [vx, vy, vz]: [f64; 3]) {
+        let distance = (entity.position[0] - vx).powi(2)
+            + (entity.position[1] - vy).powi(2)
+            + (entity.position[2] - vz).powi(2);
+        self.spawns.push((entity.id, distance));
+    }
+
     pub(super) fn order_repairs(&mut self, viewer: &ViewerState) {
         self.repairs.clear();
         self.repairs.extend(
