@@ -14,6 +14,9 @@ use mc_protocol::packets::play::{
 use mc_world::BlockStateId;
 use mc_world::chunk::{Chunk, ChunkPos};
 
+#[path = "pump_pipeline_tests.rs"]
+mod pipeline;
+
 const COMP: Compression = Compression::Threshold(256);
 const FEET: [f64; 3] = [15.875, 64.0, 8.5];
 const SUPPORT: BlockPos = BlockPos { x: 16, y: 63, z: 8 };
