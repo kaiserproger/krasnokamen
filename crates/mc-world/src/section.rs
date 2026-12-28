@@ -278,6 +278,110 @@ impl ChunkSection {
     }
 }
 
+/// Builds a new section from disjoint, ascending vertical runs. Unlike disk
+/// admission this must retain even a dead initial air slot: later edits grow
+/// the same palette as an air section populated in column order.
+pub struct SectionColumns {
+    air: BlockStateId,
+    palette: Vec<BlockStateId>,
+    // Exclusive end in (z,x,y) order and palette index, including air gaps.
+    runs: Vec<(u16, u16)>,
+    non_air_count: u16,
+}
+
+impl SectionColumns {
+    #[must_use]
+    pub fn new(air: BlockStateId) -> Self {
+        Self {
+            air,
+            palette: Vec::new(),
+            runs: Vec::new(),
+            non_air_count: 0,
+        }
+    }
+
+    /// Append a nonempty local Y range in column `z * 16 + x`. Omitted
+    /// cells are air. Panics on an overlapping or out-of-order run.
+    pub fn push(&mut self, column: u8, ys: std::ops::Range<u8>, state: BlockStateId) {
+        assert!(ys.start < ys.end && ys.end <= 16);
+        let base = u16::from(column) * 16;
+        let start = base + u16::from(ys.start);
+        let end = base + u16::from(ys.end);
+        let prev = self.runs.last().map_or(0, |r| r.0);
+        assert!(start >= prev);
+        if start > prev {
+            self.extend(start, 0);
+        }
+        if state == self.air {
+            self.extend(end, 0);
+            return;
+        }
+        self.non_air_count += end - start;
+        if self.palette.is_empty() {
+            self.palette.push(self.air);
+        }
+        let slot = self
+            .palette
+            .iter()
+            .position(|&s| s == state)
+            .unwrap_or_else(|| {
+                self.palette.push(state);
+                self.palette.len() - 1
+            });
+        self.extend(end, slot as u16);
+    }
+
+    fn extend(&mut self, end: u16, slot: u16) {
+        if let Some(last) = self.runs.last_mut()
+            && last.1 == slot
+        {
+            last.0 = end;
+        } else {
+            self.runs.push((end, slot));
+        }
+    }
+
+    /// Pack directly at final width. Broadcast the trailing run (typically
+    /// rock below ground, air above it) and scatter only differing spans.
+    #[must_use]
+    pub fn finish(self) -> ChunkSection {
+        if self.non_air_count == 0 {
+            return ChunkSection::filled(self.air, self.air);
+        }
+        let background = match self.runs.last() {
+            Some(&(end, slot)) if end as usize == SECTION_VOLUME => slot,
+            _ => 0,
+        };
+        let bits = bits_for_palette(self.palette.len());
+        let epw = entries_per_word(bits);
+        let used = u64::MAX >> (64 - epw * bits as usize);
+        let repeated = (used / ((1_u64 << bits) - 1)) * u64::from(background);
+        let mut words = vec![repeated; SECTION_VOLUME.div_ceil(epw)];
+        let tail = SECTION_VOLUME % epw;
+        if tail != 0 {
+            *words.last_mut().unwrap() &= (1_u64 << (tail * bits as usize)) - 1;
+        }
+        let mut indices = PackedBitArray::from_words(bits, SECTION_VOLUME, words);
+        let mut start = 0;
+        for (end, slot) in self.runs {
+            if slot != background {
+                for cell in start..end as usize {
+                    indices.set((cell % 16) * 256 + cell / 16, u32::from(slot));
+                }
+            }
+            start = end as usize;
+        }
+        ChunkSection {
+            storage: BlockStorage::Indirect(Arc::new(IndirectStorage {
+                palette: self.palette,
+                indices,
+            })),
+            non_air_count: self.non_air_count,
+            air: self.air,
+        }
+    }
+}
+
 /// Promote a previously single-valued section to indirect mode after
 /// one cell got overwritten.
 fn promote_from_single(current: BlockStateId, new: BlockStateId, idx: usize) -> BlockStorage {

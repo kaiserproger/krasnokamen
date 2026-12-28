@@ -5,6 +5,9 @@ use super::structures::JigsawHeightQuery;
 
 use super::*;
 
+#[cfg(test)]
+mod column_tests;
+
 impl ChunkGenerator for TerrainGenerator {
     fn village_sites_in_region(
         &self,
@@ -260,55 +263,22 @@ impl TerrainGenerator {
             heights = heights.with_solids(solids, density.min_y());
         }
 
-        // Apply the same CPU aquifer decisions to CPU and GPU solid grids.
-        let mut aquifer = self.vanilla().map(|(_, density)| {
-            crate::vanilla_density::aquifer::Aquifer::new(density, self.seed as u64)
-        });
-
-        for plan in &columns {
-            if let (Some((values, _)), Some((_, density))) = (&native, self.vanilla()) {
-                let idx = usize::from(plan.lz) * 16 + usize::from(plan.lx);
-                let badlands = plan.biome.path().contains("badlands");
-                for y in self.geometry.min_y()..=plan.top_non_air {
-                    let offset = y - density.min_y();
-                    let solid = offset >= 0
-                        && offset < density.height()
-                        && values.solid(idx, offset as usize);
-                    let state = if y == self.geometry.min_y() {
-                        self.bedrock
-                    } else if y == plan.height {
-                        plan.surface
-                    } else if y > plan.height {
-                        self.water
-                    } else if solid || y >= plan.dirt_start {
-                        if badlands && y >= 64 {
-                            let band =
-                                (y.div_euclid(3) + self.seed.rem_euclid(8) as i32).rem_euclid(8);
-                            self.terracotta_layers[band as usize]
-                        } else if y >= plan.dirt_start {
-                            plan.fill
-                        } else {
-                            self.base_stone_for_y(plan.lx, y, plan.lz, pos)
-                        }
-                    } else {
-                        use crate::vanilla_density::aquifer::Fluid;
-                        match aquifer.as_mut().expect("vanilla aquifer").substance(
-                            plan.wx,
-                            y,
-                            plan.wz,
-                            || heights.pressure_density(plan.wx, y, plan.wz),
-                        ) {
-                            Fluid::Air => self.air,
-                            Fluid::Water => self.water,
-                            Fluid::Lava => self.cave_lava,
-                            Fluid::Solid => self.base_stone_for_y(plan.lx, y, plan.lz, pos),
-                        }
-                    };
-                    let _ = chunk.set_block(plan.lx, y, plan.lz, state);
-                }
-            } else {
+        if let (Some((values, _)), Some((_, density))) = (&native, self.vanilla()) {
+            // The same ordered aquifer decisions for CPU and GPU solid grids.
+            let mut aquifer =
+                crate::vanilla_density::aquifer::Aquifer::new(density, self.seed as u64);
+            self.fill_native_sections(&mut chunk, &columns, values, density.min_y(), |plan, y| {
+                aquifer.substance(plan.wx, y, plan.wz, || {
+                    heights.pressure_density(plan.wx, y, plan.wz)
+                })
+            });
+        } else {
+            for plan in &columns {
                 self.fill_column(&mut chunk, plan);
             }
+        }
+
+        for plan in &columns {
             // Heightmap value: Y of the first air cell above the
             // Heightmaps store offsets from this dimension's minimum Y.
             let Some(world_surface) = heightmap_value_for_top(self.geometry, plan.top_non_air)
@@ -390,5 +360,84 @@ impl TerrainGenerator {
         #[cfg(test)]
         stage_clock.end(5);
         chunk
+    }
+
+    // Keep the original (z, x, y) encounter order across section boundaries:
+    // the aquifer and its lazy pressure sampler are both generation-local.
+    fn fill_native_sections(
+        &self,
+        chunk: &mut Chunk,
+        columns: &[ColumnPlan; 256],
+        values: &ChunkSolids,
+        density_min_y: i32,
+        mut substance: impl FnMut(&ColumnPlan, i32) -> crate::vanilla_density::aquifer::Fluid,
+    ) {
+        use crate::vanilla_density::aquifer::Fluid;
+        use mc_world::section::SectionColumns;
+
+        let min_y = self.geometry.min_y();
+        let mut sections: Vec<_> = (0..self.geometry.section_count())
+            .map(|_| SectionColumns::new(self.air))
+            .collect();
+        for (column, plan) in columns.iter().enumerate() {
+            let badlands = plan.biome.path().contains("badlands");
+            let mut y = min_y;
+            for section in &mut sections {
+                if y > plan.top_non_air {
+                    break;
+                }
+                let bottom = y;
+                let end = (bottom + 16).min(plan.top_non_air + 1);
+                let solids = values.section_mask(column, bottom - density_min_y);
+                while y < end {
+                    let solid = solids >> (y - bottom);
+                    let (state, next) = if y == min_y {
+                        (self.bedrock, y + 1)
+                    } else if y == plan.height {
+                        (plan.surface, y + 1)
+                    } else if y > plan.height {
+                        (self.water, end)
+                    } else if y < plan.dirt_start && solid & 1 == 0 {
+                        let state = match substance(plan, y) {
+                            Fluid::Air => self.air,
+                            Fluid::Water => self.water,
+                            Fluid::Lava => self.cave_lava,
+                            Fluid::Solid => self.base_stone_for_y(plan.lx, y, plan.lz, chunk.pos),
+                        };
+                        (state, y + 1)
+                    } else {
+                        // Dirt is solid regardless of the mask. Below it, stop
+                        // before the next cavity, even in a terracotta band.
+                        let until = if y >= plan.dirt_start {
+                            end.min(plan.height)
+                        } else {
+                            (y + solid.trailing_ones() as i32).min(plan.dirt_start)
+                        };
+                        if badlands && y >= 64 {
+                            let band =
+                                (y.div_euclid(3) + self.seed.rem_euclid(8) as i32).rem_euclid(8);
+                            (
+                                self.terracotta_layers[band as usize],
+                                until.min(y + 3 - y % 3),
+                            )
+                        } else if y >= plan.dirt_start {
+                            (plan.fill, until)
+                        } else {
+                            let stone = self.base_stone_for_y(plan.lx, y, plan.lz, chunk.pos);
+                            (stone, surface::stone_run_end(y, until))
+                        }
+                    };
+                    section.push(
+                        column as u8,
+                        (y - bottom) as u8..(next - bottom) as u8,
+                        state,
+                    );
+                    y = next;
+                }
+            }
+        }
+        for (dest, section) in chunk.sections.iter_mut().zip(sections) {
+            *dest = section.finish();
+        }
     }
 }

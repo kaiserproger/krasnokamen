@@ -57,6 +57,24 @@ impl ChunkSolids {
         word >> (offset % 32) & 1 != 0
     }
 
+    /// Bits for [offset, offset + 16), low bit first. A geometry section
+    /// can straddle a word boundary or either edge of the density field.
+    pub(super) fn section_mask(&self, column: usize, offset: i32) -> u16 {
+        if offset <= -16 || offset >= self.height as i32 {
+            return 0;
+        }
+        let start = offset.max(0) as usize;
+        let skip = (-offset).max(0) as usize;
+        let len = (self.height - start).min(16 - skip);
+        let index = column * Self::words_per_column(self.height) + start / 32;
+        let shift = start % 32;
+        let mut bits = self.words[index] >> shift;
+        if shift + len > 32 {
+            bits |= self.words[index + 1] << (32 - shift);
+        }
+        ((bits & ((1 << len) - 1)) << skip) as u16
+    }
+
     /// Highest solid offset of `column` below `end` (exclusive).
     #[must_use]
     pub fn top_below(&self, column: usize, end: usize) -> Option<usize> {
