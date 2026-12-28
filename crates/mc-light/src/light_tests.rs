@@ -640,6 +640,47 @@ fn admission_cached_dark_nonopaque_sections_relight_beside_missing_air() {
 }
 
 #[test]
+fn admission_open_gallery_rim_needs_no_wave_until_its_sky_source_changes() {
+    let geometry = mc_world::ChunkGeometry::new(-16, 32).unwrap();
+    let mut engine = admission_engine();
+    let mut chunks = FxHashMap::default();
+    let mut gallery = admission_air(CENTRE, geometry, 1);
+    for x in 5..16 {
+        gallery.set_block(x, -1, 8, BlockStateId(0));
+    }
+    // Water admits diffuse sky but not direct sunlight. The open side is
+    // the sole source, and disappears when the eastern wall is installed.
+    gallery.set_block(15, -1, 8, BlockStateId(4));
+    super::bake_missing(&mut gallery, &engine.table);
+    chunks.insert(CENTRE, Arc::new(gallery));
+    assert_admission_matches_oracle(&mut engine, &mut chunks, &[CENTRE]);
+    let at_end = |engine: &super::LightEngine| engine.cache.get(CENTRE).unwrap().sky_at(5, -1, 8);
+    assert_eq!(at_end(&engine), 4);
+    assert_eq!(
+        engine.admission_seed_cells, 0,
+        "the baked entrance already faces open sky"
+    );
+
+    chunks.insert(
+        EAST,
+        admission_chunk(&mut engine, admission_air(EAST, geometry, 1)),
+    );
+    assert_admission_matches_oracle(&mut engine, &mut chunks, &[EAST]);
+    assert_eq!(at_end(&engine), 0);
+    chunks.remove(&EAST);
+    engine.remove(EAST);
+    let updates = engine.admit(&chunks, &[]);
+    let [(pos, reopened)] = updates.as_slice() else {
+        panic!("the newly exposed gallery must publish on eviction");
+    };
+    assert_eq!(*pos, CENTRE);
+    assert_eq!(at_end(&engine), 4);
+    let expected =
+        mc_world::light::compute_chunk_light(super::neighbours(&chunks, CENTRE), &engine.table);
+    assert_eq!(reopened, &expected);
+}
+
+#[test]
 fn admission_mixed_hillside_reopens_both_tunnel_ends_on_return() {
     let geometry = mc_world::ChunkGeometry::new(-16, 32).unwrap();
     let west = ChunkPos { x: -1, z: 0 };

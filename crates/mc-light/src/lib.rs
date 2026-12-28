@@ -799,14 +799,20 @@ fn seed_admission(
                         // virtual air. Recheck the resident receiver even at
                         // level one, which cannot illuminate its missing peer.
                         seed(layout.base(index) + ly * 256 + z * 16 + x);
-                        // Without sky, virtual air starts dark and has no
-                        // source to lose. Every real ingress is seeded above;
-                        // an actual improvement queues the virtual cell in
-                        // the normal refill, including paths around corners.
                         if (check_pair || level > 1)
                             && let Some(peer) = peer
-                            && (slot.outside_sky != 0 || slots[peer].chunk.is_some())
                         {
+                            // A non-corner air peer has just one real neighbour.
+                            // At level <= 1 it cannot receive block light yet.
+                            // If its sky is needed the real residual or removal
+                            // queues it; later block improvements also queue it.
+                            // Corners can have a second, independent ingress.
+                            if slots[peer].chunk.is_none()
+                                && (slot.outside_sky == 0
+                                    || (level <= 1 && edge != 0 && edge != 15))
+                            {
+                                continue;
+                            }
                             seed(layout.base(peer) + ly * 256 + peer_z * 16 + peer_x);
                         }
                     }
@@ -828,19 +834,30 @@ fn admission_cell_equilibrated(
     table: &BlockLightTable,
 ) -> bool {
     let sky = left.light.sky.get(x, y, z);
+    let state = |slot: &AdmissionSlot<'_>, x: usize, z: usize| {
+        slot.chunk
+            .map(|chunk| chunk.sections[y / 16].get(x as u8, (y % 16) as u8, z as u8))
+    };
+    // A clear gallery mouth already at 14 has the strongest possible
+    // indirect sky. Its missing neighbour supplies 15 permanently and has
+    // no initial block light. Do not assume this of an arriving real wall,
+    // a directional face, or an attenuator. Refill still crosses this pair.
+    if sky == 14 && left.outside_sky != 0 && right.is_none_or(|p| p.chunk.is_none()) {
+        return state(left, x, z).is_some_and(|s| {
+            table.faces(s.0) == 0
+                && table.opacity(s.0).unwrap_or(0) <= 1
+                && table.emission(s.0).unwrap_or(0) == 0
+        });
+    }
     if !matches!(sky, 0 | 15) || right.is_some_and(|p| p.light.block.get(px, y, pz) != 0) {
         return false;
     }
     let across = right.map_or(left.outside_sky, |p| p.light.sky.get(px, y, pz));
-    let opaque = |slot: &AdmissionSlot<'_>, x: usize, z: usize| {
-        slot.chunk.is_some_and(|chunk| {
-            let state = chunk.sections[y / 16].get(x as u8, (y % 16) as u8, z as u8);
-            admission_opaque(state, table)
-        })
-    };
     match (sky, across) {
-        (0, 15) => opaque(left, x, z),
-        (15, 0) => right.is_some_and(|p| opaque(p, px, pz)),
+        (0, 15) => state(left, x, z).is_some_and(|s| admission_opaque(s, table)),
+        (15, 0) => right
+            .and_then(|p| state(p, px, pz))
+            .is_some_and(|s| admission_opaque(s, table)),
         _ => sky == across,
     }
 }
