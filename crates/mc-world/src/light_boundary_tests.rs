@@ -23,7 +23,7 @@ fn directional_faces_cast_shadows_across_both_ends_of_a_row() {
         &mut sky,
         &mut queue,
         height,
-        [[height; 3]; 3],
+        [[height, height, height, 0]; 4],
         occludes,
     );
     bfs::<N_X>(&opacity, &mut sky, &mut queue, height, occludes);
@@ -75,7 +75,7 @@ fn irregular_sky_boundaries_match_full_source_propagation() {
         &mut actual,
         &mut boundary_sources,
         height,
-        [[height; 3]; 3],
+        [[height, height, height, 0]; 4],
         |_, _| false,
     );
     bfs::<N_X>(

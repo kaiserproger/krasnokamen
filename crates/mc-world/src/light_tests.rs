@@ -110,18 +110,8 @@ fn scalar_and_portable_extraction_are_bit_identical() {
         *value = (state & 0x0f) as u8;
     }
 
-    let scalar = extract_centre_with_backend::<N_X>(
-        Some(&sky),
-        Some(&block),
-        LightKernelBackend::Scalar,
-        OVERWORLD_GEOMETRY,
-    );
-    let portable = extract_centre_with_backend::<N_X>(
-        Some(&sky),
-        Some(&block),
-        LightKernelBackend::PortableSimd,
-        OVERWORLD_GEOMETRY,
-    );
+    let scalar = benchmark_extract_centre(&sky, &block, LightKernelBackend::Scalar);
+    let portable = benchmark_extract_centre(&sky, &block, LightKernelBackend::PortableSimd);
     let reference = extract_centre_reference(&sky, &block);
 
     assert_eq!(scalar, reference);
@@ -274,8 +264,14 @@ fn columnar_fast_path_matches_slow_bfs() {
     }
     let input = solo(chunk);
     let borrowed = borrow(&input);
-    let fast = compute_columnar_no_emitter_light(&borrowed, &table, OVERWORLD_GEOMETRY)
-        .expect("columnar terrain should use fast path");
+    let fast = direct_light(
+        &borrowed,
+        &table,
+        OVERWORLD_GEOMETRY,
+        &mut [[None; 4]; 4],
+        [0, 0],
+    )
+    .expect("columnar terrain should use fast path");
     let mut ws = LightWorkspace::new();
     let slow = compute_chunk_light_slow_in(&mut ws, borrowed, &table, OVERWORLD_GEOMETRY);
     assert_eq!(fast, slow);
@@ -320,7 +316,14 @@ fn columnar_fast_path_rejects_emitters_and_caves() {
     emitter.set_block(8, 64, 8, BlockStateId(3));
     let input = solo(emitter);
     assert!(
-        compute_columnar_no_emitter_light(&borrow(&input), &table, OVERWORLD_GEOMETRY).is_none()
+        direct_light(
+            &borrow(&input),
+            &table,
+            OVERWORLD_GEOMETRY,
+            &mut [[None; 4]; 4],
+            [0, 0]
+        )
+        .is_none()
     );
 
     let mut cave = air_chunk();
@@ -330,7 +333,14 @@ fn columnar_fast_path_rejects_emitters_and_caves() {
     cave.set_block(8, 0, 8, BlockStateId(0));
     let input = solo(cave);
     assert!(
-        compute_columnar_no_emitter_light(&borrow(&input), &table, OVERWORLD_GEOMETRY).is_none()
+        direct_light(
+            &borrow(&input),
+            &table,
+            OVERWORLD_GEOMETRY,
+            &mut [[None; 4]; 4],
+            [0, 0]
+        )
+        .is_none()
     );
 
     let mut soft_blocker = air_chunk();
@@ -340,7 +350,14 @@ fn columnar_fast_path_rejects_emitters_and_caves() {
     soft_blocker.set_block(8, 64, 8, BlockStateId(4));
     let input = solo(soft_blocker);
     assert!(
-        compute_columnar_no_emitter_light(&borrow(&input), &table, OVERWORLD_GEOMETRY).is_none()
+        direct_light(
+            &borrow(&input),
+            &table,
+            OVERWORLD_GEOMETRY,
+            &mut [[None; 4]; 4],
+            [0, 0]
+        )
+        .is_none()
     );
 }
 
@@ -490,7 +507,10 @@ fn isolated_light_returns_through_air_along_a_wall_and_around_a_corner() {
         chunk.set_block(15, floor + 14, 13, BlockStateId(3));
         chunk.set_block(13, floor + 17, 15, BlockStateId(4));
         let isolated = [[None; 3], [None, Some(&chunk), None], [None; 3]];
-        let expected = solve_grid::<N_X>(&mut workspace, &isolated, &table, geometry);
+        let mut full = [[None; 4]; 4];
+        full[1][1] = Some(&chunk);
+        let expected =
+            solve_grid::<N_X>(&mut workspace, &full, &table, geometry).chunk([SECTION_DIM; 2]);
         assert_eq!(expected.block_at(0, floor, 6), 11);
         assert_eq!(expected.block_at(13, floor + 17, 15), 4);
         assert_eq!(
@@ -502,6 +522,78 @@ fn isolated_light_returns_through_air_along_a_wall_and_around_a_corner() {
             let actual = compute_chunk_light_in(&mut workspace, isolated, &table);
             assert_eq!(actual.block_at(13, floor + 17, 15), 4);
             assert_eq!(actual, expected);
+        }
+    }
+}
+
+#[test]
+fn compact_pairs_and_offset_tiles_match_independent_full_windows() {
+    let table = tiny_table();
+    let geometry = ChunkGeometry::new(-16, 32).unwrap();
+    let mut workspace = LightWorkspace::new();
+    for sky in [true, false] {
+        let chunks: [_; 16] = std::array::from_fn(|i| {
+            let pos = ChunkPos {
+                x: i as i32 % 4 - 2,
+                z: i as i32 / 4 - 2,
+            };
+            let mut chunk = Chunk::empty_with_geometry(
+                pos,
+                BlockStateId(0),
+                Identifier::parse("minecraft:plains").unwrap(),
+                geometry,
+            );
+            chunk.has_skylight = sky;
+            // Unequal slits, top and bottom emitters, and a receiving
+            // attenuator expose a shifted slice even in a dark dimension.
+            for z in 0..16 {
+                for x in 0..16 {
+                    if z != i as u8 {
+                        chunk.set_block(x, pos.x, z, BlockStateId(1));
+                    }
+                }
+            }
+            chunk.set_block(15, -16, i as u8, BlockStateId(3));
+            chunk.set_block(i as u8, 15, 0, BlockStateId(3));
+            chunk.set_block(0, -16, (i as u8 + 15) % 16, BlockStateId(4));
+            chunk
+        });
+        for backend in [LightKernelBackend::Scalar, LightKernelBackend::PortableSimd] {
+            workspace.kernel_backend = backend;
+            // Every offset of a single real neighbour, including diagonals.
+            for peer in 0..9 {
+                let mut full = [[None; 4]; 4];
+                full[peer / 3][peer % 3] = Some(&chunks[peer]);
+                full[1][1] = Some(&chunks[5]);
+                let local = std::array::from_fn(|z| std::array::from_fn(|x| full[z][x]));
+                let expected = solve_grid::<N_X>(&mut workspace, &full, &table, geometry)
+                    .chunk([SECTION_DIM; 2]);
+                let actual = compute_chunk_light_in(&mut workspace, local, &table);
+                assert!(
+                    actual == expected,
+                    "neighbour {peer}, sky={sky}, {backend:?}"
+                );
+            }
+            for mask in [0b1111, 0b1001, 0b1010, 0b0100] {
+                let targets = std::array::from_fn(|i| mask & (1 << i) != 0);
+                let tile =
+                    std::array::from_fn(|z| std::array::from_fn(|x| Some(&chunks[z * 4 + x])));
+                let actual = compute_light_tile_in(&mut workspace, tile, targets, &table);
+                for (i, light) in actual.into_iter().enumerate() {
+                    let expected = targets[i].then(|| {
+                        let mut full = [[None; 4]; 4];
+                        for z in 0..3 {
+                            full[z][..3].copy_from_slice(&tile[z + i / 2][i % 2..i % 2 + 3]);
+                        }
+                        solve_grid::<N_X>(&mut workspace, &full, &table, geometry)
+                            .chunk([SECTION_DIM; 2])
+                    });
+                    assert!(
+                        light == expected,
+                        "mask={mask}, i={i}, sky={sky}, {backend:?}"
+                    );
+                }
+            }
         }
     }
 }
