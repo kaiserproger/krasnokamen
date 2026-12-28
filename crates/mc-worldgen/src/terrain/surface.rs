@@ -69,6 +69,17 @@ const DIRT_DEPTH: i32 = 3;
 const DEEPSLATE_TOP_Y: i32 = 8;
 const DEEPSLATE_SOLID_Y: i32 = 0;
 
+/// Only the gradient between the two solid strata varies per cell.
+pub(super) fn stone_run_end(y: i32, end: i32) -> i32 {
+    if y <= DEEPSLATE_SOLID_Y {
+        end.min(DEEPSLATE_SOLID_Y + 1)
+    } else if y < DEEPSLATE_TOP_Y {
+        y + 1
+    } else {
+        end
+    }
+}
+
 /// Palette index of `biome` in a biome section, appended on first use.
 fn palette_slot(palette: &mut Vec<Identifier>, biome: Identifier) -> usize {
     palette
