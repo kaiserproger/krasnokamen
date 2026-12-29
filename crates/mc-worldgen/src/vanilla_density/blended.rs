@@ -1,4 +1,4 @@
-use crate::vanilla_climate::noise::{ImprovedNoise, NoiseFactory};
+use crate::vanilla_climate::noise::{ImprovedNoise, NoiseFactory, wrap};
 
 /// The legacy octave initialization used by 26.1.2 `BlendedNoise`, even with
 /// the overworld's modern xoroshiro positional random source.
@@ -36,49 +36,67 @@ impl BlendedNoise {
     }
 
     pub(super) fn sample(&self, x: i32, y: i32, z: i32) -> f32 {
-        let x = f64::from(x) * self.xz;
+        self.row([x], y, z)[0]
+    }
+
+    /// Adjacent lattice queries often have the same Y and Z. Prepare that
+    /// part once per octave, keeping a separate ordered sum for each X.
+    #[inline]
+    pub(super) fn row<const N: usize>(&self, xs: [i32; N], y: i32, z: i32) -> [f32; N] {
+        let x = xs.map(|x| f64::from(x) * self.xz);
         let y = f64::from(y) * self.y;
         let z = f64::from(z) * self.xz;
-        let mx = x / self.xz_factor;
+        let mx = x.map(|x| x / self.xz_factor);
         let my = y / self.y_factor;
         let mz = z / self.xz_factor;
         let smear = self.y * self.smear;
         let main_smear = smear / self.y_factor;
-        let mut main = 0.0;
+        let mut main = [0.0; N];
         let mut scale = 1.0;
         for octave in &self.main {
-            main += octave.sample_with_y_scale(
-                wrap(mx * scale),
+            let sample = octave.x_line(
                 wrap(my * scale),
                 wrap(mz * scale),
                 main_smear * scale,
                 my * scale,
-            ) / scale as f32;
+            );
+            for lane in 0..N {
+                main[lane] += sample(wrap(mx[lane] * scale)) / scale as f32;
+            }
             scale /= 2.0;
         }
-        let alpha = (main / 10.0 + 1.0) / 2.0;
-        let mut min = 0.0;
-        let mut max = 0.0;
+        let alpha = main.map(|v| (v / 10.0 + 1.0) / 2.0);
+        let need_min = alpha.iter().any(|a| *a < 1.0);
+        let need_max = alpha.iter().any(|a| *a > 0.0);
+        let mut min = [0.0; N];
+        let mut max = [0.0; N];
         scale = 1.0;
         for i in 0..16 {
-            let sx = wrap(x * scale);
+            let sx = x.map(|v| wrap(v * scale));
             let sy = wrap(y * scale);
             let sz = wrap(z * scale);
-            if alpha < 1.0 {
-                min += self.min[i].sample_with_y_scale(sx, sy, sz, smear * scale, y * scale)
-                    / scale as f32;
+            if need_min {
+                let sample = self.min[i].x_line(sy, sz, smear * scale, y * scale);
+                for lane in 0..N {
+                    if alpha[lane] < 1.0 {
+                        min[lane] += sample(sx[lane]) / scale as f32;
+                    }
+                }
             }
-            if alpha > 0.0 {
-                max += self.max[i].sample_with_y_scale(sx, sy, sz, smear * scale, y * scale)
-                    / scale as f32;
+            if need_max {
+                let sample = self.max[i].x_line(sy, sz, smear * scale, y * scale);
+                for lane in 0..N {
+                    if alpha[lane] > 0.0 {
+                        max[lane] += sample(sx[lane]) / scale as f32;
+                    }
+                }
             }
             scale /= 2.0;
         }
-        let alpha = alpha.clamp(0.0, 1.0);
-        (min / 512.0 + alpha * (max / 512.0 - min / 512.0)) / 128.0
+        std::array::from_fn(|lane| {
+            let alpha = alpha[lane].clamp(0.0, 1.0);
+            let (min, max) = (min[lane], max[lane]);
+            (min / 512.0 + alpha * (max / 512.0 - min / 512.0)) / 128.0
+        })
     }
-}
-
-fn wrap(value: f64) -> f64 {
-    value - (value / 33_554_432.0 + 0.5).floor() * 33_554_432.0
 }

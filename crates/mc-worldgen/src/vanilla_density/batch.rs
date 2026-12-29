@@ -298,9 +298,12 @@ impl DensitySampler<'_> {
                 )
             }
             Node::Marker(_, input) => self.eval_batch(*input, positions, active, epoch),
+            Node::Blended(index) => {
+                sample_blended(&runtime.blended[*index], positions, active, self.values[id])
+            }
             // Irregular spline/search control flow keeps the existing scalar
             // semantics. Its noise results still populate shared flat caches.
-            Node::Spline(_) | Node::FindTop(..) | Node::Blended(_) => std::array::from_fn(|lane| {
+            Node::Spline(_) | Node::FindTop(..) => std::array::from_fn(|lane| {
                 if active & (1 << lane) != 0 {
                     eval(runtime, self, id, positions[lane])
                 } else {
@@ -434,6 +437,59 @@ fn interpolate_lanes(corners: &[[f32; 8]; 8], fractions: &[[f32; 8]; 3]) -> [f32
         let x0 = lerp(tx[lane], y00, y10);
         let x1 = lerp(tx[lane], y01, y11);
         values[lane] = lerp(tz[lane], x0, x1);
+    }
+    values
+}
+
+/// Split active X runs into fours, pairs and singles, without padding a
+/// branch. A repeated position hits the preceding active lane (or the scalar
+/// memo on entry); only the last lane needs publishing back to the sampler.
+fn sample_blended(
+    noise: &crate::vanilla_density::BlendedNoise,
+    positions: &[Position; 8],
+    mut active: u8,
+    mut previous: Option<Cached>,
+) -> [f32; 8] {
+    let mut values = [0.0; 8];
+    while active != 0 {
+        let start = active.trailing_zeros() as usize;
+        let p = positions[start];
+        if let Some(hit) = previous.filter(|c| c.position == p) {
+            values[start] = hit.value;
+            active &= active - 1;
+            continue;
+        }
+        let limit = (active >> start).trailing_ones().min(4) as usize;
+        let mut end = start + 1;
+        while end < start + limit
+            && positions[end].y == p.y
+            && positions[end].z == p.z
+            && positions[end] != positions[end - 1]
+        {
+            end += 1;
+        }
+        let count = match &positions[start..end] {
+            [a, b, c, d] => {
+                let row = noise.row([a.x, b.x, c.x, d.x], p.y, p.z);
+                values[start..start + 4].copy_from_slice(&row);
+                4
+            }
+            [a, b, ..] => {
+                let row = noise.row([a.x, b.x], p.y, p.z);
+                values[start..start + 2].copy_from_slice(&row);
+                2
+            }
+            _ => {
+                values[start] = noise.sample(p.x, p.y, p.z);
+                1
+            }
+        };
+        let last = start + count - 1;
+        previous = Some(Cached {
+            position: positions[last],
+            value: values[last],
+        });
+        active &= !(((1 << count) - 1) << start);
     }
     values
 }

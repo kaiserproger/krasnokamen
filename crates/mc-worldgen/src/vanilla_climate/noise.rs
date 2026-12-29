@@ -227,15 +227,24 @@ impl ImprovedNoise {
         y_scale: f64,
         y_max: f64,
     ) -> f32 {
-        let x = x + self.xo;
+        self.x_line(y, z, y_scale, y_max)(x)
+    }
+
+    /// The Y smear and the two fades are constant along this octave's X line.
+    #[inline]
+    pub(crate) fn x_line(
+        &self,
+        y: f64,
+        z: f64,
+        y_scale: f64,
+        y_max: f64,
+    ) -> impl Fn(f64) -> f32 + '_ {
         let y = y + self.yo;
         let z = z + self.zo;
-        let ix = floor_i32(x);
         let iy = floor_i32(y);
         let iz = floor_i32(z);
         // Only the small within-cell offsets enter fp32. Offsets and the
         // permutation's integer cell retain their fp64/integer precision.
-        let xr = (x - f64::from(ix)) as f32;
         let yr = (y - f64::from(iy)) as f32;
         let zr = (z - f64::from(iz)) as f32;
         let y_scale = y_scale as f32;
@@ -251,42 +260,47 @@ impl ImprovedNoise {
             0.0
         };
         let gy = yr - delta;
-        let x0 = self.p(ix);
-        let x1 = self.p(ix + 1);
-        let a = self.p(x0 + iy);
-        let b = self.p(x0 + iy + 1);
-        let c = self.p(x1 + iy);
-        let d = self.p(x1 + iy + 1);
-        let fx = fade(xr);
         let fy = fade(yr);
         let fz = fade(zr);
-        let lower = lerp(
-            fy,
-            lerp(
-                fx,
-                grad(self.p(a + iz), xr, gy, zr),
-                grad(self.p(c + iz), xr - 1.0, gy, zr),
-            ),
-            lerp(
-                fx,
-                grad(self.p(b + iz), xr, gy - 1.0, zr),
-                grad(self.p(d + iz), xr - 1.0, gy - 1.0, zr),
-            ),
-        );
-        let upper = lerp(
-            fy,
-            lerp(
-                fx,
-                grad(self.p(a + iz + 1), xr, gy, zr - 1.0),
-                grad(self.p(c + iz + 1), xr - 1.0, gy, zr - 1.0),
-            ),
-            lerp(
-                fx,
-                grad(self.p(b + iz + 1), xr, gy - 1.0, zr - 1.0),
-                grad(self.p(d + iz + 1), xr - 1.0, gy - 1.0, zr - 1.0),
-            ),
-        );
-        lerp(fz, lower, upper)
+        move |x| {
+            let x = x + self.xo;
+            let ix = floor_i32(x);
+            let xr = (x - f64::from(ix)) as f32;
+            let x0 = self.p(ix);
+            let x1 = self.p(ix + 1);
+            let a = self.p(x0 + iy);
+            let b = self.p(x0 + iy + 1);
+            let c = self.p(x1 + iy);
+            let d = self.p(x1 + iy + 1);
+            let fx = fade(xr);
+            let lower = lerp(
+                fy,
+                lerp(
+                    fx,
+                    grad(self.p(a + iz), xr, gy, zr),
+                    grad(self.p(c + iz), xr - 1.0, gy, zr),
+                ),
+                lerp(
+                    fx,
+                    grad(self.p(b + iz), xr, gy - 1.0, zr),
+                    grad(self.p(d + iz), xr - 1.0, gy - 1.0, zr),
+                ),
+            );
+            let upper = lerp(
+                fy,
+                lerp(
+                    fx,
+                    grad(self.p(a + iz + 1), xr, gy, zr - 1.0),
+                    grad(self.p(c + iz + 1), xr - 1.0, gy, zr - 1.0),
+                ),
+                lerp(
+                    fx,
+                    grad(self.p(b + iz + 1), xr, gy - 1.0, zr - 1.0),
+                    grad(self.p(d + iz + 1), xr - 1.0, gy - 1.0, zr - 1.0),
+                ),
+            );
+            lerp(fz, lower, upper)
+        }
     }
 }
 /// Exactly `v.floor() as i32`, including saturating casts and NaN -> 0.

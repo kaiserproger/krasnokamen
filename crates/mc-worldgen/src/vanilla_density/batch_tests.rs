@@ -1,6 +1,92 @@
 use super::*;
 
 #[test]
+fn blended_rows_preserve_scalar_bits_across_masks_and_revisits() {
+    // Scalar preimage, not a second call to the shared octave kernel. The
+    // first row mixes max-only, both and min-only. The second straddles the
+    // half-period in X on both sides of zero and includes the i32 extremes.
+    let cases = [
+        (
+            712816,
+            [
+                [-28, -8, -32],
+                [-24, -8, -32],
+                [-20, -8, -32],
+                [-16, -8, -32],
+                [-32, -8, -28],
+                [-28, -8, -28],
+                [-24, -8, -28],
+                [-20, -8, -28],
+            ],
+            [
+                0xbe0304f6, 0xbe0504f0, 0xbe9bf729, 0xbecc5e7e, 0xbdcfb74a, 0xbdd0dbef, 0xbde5c761,
+                0xbdbdfa66,
+            ],
+        ),
+        (
+            813,
+            [i32::MIN, -98054, -98053, -1, 0, 98053, 98054, i32::MAX].map(|x| [x, -65, -98054]),
+            [
+                0x3eda9c85, 0x3c3bb530, 0x3c6dac94, 0xbe45804f, 0xbe3dedb0, 0xbe40ff6c, 0xbe37b4ce,
+                0x3d08ecda,
+            ],
+        ),
+    ];
+    let root = std::env::var_os("KRASNOKAMEN_CONTENT_CACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla")
+        });
+    for (seed, points, expected) in cases {
+        let runtime = DensityRuntime::new(seed, &root).unwrap();
+        let id = runtime
+            .nodes
+            .iter()
+            .position(|node| matches!(node, Node::Blended(_)))
+            .unwrap();
+        let mut batch = DensitySampler::new(&runtime);
+        batch
+            .batch_values
+            .resize(runtime.nodes.len(), BatchMemo::default());
+        for order in [
+            [0, 1, 2, 3, 4, 5, 6, 7],
+            [7, 6, 5, 4, 3, 2, 1, 0],
+            [2, 2, 0, 3, 5, 5, 0, 2],
+        ] {
+            let positions = order.map(|i| {
+                let [x, y, z] = points[i];
+                Position {
+                    x,
+                    y,
+                    z,
+                    mode: Mode::Terrain,
+                }
+            });
+            let bits = order.map(|i| expected[i]);
+            for mask in 0..=u8::MAX {
+                let first = batch.eval_new_batch(id, &positions, mask);
+                for (lane, value) in first.iter().enumerate() {
+                    let want = if mask & (1 << lane) != 0 {
+                        bits[lane]
+                    } else {
+                        0
+                    };
+                    assert_eq!(value.to_bits(), want, "seed={seed} mask={mask} lane={lane}");
+                }
+                if mask != 0 {
+                    let last = 7 - mask.leading_zeros() as usize;
+                    let p = positions[last];
+                    let scalar = batch.sample_terrain(id, p.x, p.y, p.z);
+                    assert_eq!(scalar.to_bits(), bits[last]);
+                }
+                let all = batch.eval_batch(id, &positions, u8::MAX, batch.batch_epoch);
+                assert_eq!(all.map(f32::to_bits), bits, "seed={seed} mask={mask}");
+            }
+        }
+    }
+}
+
+#[test]
 fn batched_terrain_matches_scalar_bits_at_boundaries() {
     let root = std::env::var_os("KRASNOKAMEN_CONTENT_CACHE")
         .map(std::path::PathBuf::from)
