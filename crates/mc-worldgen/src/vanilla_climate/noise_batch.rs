@@ -94,6 +94,82 @@ mod tests {
     use super::*;
 
     #[test]
+    fn paired_gradients_keep_both_zero_signs_before_interpolation() {
+        for key in 0..=u8::MAX {
+            for x in [0.0, -0.0, -0.25] {
+                let pairs = [key, !key].map(|k| &PAIRS[usize::from(k)]);
+                let actual = face_dots(pairs, x, -0.0, -0.0);
+                let expected = [key, key >> 4, !key, !key >> 4];
+                for (i, h) in expected.into_iter().enumerate() {
+                    let y = if i < 2 { -0.0 } else { -1.0 };
+                    let z = if i & 1 == 0 { -0.0 } else { -1.0 };
+                    assert_eq!(actual[i].to_bits(), grad(i32::from(h), x, y, z).to_bits());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn x_line_preserves_wrapped_faces_and_signed_displacements() {
+        // Scalar bits before the paired lookup. Identity exposes 255 -> 0 at
+        // every permutation stage. The first two Xs share a cell, not a dot.
+        let noise = ImprovedNoise {
+            p: std::array::from_fn(|i| i as u8),
+            xo: -0.0,
+            yo: -0.0,
+            zo: -0.0,
+        };
+        let xs = [255.25, 255.75, 256.125, 255.5, -1.25, -1.0, -0.0, 0.375];
+        for (y, z, scale, max, expected) in [
+            (
+                255.25,
+                -255.75,
+                0.0,
+                0.0,
+                [
+                    0x3c90069c, 0xbef5e115, 0xbede09a6, 0xbea78eb0, 0x3ed52330, 0x3e924540,
+                    0xbee99d60, 0xbeb174b9,
+                ],
+            ),
+            (
+                -0.0,
+                -0.0,
+                0.0,
+                0.0,
+                [
+                    0xbd9f0000, 0xbe658000, 0x3e0c5400, 0xbe800000, 0xbd9f0000, 0, 0, 0x3ee33a00,
+                ],
+            ),
+            (
+                -0.375,
+                255.5,
+                0.125,
+                0.3,
+                [
+                    0x3da9ee10, 0xbe280506, 0xbdbefb50, 0xbde63000, 0x3ea92581, 0x3e800000,
+                    0xbde63000, 0xbe4023e9,
+                ],
+            ),
+        ] {
+            let sample = noise.x_line::<8>(y, z, scale, max);
+            assert_eq!(xs.map(sample).map(f32::to_bits), expected);
+            for (x, bits) in xs.into_iter().zip(expected) {
+                assert_eq!(
+                    noise.sample_with_y_scale(x, y, z, scale, max).to_bits(),
+                    bits
+                );
+            }
+        }
+        let normal = NoiseFactory::new(813).normal("minecraft:temperature", -2, &[1.0, 0.0, 1.5]);
+        let xyz = xs.map(|x| [x, -0.0, -16_777_216.25]);
+        let bits = [
+            0xbe8031fc, 0xbda14743, 0xbdb3efe6, 0xbe2c6f9c, 0xbdfc8a69, 0xbde66b38, 0x3db00932,
+            0x3dbeff23,
+        ];
+        assert_eq!(normal.sample_batch(xyz).map(f32::to_bits), bits);
+        assert_eq!(xyz.map(|[x, y, z]| normal.sample(x, y, z).to_bits()), bits);
+    }
+    #[test]
     fn batch_noise_matches_scalar_bits() {
         for seed in [712816, 5617830, 42] {
             let noise = NoiseFactory::new(seed).normal("minecraft:temperature", -3, &[1.5, 1.0]);

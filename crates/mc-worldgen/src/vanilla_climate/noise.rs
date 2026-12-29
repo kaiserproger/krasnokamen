@@ -227,18 +227,19 @@ impl ImprovedNoise {
         y_scale: f64,
         y_max: f64,
     ) -> f32 {
-        self.x_line(y, z, y_scale, y_max)(x)
+        self.x_line::<1>(y, z, y_scale, y_max)(x)
     }
 
     /// The Y smear and the two fades are constant along this octave's X line.
+    /// `N` is the row capacity; scalar calls need no previous cell.
     #[inline]
-    pub(crate) fn x_line(
+    pub(crate) fn x_line<const N: usize>(
         &self,
         y: f64,
         z: f64,
         y_scale: f64,
         y_max: f64,
-    ) -> impl Fn(f64) -> f32 + '_ {
+    ) -> impl FnMut(f64) -> f32 + '_ {
         let y = y + self.yo;
         let z = z + self.zo;
         let iy = floor_i32(y);
@@ -262,46 +263,73 @@ impl ImprovedNoise {
         let gy = yr - delta;
         let fy = fade(yr);
         let fz = fade(zr);
+        let mut previous = None;
         move |x| {
             let x = x + self.xo;
             let ix = floor_i32(x);
             let xr = (x - f64::from(ix)) as f32;
-            let x0 = self.p(ix);
-            let x1 = self.p(ix + 1);
-            let a = self.p(x0 + iy);
-            let b = self.p(x0 + iy + 1);
-            let c = self.p(x1 + iy);
-            let d = self.p(x1 + iy + 1);
+            // Within a fixed Y/Z line equal X cells have exactly the same
+            // eight corners. Keep their four pair addresses, never the dots.
+            let gather = || [self.face(ix, iy, iz), self.face(ix.wrapping_add(1), iy, iz)];
+            let [left, right] = if N == 1 {
+                gather()
+            } else if let Some((px, faces)) = previous
+                && ix == px
+            {
+                faces
+            } else {
+                let faces = gather();
+                previous = Some((ix, faces));
+                faces
+            };
             let fx = fade(xr);
-            let lower = lerp(
-                fy,
-                lerp(
-                    fx,
-                    grad(self.p(a + iz), xr, gy, zr),
-                    grad(self.p(c + iz), xr - 1.0, gy, zr),
-                ),
-                lerp(
-                    fx,
-                    grad(self.p(b + iz), xr, gy - 1.0, zr),
-                    grad(self.p(d + iz), xr - 1.0, gy - 1.0, zr),
-                ),
-            );
-            let upper = lerp(
-                fy,
-                lerp(
-                    fx,
-                    grad(self.p(a + iz + 1), xr, gy, zr - 1.0),
-                    grad(self.p(c + iz + 1), xr - 1.0, gy, zr - 1.0),
-                ),
-                lerp(
-                    fx,
-                    grad(self.p(b + iz + 1), xr, gy - 1.0, zr - 1.0),
-                    grad(self.p(d + iz + 1), xr - 1.0, gy - 1.0, zr - 1.0),
-                ),
-            );
+            let a = face_dots(left, xr, gy, zr);
+            let b = face_dots(right, xr - 1.0, gy, zr);
+            let values: [f32; 4] = std::array::from_fn(|i| lerp(fx, a[i], b[i]));
+            let lower = lerp(fy, values[0], values[2]);
+            let upper = lerp(fy, values[1], values[3]);
             lerp(fz, lower, upper)
         }
     }
+
+    #[inline]
+    fn face(&self, x: i32, y: i32, z: i32) -> [&'static GradientPair; 2] {
+        let p = |i: u8| self.p(i32::from(i)) as u8;
+        let base = p(x as u8).wrapping_add(y as u8);
+        [base, base.wrapping_add(1)].map(|xy| {
+            let i = p(xy).wrapping_add(z as u8);
+            let key = (p(i) & 15) | (p(i.wrapping_add(1)) << 4);
+            &PAIRS[usize::from(key)]
+        })
+    }
+}
+
+// One index selects both Z gradients at this X,Y, with each axis contiguous.
+// This is a fixed transpose of the gradient table, independent of the seed.
+type GradientPair = [[f32; 2]; 3];
+static PAIRS: [GradientPair; 256] = {
+    let mut table = [[[0.0; 2]; 3]; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut axis = 0;
+        while axis < 3 {
+            table[i][axis] = [G[i & 15][axis], G[i >> 4][axis]];
+            axis += 1;
+        }
+        i += 1;
+    }
+    table
+};
+
+#[inline]
+fn face_dots(pair: [&GradientPair; 2], x: f32, y: f32, z: f32) -> [f32; 4] {
+    let dy = [y, y - 1.0];
+    let dz = [z, z - 1.0];
+    std::array::from_fn(|i| {
+        let g = pair[i >> 1];
+        let j = i & 1;
+        g[0][j] * x + g[1][j] * dy[i >> 1] + g[2][j] * dz[j]
+    })
 }
 /// Exactly `v.floor() as i32`, including saturating casts and NaN -> 0.
 #[inline]
@@ -317,25 +345,25 @@ fn fade(v: f32) -> f32 {
 fn lerp(t: f32, a: f32, b: f32) -> f32 {
     a + t * (b - a)
 }
+const G: [[f32; 3]; 16] = [
+    [1.0, 1.0, 0.0],
+    [-1.0, 1.0, 0.0],
+    [1.0, -1.0, 0.0],
+    [-1.0, -1.0, 0.0],
+    [1.0, 0.0, 1.0],
+    [-1.0, 0.0, 1.0],
+    [1.0, 0.0, -1.0],
+    [-1.0, 0.0, -1.0],
+    [0.0, 1.0, 1.0],
+    [0.0, -1.0, 1.0],
+    [0.0, 1.0, -1.0],
+    [0.0, -1.0, -1.0],
+    [1.0, 1.0, 0.0],
+    [0.0, -1.0, 1.0],
+    [-1.0, 1.0, 0.0],
+    [0.0, -1.0, -1.0],
+];
 fn grad(hash: i32, x: f32, y: f32, z: f32) -> f32 {
-    const G: [[f32; 3]; 16] = [
-        [1.0, 1.0, 0.0],
-        [-1.0, 1.0, 0.0],
-        [1.0, -1.0, 0.0],
-        [-1.0, -1.0, 0.0],
-        [1.0, 0.0, 1.0],
-        [-1.0, 0.0, 1.0],
-        [1.0, 0.0, -1.0],
-        [-1.0, 0.0, -1.0],
-        [0.0, 1.0, 1.0],
-        [0.0, -1.0, 1.0],
-        [0.0, 1.0, -1.0],
-        [0.0, -1.0, -1.0],
-        [1.0, 1.0, 0.0],
-        [0.0, -1.0, 1.0],
-        [-1.0, 1.0, 0.0],
-        [0.0, -1.0, -1.0],
-    ];
     let g = G[(hash & 15) as usize];
     g[0] * x + g[1] * y + g[2] * z
 }

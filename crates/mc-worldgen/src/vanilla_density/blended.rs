@@ -54,7 +54,7 @@ impl BlendedNoise {
         let mut main = [0.0; N];
         let mut scale = 1.0;
         for octave in &self.main {
-            let sample = octave.x_line(
+            let mut sample = octave.x_line::<N>(
                 wrap(my * scale),
                 wrap(mz * scale),
                 main_smear * scale,
@@ -76,7 +76,7 @@ impl BlendedNoise {
             let sy = wrap(y * scale);
             let sz = wrap(z * scale);
             if need_min {
-                let sample = self.min[i].x_line(sy, sz, smear * scale, y * scale);
+                let mut sample = self.min[i].x_line::<N>(sy, sz, smear * scale, y * scale);
                 for lane in 0..N {
                     if alpha[lane] < 1.0 {
                         min[lane] += sample(sx[lane]) / scale as f32;
@@ -84,7 +84,7 @@ impl BlendedNoise {
                 }
             }
             if need_max {
-                let sample = self.max[i].x_line(sy, sz, smear * scale, y * scale);
+                let mut sample = self.max[i].x_line::<N>(sy, sz, smear * scale, y * scale);
                 for lane in 0..N {
                     if alpha[lane] > 0.0 {
                         max[lane] += sample(sx[lane]) / scale as f32;
