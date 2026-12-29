@@ -21,6 +21,15 @@ impl Lattice {
         &self.values[start..start + len]
     }
 
+    /// Enclose both planes with the same three-lerp margin as Gate::accepts.
+    /// The unbounded interval leaves extremes on the per-block path.
+    pub(super) fn interval(&self, slot: usize, level: usize) -> (f32, f32) {
+        let start = (slot * self.levels + level) * self.count;
+        let (lo, hi) = Gate::bounds(&self.values[start..start + 2 * self.count]);
+        let pad = 64.0 * f32::EPSILON * lo.abs().max(hi.abs()).max(1.0);
+        (lo - pad, hi + pad)
+    }
+
     pub(super) fn evaluate(
         &mut self,
         runtime: &DensityRuntime,
