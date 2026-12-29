@@ -40,6 +40,52 @@ impl AnchorBounds {
     }
 }
 
+// An open radius <= N/2 can only touch the nearest N block centres.
+// Project each axis once. Preserve the exact division and (xx + yy) + zz
+// test, then consume set bits in x/y/z order, before any chunk clipping.
+fn raster<const N: usize>(
+    center: [f64; 3],
+    radius: f64,
+    emit: &mut impl FnMut([i32; 3]) -> bool,
+) -> bool {
+    let low = center.map(|v| {
+        // Round to the nearest integer, ties toward +infinity. Compare
+        // the fraction directly: adding 0.5 can round across a tie.
+        let k = v as i32;
+        let f = v - f64::from(k);
+        k + i32::from(f >= 0.5) - i32::from(f < -0.5) - N as i32 / 2
+    });
+    let [x, y, z]: [[f64; N]; 3] = std::array::from_fn(|i| {
+        std::array::from_fn(|j| {
+            let d = (f64::from(low[i] + j as i32) + 0.5 - center[i]) / radius;
+            d * d
+        })
+    });
+    let mut cells = 0_u64;
+    for (i, xx) in x.into_iter().enumerate() {
+        for (j, yy) in y.into_iter().enumerate() {
+            let xy = xx + yy;
+            let mut row = 0;
+            for (k, zz) in z.into_iter().enumerate() {
+                row |= u64::from(xy + zz < 1.0) << k;
+            }
+            cells |= row << ((i * N + j) * N);
+        }
+    }
+    while cells != 0 {
+        let bit = cells.trailing_zeros() as usize;
+        if emit([
+            low[0] + (bit / (N * N)) as i32,
+            low[1] + (bit / N % N) as i32,
+            low[2] + (bit % N) as i32,
+        ]) {
+            return true;
+        }
+        cells &= cells - 1;
+    }
+    false
+}
+
 pub(super) fn ore_offsets(
     offsets: &mut [[i8; 3]; MAX_ORE_VEIN_SIZE],
     vein_hash: u64,
@@ -57,6 +103,17 @@ pub(super) fn ore_offsets(
     let end_y = f64::from(random.next_int_bounded(3) - 2);
     let mut visited = [false; VOLUME];
     let mut count = 0;
+    let mut emit = |[x, y, z]: [i32; 3]| {
+        let index = (x + ORE_VEIN_RADIUS) as usize
+            + SIDE * (y + ORE_VEIN_RADIUS) as usize
+            + SIDE * SIDE * (z + ORE_VEIN_RADIUS) as usize;
+        if !visited[index] {
+            visited[index] = true;
+            offsets[count] = [x as i8, y as i8, z as i8];
+            count += 1;
+        }
+        count == MAX_ORE_VEIN_SIZE
+    };
     for step in 0..size {
         let t = step as f64 / size as f64;
         let center = [
@@ -67,6 +124,19 @@ pub(super) fn ore_offsets(
         let radius = ((std::f64::consts::PI * t).sin() + 1.0) * random.next_double() * size as f64
             / 32.0
             + 0.5;
+        // |x,z| <= 2.5, -2 <= y <= 0 and radius <= 1.75 for sizes
+        // through 20: the entire four-wide stencil fits the ±4 halo.
+        if size <= 20 {
+            let full = if radius <= 1.0 {
+                raster::<2>(center, radius, &mut emit)
+            } else {
+                raster::<4>(center, radius, &mut emit)
+            };
+            if full {
+                return MAX_ORE_VEIN_SIZE;
+            }
+            continue;
+        }
         // The fixed halo/storage caps also bound oversized custom features.
         // All embedded overworld ore sizes (3..=20) fit the spatial halo.
         let min = center.map(|value| (value - radius).floor() as i32);
@@ -88,17 +158,8 @@ pub(super) fn ore_offsets(
                     if xy + nz * nz >= 1.0 {
                         continue;
                     }
-                    let index = (x + ORE_VEIN_RADIUS) as usize
-                        + SIDE * (y + ORE_VEIN_RADIUS) as usize
-                        + SIDE * SIDE * (z + ORE_VEIN_RADIUS) as usize;
-                    if visited[index] {
-                        continue;
-                    }
-                    visited[index] = true;
-                    offsets[count] = [x as i8, y as i8, z as i8];
-                    count += 1;
-                    if count == MAX_ORE_VEIN_SIZE {
-                        return count;
+                    if emit([x, y, z]) {
+                        return MAX_ORE_VEIN_SIZE;
                     }
                 }
             }
@@ -110,6 +171,48 @@ pub(super) fn ore_offsets(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ore_cells_keep_open_faces_and_exposure_ordinals() {
+        // Exposure hashes include the original offset index. Compare the
+        // complete ordered cells, even those outside a receiving chunk.
+        for (center, radius) in [
+            ([0.0, -0.5, 0.5], 0.5),
+            ([0.5, -1.5, -0.5], 1.0),
+            ([-0.5_f64.next_up(), -1.0, 0.5_f64.next_down()], 1.0),
+            ([-2.5, -2.0, 2.5], 1.75),
+            ([2.5, -0.5, -2.5], 1.75),
+        ] {
+            let mut expected = Vec::new();
+            let axis = -ORE_VEIN_RADIUS..=ORE_VEIN_RADIUS;
+            for x in axis.clone() {
+                for y in axis.clone() {
+                    for z in axis.clone() {
+                        let cell = [x, y, z];
+                        let mut distance = 0.0;
+                        for i in 0..3 {
+                            let d = (f64::from(cell[i]) + 0.5 - center[i]) / radius;
+                            distance += d * d;
+                        }
+                        if distance < 1.0 {
+                            expected.push(cell);
+                        }
+                    }
+                }
+            }
+            let mut actual = Vec::new();
+            let mut emit = |cell| {
+                actual.push(cell);
+                false
+            };
+            if radius <= 1.0 {
+                raster::<2>(center, radius, &mut emit);
+            } else {
+                raster::<4>(center, radius, &mut emit);
+            }
+            assert_eq!(actual, expected, "{center:?}, {radius}");
+        }
+    }
 
     #[test]
     fn configured_size_is_not_a_guaranteed_block_count() {
