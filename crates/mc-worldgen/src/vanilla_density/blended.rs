@@ -13,6 +13,11 @@ pub(super) struct BlendedNoise {
     pub(super) smear: f64,
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static SAMPLED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl BlendedNoise {
     pub(super) fn new(
         factory: &NoiseFactory,
@@ -35,6 +40,32 @@ impl BlendedNoise {
         }
     }
 
+    /// Limit for the air proof, not a clamp on numerical samples. Bound
+    /// coordinates before wrap by 2^47 for every i32, and the two smear
+    /// steps (including all octave shifts) by [2^-15, 2^15].
+    pub(super) fn lattice_bound(&self) -> Option<f32> {
+        let smear = self.y * self.smear;
+        let scales = [
+            self.xz,
+            self.y,
+            self.xz / self.xz_factor,
+            self.y / self.y_factor,
+        ];
+        if !scales.iter().all(|v| v.abs() <= 65536.0)
+            || !(1.0..=32768.0).contains(&smear)
+            || !(1.0..=32768.0).contains(&(smear / self.y_factor))
+        {
+            return None;
+        }
+        // limited <= yr <= 1. A step >= 2 gives delta=0; otherwise
+        // floor(limited/step + 1e-7)*step <= yr + 1e-6 including f32
+        // rounding. Thus each two-axis dot has magnitude <= 2.00001.
+        // Horner fade on [0,1] differs by < 1e-5 (intermediates <= 15).
+        // Three lerps, 16 ordered adds with normalized absolute weights
+        // summing to 65535/65536 and one clamped lerp fit well inside 2.01.
+        Some(2.01)
+    }
+
     pub(super) fn sample(&self, x: i32, y: i32, z: i32) -> f32 {
         self.row([x], y, z)[0]
     }
@@ -43,6 +74,8 @@ impl BlendedNoise {
     /// part once per octave, keeping a separate ordered sum for each X.
     #[inline]
     pub(super) fn row<const N: usize>(&self, xs: [i32; N], y: i32, z: i32) -> [f32; N] {
+        #[cfg(test)]
+        SAMPLED.set(SAMPLED.get() + N);
         let x = xs.map(|x| f64::from(x) * self.xz);
         let y = f64::from(y) * self.y;
         let z = f64::from(z) * self.xz;

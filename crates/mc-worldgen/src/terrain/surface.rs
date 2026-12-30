@@ -30,11 +30,7 @@ impl<'a> NativeBiomes<'a> {
             let x = world_block_coordinate(pos.x, (column % BIOME_DIM * 4) as u8);
             let z = world_block_coordinate(pos.z, (column / BIOME_DIM * 4) as u8);
             let start = names.len();
-            for (q, value) in humidity[..quart_ys].iter_mut().enumerate() {
-                let sample = sampler.sample(x, min_y + q as i32 * 4, z);
-                names.push(sample.biome);
-                *value = sample.climate[1];
-            }
+            sampler.fill_quarts(x, min_y, z, &mut names, &mut humidity[..quart_ys]);
             surface(column, &names[start..], &humidity[..quart_ys]);
         }
         Self {

@@ -96,6 +96,64 @@ fn assert_admission_matches_oracle(
     );
 }
 
+// Post-removal channels on a sealed, three-cell horizontal tunnel. These
+// values can coexist across a newly opened seam before additions settle.
+fn refill_tunnel(levels: [(u8, u8); 3], sources: &[usize]) -> [(u8, u8); 3] {
+    let geometry = mc_world::ChunkGeometry::new(0, 16).unwrap();
+    let mut chunk = admission_air(CENTRE, geometry, 1);
+    let mut light = mc_world::light::ChunkLight::filled_for_geometry(0, 0, geometry);
+    let x = |i: usize| 6 + i;
+    for (i, (sky, block)) in levels.into_iter().enumerate() {
+        chunk.set_block(x(i) as u8, 7, 8, BlockStateId(0));
+        light.sky.set(x(i), 7, 8, sky);
+        light.block.set(x(i), 7, 8, block);
+    }
+    let mut slots = [super::AdmissionSlot {
+        chunk: Some(&chunk),
+        light: std::borrow::Cow::Owned(light),
+        seed: false,
+        exposed: 0,
+        outside_sky: 15,
+        adjacent: [None; 4],
+    }];
+    let layout = super::AdmissionLayout::new(16);
+    let mut queued = vec![0; layout.base(1) / 8];
+    let mut queue = std::collections::VecDeque::new();
+    for &i in sources {
+        super::refill::enqueue_seed(&mut queue, &mut queued, 7 * 256 + 8 * 16 + x(i));
+    }
+    super::refill::run(
+        &mut queue,
+        &mut queued,
+        &mut slots,
+        layout,
+        &admission_engine().table,
+        false,
+    );
+    std::array::from_fn(|i| {
+        let light = &slots[0].light;
+        (light.sky.get(x(i), 7, 8), light.block.get(x(i), 7, 8))
+    })
+}
+
+#[test]
+fn refill_returns_a_later_increase_to_the_original_donor() {
+    // Left queues centre at 3. Right raises that pending entry to 14.
+    assert_eq!(
+        refill_tunnel([(4, 2), (0, 0), (15, 0)], &[0, 2]),
+        [(13, 2), (14, 1), (15, 0)]
+    );
+}
+
+#[test]
+fn refill_returns_the_unread_opposite_channel_across_the_incoming_face() {
+    // The original block transfer does not even read the receiving sky.
+    assert_eq!(
+        refill_tunnel([(0, 15), (13, 0), (0, 0)], &[0]),
+        [(12, 15), (13, 14), (12, 13)]
+    );
+}
+
 #[test]
 #[should_panic(expected = "lighting neighbourhood chunks must share skylight policy")]
 fn admission_rejects_mixed_sky_at_identical_height() {
@@ -609,6 +667,133 @@ fn admission_cached_bulk_repairs_mixed_emitter_and_opaque_boundary_decreases() {
     );
     assert!(engine.cache.get(CENTRE).unwrap().sky_at(15, -2, 8) < previous_sky);
     assert_eq!(engine.cache.get(diagonal).unwrap().block_at(0, -2, 0), 0);
+}
+
+// A previously sealed water cell is exposed to sky on Z only. The east
+// neighbour blocks the other path at the shared corner. Populate every
+// code before the edit so the section retains old, unused palette slots.
+fn exposed_water_corner(bits: u8, count: usize, water: usize, z: u8) {
+    use mc_world::{ChunkSection, PackedBitArray, SECTION_VOLUME};
+
+    let geometry = mc_world::ChunkGeometry::new(0, 32).unwrap();
+    let mut opacity = vec![15; 16];
+    opacity[0] = 0;
+    opacity[4] = 1;
+    let mut sky = vec![false; 16];
+    sky[0] = true;
+    let mut engine = crate::LightEngine::new(Arc::new(
+        mc_data::block_light::BlockLightTable::from_arrays("water", vec![0; 16], opacity, sky),
+    ));
+    let mut palette: Vec<_> = (0..count as u32).map(BlockStateId).collect();
+    palette.swap(4, water);
+    let entries = 64 / usize::from(bits);
+    let mut codes = PackedBitArray::from_words(
+        bits,
+        SECTION_VOLUME,
+        vec![u64::MAX; SECTION_VOLUME.div_ceil(entries)],
+    );
+    for i in 0..SECTION_VOLUME {
+        codes.set(i, if i < count { i as u32 } else { 1 });
+    }
+    let mut section = ChunkSection::from_indirect(palette, codes, BlockStateId(0));
+    for x in 0..count {
+        section.set(x as u8, 0, 0, BlockStateId(1));
+    }
+    section.set(15, 15, z, BlockStateId(4));
+    let mut chamber = admission_air(CENTRE, geometry, 1);
+    chamber.sections[0] = section;
+    chamber.set_baked_light(&mc_world::light::ChunkLight::filled_for_geometry(
+        0, 0, geometry,
+    ));
+    let mut chunks = FxHashMap::default();
+    chunks.insert(CENTRE, Arc::new(chamber));
+    chunks.insert(
+        EAST,
+        admission_chunk(&mut engine, admission_air(EAST, geometry, 1)),
+    );
+    let offers = engine.admit(&chunks, &[CENTRE]);
+    let light = offers.iter().find(|(p, _)| *p == CENTRE).unwrap();
+    assert_eq!(light.1.sky_at(15, 15, z), 14);
+    assert_eq!(light.1.sky_at(14, 15, z), 0);
+}
+
+#[test]
+fn admission_z_strip_does_not_join_padding_to_the_last_water_cell() {
+    // Cell 4095 is the first entry of the final three-bit word. OR-ing
+    // the preceding pad bit into code zero would change water to stone.
+    exposed_water_corner(3, 5, 0, 15);
+}
+
+#[test]
+fn admission_z_strip_checks_late_nonopaque_codes_after_unused_slots() {
+    exposed_water_corner(4, 16, 15, 0);
+}
+
+#[test]
+fn admission_alternating_sky_reaches_sealed_mouths_on_each_face() {
+    let geometry = mc_world::ChunkGeometry::new(0, 16).unwrap();
+    let mut engine = admission_engine();
+    let mut chunks = FxHashMap::default();
+    let mut chamber = admission_air(CENTRE, geometry, 1);
+    let mouths = [(0, 8), (15, 8), (5, 0), (6, 15)];
+    for (x, z) in mouths {
+        chamber.set_block(x, 7, z, BlockStateId(0));
+    }
+    // Previously enclosed by stone, so the mouths have no intrinsic sky.
+    chamber.set_baked_light(&mc_world::light::ChunkLight::filled_for_geometry(
+        0, 0, geometry,
+    ));
+    chunks.insert(CENTRE, Arc::new(chamber));
+    for (x, z, parity) in [(-1, 0, 1), (1, 0, 0), (0, -1, 1), (0, 1, 0)] {
+        let pos = ChunkPos { x, z };
+        let mut striped = admission_air(pos, geometry, 1);
+        for y in 0..16 {
+            for z in 0..16 {
+                for x in (parity..16).step_by(2) {
+                    striped.set_block(x, y, z, BlockStateId(0));
+                }
+            }
+        }
+        let mut striped = admission_chunk(&mut engine, striped);
+        // Each byte repeats, but adjacent X lanes have different levels.
+        let packed = mc_world::LightSection::uniform(if parity == 0 { 0x0f } else { 0xf0 });
+        let layer = &mut Arc::make_mut(&mut striped).section_lights[0].sky;
+        assert_eq!(layer.as_ref(), Some(&packed));
+        *layer = Some(packed);
+        engine.cache.insert(
+            pos,
+            mc_world::light::ChunkLight::from_chunk(&striped).unwrap(),
+        );
+        chunks.insert(pos, striped);
+    }
+    assert_admission_matches_oracle(&mut engine, &mut chunks, &[CENTRE]);
+    let light = engine.cache.get(CENTRE).unwrap();
+    for (x, z) in mouths {
+        assert_eq!(light.sky_at(x, 7, z), 14);
+    }
+}
+
+#[test]
+fn admission_receives_a_skyless_emitter_from_the_other_side_of_each_axis() {
+    let geometry = mc_world::ChunkGeometry::new(0, 16).unwrap();
+    let mut engine = admission_engine();
+    let mut chunks = FxHashMap::default();
+    let south = ChunkPos { x: 0, z: 1 };
+    let mut chamber = admission_air(CENTRE, geometry, 1);
+    chamber.has_skylight = false;
+    chamber.set_block(15, 7, 8, BlockStateId(0));
+    chamber.set_block(5, 7, 15, BlockStateId(0));
+    chunks.insert(CENTRE, admission_chunk(&mut engine, chamber));
+    for (pos, x, z) in [(EAST, 0, 8), (south, 5, 0)] {
+        let mut source = admission_air(pos, geometry, 1);
+        source.has_skylight = false;
+        source.set_block(x, 7, z, BlockStateId(3));
+        chunks.insert(pos, admission_chunk(&mut engine, source));
+    }
+    assert_admission_matches_oracle(&mut engine, &mut chunks, &[south, EAST, CENTRE]);
+    let light = engine.cache.get(CENTRE).unwrap();
+    assert_eq!(light.block_at(15, 7, 8), 14);
+    assert_eq!(light.block_at(5, 7, 15), 14);
 }
 
 #[test]

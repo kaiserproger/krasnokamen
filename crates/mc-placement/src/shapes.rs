@@ -4,16 +4,77 @@ use mc_data::block_placement_26_1_2::{
     StairCell, StairNeighborState, StairProperties, resolve_stair_shape,
 };
 use mc_domain::Direction;
-use mc_world::{BlockRegistry, BlockStateId};
+use mc_world::{BlockRegistry, BlockState, BlockStateId};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::{Arc, Weak};
+
+enum ShapeKind {
+    Dripstone(Face),
+    Connect(u8),
+    Stair,
+}
+
+fn is_stair(state: &BlockState) -> bool {
+    state.block.id.path().ends_with("_stairs")
+}
+
+// Keep the batch exclusion table and the actual resolver on one dispatch.
+fn shape_kind(state: &BlockState, upper_only: bool) -> Option<ShapeKind> {
+    if let Some(tip) = dripstone::direction(state) {
+        return Some(ShapeKind::Dripstone(tip));
+    }
+    if upper_only {
+        return None;
+    }
+    if let Some(kind) = connection_kind(state.block.id.path()) {
+        return Some(ShapeKind::Connect(kind));
+    }
+    is_stair(state).then_some(ShapeKind::Stair)
+}
+
+/// Dense, registry-specific exclusion table for callers that already read
+/// the complete candidate neighborhood of [`shape_updates`].
+pub struct ShapeRelevance {
+    registry: Weak<BlockRegistry>,
+    inert: Box<[bool]>,
+}
+
+impl ShapeRelevance {
+    #[must_use]
+    pub fn new(blocks: &Arc<BlockRegistry>) -> Self {
+        Self {
+            registry: Arc::downgrade(blocks),
+            inert: blocks
+                .states()
+                .map(|state| shape_kind(state, false).is_none())
+                .collect(),
+        }
+    }
+
+    #[must_use]
+    pub fn matches(&self, blocks: &Arc<BlockRegistry>) -> bool {
+        self.registry.as_ptr() == Arc::as_ptr(blocks)
+    }
+
+    /// Unknown IDs never justify omitting the resolver.
+    #[must_use]
+    #[inline]
+    pub fn is_inert(&self, id: u32) -> bool {
+        self.inert.get(id as usize) == Some(&true)
+    }
+}
 
 fn cell(blocks: &BlockRegistry, id: u32) -> StairCell {
     let Some(state) = blocks.by_id(BlockStateId(id)) else {
         return StairCell::Malformed;
     };
-    if !state.block.id.path().ends_with("_stairs") {
+    if !is_stair(state) {
         return StairCell::NotStair;
     }
+    stair_cell(state)
+}
+
+fn stair_cell(state: &BlockState) -> StairCell {
     let prop = |key: &str| {
         state
             .properties
@@ -271,28 +332,29 @@ pub fn shape_updates(
         let Some(entry) = blocks.by_id(BlockStateId(id)) else {
             continue;
         };
-        if let Some(tip) = dripstone::direction(entry) {
-            let back = step(pos, tip.opposite());
-            if pending(step(pos, tip)).is_some() {
-                // Extending or breaking the tip also shifts the frustum.
-                column.push(back);
-            } else if pending(pos).is_none() && pending(back).is_none() {
+        let stair = match shape_kind(entry, upper_only) {
+            None => continue,
+            Some(ShapeKind::Dripstone(tip)) => {
+                let back = step(pos, tip.opposite());
+                if pending(step(pos, tip)).is_some() {
+                    // Extending or breaking the tip also shifts the frustum.
+                    column.push(back);
+                } else if pending(pos).is_none() && pending(back).is_none() {
+                    continue;
+                }
+                column.push(pos);
                 continue;
             }
-            column.push(pos);
-            continue;
-        }
-        if upper_only {
-            continue;
-        }
-        if let Some(kind) = connection_kind(entry.block.id.path()) {
-            let new = connected_state(blocks, pos, id, kind, &read)?;
-            if new != id {
-                updates.push((pos, new));
+            Some(ShapeKind::Connect(kind)) => {
+                let new = connected_state(blocks, pos, id, kind, &read)?;
+                if new != id {
+                    updates.push((pos, new));
+                }
+                continue;
             }
-            continue;
-        }
-        let StairCell::Stair(current) = cell(blocks, id) else {
+            Some(ShapeKind::Stair) => stair_cell(entry),
+        };
+        let StairCell::Stair(current) = stair else {
             continue;
         };
         let neighbors = StairNeighborState {

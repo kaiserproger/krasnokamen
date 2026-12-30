@@ -20,13 +20,15 @@ const HOT_SPECIAL: u16 = 1 << 8;
 const HOT_NEEDS_COLD: u16 = 1 << 9;
 const HOT_CONVERTING: u16 = 1 << 10;
 const HOT_WANDERING: u16 = 1 << 11;
+const HOT_BURNING: u16 = 1 << 12;
 
 /// Derived cold-row scalars of one slot, refreshed only for dirty slots in
 /// [`EntityStore::prepare_motion_hints`]. The cold row stays the authority: the
 /// column is never serialized, and `needs_cold` routes every row whose
 /// `ReadRow` reads retained state outside this list to the live cold row —
 /// `age`, `harvest_ticks`, `no_action_time`, `uuid`, villager internals,
-/// `active_effects`, `appearance` and live seat occupancy are never here.
+/// `active_effects` and live seat occupancy are never here. Only the burning
+/// bit of `appearance` is projected, independently of the body's burn timer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HotRow {
     speed: f32,
@@ -109,6 +111,9 @@ impl HotRow {
         if special || riders || tamed || flags & MOTION_EFFECTS != 0 || piglin {
             bits |= HOT_NEEDS_COLD;
         }
+        if row.appearance.shared_flags & 1 != 0 {
+            bits |= HOT_BURNING;
+        }
         Self {
             speed: row.speed,
             sight_range: row.sight_range,
@@ -183,6 +188,12 @@ impl EntityStore {
     /// and its read goes to the live cold row.
     pub(crate) fn motion_dirty(&self, slot: EntitySlot) -> bool {
         self.dirty_flag[slot.0 as usize]
+    }
+
+    #[inline]
+    pub(crate) fn clean_burning_bit(&self, slot: EntitySlot) -> Option<bool> {
+        let index = slot.0 as usize;
+        (!self.dirty_flag[index]).then(|| self.hot[index].bits & HOT_BURNING != 0)
     }
 
     /// Clean villager target eligibility without a cold-row read.

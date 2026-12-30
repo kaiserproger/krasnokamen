@@ -92,7 +92,7 @@ fn sampled_tunnel_across_a_seam_exposes_both_cells_of_the_layer() {
         ] {
             let mut chunk = original.clone();
             g.place_ore_vein(
-                &mut chunk,
+                &mut ores::OreBlocks::Packed(&mut chunk),
                 &mut cache,
                 &rule,
                 ores::Vein {
@@ -109,6 +109,48 @@ fn sampled_tunnel_across_a_seam_exposes_both_cells_of_the_layer() {
             );
         }
     }
+}
+
+#[test]
+fn overlapping_veins_read_the_last_replacement_even_when_air_is_rock() {
+    let pos = ChunkPos { x: -1, z: 0 };
+    let mut g = TerrainGenerator::new(42, tests::tiny_registry());
+    let (columns, chunk) = shelf(&g, pos);
+    let stone = g.stone;
+    g.deepslate = g.air;
+    let mut heights = HeightContext::for_chunk(&g, pos, &[], None);
+    let mut cache = g.ore_column_cache(&chunk, &columns, &mut heights);
+    let mut offsets = [[0; 3]; MAX_ORE_VEIN_SIZE];
+    assert!(ore_veins::ore_offsets(&mut offsets, 0, 9) > 0);
+    let target = [-1, 128, 3];
+    let anchor = std::array::from_fn(|i| target[i] - i32::from(offsets[0][i]));
+    let mut sections: Vec<_> = (0..g.geometry.section_count())
+        .map(|_| mc_world::section::SectionColumns::new(g.air))
+        .collect();
+    for (normal, deep) in [(g.gravel, stone), (g.water, g.bedrock), (g.bedrock, stone)] {
+        let rule = OreRule {
+            normal,
+            deepslate: deep,
+            y: YRange::new(120, 135),
+            discard_chance_on_air_exposure: 0.0,
+            ..g.ores.rules()[0].clone()
+        };
+        g.place_ore_vein(
+            &mut ores::OreBlocks::Columns(&mut sections),
+            &mut cache,
+            &rule,
+            ores::Vein {
+                anchor,
+                hash: 0,
+                size: 9,
+                halo: None,
+            },
+        );
+    }
+    let (i, y) = g.geometry.world_y_to_section(target[1]).unwrap();
+    let touched = sections.swap_remove(i).finish();
+    assert_eq!(touched.get(15, y, 3), g.water);
+    assert!(touched.palette().unwrap().contains(&stone));
 }
 
 #[test]
@@ -130,7 +172,7 @@ fn replaceable_water_floor_and_air_remain_reachable() {
         let (columns, mut chunk) = shelf(&g, pos);
         let mut heights = HeightContext::for_chunk(&g, pos, &[], None);
         let mut cache = g.ore_column_cache(&chunk, &columns, &mut heights);
-        g.apply_ores_with_cache(&mut chunk, &mut cache, None);
+        g.apply_ores_with_cache(&mut ores::OreBlocks::Packed(&mut chunk), &mut cache, None);
         let top = if base == g.bedrock { lower } else { upper };
         assert!(
             (lower..=top)
@@ -170,7 +212,7 @@ fn crossing_vein_uses_external_anchor_not_destination_biome() {
         let mut cache = g.ore_column_cache(&chunk, &columns, &mut heights);
         for hash in 0..8 {
             g.place_ore_vein(
-                &mut chunk,
+                &mut ores::OreBlocks::Packed(&mut chunk),
                 &mut cache,
                 &rule,
                 ores::Vein {

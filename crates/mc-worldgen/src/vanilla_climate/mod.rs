@@ -26,6 +26,7 @@ pub struct VanillaClimate {
     parameters: Vec<[[i64; 2]; 7]>,
     tree: Node,
     depth_groups: Option<depth::DepthGroups>,
+    depth_runs: bool,
 }
 #[derive(Debug, Clone)]
 struct Node {
@@ -212,15 +213,22 @@ impl VanillaClimate {
             return Err("empty overworld biome parameter list".into());
         }
         let y_free = raw_y_free(&runtime);
-        let depth_groups = depth::DepthGroups::compile(&parameters, fields, &y_free);
+        let tree = build(leaves);
+        let depth_groups = depth::DepthGroups::compile(&parameters, fields, &y_free)
+            .map(|groups| groups.indexed(&tree, &parameters));
+        let depth_runs = depth_groups
+            .as_ref()
+            .is_some_and(depth::DepthGroups::ordered)
+            && RawColumnSampler::monotone(&runtime, fields[4], &y_free);
         Ok(Self {
             runtime,
             y_free,
             fields,
             biomes,
             parameters,
-            tree: build(leaves),
+            tree,
             depth_groups,
+            depth_runs,
         })
     }
     /// Block coordinates are floored to their containing biome quart, including negatives.
@@ -348,6 +356,55 @@ pub(crate) struct ClimateColumnSampler<'a> {
     last: Option<usize>,
 }
 impl<'a> ClimateColumnSampler<'a> {
+    /// Append one section-aligned column in ascending quart order. Only
+    /// the original biome names and unquantized humidity escape this path.
+    pub(crate) fn fill_quarts(
+        &mut self,
+        x: i32,
+        min_y: i32,
+        z: i32,
+        names: &mut Vec<&'a str>,
+        humidity: &mut [f32],
+    ) {
+        let first = self.sample(x, min_y, z);
+        let y = |q: usize| min_y + q as i32 * 4;
+        if self.climate.depth_runs && first.quantized[4].unsigned_abs() <= depth::LIMIT {
+            let groups = self.climate.depth_groups.as_ref().unwrap();
+            let mut target = first.quantized;
+            let mut pick = |q| {
+                let [value] = self
+                    .density
+                    .sample_fields([self.climate.fields[4]], x, y(q), z);
+                target[4] = quantize(value);
+                depth::Projection::select(&mut self.projection, groups, &self.climate.tree, target)
+            };
+            let end = humidity.len() - 1;
+            // Both endpoint targets must fit the projection's distance
+            // budget. Monotone depth and quantization then bound the interior.
+            if let Some(last) = pick(end) {
+                depth::runs(
+                    0,
+                    end,
+                    self.last.unwrap(),
+                    last,
+                    &mut |q| pick(q).unwrap(),
+                    &mut |n, id| names.resize(names.len() + n, &self.climate.biomes[id]),
+                );
+                names.push(&self.climate.biomes[last]);
+                humidity.fill(first.climate[1]);
+                self.last = Some(last);
+                return;
+            }
+        }
+        names.push(first.biome);
+        humidity[0] = first.climate[1];
+        for (q, value) in humidity.iter_mut().enumerate().skip(1) {
+            let sample = self.sample(x, y(q), z);
+            names.push(sample.biome);
+            *value = sample.climate[1];
+        }
+    }
+
     pub(crate) fn sample(&mut self, x: i32, y: i32, z: i32) -> ClimateSample<'a> {
         let climate = self.density.sample_fields(
             self.climate.fields,

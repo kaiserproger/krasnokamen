@@ -28,7 +28,10 @@ struct Scheduled {
 
 impl Scheduled {
     fn address((pos, kind, flowing, deadline, priority): Identity) -> (usize, WordKey, u64) {
-        let part = ((pos.x ^ pos.y ^ pos.z) & 15) as usize;
+        let hash = (pos.x as u32).wrapping_mul(0x9E37_79B1)
+            ^ (pos.z as u32).wrapping_mul(0x85EB_CA77)
+            ^ (pos.y as u32);
+        let part = (hash & 15) as usize;
         // Preserve all 32 bits of each signed input. The low six deadline
         // bits select the bit in the value, leaving room for both fluid tags.
         let pair = |hi: i32, lo: i32| ((hi as u64) << 32) | u64::from(lo as u32);
@@ -201,7 +204,7 @@ impl FluidTicksImage {
 struct Changes {
     published: u64,
     added: Vec<Option<DueTick>>,
-    removed: BTreeSet<u64>,
+    removed: Vec<u64>,
     covered: Vec<[i32; 2]>,
     retired: BTreeSet<[i32; 2]>,
 }
@@ -662,7 +665,7 @@ impl FluidTicks {
                 }
             }
             if tick.sequence < self.changes.published {
-                self.changes.removed.insert(tick.sequence);
+                self.changes.removed.push(tick.sequence);
             } else {
                 self.changes.added[(tick.sequence - self.changes.published) as usize] = None;
             }
@@ -679,7 +682,14 @@ impl FluidTicks {
                 .insert((pos, tick.kind, tick.flowing, tick.deadline, tick.priority))
         );
         if tick.sequence < self.changes.published {
-            self.changes.removed.remove(&tick.sequence);
+            if let Some(index) = self
+                .changes
+                .removed
+                .iter()
+                .position(|&sequence| sequence == tick.sequence)
+            {
+                self.changes.removed.swap_remove(index);
+            }
         } else {
             self.changes.added[(tick.sequence - self.changes.published) as usize] =
                 Some(tick.clone());
@@ -722,11 +732,13 @@ impl FluidTicks {
                 .map_err(|e| crate::config::CoreError::Storage(e.to_string()))?;
             added.push(row);
         }
+        let mut removed = changes.removed.to_vec();
+        removed.sort_unstable();
         let delta = crate::journal::fluid_ticks::Delta {
             tick,
             next_sequence: self.next_sequence,
             added,
-            removed: changes.removed.iter().copied().collect(),
+            removed,
             covered: std::mem::take(&mut changes.covered),
             retired: changes.retired.iter().copied().collect(),
         };

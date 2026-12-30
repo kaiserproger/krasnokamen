@@ -552,13 +552,11 @@ fn classify_row(pass: &Pass, index: usize, memo: &mut Option<Memo>) -> Option<Co
             {
                 work.quiet = true;
             }
+            let slot = crate::entities::EntitySlot(index as u32);
             work.burn = body.burn_ticks != 0
                 || entities
-                    .row(crate::entities::EntitySlot(index as u32))
-                    .appearance
-                    .shared_flags
-                    & 1
-                    != 0;
+                    .clean_burning_bit(slot)
+                    .unwrap_or_else(|| entities.row(slot).appearance.shared_flags & 1 != 0);
         }
     }
     if proof

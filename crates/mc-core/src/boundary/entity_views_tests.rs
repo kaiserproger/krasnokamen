@@ -209,6 +209,118 @@ fn slot_freed_and_reused_inside_one_batch_changes_both_identities() {
 }
 
 #[test]
+fn stable_pages_keep_sparse_holes_and_share_unchanged_images_across_versions() {
+    let appearance = shared_appearance();
+    let mut views = EntityViews::default();
+    let mut model = BTreeMap::new();
+    let n = PARALLEL_RESOLVE_MIN as i32;
+    let birth: Vec<_> = (-2..n + 64)
+        .map(|id| (id, Some(view(id, f64::from(id), 0.0, appearance))))
+        .collect();
+    apply(&mut model, &birth);
+    publish(&mut views, birth);
+    let removed: Vec<_> = (126..190).map(|id| (id, None)).collect();
+    apply(&mut model, &removed);
+    publish(&mut views, removed);
+    let retained = views.clone();
+    let before = model.clone();
+    // Native order is the reverse of wire order. Leave a whole page empty
+    // and a partial tail; change both sides of the first page boundary.
+    let mut native: Vec<_> = model.values().rev().cloned().collect();
+    let project = |views: &mut EntityViews, native: &[EntityView]| {
+        let mut route = views
+            .stable_route(native.len(), native.len(), false)
+            .unwrap();
+        for (slot, image) in native.iter().enumerate().rev() {
+            route.push(views, image.id, slot as u32);
+        }
+        views.publish_stable(route, |slot, old| {
+            let next = &native[slot as usize];
+            assert_eq!(old.id, next.id);
+            (!view_eq(old, next)).then(|| next.clone())
+        });
+    };
+    project(&mut views, &native);
+    assert_eq!(views.revision(), retained.revision());
+    assert_eq!(views.base_revision(), retained.base_revision());
+    assert!(Arc::ptr_eq(views.changed_arc(), retained.changed_arc()));
+    assert!(Arc::ptr_eq(&views.pages, &retained.pages));
+    for image in &mut native {
+        if [-2, 61, 62, 63, n + 63].contains(&image.id.0) {
+            image.position[2] = -32.25;
+            model.insert(image.id.0, image.clone());
+        }
+    }
+    project(&mut views, &native);
+    assert_eq!(views.base_revision(), retained.revision());
+    assert_eq!(views.changed(), &[-2, 61, 62, 63, n + 63].map(EntityId));
+    assert_eq!(shared_pages(&views, &retained), views.pages.len() - 3);
+    assert!(Arc::ptr_eq(&views.rows, &retained.rows));
+    assert!(Arc::ptr_eq(&views.free, &retained.free));
+    assert_matches_model(&retained, &before);
+    assert_matches_model(&views, &model);
+}
+
+#[test]
+fn stable_routing_rejects_a_disordered_source_before_overwriting_a_slot() {
+    let n = PARALLEL_RESOLVE_MIN;
+    let views: EntityViews = (0..n as i32)
+        .map(|id| view(id, f64::from(id), 0.0, shared_appearance()))
+        .collect::<Vec<_>>()
+        .into();
+    for bad in [1, 0] {
+        let mut route = views.stable_route(n, n, false).unwrap();
+        route.push(&views, EntityId(1), 17);
+        let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            route.push(&views, EntityId(bad), 19);
+        }))
+        .expect_err("duplicate or descending source was routed");
+        assert!(panic_text(&*err).contains("strictly ascending and unique"));
+        assert_eq!(route.sources[1], 17);
+        assert_eq!(route.masks[0], 1 << 1);
+    }
+}
+
+#[test]
+fn sparse_high_water_never_allocates_by_id_or_crosses_the_route_budget() {
+    let n = PARALLEL_RESOLVE_MIN;
+    for len in [4 * n, 4 * n + 1] {
+        let mut views: EntityViews = (0..len)
+            .map(|i| view(i32::MIN + i as i32, i as f64, 0.0, shared_appearance()))
+            .collect::<Vec<_>>()
+            .into();
+        publish(
+            &mut views,
+            (n..len).map(|i| (i32::MIN + i as i32, None)).collect(),
+        );
+        assert!(views.stable_route(n - 1, n, false).is_none());
+        assert!(views.stable_route(n, n, true).is_none());
+        assert!(views.stable_route(n, n + 1, false).is_none());
+        let route = views.stable_route(n, n, false);
+        if len == 4 * n {
+            let mut route = route.unwrap();
+            for i in 0..n {
+                route.push(&views, EntityId(i32::MIN + i as i32), i as u32);
+            }
+            views.publish_stable(route, |i, old| {
+                (i == 0).then(|| view(old.id.0, -99.0, 0.0, shared_appearance()))
+            });
+        } else {
+            assert!(route.is_none());
+            publish(
+                &mut views,
+                vec![(
+                    i32::MIN,
+                    Some(view(i32::MIN, -99.0, 0.0, shared_appearance())),
+                )],
+            );
+        }
+        assert_eq!(views.changed(), &[EntityId(i32::MIN)]);
+        assert_eq!(views.iter().next().unwrap().position[0], -99.0);
+    }
+}
+
+#[test]
 fn replacing_whole_pages_clears_every_old_image_before_reusing_slots() {
     let appearance = shared_appearance();
     let n = (ROWS_PER_PAGE * 32) as i32;

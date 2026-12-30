@@ -194,7 +194,7 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
     // same target order and access rules between rest admission and steps.
     let grid = mc_target_grid::TargetGrid::for_consumers;
     let passive_players = grid(&players, admitted - players.len());
-    prepare_rows(
+    let active_parts = prepare_rows(
         state,
         &periods,
         &PrepEnv {
@@ -431,7 +431,18 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
             15
         },
     };
-    system_graph::run(&ctx, &mut ordered);
+    let contacts = sim && admitted > players.len();
+    let mut gather = || pushes.gather(ctx.entities, &parts[..active_parts]);
+    let mut step = || system_graph::run(&ctx, &mut ordered);
+    // Submit both reads together. Leave linking on the owner immediately
+    // before it consumes the chains, not across the entire movement pass.
+    let gathered = if contacts && admitted >= PARALLEL_PREP_MIN && rayon::current_num_threads() > 1
+    {
+        Some(rayon::join(step, &mut gather).1)
+    } else {
+        step();
+        None
+    };
     laps.lap("step_scope");
     #[cfg(all(test, debug_assertions))]
     {
@@ -447,8 +458,9 @@ pub(super) fn run_entity_phase(state: &mut TickState, sim: bool) -> Vec<Intent> 
             grids.iter().map(|grid| grid.batch_count()).sum(),
         ));
     }
-    if sim && admitted > players.len() {
-        pushes.resolve(state, &ctx, &mut ordered, &mut periods, &resting);
+    if contacts {
+        let bounds = gathered.unwrap_or_else(gather);
+        pushes.resolve(state, &ctx, &mut ordered, &mut periods, bounds);
         if !pushes.woken.is_empty() {
             resting.retain(|slot| periods[slot.0 as usize] != 0);
         }

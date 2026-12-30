@@ -33,7 +33,7 @@ fn ore_boundary_culling_preserves_cells_and_exposure() {
                 let anchor = [pos.x * 16 + dx, -32, pos.z * 16 + dz];
                 for hash in 0..32 {
                     g.place_ore_vein(
-                        &mut actual,
+                        &mut ores::OreBlocks::Packed(&mut actual),
                         &mut actual_cache,
                         &rule,
                         ores::Vein {
@@ -2369,7 +2369,11 @@ fn generated_spawn_window_debug_stage_profile() {
             caves += started.elapsed();
 
             let started = std::time::Instant::now();
-            g.apply_ores_with_cache(&mut chunk, &mut ore_cache, None);
+            g.apply_ores_with_cache(
+                &mut ores::OreBlocks::Packed(&mut chunk),
+                &mut ore_cache,
+                None,
+            );
             ores += started.elapsed();
 
             let started = std::time::Instant::now();

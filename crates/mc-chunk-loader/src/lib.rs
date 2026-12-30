@@ -8,9 +8,10 @@
 //! its credit until its worker returns, even when it returns no column.
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use crossbeam_deque::{Injector, Steal};
 use mc_world::native::{NativeError, NativeStore};
@@ -326,9 +327,13 @@ impl Work {
         }
     }
 
+    fn claim(&self) -> Steal<Job> {
+        self.survey.steal().or_else(|| self.loads.steal())
+    }
+
     fn next(&self, index: usize) -> Option<Job> {
         while !self.closed.load(Ordering::Acquire) {
-            match self.survey.steal().or_else(|| self.loads.steal()) {
+            match self.claim() {
                 Steal::Success(job) => return Some(job),
                 Steal::Retry => continue,
                 Steal::Empty => {
@@ -349,10 +354,133 @@ impl Work {
     }
 }
 
+/// A claim always travels with its own world's source and return channel.
+struct Worker {
+    jobs: Arc<Work>,
+    source: Arc<ChunkSource>,
+    done: tokio::sync::mpsc::UnboundedSender<Loaded>,
+}
+
+impl Worker {
+    fn execute(&self, mut job: Job) -> bool {
+        if let Some(done) = job.survey.take() {
+            let _ = done.send(catch_unwind(AssertUnwindSafe(|| {
+                job.read_starts(&self.source)
+            })));
+            return true;
+        }
+        let flight = job.flight;
+        let chunk = catch_unwind(AssertUnwindSafe(|| {
+            job.run(&self.source, &self.jobs.revoked)
+        }));
+        self.done.send((flight, chunk)).is_ok()
+    }
+}
+
+struct IdleWindow {
+    pools: Box<[Arc<Worker>]>,
+    epoch: Instant,
+    until_ns: AtomicU64,
+}
+
+impl IdleWindow {
+    const STOP: u64 = u64::MAX;
+
+    fn run(&self) {
+        let mut cursor = 0;
+        'turn: loop {
+            let limit = self.until_ns.load(Ordering::Acquire);
+            if limit == Self::STOP {
+                return;
+            }
+            // No second queue or reserved credits. Rotate after each job, not
+            // after draining a dimension. A racing regular worker can win.
+            if limit != 0 && self.epoch.elapsed().as_nanos() < u128::from(limit) {
+                for _ in 0..self.pools.len() {
+                    let pool = &self.pools[cursor];
+                    cursor = (cursor + 1) % self.pools.len();
+                    if !pool.jobs.closed.load(Ordering::Acquire)
+                        && let Steal::Success(job) = pool.jobs.claim()
+                    {
+                        pool.execute(job);
+                        continue 'turn;
+                    }
+                }
+            }
+            std::thread::park();
+        }
+    }
+}
+
+/// One extra consumer across the tick owner's worlds, awake only during
+/// an existing pacing wait. Offline and blocking producers never start it.
+pub struct IdleLoader {
+    window: Arc<IdleWindow>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl IdleLoader {
+    pub fn spawn<'a>(loaders: impl IntoIterator<Item = &'a ChunkLoader>) -> Self {
+        let window = Arc::new(IdleWindow {
+            pools: loaders
+                .into_iter()
+                .map(|loader| loader.worker.upgrade().expect("chunk loader workers alive"))
+                .collect(),
+            epoch: Instant::now(),
+            until_ns: AtomicU64::new(0),
+        });
+        let worker = Arc::clone(&window);
+        let thread = std::thread::Builder::new()
+            .name("chunk-load-idle".into())
+            .spawn(move || worker.run())
+            .expect("spawn idle chunk loader");
+        Self {
+            window,
+            thread: Some(thread),
+        }
+    }
+
+    /// A wake or an early return ends the grant. Never wait for an in-progress
+    /// claim: like any ordinary worker it retains its credit through join.
+    pub fn lend_until(&mut self, deadline: Instant) -> Option<impl Drop + '_> {
+        struct Grant<'a>(&'a AtomicU64);
+        impl Drop for Grant<'_> {
+            fn drop(&mut self) {
+                self.0.store(0, Ordering::Release);
+            }
+        }
+        if self
+            .window
+            .pools
+            .iter()
+            .all(|p| p.jobs.loads.is_empty() && p.jobs.survey.is_empty())
+            || deadline <= Instant::now()
+        {
+            return None;
+        }
+        let until = deadline.duration_since(self.window.epoch).as_nanos() as u64;
+        self.window.until_ns.store(until, Ordering::Release);
+        self.thread.as_ref().unwrap().thread().unpark();
+        Some(Grant(&self.window.until_ns))
+    }
+}
+
+impl Drop for IdleLoader {
+    fn drop(&mut self) {
+        self.window
+            .until_ns
+            .store(IdleWindow::STOP, Ordering::Release);
+        let thread = self.thread.take().unwrap();
+        thread.thread().unpark();
+        let _ = thread.join();
+    }
+}
+
 /// Fixed pool of chunk workers with one producer of jobs and one consumer of
 /// results, used by both the live world and offline pregeneration.
 pub struct ChunkLoader {
     jobs: Arc<Work>,
+    worker: Weak<Worker>,
     next_worker: usize,
     done: tokio::sync::mpsc::UnboundedReceiver<Loaded>,
     // Submission order, minus joined and withdrawn jobs. The unclaimed
@@ -368,26 +496,20 @@ impl ChunkLoader {
     pub fn spawn(source: Arc<ChunkSource>, workers: usize) -> Self {
         let (done_tx, done) = tokio::sync::mpsc::unbounded_channel();
         let jobs = Arc::new(Work::new(workers.max(1)));
+        let worker = Arc::new(Worker {
+            jobs: Arc::clone(&jobs),
+            source,
+            done: done_tx,
+        });
         let mut handles = Vec::new();
         for index in 0..workers.max(1) {
-            let jobs = Arc::clone(&jobs);
-            let source = Arc::clone(&source);
-            let done_tx = done_tx.clone();
+            let worker = Arc::clone(&worker);
             handles.push(
                 std::thread::Builder::new()
                     .name(format!("chunk-load-{index}"))
                     .spawn(move || {
-                        while let Some(mut job) = jobs.next(index) {
-                            if let Some(done) = job.survey.take() {
-                                let _ = done.send(catch_unwind(AssertUnwindSafe(|| {
-                                    job.read_starts(&source)
-                                })));
-                                continue;
-                            }
-                            let flight = job.flight;
-                            let chunk =
-                                catch_unwind(AssertUnwindSafe(|| job.run(&source, &jobs.revoked)));
-                            if done_tx.send((flight, chunk)).is_err() {
+                        while let Some(job) = worker.jobs.next(index) {
+                            if !worker.execute(job) {
                                 return;
                             }
                         }
@@ -397,12 +519,13 @@ impl ChunkLoader {
         }
         Self {
             jobs,
+            worker: Arc::downgrade(&worker),
             next_worker: 0,
             done,
             pending: Vec::with_capacity(READY_LOADS_MAX),
             occupied: 0,
             workers: handles,
-            native: source.native.is_some(),
+            native: worker.source.native.is_some(),
             survey: None,
         }
     }

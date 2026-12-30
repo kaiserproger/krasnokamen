@@ -75,8 +75,8 @@ fn concurrent_eviction_preserves_a_single_published_numeric_column() {
                     gate.wait();
                     let page = columns.page(key);
                     let empty = page[3].get().is_none();
-                    let mut values = vec![-1.0; levels].into_boxed_slice();
-                    values[id] = 1.0;
+                    let mut values: Arc<[f32]> = std::iter::repeat_n(-1.0, levels).collect();
+                    Arc::get_mut(&mut values).unwrap()[id] = 1.0;
                     gate.wait();
                     let mut won = false;
                     page[3].get_or_init(|| {

@@ -273,9 +273,10 @@ impl VanillaDensity {
         max_x: i32,
         max_z: i32,
     ) -> SurfaceHeightSampler<'_> {
+        let program = self.block_program.as_deref();
         SurfaceHeightSampler {
-            sampler: DensitySampler::for_region(&self.runtime, min_x, min_z, max_x, max_z),
-            program: self.block_program.as_deref(),
+            sampler: DensitySampler::for_region(&self.runtime, min_x, min_z, max_x, max_z, program),
+            program,
             window: None,
             last_cell: None,
             width: self.runtime.cell_width,

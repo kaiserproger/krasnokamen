@@ -923,7 +923,7 @@ pub fn concrete(blocks: &BlockRegistry, block: u32) -> Option<u32> {
 pub mod chests;
 pub mod copper;
 mod shapes;
-pub use shapes::shape_updates;
+pub use shapes::{ShapeRelevance, shape_updates};
 
 /// Whether a neighbor update affects one of the block's support cells.
 pub fn support_changed(

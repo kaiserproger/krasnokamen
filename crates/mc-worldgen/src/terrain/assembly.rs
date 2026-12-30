@@ -1,7 +1,9 @@
 //! Chunk assembly: `ChunkGenerator` wiring and `generate_with_solids`.
 
 use super::height::HeightContext;
+use super::ores::OreBlocks;
 use super::structures::JigsawHeightQuery;
+use mc_world::section::SectionColumns;
 
 use super::*;
 
@@ -263,20 +265,24 @@ impl TerrainGenerator {
             heights = heights.with_solids(solids, density.min_y());
         }
 
-        if let (Some((values, _)), Some((_, density))) = (&native, self.vanilla()) {
-            // The same ordered aquifer decisions for CPU and GPU solid grids.
-            let mut aquifer =
-                crate::vanilla_density::aquifer::Aquifer::new(density, self.seed as u64);
-            self.fill_native_sections(&mut chunk, &columns, values, density.min_y(), |plan, y| {
-                aquifer.substance(plan.wx, y, plan.wz, || {
-                    heights.pressure_density(plan.wx, y, plan.wz)
-                })
-            });
-        } else {
-            for plan in &columns {
-                self.fill_column(&mut chunk, plan);
+        let mut pending = match (&native, self.vanilla()) {
+            (Some((values, _)), Some((_, density))) => {
+                let mut aquifer =
+                    crate::vanilla_density::aquifer::Aquifer::new(density, self.seed as u64);
+                let substance = |plan: &ColumnPlan, y| {
+                    aquifer.substance(plan.wx, y, plan.wz, || {
+                        heights.pressure_density(plan.wx, y, plan.wz)
+                    })
+                };
+                Some(self.fill_native_sections(pos, &columns, values, density.min_y(), substance))
             }
-        }
+            _ => {
+                for plan in &columns {
+                    self.fill_column(&mut chunk, plan);
+                }
+                None
+            }
+        };
 
         for plan in &columns {
             // Heightmap value: Y of the first air cell above the
@@ -299,23 +305,33 @@ impl TerrainGenerator {
         #[cfg(test)]
         stage_clock.end(1);
         let biomes = native.map(|(_, biomes)| biomes);
-        if self.geological_ores.is_some() {
+        if self.geological_ores.is_none() {
+            #[cfg(test)]
+            stage_clock.end(3);
+            let mut ore_cache = self.ore_column_cache(&chunk, &columns, &mut heights);
+            // Native caves are already in the runs. The standalone carver
+            // needs the installed chunk and also seeds the exposure cache.
+            let mut ground = match &mut pending {
+                Some(sections) => OreBlocks::Columns(sections),
+                None => {
+                    self.apply_caves_with_cache(&mut chunk, &columns, Some(&mut ore_cache));
+                    OreBlocks::Packed(&mut chunk)
+                }
+            };
+            #[cfg(test)]
+            stage_clock.end(2);
+            self.apply_ores_with_cache(&mut ground, &mut ore_cache, biomes.as_ref());
+        }
+        if let Some(sections) = pending {
+            for (dest, section) in chunk.sections.iter_mut().zip(sections) {
+                *dest = section.finish();
+            }
+        }
+        if let Some(geological_ores) = &self.geological_ores {
             self.apply_caves(&mut chunk, &columns);
             #[cfg(test)]
             stage_clock.end(2);
-            if let Some(geological_ores) = &self.geological_ores {
-                geological_ores.apply(self, &mut chunk);
-            }
-        } else {
-            #[cfg(test)]
-            stage_clock.end(3);
-            {
-                let mut ore_cache = self.ore_column_cache(&chunk, &columns, &mut heights);
-                self.apply_caves_with_cache(&mut chunk, &columns, Some(&mut ore_cache));
-                #[cfg(test)]
-                stage_clock.end(2);
-                self.apply_ores_with_cache(&mut chunk, &mut ore_cache, biomes.as_ref());
-            }
+            geological_ores.apply(self, &mut chunk);
         }
         #[cfg(test)]
         stage_clock.end(3);
@@ -366,14 +382,13 @@ impl TerrainGenerator {
     // the aquifer and its lazy pressure sampler are both generation-local.
     fn fill_native_sections(
         &self,
-        chunk: &mut Chunk,
+        pos: ChunkPos,
         columns: &[ColumnPlan; 256],
         values: &ChunkSolids,
         density_min_y: i32,
         mut substance: impl FnMut(&ColumnPlan, i32) -> crate::vanilla_density::aquifer::Fluid,
-    ) {
+    ) -> Vec<SectionColumns> {
         use crate::vanilla_density::aquifer::Fluid;
-        use mc_world::section::SectionColumns;
 
         let min_y = self.geometry.min_y();
         let mut sections: Vec<_> = (0..self.geometry.section_count())
@@ -402,7 +417,7 @@ impl TerrainGenerator {
                             Fluid::Air => self.air,
                             Fluid::Water => self.water,
                             Fluid::Lava => self.cave_lava,
-                            Fluid::Solid => self.base_stone_for_y(plan.lx, y, plan.lz, chunk.pos),
+                            Fluid::Solid => self.base_stone_for_y(plan.lx, y, plan.lz, pos),
                         };
                         (state, y + 1)
                     } else {
@@ -423,7 +438,7 @@ impl TerrainGenerator {
                         } else if y >= plan.dirt_start {
                             (plan.fill, until)
                         } else {
-                            let stone = self.base_stone_for_y(plan.lx, y, plan.lz, chunk.pos);
+                            let stone = self.base_stone_for_y(plan.lx, y, plan.lz, pos);
                             (stone, surface::stone_run_end(y, until))
                         }
                     };
@@ -436,8 +451,6 @@ impl TerrainGenerator {
                 }
             }
         }
-        for (dest, section) in chunk.sections.iter_mut().zip(sections) {
-            *dest = section.finish();
-        }
+        sections
     }
 }

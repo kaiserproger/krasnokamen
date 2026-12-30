@@ -20,8 +20,9 @@ type Key = (i32, i32);
 
 type Page = [OnceLock<Column>; SLOTS];
 
+#[derive(Clone)]
 pub(super) struct Column {
-    pub(super) values: Box<[f32]>,
+    pub(super) values: Arc<[f32]>,
     pub(super) cells: usize,
 }
 
@@ -97,8 +98,8 @@ impl Columns {
 #[derive(Default)]
 pub(super) struct Lease {
     page: Option<Arc<Page>>,
-    // Set only when the entire numeric column was placed in *this* grid.
-    // A scalar probe just outside the grid can seed individual corners too.
+    // The destination has consumed this immutable prefix. Numeric
+    // samples above the prefix are independent of this bit.
     copied: u16,
 }
 

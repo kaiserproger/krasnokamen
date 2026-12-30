@@ -4,6 +4,7 @@ use super::*;
 fn abandoned_survey_releases_its_ticket_without_authorizing_unread_starts() {
     let mut loader = ChunkLoader {
         jobs: Arc::new(Work::new(1)),
+        worker: Weak::new(),
         next_worker: 0,
         done: tokio::sync::mpsc::unbounded_channel().1,
         pending: Vec::new(),
@@ -42,6 +43,7 @@ fn abandoned_survey_releases_its_ticket_without_authorizing_unread_starts() {
 fn reroute_releases_only_unclaimed_tickets_and_keeps_survey_priority() {
     let mut loader = ChunkLoader {
         jobs: Arc::new(Work::new(1)),
+        worker: Weak::new(),
         next_worker: 0,
         done: tokio::sync::mpsc::unbounded_channel().1,
         pending: Vec::new(),

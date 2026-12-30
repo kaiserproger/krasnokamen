@@ -18,11 +18,14 @@ use mc_world::light::{
 use mc_world::{BlockStateId, Chunk, ChunkPos};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+mod refill;
+mod seam;
+
 pub struct LightEngine {
     table: Arc<BlockLightTable>,
     cache: LightCache,
     workspace: LightWorkspace,
-    admission_queue: VecDeque<usize>,
+    admission_queue: VecDeque<refill::Entry>,
     admission_removal: VecDeque<(usize, u8, u8)>,
     admission_queued: Vec<u8>,
     /// Cached removal targets and their newly opened faces (-X,+X,-Z,+Z).
@@ -226,7 +229,8 @@ impl LightEngine {
         // every improvement schedules the receiver. Appended peers go
         // behind the original seeds and are not classified a second time.
         for _ in 0..self.admission_queue.len() {
-            let cell = self.admission_queue.pop_front().unwrap();
+            let seed = self.admission_queue.pop_front().unwrap();
+            let cell = seed.cell;
             let old = admission_light(&slots, cell, layout);
             // No incoming face can exceed a full emitter. Keep it as a
             // source for the refill; do not infer emission from saved light.
@@ -235,7 +239,7 @@ impl LightEngine {
                 && admission_block(&slots, cell, layout).and_then(|id| self.table.emission(id.0))
                     == Some(15)
             {
-                self.admission_queue.push_back(cell);
+                self.admission_queue.push_back(seed);
                 continue;
             }
             let peers = admission_neighbours(&slots, cell, layout);
@@ -276,7 +280,7 @@ impl LightEngine {
                 }
             }
             if spreads {
-                self.admission_queue.push_back(cell);
+                self.admission_queue.push_back(seed);
             } else {
                 self.admission_queued[cell / 8] &= !(1 << (cell % 8));
             }
@@ -316,7 +320,7 @@ impl LightEngine {
             );
             set_admission_light(&mut slots, cell, layout, old, next);
             if !spreads && (next.0 > old.0 || next.1 > old.1) {
-                enqueue_admission(&mut self.admission_queue, &mut self.admission_queued, cell);
+                refill::enqueue_seed(&mut self.admission_queue, &mut self.admission_queued, cell);
             }
             let removed = (
                 if next.0 < old.0 { old.0 } else { 0 },
@@ -329,7 +333,11 @@ impl LightEngine {
                 // Removal queues surviving suppliers itself. Only a pure
                 // increase needs its peers scheduled here.
                 for peer in peers.into_iter().flatten() {
-                    enqueue_admission(&mut self.admission_queue, &mut self.admission_queued, peer);
+                    refill::enqueue_seed(
+                        &mut self.admission_queue,
+                        &mut self.admission_queued,
+                        peer,
+                    );
                 }
             }
         }
@@ -374,7 +382,11 @@ impl LightEngine {
                 // Only surviving sources can refill a cleared cell. A later
                 // improvement will queue its receiver when it actually arrives.
                 if next.0 > 1 || next.1 > 1 {
-                    enqueue_admission(&mut self.admission_queue, &mut self.admission_queued, peer);
+                    refill::enqueue_seed(
+                        &mut self.admission_queue,
+                        &mut self.admission_queued,
+                        peer,
+                    );
                 }
             }
         }
@@ -382,7 +394,7 @@ impl LightEngine {
         // Addition only transports surviving light. Check the actual
         // post-removal layers, including halo and virtual air, not just the
         // loaded column: any nonzero block channel needs the two-channel FIFO.
-        if sky != 0
+        let sky_only = sky != 0
             && !self.admission_queue.is_empty()
             && slots.iter().all(|slot| {
                 (0..geometry.section_count()).all(|i| {
@@ -391,30 +403,15 @@ impl LightEngine {
                         .section(i)
                         .is_some_and(|layer| layer.is_zero())
                 })
-            })
-        {
-            Self::refill_sky(
-                &mut self.admission_queue,
-                &mut self.admission_queued,
-                &mut slots,
-                layout,
-                &self.table,
-            );
-        } else {
-            while let Some(cell) = self.admission_queue.pop_front() {
-                self.admission_queued[cell / 8] &= !(1 << (cell % 8));
-                let current = admission_light(&slots, cell, layout);
-                if current.0 > 1 || current.1 > 1 {
-                    spread_admission(&mut slots, cell, layout, current, &self.table, |peer, _| {
-                        enqueue_admission(
-                            &mut self.admission_queue,
-                            &mut self.admission_queued,
-                            peer,
-                        );
-                    });
-                }
-            }
-        }
+            });
+        refill::run(
+            &mut self.admission_queue,
+            &mut self.admission_queued,
+            &mut slots,
+            layout,
+            &self.table,
+            sky_only,
+        );
         // Halo corrections are scratch only. Preserve admission's original
         // resident-target boundary, including authoritative arrays/revisions.
         let mut updates = Vec::with_capacity(if eviction { 0 } else { targets.len() });
@@ -439,39 +436,6 @@ impl LightEngine {
             self.dirty_seams = targets;
         }
         updates
-    }
-
-    fn refill_sky(
-        queue: &mut VecDeque<usize>,
-        queued: &mut [u8],
-        slots: &mut [AdmissionSlot<'_>],
-        layout: AdmissionLayout,
-        table: &BlockLightTable,
-    ) {
-        // Every receiving cost is positive. Process levels 15..2 in order:
-        // improvements can only enter strictly lower, still-pending levels.
-        // Release this scratch at the fence rather than pinning a bulk peak.
-        let mut buckets: [Vec<usize>; 14] = std::array::from_fn(|_| Vec::new());
-        while let Some(cell) = queue.pop_front() {
-            queued[cell / 8] &= !(1 << (cell % 8));
-            let level = admission_channels(slots, cell, layout, (true, false)).0;
-            if level > 1 {
-                buckets[usize::from(level - 2)].push(cell);
-            }
-        }
-        for level in (2..=15_u8).rev() {
-            while let Some(cell) = buckets[usize::from(level - 2)].pop() {
-                if admission_channels(slots, cell, layout, (true, false)).0 != level {
-                    continue; // Already processed at a stronger level.
-                }
-                spread_admission(slots, cell, layout, (level, 0), table, |peer, next| {
-                    // Do not deduplicate against a pending weaker entry.
-                    if next > 1 {
-                        buckets[usize::from(next - 2)].push(peer);
-                    }
-                });
-            }
-        }
     }
 
     /// Solve a joined startup batch directly; never called by tick admission.
@@ -780,7 +744,7 @@ fn seed_admission(
     slots: &[AdmissionSlot<'_>],
     layout: AdmissionLayout,
     table: &BlockLightTable,
-    queue: &mut VecDeque<usize>,
+    queue: &mut VecDeque<refill::Entry>,
     queued: &mut Vec<u8>,
 ) {
     queue.clear();
@@ -790,7 +754,7 @@ fn seed_admission(
         if queued.len() < bytes {
             queued.resize(bytes, 0);
         }
-        enqueue_admission(queue, queued, cell);
+        refill::enqueue_seed(queue, queued, cell);
     };
     // Bulk recent returns sit inside the measured 107.17ms travel refresh:
     // .analysis/codex-logs/tick-perf/checkpoint-fixed-localization.json.
@@ -847,93 +811,22 @@ fn seed_admission(
                 {
                     continue;
                 }
-                for ly in section * 16..(section + 1) * 16 {
-                    for edge in 0..16 {
-                        let (x, z, peer_x, peer_z) = match face {
-                            0 => (0, edge, 15, edge),
-                            1 => (15, edge, 0, edge),
-                            2 => (edge, 0, edge, 15),
-                            _ => (edge, 15, edge, 0),
-                        };
-                        let level = slot.light.block.get(x, ly, z);
-                        if level == 0 {
-                            if !check_pair {
-                                continue;
-                            }
-                            if admission_cell_equilibrated(
-                                slot,
-                                peer.map(|p| &slots[p]),
-                                [x, ly, z],
-                                [peer_x, peer_z],
-                                table,
-                            ) {
-                                continue;
-                            }
+                seam::seed(
+                    slot,
+                    peer.map(|p| &slots[p]),
+                    face,
+                    section,
+                    check_pair,
+                    table,
+                    |local, other| {
+                        seed(layout.base(index) + local);
+                        if let (Some(p), Some(across)) = (peer, other) {
+                            seed(layout.base(p) + across);
                         }
-                        // A new chunk can close a path around a corner through
-                        // virtual air. Recheck the resident receiver even at
-                        // level one, which cannot illuminate its missing peer.
-                        seed(layout.base(index) + ly * 256 + z * 16 + x);
-                        if (check_pair || level > 1)
-                            && let Some(peer) = peer
-                        {
-                            // A non-corner air peer has just one real neighbour.
-                            // At level <= 1 it cannot receive block light yet.
-                            // If its sky is needed the real residual or removal
-                            // queues it; later block improvements also queue it.
-                            // Corners can have a second, independent ingress.
-                            if slots[peer].chunk.is_none()
-                                && (slot.outside_sky == 0
-                                    || (level <= 1 && edge != 0 && edge != 15))
-                            {
-                                continue;
-                            }
-                            seed(layout.base(peer) + ly * 256 + peer_z * 16 + peer_x);
-                        }
-                    }
-                }
+                    },
+                );
             }
         }
-    }
-}
-
-// The section proof can fail for a single cave or an unused palette entry.
-// Apply it to individual zero-block-light pairs before seeding both sides.
-// A dark cell facing direct sky is fixed only if it cannot receive light;
-// a shaded tunnel entrance must still relight when its neighbour changes.
-fn admission_cell_equilibrated(
-    left: &AdmissionSlot<'_>,
-    right: Option<&AdmissionSlot<'_>>,
-    [x, y, z]: [usize; 3],
-    [px, pz]: [usize; 2],
-    table: &BlockLightTable,
-) -> bool {
-    let sky = left.light.sky.get(x, y, z);
-    let state = |slot: &AdmissionSlot<'_>, x: usize, z: usize| {
-        slot.chunk
-            .map(|chunk| chunk.sections[y / 16].get(x as u8, (y % 16) as u8, z as u8))
-    };
-    // A clear gallery mouth already at 14 has the strongest possible
-    // indirect sky. Its missing neighbour supplies 15 permanently and has
-    // no initial block light. Do not assume this of an arriving real wall,
-    // a directional face, or an attenuator. Refill still crosses this pair.
-    if sky == 14 && left.outside_sky != 0 && right.is_none_or(|p| p.chunk.is_none()) {
-        return state(left, x, z).is_some_and(|s| {
-            table.faces(s.0) == 0
-                && table.opacity(s.0).unwrap_or(0) <= 1
-                && table.emission(s.0).unwrap_or(0) == 0
-        });
-    }
-    if !matches!(sky, 0 | 15) || right.is_some_and(|p| p.light.block.get(px, y, pz) != 0) {
-        return false;
-    }
-    let across = right.map_or(left.outside_sky, |p| p.light.sky.get(px, y, pz));
-    match (sky, across) {
-        (0, 15) => state(left, x, z).is_some_and(|s| admission_opaque(s, table)),
-        (15, 0) => right
-            .and_then(|p| state(p, px, pz))
-            .is_some_and(|s| admission_opaque(s, table)),
-        _ => sky == across,
     }
 }
 
@@ -994,70 +887,6 @@ fn admission_section_is_opaque(
         palette.iter().all(|&state| admission_opaque(state, table))
     } else {
         admission_opaque(section.get(0, 0, 0), table)
-    }
-}
-
-#[inline]
-fn spread_admission(
-    slots: &mut [AdmissionSlot<'_>],
-    cell: usize,
-    layout: AdmissionLayout,
-    current: (u8, u8),
-    table: &BlockLightTable,
-    mut schedule: impl FnMut(usize, u8),
-) {
-    let best = (current.0.saturating_sub(1), current.1.saturating_sub(1));
-    for (direction, peer) in admission_neighbours(slots, cell, layout)
-        .into_iter()
-        .enumerate()
-        .filter_map(|(direction, peer)| peer.map(|peer| (direction, peer)))
-    {
-        // A channel with a zero upper bound cannot improve any neighbour.
-        // Its masked old and next values stay equal, so the setter never
-        // touches the actual nibble even if the other channel changes.
-        let old = admission_channels(slots, peer, layout, (best.0 != 0, best.1 != 0));
-        if best.0 <= old.0 && best.1 <= old.1 {
-            continue;
-        }
-        // Missing chunks have constant sky and no block sources. A
-        // useful block path cannot cross opposite faces (15 steps
-        // already extinguish it). Between points on the same or
-        // adjacent faces a shortest air path stays on the perimeter,
-        // via the shared corner if needed. Keep that full perimeter
-        // at every height, including between two missing chunks.
-        if slots[layout.slot(peer)].chunk.is_none()
-            && !matches!(peer % 16, 0 | 15)
-            && !matches!(peer / 16 % 16, 0 | 15)
-        {
-            continue;
-        }
-        let receiver = admission_block(slots, peer, layout);
-        let cost = admission_cost(receiver, table);
-        let next = (
-            old.0.max(current.0.saturating_sub(cost)),
-            old.1.max(current.1.saturating_sub(cost)),
-        );
-        if next == old
-            || admission_face_blocked(
-                admission_block(slots, cell, layout),
-                receiver,
-                direction,
-                table,
-            )
-        {
-            continue;
-        }
-        set_admission_light(slots, peer, layout, old, next);
-        schedule(peer, next.0);
-    }
-}
-
-fn enqueue_admission(queue: &mut VecDeque<usize>, queued: &mut [u8], cell: usize) {
-    let mark = &mut queued[cell / 8];
-    let bit = 1 << (cell % 8);
-    if *mark & bit == 0 {
-        *mark |= bit;
-        queue.push_back(cell);
     }
 }
 

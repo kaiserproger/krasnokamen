@@ -26,6 +26,40 @@ pub struct EntityViews {
     changed: Arc<Vec<EntityId>>,
 }
 
+/// One publication only. A set bit selects a native source, indexed by its
+/// persistent wire slot. The two slot spaces may have entirely different orders.
+pub(crate) struct StableRoute {
+    masks: Vec<u64>,
+    sources: Vec<u32>,
+    previous: Option<EntityId>,
+}
+
+impl StableRoute {
+    pub(crate) fn push(&mut self, views: &EntityViews, id: EntityId, source: u32) {
+        check_order(&mut self.previous, id);
+        let slot = views.rows[&id];
+        let mask = &mut self.masks[slot / ROWS_PER_PAGE];
+        let bit = 1u64 << (slot % ROWS_PER_PAGE);
+        assert_eq!(*mask & bit, 0, "two identities share a wire slot");
+        self.sources[slot] = source;
+        *mask |= bit;
+    }
+}
+
+fn check_order(previous_id: &mut Option<EntityId>, id: EntityId) {
+    if let Some(previous) = *previous_id {
+        assert!(
+            previous < id,
+            "EntityViews::publish: entity view ids must be strictly ascending and unique; \
+             got {} after {}. Slots are assigned in this order, so a duplicate frees one \
+             slot twice and an out-of-order batch reorders slot assignment",
+            id.0,
+            previous.0
+        );
+    }
+    *previous_id = Some(id);
+}
+
 impl EntityViews {
     pub fn len(&self) -> usize {
         self.rows.len()
@@ -78,6 +112,80 @@ impl EntityViews {
             .map(|index| self.chunks[index].1.as_slice())
             .unwrap_or(&[]);
         rows.iter().map(move |&(_, slot)| self.at_slot(slot))
+    }
+
+    fn high_water(&self) -> usize {
+        self.pages.last().map_or(0, |last| {
+            (self.pages.len() - 1) * ROWS_PER_PAGE + last.len()
+        })
+    }
+
+    /// No departures and the same population rule out arrivals too. Count
+    /// holes against the scratch budget, even at the end of the last page.
+    pub(crate) fn stable_route(
+        &self,
+        pending: usize,
+        population: usize,
+        removed: bool,
+    ) -> Option<StableRoute> {
+        if removed || pending < PARALLEL_RESOLVE_MIN || population != self.len() {
+            return None;
+        }
+        let end = self.high_water();
+        if end > pending.saturating_mul(4) || u32::try_from(end).is_err() {
+            return None;
+        }
+        Some(StableRoute {
+            masks: vec![0; self.pages.len()],
+            sources: vec![0; end],
+            previous: None,
+        })
+    }
+
+    pub(crate) fn publish_stable(
+        &mut self,
+        route: StableRoute,
+        project: impl Fn(u32, &EntityView) -> Option<EntityView> + Sync,
+    ) {
+        // At least 4096 distinct updates imply at least 64 populated groups.
+        let built = route
+            .masks
+            .par_iter()
+            .enumerate()
+            .with_min_len(4)
+            .filter_map(|(page, &mask)| {
+                if mask == 0 {
+                    return None;
+                }
+                let old = self.pages[page].as_slice();
+                let base = page * ROWS_PER_PAGE;
+                let mut bits = mask;
+                let edits = std::iter::from_fn(|| {
+                    if bits == 0 {
+                        return None;
+                    }
+                    let cell = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let slot = base + cell;
+                    Some(Edit {
+                        slot,
+                        id: old[cell].as_ref().expect("occupied wire slot").id,
+                        src: Some(route.sources[slot]),
+                    })
+                });
+                let out = project_page(
+                    Some(old),
+                    page,
+                    mask.count_ones() as usize,
+                    old.len(),
+                    edits,
+                    &|source, current| project(source, current.expect("stable wire image")),
+                );
+                out.next.is_some().then_some(out)
+            })
+            .collect();
+        // Wire-slot order need not be identity order.
+        self.apply_pages(built, false);
     }
 
     /// Publish one version from candidate identities in strictly ascending ID
@@ -194,20 +302,12 @@ impl EntityViews {
         } else {
             candidates.iter().map(lookup).collect()
         };
-        for pair in edits.windows(2) {
-            assert!(
-                pair[0].id < pair[1].id,
-                "EntityViews::publish: entity view ids must be strictly ascending and unique; \
-                 got {} after {}. Slots are assigned in this order, so a duplicate frees one \
-                 slot twice and an out-of-order batch reorders slot assignment",
-                pair[1].id.0,
-                pair[0].id.0
-            );
+        let mut previous_id = None;
+        for edit in &edits {
+            check_order(&mut previous_id, edit.id);
         }
 
-        let mut next_append = self.pages.last().map_or(0, |last| {
-            (self.pages.len() - 1) * ROWS_PER_PAGE + last.len()
-        });
+        let mut next_append = self.high_water();
         let mut ordered = true;
         let mut previous = 0;
         edits.retain_mut(|edit| {
@@ -275,6 +375,10 @@ impl EntityViews {
         } else {
             entries.chunk_by(same_page).filter_map(build).collect()
         };
+        self.apply_pages(built, ordered);
+    }
+
+    fn apply_pages(&mut self, built: Vec<PageOut>, ordered: bool) {
         if built.is_empty() {
             return;
         }
@@ -339,6 +443,19 @@ fn build_page<T, S: Copy>(
     project: &impl Fn(S, Option<&EntityView>) -> Option<EntityView>,
 ) -> PageOut {
     let base = page * ROWS_PER_PAGE;
+    let end = group.last().map_or(0, |row| edit(row).slot - base + 1);
+    project_page(old, page, group.len(), end, group.iter().map(edit), project)
+}
+
+fn project_page<S>(
+    old: Option<&[Option<EntityView>]>,
+    page: usize,
+    count: usize,
+    end: usize,
+    updates: impl Iterator<Item = Edit<S>>,
+    project: &impl Fn(S, Option<&EntityView>) -> Option<EntityView>,
+) -> PageOut {
+    let base = page * ROWS_PER_PAGE;
     let old_len = old.map_or(0, <[_]>::len);
     let mut changed = Vec::new();
     let mut moves = Vec::new();
@@ -346,8 +463,7 @@ fn build_page<T, S: Copy>(
     // changed page; a reused cell immediately follows its own clear.
     let mut cells: Option<Page> = None;
     let mut copied = 0;
-    for row in group {
-        let Edit { slot, id, src } = edit(row);
+    for Edit { slot, id, src } in updates {
         let cell = slot - base;
         let current = if cell < copied {
             None
@@ -381,8 +497,8 @@ fn build_page<T, S: Copy>(
             });
         }
         let cells = cells.get_or_insert_with(|| {
-            changed.reserve_exact(group.len());
-            Vec::with_capacity(old_len.max(edit(&group[group.len() - 1]).slot - base + 1))
+            changed.reserve_exact(count);
+            Vec::with_capacity(old_len.max(end))
         });
         changed.push(id);
         if cell < copied {

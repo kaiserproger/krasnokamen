@@ -988,6 +988,8 @@ fn conditional_contact_never_memoizes_absence() {
 }
 #[path = "item_hazards_tests.rs"]
 mod item_tests;
+#[path = "mob_burn_contact_tests.rs"]
+mod mob_burn;
 #[path = "player_fire_contact_tests.rs"]
 mod player_fire_contact;
 #[path = "player_fire_motion_tests.rs"]

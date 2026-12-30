@@ -27,7 +27,11 @@ fn packed_light_population_matches_cell_reads_at_every_palette_width() {
                         table.propagates_sky(state.0).unwrap_or(true)
                     );
                     let emission = table.emission(state.0).unwrap_or(0);
-                    assert_eq!(ws.block[idx], emission);
+                    if ws.block.is_empty() {
+                        assert_eq!(emission, 0);
+                    } else {
+                        assert_eq!(ws.block[idx], emission);
+                    }
                     if emission > 0 {
                         expected_emitters.push(idx as u32);
                     }
@@ -35,6 +39,184 @@ fn packed_light_population_matches_cell_reads_at_every_palette_width() {
             }
         }
         assert_eq!(ws.emitters, expected_emitters, "palette length={count}");
+    }
+}
+
+#[test]
+fn packed_material_overrides_ignore_dead_slots_and_tail_emitters() {
+    use crate::section::{ChunkSection, PackedBitArray};
+
+    let table = BlockLightTable::from_arrays(
+        "test",
+        vec![0, 0, 0, 12, 0, 12],
+        vec![0, 15, 0, 0, 1, 0],
+        vec![true, false, true, true, false, true],
+    );
+    let mut ws = LightWorkspace::new();
+    for bits in [3, 5, 6, 7, 9, 12] {
+        let count = 1 << bits;
+        let mut palette: Vec<_> = (0..count).map(|id| BlockStateId(id as u32)).collect();
+        // All ones in the unused fields of the last word would emit light.
+        palette.swap(3, count - 1);
+        let words = SECTION_VOLUME.div_ceil(64 / usize::from(bits));
+        let mut codes = PackedBitArray::from_words(bits, SECTION_VOLUME, vec![u64::MAX; words]);
+        for i in 0..SECTION_VOLUME {
+            codes.set(i, (i % count) as u32);
+        }
+        let mut section = ChunkSection::from_indirect(palette, codes, BlockStateId(0));
+        for i in 0..SECTION_VOLUME {
+            let state = BlockStateId(if i % 2 == 0 { 0 } else { 2 });
+            section.set((i % 16) as u8, (i / 256) as u8, (i / 16 % 16) as u8, state);
+        }
+        ws.reset_grids(grid_volume::<PAIR_WIDTH>(48));
+        // Even if all live codes are open, the mixed palette retains its sky bound.
+        assert!(populate_section::<PAIR_WIDTH>(
+            1, 1, 16, &section, &table, &mut ws
+        ));
+        assert!(ws.emitters.is_empty());
+        section.set(15, 0, 0, BlockStateId(5));
+        section.set(0, 0, 1, BlockStateId(3));
+        section.set(15, 15, 15, BlockStateId(5));
+        section.set(14, 15, 15, BlockStateId(1));
+        populate_section::<PAIR_WIDTH>(17, 1, 16, &section, &table, &mut ws);
+        let seeds = [(32, 16, 1), (17, 16, 2), (32, 31, 16)]
+            .map(|(x, y, z)| grid_idx::<PAIR_WIDTH>(x, y, z) as u32);
+        assert_eq!(ws.emitters, seeds);
+        for i in seeds {
+            assert_eq!(ws.block[i as usize], 12);
+        }
+        let mut expected = vec![0; ws.opacity.len()];
+        expected[grid_idx::<PAIR_WIDTH>(31, 31, 16)] = 15 | BLOCKS_SKY;
+        assert!(ws.opacity == expected);
+    }
+}
+
+#[test]
+fn sky_shaft_keeps_each_side_outlet_but_not_the_solid_wall() {
+    let at = grid_idx::<N_X>;
+    let mut opacity = vec![BLOCKS_SKY | 15; grid_volume::<N_X>(16)];
+    for y in 0..16 {
+        opacity[at(15, y, 16)] = 0;
+    }
+    // One direct column, including openings on both sides of chunk seams.
+    opacity[at(14, 0, 16)] = BLOCKS_SKY | 14;
+    opacity[at(16, 3, 16)] = 0;
+    opacity[at(15, 6, 15)] = HAS_FACES;
+    opacity[at(15, 9, 17)] = 0;
+    opacity[at(14, 15, 16)] = BLOCKS_SKY | 1;
+    let mut sky = vec![0; opacity.len()];
+    let mut queue = VecDeque::new();
+    seed_sky_from_open_columns::<N_X>(
+        &opacity,
+        &mut sky,
+        &mut queue,
+        16,
+        [[16, 16, 16, 0]; 4],
+        |_, _| false,
+    );
+    bfs::<N_X>(&opacity, &mut sky, &mut queue.clone(), 16, |_, _| false);
+
+    assert_eq!(sky[at(14, 0, 16)], 1);
+    assert_eq!(sky[at(16, 3, 16)], 14);
+    assert_eq!(sky[at(15, 6, 15)], 14);
+    assert_eq!(sky[at(15, 9, 17)], 14);
+    assert_eq!(sky[at(14, 15, 16)], 14);
+    assert_eq!(queue, [0, 3, 6, 9, 15].map(|y| at(15, y, 16) as u32));
+}
+
+#[test]
+fn top_plane_and_corner_sources_light_down_and_sideways_once() {
+    let at = grid_idx::<N_X>;
+    let mut opacity = vec![BLOCKS_SKY | 15; grid_volume::<N_X>(17)];
+    opacity[16 * N_X * N_X..].fill(0);
+    opacity[at(0, 15, 0)] = BLOCKS_SKY | 14;
+    opacity[at(47, 15, 47)] = BLOCKS_SKY | 1;
+    for y in 4..16 {
+        opacity[at(47, y, 0)] = 0;
+        opacity[at(0, y, 47)] = 0;
+    }
+    // Both shafts open sideways at their bottom; only one opens down too.
+    opacity[at(46, 4, 0)] = 0;
+    opacity[at(1, 4, 47)] = 0;
+    opacity[at(0, 3, 47)] = BLOCKS_SKY | 1;
+    let mut sky = vec![0; opacity.len()];
+    let mut queue = VecDeque::new();
+    seed_sky_from_open_columns::<N_X>(
+        &opacity,
+        &mut sky,
+        &mut queue,
+        17,
+        [[16, 16, 16, 0]; 4],
+        |_, _| false,
+    );
+    bfs::<N_X>(&opacity, &mut sky, &mut queue.clone(), 17, |_, _| false);
+
+    assert_eq!(sky[at(0, 15, 0)], 1);
+    assert_eq!(sky[at(47, 15, 47)], 14);
+    assert_eq!(sky[at(46, 4, 0)], 14);
+    assert_eq!(sky[at(1, 4, 47)], 14);
+    assert_eq!(sky[at(0, 3, 47)], 14);
+    assert_eq!(
+        queue,
+        [at(0, 16, 0), at(47, 4, 0), at(0, 4, 47), at(47, 16, 47)].map(|i| i as u32)
+    );
+}
+
+#[test]
+fn shadowed_section_receives_the_last_level_from_below() {
+    let table = tiny_table();
+    let mut chunk = air_chunk();
+    let stone = crate::ChunkSection::filled(BlockStateId(1), BlockStateId(0));
+    chunk.sections[..2].fill(stone);
+    // The missing western column supplies 15. Only the final upward step
+    // reaches the next section, with level 1 (never queued).
+    for x in 0..=12 {
+        chunk.set_block(x, MIN_Y + 15, 8, BlockStateId(0));
+    }
+    chunk.set_block(12, MIN_Y + 16, 8, BlockStateId(0));
+    // A single blocked cell prevents the next section from being full.
+    chunk.set_block(15, MIN_Y + 32, 15, BlockStateId(1));
+    let mut window = [[None; 4]; 4];
+    window[1][1] = Some(&chunk);
+    for backend in [LightKernelBackend::Scalar, LightKernelBackend::PortableSimd] {
+        let mut ws = LightWorkspace::with_backend(backend);
+        let grid = solve_grid::<ISOLATED_WIDTH>(&mut ws, &window, &table, chunk.geometry());
+        let light = grid.chunk([1, 1]);
+        assert_eq!(light.sky_at(12, MIN_Y + 16, 8), 1);
+        assert_eq!(light.sky_at(15, MIN_Y + 32, 15), 0);
+        assert_eq!(light.sky_at(15, MIN_Y + 33, 15), 15);
+        let mut copy = light.sky.section(1).unwrap().clone();
+        copy.set(section_cell_idx(12, 0, 8), 0);
+        assert!(copy.is_zero());
+        assert_eq!(light.sky_at(12, MIN_Y + 16, 8), 1);
+    }
+}
+
+#[test]
+fn isolated_emitters_keep_alternating_nibbles_without_wave_writes() {
+    let table = BlockLightTable::from_arrays("test", vec![0, 1], vec![0, 0], vec![true; 2]);
+    let mut chunk = air_chunk();
+    chunk.has_skylight = false;
+    for y in 0..16 {
+        for z in 0..16 {
+            for x in (1..16).step_by(2) {
+                chunk.sections[1].set(x, y, z, BlockStateId(1));
+            }
+        }
+    }
+    let mut window = [[None; 4]; 4];
+    window[1][1] = Some(&chunk);
+    for backend in [LightKernelBackend::Scalar, LightKernelBackend::PortableSimd] {
+        let mut ws = LightWorkspace::with_backend(backend);
+        let grid = solve_grid::<ISOLATED_WIDTH>(&mut ws, &window, &table, chunk.geometry());
+        let light = grid.chunk([1, 1]);
+        let section = light.block.section(1).unwrap();
+        assert_eq!(section.get(4095), 1);
+        assert_eq!(section.get(4094), 0);
+        assert_eq!(section, &LightSection::uniform(0x10));
+        assert_eq!(section.allocated_bytes(), 0);
+        assert!(light.block.section(0).unwrap().is_zero());
+        assert!(light.sky.section(1).unwrap().is_zero());
     }
 }
 
@@ -275,6 +457,132 @@ fn columnar_fast_path_matches_slow_bfs() {
     let mut ws = LightWorkspace::new();
     let slow = compute_chunk_light_slow_in(&mut ws, borrowed, &table, OVERWORLD_GEOMETRY);
     assert_eq!(fast, slow);
+}
+
+#[test]
+fn water_above_a_floor_hint_attenuates_sky_down_a_well() {
+    let table = tiny_table();
+    let mut chunk = air_chunk();
+    for (x, z) in [(8, 8), (7, 8), (9, 8), (8, 7), (8, 9)] {
+        let top = if (x, z) == (8, 8) { 53 } else { 62 };
+        for y in MIN_Y..=top {
+            chunk.set_block(x, y, z, BlockStateId(1));
+        }
+    }
+    chunk.rebuild_highest_opaque(&table);
+    for y in 54..=62 {
+        chunk.set_block(8, y, 8, BlockStateId(4));
+    }
+
+    // Stone walls exclude lateral ingress. Nine cells of water separate
+    // the bottom of the well from the unobstructed sky at y=63.
+    let light = compute_chunk_light(borrow(&solo(chunk)), &table);
+    assert_eq!(light.sky_at(8, 54, 8), 6);
+    assert_eq!(light.sky_at(8, 62, 8), 14);
+    assert_eq!(light.sky_at(8, 63, 8), 15);
+}
+
+#[test]
+fn sky_enters_the_last_water_plane_through_a_glass_roof() {
+    let mut chunk = custom_air_chunk();
+    chunk.sections[0] = crate::ChunkSection::filled(BlockStateId(4), BlockStateId(0));
+    chunk.sections[1] = crate::ChunkSection::filled(BlockStateId(2), BlockStateId(0));
+
+    let light = compute_chunk_light(borrow(&solo(chunk)), &tiny_table());
+    assert_eq!(light.sky_at(8, 15, 8), 14);
+    assert_eq!(light.sky_at(8, 14, 8), 13);
+    assert_eq!(light.sky_at(8, 16, 8), 15);
+    assert_eq!(light.sky_at(8, 255, 8), 15);
+}
+
+#[test]
+fn last_emitter_reaches_into_open_sky_after_workspace_reuse() {
+    let table = tiny_table();
+    let mut ws = LightWorkspace::new();
+    let mut chunk = custom_air_chunk();
+    chunk.set_block(8, 255, 8, BlockStateId(3));
+    let high = compute_chunk_light_in(&mut ws, borrow(&solo(chunk)), &table);
+    assert_eq!(high.block_at(8, 255, 8), 15);
+
+    let mut chunk = custom_air_chunk();
+    chunk.set_block(8, 15, 8, BlockStateId(3));
+    let low = compute_chunk_light_in(&mut ws, borrow(&solo(chunk)), &table);
+    assert_eq!(low.block_at(8, 29, 8), 1);
+    assert_eq!(low.block_at(8, 30, 8), 0);
+    assert_eq!(low.block_at(8, 255, 8), 0);
+    assert_eq!(low.sky_at(8, 29, 8), 15);
+
+    // A whole emitting layer transmits sky: there is no sky scan, but
+    // the light above every column still needs the block channel.
+    let mut chunk = custom_air_chunk();
+    chunk.sections[0] = crate::ChunkSection::filled(BlockStateId(3), BlockStateId(0));
+    let uniform = compute_chunk_light_in(&mut ws, borrow(&solo(chunk)), &table);
+    assert_eq!(uniform.sky_at(0, 0, 0), 15);
+    assert_eq!(uniform.block_at(0, 29, 0), 1);
+    assert_eq!(uniform.block_at(0, 30, 0), 0);
+}
+
+#[test]
+fn a_solid_roof_above_a_low_hint_shades_the_section_below() {
+    let table = tiny_table();
+    let mut chunk = custom_air_chunk();
+    for y in 0..15 {
+        chunk.set_block(0, y, 15, BlockStateId(1));
+    }
+    chunk.rebuild_highest_opaque(&table);
+    chunk.set_block(0, 16, 15, BlockStateId(1));
+
+    // The gap at the top of section zero receives only lateral light.
+    // An overestimate and a missing hint must give the same shadow.
+    for hint in [15, 18, 0, 511] {
+        chunk.highest_opaque.set(0, 15, hint);
+        let mut input = [[None; 3]; 3];
+        input[1][1] = Some(&chunk);
+        let light = compute_chunk_light(input, &table);
+        assert_eq!(light.sky_at(0, 17, 15), 15);
+        assert_eq!(light.sky_at(0, 16, 15), 0);
+        assert_eq!(light.sky_at(0, 15, 15), 14);
+        assert_eq!(light.sky_at(0, 14, 15), 0);
+    }
+}
+
+#[test]
+fn dense_sections_and_an_uneven_surface_stay_on_the_direct_path() {
+    let table = tiny_table();
+    let mut chunk = custom_air_chunk();
+    chunk.sections[0] = crate::section::ChunkSection::filled(BlockStateId(1), BlockStateId(0));
+    for z in 0..16 {
+        for x in 0..16 {
+            if x <= z {
+                chunk.set_block(x, 16, z, BlockStateId(1));
+            }
+            chunk.set_block(x, 32, z, BlockStateId(2));
+        }
+    }
+
+    for hinted in [false, true] {
+        if hinted {
+            chunk.rebuild_highest_opaque(&table);
+        }
+        let mut input = [[None; 3]; 3];
+        input[1][1] = Some(&chunk);
+        let mut ws = LightWorkspace::new();
+        let light = compute_chunk_light_in(&mut ws, input, &table);
+        assert_eq!(ws.allocated_bytes(), 0, "dense profile fell back to grid");
+        assert_eq!(light.sky_at(15, 15, 0), 0);
+        assert_eq!(light.sky_at(15, 16, 0), 15);
+        assert_eq!(light.sky_at(0, 16, 15), 0);
+        assert_eq!(light.sky_at(0, 17, 15), 15);
+        assert_eq!(light.sky_at(0, 32, 15), 15);
+        assert_eq!(
+            light,
+            compute_chunk_light_slow_in(&mut ws, input, &table, chunk.geometry())
+        );
+    }
+    chunk.has_skylight = false;
+    let light = compute_chunk_light(borrow(&solo(chunk)), &table);
+    assert_eq!(light.sky_at(15, 16, 0), 0);
+    assert_eq!(light.sky_at(0, 255, 15), 0);
 }
 
 #[test]

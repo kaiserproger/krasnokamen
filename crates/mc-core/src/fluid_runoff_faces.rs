@@ -13,13 +13,14 @@ const HEADS: usize = 4 * WINDOW;
 #[derive(Debug, Default)]
 pub(super) struct Faces {
     rows: Vec<Option<Row>>,
-    water: Vec<Option<Water>>,
+    cells: Vec<Option<Observation>>,
     epoch: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Water {
+struct Observation {
     epoch: u32,
+    kind: Fluid,
     cell: Cell,
     supported: bool,
 }
@@ -47,7 +48,7 @@ impl super::Runoff {
         from: BlockPos,
         at: BlockPos,
     ) -> Option<Cell> {
-        if let Some(hit) = self.faces.water(at) {
+        if let Some(hit) = self.faces.observation(at, Fluid::Water) {
             return Some(hit.cell);
         }
         // Never cache a refusal: a cold face must register each owner.
@@ -58,7 +59,7 @@ impl super::Runoff {
         // Only an upward probe stands on the current pipe head: an
         // admitted full cell with no room for descent. Other directions
         // prove stock, not what is underneath it.
-        self.faces.remember(cell, at.y > from.y);
+        self.faces.remember(Fluid::Water, cell, at.y > from.y);
         Some(cell)
     }
 
@@ -71,8 +72,7 @@ impl super::Runoff {
         at: BlockPos,
         waiting_drop: &mut bool,
     ) -> Option<(Outlet, bool)> {
-        if kind == Fluid::Water
-            && let Some(hit) = self.faces.water(at)
+        if let Some(hit) = self.faces.observation(at, kind)
             && hit.supported
         {
             // Bare neighbours have the current approach's capacity.
@@ -103,23 +103,24 @@ impl Faces {
     // A 16-wide plane keeps a compact lateral window in distinct slots.
     // Skew successive pipe layers by 55: in 256 slots the closest alias
     // is nine steps away. The slot is only a hint; check the entire key.
-    fn water_index(at: BlockPos) -> usize {
+    fn cell_index(at: BlockPos) -> usize {
         at.x.wrapping_add(at.z << 4)
             .wrapping_add(at.y.wrapping_mul(55)) as usize
             % HEADS
     }
 
-    fn water(&self, at: BlockPos) -> Option<Water> {
-        let hit = (*self.water.get(Self::water_index(at))?)?;
-        (hit.epoch == self.epoch && hit.cell.pos == at).then_some(hit)
+    fn observation(&self, at: BlockPos, kind: Fluid) -> Option<Observation> {
+        let hit = (*self.cells.get(Self::cell_index(at))?)?;
+        (hit.epoch == self.epoch && hit.kind == kind && hit.cell.pos == at).then_some(hit)
     }
 
-    fn remember(&mut self, cell: Cell, supported: bool) {
-        if self.water.is_empty() {
-            self.water.resize(HEADS, None);
+    fn remember(&mut self, kind: Fluid, cell: Cell, supported: bool) {
+        if self.cells.is_empty() {
+            self.cells.resize(HEADS, None);
         }
-        self.water[Self::water_index(cell.pos)] = Some(Water {
+        self.cells[Self::cell_index(cell.pos)] = Some(Observation {
             epoch: self.epoch,
+            kind,
             cell,
             supported,
         });
@@ -129,7 +130,7 @@ impl Faces {
         self.epoch = self.epoch.wrapping_add(1);
         if self.epoch == 0 {
             self.rows.clear();
-            self.water.clear();
+            self.cells.clear();
         }
     }
 
@@ -183,8 +184,11 @@ impl Faces {
         match *probe {
             Probe::Closed => None,
             Probe::Open(out, drops) => {
-                if kind == Fluid::Water && out.cell.q != 0 && !drops {
-                    self.remember(out.cell, true);
+                if !drops
+                    && ((kind == Fluid::Water && out.cell.q != 0)
+                        || (kind == Fluid::Lava && out.cell.q >= hydro::LAYER))
+                {
+                    self.remember(kind, out.cell, true);
                 }
                 Some((out, drops))
             }

@@ -7,6 +7,9 @@ mod batch;
 pub(super) mod chunk_fill;
 #[path = "column_sampler.rs"]
 pub(super) mod column;
+#[cfg(test)]
+#[path = "column_noise_tests.rs"]
+mod column_noise_tests;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Mode {
@@ -34,8 +37,14 @@ struct Cell {
     corners: [f32; 8],
 }
 
-/// Bounded, node-indexed memoization in lattice coordinates. Only the selected
-/// marker nodes own a grid; a miss outside the chunk falls back to evaluation.
+#[derive(Clone, Copy)]
+enum GridKind {
+    Flat,
+    Corners { bound: Option<Id> },
+}
+
+/// Bounded, node-indexed memoization in lattice coordinates. Out-of-grid
+/// positions still use the ordinary point evaluator.
 struct GridMemo {
     min: [i32; 3],
     size: [usize; 3],
@@ -44,20 +53,32 @@ struct GridMemo {
 }
 
 impl GridMemo {
-    fn new(runtime: &DensityRuntime, min: [i32; 3], max: [i32; 3], flat: bool) -> Self {
+    fn new(runtime: &DensityRuntime, min: [i32; 3], max: [i32; 3], kind: GridKind) -> Self {
         let size = std::array::from_fn(|axis| (max[axis] - min[axis] + 1) as usize);
         let volume = size.iter().product::<usize>();
         let mut slots = vec![usize::MAX; runtime.nodes.len()];
         let mut count = 0;
         for (id, node) in runtime.nodes.iter().enumerate() {
-            if matches!(
-                (flat, node),
-                (true, Node::Marker(Marker::FlatCache, _))
-                    | (false, Node::Marker(Marker::Interpolated, _))
-            ) {
-                slots[id] = count * volume;
-                count += 1;
-            }
+            let planes = match (kind, node) {
+                (GridKind::Flat, Node::Marker(Marker::FlatCache, _)) => 1,
+                (GridKind::Corners { bound }, Node::Marker(Marker::Interpolated, _))
+                    if Some(id) != bound =>
+                {
+                    1
+                }
+                // The only possible Y inputs are ±0. Keep their bit patterns
+                // distinct even for a negative zero scale.
+                (GridKind::Flat, Node::Noise(_, _, 0.0)) => {
+                    #[cfg(test)]
+                    if column_noise_tests::uncached() {
+                        continue;
+                    }
+                    2
+                }
+                _ => continue,
+            };
+            slots[id] = count * volume;
+            count += planes;
         }
         Self {
             min,
@@ -67,18 +88,40 @@ impl GridMemo {
         }
     }
 
+    #[inline]
+    fn offset(&self, point: [i32; 3]) -> Option<[usize; 3]> {
+        let offset = std::array::from_fn(|axis| {
+            (i64::from(point[axis]) - i64::from(self.min[axis])) as usize
+        });
+        (0..3)
+            .all(|axis| offset[axis] < self.size[axis])
+            .then_some(offset)
+    }
+
     fn index(&self, id: Id, point: [i32; 3]) -> Option<usize> {
         let slot = self.slots[id];
         if slot == usize::MAX {
             return None;
         }
-        let offset: [usize; 3] = std::array::from_fn(|axis| {
-            (i64::from(point[axis]) - i64::from(self.min[axis])) as usize
-        });
-        if (0..3).any(|axis| offset[axis] >= self.size[axis]) {
+        let [x, y, z] = self.offset(point)?;
+        Some(slot + (y * self.size[2] + z) * self.size[0] + x)
+    }
+
+    #[inline]
+    fn flat_index(&self, runtime: &DensityRuntime, id: Id, p: Position) -> Option<usize> {
+        if p.mode == Mode::Raw {
             return None;
         }
-        Some(slot + (offset[1] * self.size[2] + offset[2]) * self.size[0] + offset[0])
+        let i = self.index(id, [p.x.div_euclid(4), 0, p.z.div_euclid(4)])?;
+        if matches!(runtime.nodes[id], Node::Noise(..)) {
+            // FlatCache rounds positions down. A bare noise does not: only
+            // the exact quart origin owns this slot in each sign plane.
+            if (p.x | p.z) & 3 != 0 {
+                return None;
+            }
+            return Some(i + usize::from(p.y < 0) * self.size[0] * self.size[2]);
+        }
+        Some(i)
     }
 
     fn get(&self, id: Id, point: [i32; 3]) -> Option<f32> {
@@ -93,7 +136,7 @@ impl GridMemo {
 }
 
 struct ChunkMemo {
-    corners: Option<GridMemo>,
+    corners: Option<chunk_fill::column_bind::CornerGrid>,
     flat: GridMemo,
 }
 
@@ -145,7 +188,10 @@ pub(crate) struct DensitySampler<'a> {
     runtime: &'a DensityRuntime,
     values: Vec<Option<Cached>>,
     batch_values: Vec<batch::BatchMemo>,
+    deep_clamp: Option<batch::DeepClamp>,
+    cave_slab: Option<batch::CaveSlab>,
     batch_epoch: u64,
+    entrance: Option<batch::Entrance>,
     cells: Vec<Option<Cell>>,
     chunk: Option<ChunkMemo>,
     pair_memos: Vec<PairMemo>,
@@ -165,7 +211,10 @@ impl<'a> DensitySampler<'a> {
             runtime,
             values: vec![None; len],
             batch_values: Vec::new(),
+            deep_clamp: None,
+            cave_slab: None,
             batch_epoch: 0,
+            entrance: None,
             cells: vec![None; len],
             chunk: None,
             pair_memos: vec![PairMemo::default(); len],
@@ -176,7 +225,7 @@ impl<'a> DensitySampler<'a> {
     }
 
     pub(super) fn for_chunk(runtime: &'a DensityRuntime, min_x: i32, min_z: i32) -> Self {
-        Self::for_region(runtime, min_x, min_z, min_x + 15, min_z + 15)
+        Self::for_region(runtime, min_x, min_z, min_x + 15, min_z + 15, None)
     }
 
     pub(super) fn for_region(
@@ -185,6 +234,7 @@ impl<'a> DensitySampler<'a> {
         min_z: i32,
         max_x: i32,
         max_z: i32,
+        program: Option<&chunk_fill::BlockProgram>,
     ) -> Self {
         let width = runtime.cell_width;
         let height = runtime.cell_height;
@@ -199,7 +249,9 @@ impl<'a> DensitySampler<'a> {
             max_z.div_euclid(width) + 1,
         ];
         let mut sampler = Self::for_lattice(runtime, min, max);
-        sampler.chunk.as_mut().unwrap().corners = Some(GridMemo::new(runtime, min, max, false));
+        sampler.chunk.as_mut().unwrap().corners = Some(chunk_fill::column_bind::CornerGrid::new(
+            runtime, min, max, program,
+        ));
         sampler
     }
 
@@ -221,7 +273,7 @@ impl<'a> DensitySampler<'a> {
                     0,
                     (max[2] * width).div_euclid(4),
                 ],
-                true,
+                GridKind::Flat,
             ),
         });
         sampler
@@ -295,12 +347,9 @@ trait Cache {
 impl Cache for DensitySampler<'_> {
     #[inline]
     fn get(&self, id: Id, position: Position) -> Option<f32> {
-        if position.mode != Mode::Raw
-            && let Some(chunk) = &self.chunk
-            && chunk.flat.slots[id] != usize::MAX
-            && let Some(value) = chunk
-                .flat
-                .get(id, [position.x.div_euclid(4), 0, position.z.div_euclid(4)])
+        if let Some(chunk) = &self.chunk
+            && let Some(i) = chunk.flat.flat_index(self.runtime, id, position)
+            && let Some(value) = chunk.flat.values[i]
         {
             return Some(value);
         }
@@ -311,15 +360,10 @@ impl Cache for DensitySampler<'_> {
     #[inline]
     fn put(&mut self, id: Id, position: Position, value: f32) {
         self.values[id] = Some(Cached { position, value });
-        if position.mode != Mode::Raw
-            && let Some(chunk) = &mut self.chunk
-            && chunk.flat.slots[id] != usize::MAX
+        if let Some(chunk) = &mut self.chunk
+            && let Some(i) = chunk.flat.flat_index(self.runtime, id, position)
         {
-            chunk.flat.put(
-                id,
-                [position.x.div_euclid(4), 0, position.z.div_euclid(4)],
-                value,
-            );
+            chunk.flat.values[i] = Some(value);
         }
     }
     #[inline]
@@ -809,12 +853,18 @@ fn eval<C: Cache>(runtime: &DensityRuntime, cache: &mut C, id: Id, p: Position) 
             *from as f32,
             *to as f32,
         ),
-        Node::Noise(noise, xz, y) => runtime.noises[*noise].sample(
-            f64::from(p.x) * xz,
-            f64::from(p.y) * y,
-            f64::from(p.z) * xz,
-        ),
+        Node::Noise(noise, xz, y) => {
+            #[cfg(test)]
+            column_noise_tests::charge(*noise, 1, 1);
+            runtime.noises[*noise].sample(
+                f64::from(p.x) * xz,
+                f64::from(p.y) * y,
+                f64::from(p.z) * xz,
+            )
+        }
         Node::Shift(noise, shift) => {
+            #[cfg(test)]
+            column_noise_tests::charge(*noise, 1, 1);
             let (x, y, z) = match shift {
                 Shift::All => (p.x, p.y, p.z),
                 Shift::A => (p.x, 0, p.z),
@@ -830,6 +880,8 @@ fn eval<C: Cache>(runtime: &DensityRuntime, cache: &mut C, id: Id, p: Position) 
             let x = f64::from(p.x) * xz + f64::from(eval(runtime, cache, *sx, p));
             let y = f64::from(p.y) * y + f64::from(eval(runtime, cache, *sy, p));
             let z = f64::from(p.z) * xz + f64::from(eval(runtime, cache, *sz, p));
+            #[cfg(test)]
+            column_noise_tests::charge(*noise, 1, 1);
             runtime.noises[*noise].sample(x, y, z)
         }
         Node::Weird(noise, input, two_dimensional) => {
@@ -855,6 +907,8 @@ fn eval<C: Cache>(runtime: &DensityRuntime, cache: &mut C, id: Id, p: Position) 
             } else {
                 2.0
             };
+            #[cfg(test)]
+            column_noise_tests::charge(*noise, 1, 1);
             rarity
                 * runtime.noises[*noise]
                     .sample(

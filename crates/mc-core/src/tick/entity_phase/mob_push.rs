@@ -10,11 +10,42 @@ use std::hash::BuildHasher;
 const NONE: u32 = u32::MAX;
 type Output = Option<(MoveWrite, Vec<RawIntent>)>;
 
+/// Ordinals refer to all full rows of the range, including non-actors.
+/// A resting actor has no worker write unless an earlier impulse wakes it.
+#[derive(Default)]
+pub(super) struct ContactRange {
+    pub(super) first_row: u32,
+    entries: Vec<(EntitySlot, u32)>,
+}
+
+impl ContactRange {
+    pub(super) fn clear(&mut self) {
+        self.first_row = 0;
+        self.entries.clear();
+    }
+
+    pub(super) fn emit(&mut self, view: &PrepView<'_>, index: usize, row: Option<usize>) {
+        let body = &view.bodies[index];
+        if body.alive
+            && matches!(body.kind, EntityKind::Mob { .. })
+            && !crate::battle::battle_row(body.faction)
+        {
+            self.entries
+                .push((EntitySlot(index as u32), row.map_or(NONE, |i| i as u32)));
+        }
+    }
+}
+
 struct Actor {
     slot: EntitySlot,
     row: u32,
+    // Unstepped links see the initial pose; stepped links see the clipped endpoint.
+    pos: [f64; 3],
+    half_width: f64,
+    height: f64,
     cell: (i32, i32),
     next: u32,
+    stamp: [i16; 2],
     role: Option<Role>,
     kick: [f64; 2],
 }
@@ -32,6 +63,40 @@ pub(super) struct Pushes {
 
 fn cell(x: f64) -> i32 {
     mth::floor_i32(x).div_euclid(2)
+}
+
+/// A wide body should expand probes only where another body can reach it.
+/// Old endpoints stay indexed: a stale or aliased band can add work, never
+/// hide a contact. Repeated visits by the same slot don't make a neighbour.
+#[derive(Clone, Copy, Default)]
+struct Band {
+    first: Option<EntitySlot>,
+    shared: bool,
+    margin: f64,
+}
+
+fn include(bands: &mut [Band; 32], actor: &Actor) -> Option<f64> {
+    let y = actor.pos[1];
+    // Cover both faces, including an exact section seam. One turn around
+    // the ring covers even a body taller than the whole table.
+    let top = y + actor.height;
+    let start = (y / 16.0).floor() as i32;
+    let end = (top / 16.0).floor() as i32;
+    let last = if y <= top {
+        start.abs_diff(end).min(31)
+    } else {
+        31
+    };
+    let mut reach: Option<f64> = None;
+    for offset in 0..=last {
+        let band = &mut bands[(start as u32).wrapping_add(offset) as usize % 32];
+        band.shared |= *band.first.get_or_insert(actor.slot) != actor.slot;
+        band.margin = band.margin.max(actor.half_width);
+        if band.shared {
+            reach = Some(reach.unwrap_or(0.0).max(band.margin));
+        }
+    }
+    reach
 }
 
 fn add(vel: &mut [f64; 3], impulse: &mut [f64; 2], kick: [f64; 2]) {
@@ -91,25 +156,38 @@ fn role(state: &TickState, slot: EntitySlot, at: [f64; 3]) -> Role {
 }
 
 impl Actor {
-    fn position(&self, state: &TickState, writes: &[Output]) -> [f64; 3] {
-        if self.row == NONE {
-            state.entities.pos(self.slot)
+    const UNKNOWN: [i16; 2] = [i16::MIN; 2];
+
+    fn stamp(x: f64, z: f64) -> [i16; 2] {
+        if x.is_finite() && z.is_finite() {
+            [x, z].map(|p| (p * 16.0).floor() as i32 as i16)
         } else {
-            writes[self.row as usize].as_ref().unwrap().0.pos
+            Self::UNKNOWN
         }
     }
 
-    fn push(&mut self, state: &TickState, pos: [f64; 3], other: &mut Self, at: [f64; 3]) {
-        let a = state.entities.body(self.slot);
-        let b = state.entities.body(other.slot);
-        let width = a.half_width + b.half_width;
+    // Reject distant links before the exact overlap and role checks.
+    // Floors of two points closer than r differ by at most ceil(16*r).
+    // Saturation and shortest distance on the ring can only shrink this
+    // separation. A stamp alias therefore admits extra work, never a kick.
+    fn near(&self, other: &Self, radius: u16) -> bool {
+        (self.stamp[0].wrapping_sub(other.stamp[0]).unsigned_abs() <= radius
+            && self.stamp[1].wrapping_sub(other.stamp[1]).unsigned_abs() <= radius)
+            || self.stamp == Self::UNKNOWN
+            || other.stamp == Self::UNKNOWN
+    }
+
+    fn push(&mut self, state: &TickState, other: &mut Self) {
+        let pos = self.pos;
+        let at = other.pos;
+        let width = self.half_width + other.half_width;
         let dx = at[0] - pos[0];
         let dz = at[2] - pos[2];
         let distance = dx.abs().max(dz.abs());
         if distance >= width
             || distance < MIN_PUSH_DISTANCE
-            || pos[1] >= at[1] + b.height
-            || at[1] >= pos[1] + a.height
+            || pos[1] >= at[1] + other.height
+            || at[1] >= pos[1] + self.height
         {
             return;
         }
@@ -144,15 +222,16 @@ impl Actor {
     }
 }
 
+pub(super) struct Bounds {
+    span_x: u32,
+    span_z: u32,
+    margin: f64,
+}
+
 impl Pushes {
-    pub(super) fn resolve(
-        &mut self,
-        state: &TickState,
-        ctx: &StepCtx<'_>,
-        writes: &mut Vec<Output>,
-        periods: &mut [u8],
-        resting: &[EntitySlot],
-    ) {
+    /// Read the same old endpoints as movement, without merging the full and
+    /// resting lists again. Only the owner links and mutates the two chains.
+    pub(super) fn gather(&mut self, entities: &EntityStore, parts: &[AdmissionPart]) -> Bounds {
         #[cfg(test)]
         {
             self.candidates = 0;
@@ -160,44 +239,59 @@ impl Pushes {
         let mut margin = 0.0_f64;
         let (mut min_x, mut max_x) = (i32::MAX, i32::MIN);
         let (mut min_z, mut max_z) = (i32::MAX, i32::MIN);
-        for (index, slot) in slot_order(ctx.rows, resting.iter().copied()) {
-            let row = if index < ctx.rows.len() {
-                index as u32
-            } else {
-                NONE
-            };
-            let body = state.entities.body(slot);
-            if !body.alive
-                || !matches!(body.kind, EntityKind::Mob { .. })
-                || crate::battle::battle_row(body.faction)
-            {
-                continue;
+        for part in parts {
+            for &(slot, ordinal) in &part.contacts.entries {
+                let body = entities.body(slot);
+                let pos = entities.pos(slot);
+                let (x, z) = (cell(pos[0]), cell(pos[2]));
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_z = min_z.min(z);
+                max_z = max_z.max(z);
+                margin = margin.max(body.half_width);
+                self.actors.push(Actor {
+                    slot,
+                    row: if ordinal == NONE {
+                        NONE
+                    } else {
+                        part.contacts.first_row + ordinal
+                    },
+                    pos,
+                    half_width: body.half_width,
+                    height: body.height,
+                    cell: (x, z),
+                    next: NONE,
+                    stamp: Actor::stamp(pos[0], pos[2]),
+                    role: None,
+                    kick: [0.0; 2],
+                });
             }
-            let [x, _, z] = state.entities.pos(slot);
-            let (x, z) = (cell(x), cell(z));
-            min_x = min_x.min(x);
-            max_x = max_x.max(x);
-            min_z = min_z.min(z);
-            max_z = max_z.max(z);
-            self.actors.push(Actor {
-                slot,
-                row,
-                cell: (x, z),
-                next: NONE,
-                role: None,
-                kick: [0.0; 2],
-            });
-            margin = margin.max(body.half_width);
         }
+        Bounds {
+            span_x: min_x.abs_diff(max_x),
+            span_z: min_z.abs_diff(max_z),
+            margin,
+        }
+    }
+
+    pub(super) fn resolve(
+        &mut self,
+        state: &TickState,
+        ctx: &StepCtx<'_>,
+        writes: &mut Vec<Output>,
+        periods: &mut [u8],
+        bounds: Bounds,
+    ) {
         let count = self.actors.len();
         if count == 0 {
             return;
         }
+        let margin = bounds.margin;
         // A local herd needs just a row-major table, with one extra cell
         // on each side for ordinary probes. Limit scratch by population,
         // not world span: scattered groups hash into the same two chains.
-        let width = min_x.abs_diff(max_x) as usize + 3;
-        let depth = min_z.abs_diff(max_z) as usize + 3;
+        let width = bounds.span_x as usize + 3;
+        let depth = bounds.span_z as usize + 3;
         let area = width.saturating_mul(depth);
         let local = area <= 8 * count;
         let buckets = if local { area } else { 2 * count }.next_power_of_two();
@@ -211,7 +305,12 @@ impl Pushes {
         };
         self.heads.clear();
         self.heads.resize(buckets, [NONE; 2]);
+        // With ordinary bodies the global radius fits one cell either way.
+        let mut bands = (margin > 1.0).then(|| [Band::default(); 32]);
         for (i, actor) in self.actors.iter_mut().enumerate() {
+            if let Some(bands) = &mut bands {
+                let _ = include(bands, actor);
+            }
             let head = &mut self.heads[bucket(actor.cell)];
             actor.next = std::mem::replace(&mut head[0], i as u32);
         }
@@ -264,39 +363,46 @@ impl Pushes {
                         &mut write.horizontal_impulse,
                     );
                 }
-            }
-            let pos = actor.position(state, writes);
-            if actor.row != NONE {
-                actor.cell = (cell(pos[0]), cell(pos[2]));
+                actor.pos = write.pos;
+                actor.cell = (cell(write.pos[0]), cell(write.pos[2]));
+                actor.stamp = Actor::stamp(write.pos[0], write.pos[2]);
                 actor.role = None;
             }
-            let extent = state.entities.body(slot).half_width + margin;
-            for z in cell(pos[2] - extent)..=cell(pos[2] + extent) {
-                for x in cell(pos[0] - extent)..=cell(pos[0] + extent) {
-                    // Even local indices can wrap after fast travel. Match
-                    // the exact cell so aliases never add or reorder a kick.
-                    let [mut old, mut new] = self.heads[bucket((x, z))];
-                    // Old links at or below i have been reused. Never follow them.
-                    while old != NONE && old as usize > i {
-                        let other = &mut after[old as usize - i - 1];
-                        old = other.next;
-                        #[cfg(test)]
-                        {
-                            self.candidates += 1;
+            let pos = actor.pos;
+            let reach = match &mut bands {
+                Some(bands) => include(bands, actor),
+                None => Some(margin),
+            };
+            if let Some(reach) = reach {
+                let extent = actor.half_width + reach;
+                let radius = (extent * 16.0).ceil() as u16;
+                for z in cell(pos[2] - extent)..=cell(pos[2] + extent) {
+                    for x in cell(pos[0] - extent)..=cell(pos[0] + extent) {
+                        // Even local indices can wrap after fast travel. Match
+                        // the exact cell so aliases never add or reorder a kick.
+                        let [mut old, mut new] = self.heads[bucket((x, z))];
+                        // Old links at or below i have been reused. Never follow them.
+                        while old != NONE && old as usize > i {
+                            let other = &mut after[old as usize - i - 1];
+                            old = other.next;
+                            #[cfg(test)]
+                            {
+                                self.candidates += 1;
+                            }
+                            if other.cell == (x, z) && actor.near(other, radius) {
+                                actor.push(state, other);
+                            }
                         }
-                        if other.cell == (x, z) {
-                            actor.push(state, pos, other, state.entities.pos(other.slot));
-                        }
-                    }
-                    while new != NONE {
-                        let other = &mut before[new as usize];
-                        new = other.next;
-                        #[cfg(test)]
-                        {
-                            self.candidates += 1;
-                        }
-                        if other.cell == (x, z) {
-                            actor.push(state, pos, other, other.position(state, writes));
+                        while new != NONE {
+                            let other = &mut before[new as usize];
+                            new = other.next;
+                            #[cfg(test)]
+                            {
+                                self.candidates += 1;
+                            }
+                            if other.cell == (x, z) && actor.near(other, radius) {
+                                actor.push(state, other);
+                            }
                         }
                     }
                 }
@@ -331,8 +437,8 @@ impl Pushes {
     }
 }
 
-/// Merge already sorted admissions, then writes, without rescanning inactive
-/// slots or copying the rows. Extra writes follow the worker outputs in memory.
+/// Merge the original and woken writes without rescanning inactive slots or
+/// copying the rows. Extra writes follow the worker outputs in memory.
 pub(super) fn slot_order(
     rows: &[ReadRow],
     extra: impl Iterator<Item = EntitySlot>,

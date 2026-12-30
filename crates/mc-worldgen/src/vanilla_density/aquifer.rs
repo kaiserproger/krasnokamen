@@ -50,6 +50,236 @@ pub(crate) enum Fluid {
     Solid,
 }
 
+// Adjacent columns usually visit several of the same 12-block bands. Keep a
+// short rolling window, not a height-sized grid. A slot collision only evicts
+// projections; centers and their lazy statuses still belong to `cells`.
+struct Stripe {
+    grid: Point,
+    column: (i32, i32),
+    sites: [Point; 12],
+    ranks: [[i16; 12]; 3],
+}
+
+impl Stripe {
+    // At fixed (x,z), all twelve Y lanes share the sites and horizontal
+    // distances. Rank just geometry: never resolve a status ahead of demand.
+    fn project(sites: &[Point; 12], x: i32, bottom: i32, z: i32) -> [[i16; 12]; 3] {
+        let mut best = [[i16::MAX; 12]; 3];
+        for (i, &(px, py, pz)) in sites.iter().enumerate() {
+            // |dx|, |dz| <= 20, |dy| <= 22. Even 16*(800+484)+11 fits
+            // i16. Reverse site index makes the later equal distance win.
+            let base = (((px - x).pow(2) + (pz - z).pow(2)) * 16 + 11 - i as i32) as i16;
+            let dy = (bottom - py) as i16;
+            for lane in 0..12 {
+                // No intermediate can overflow; keep the independent lanes
+                // vectorizable even when overflow checking is enabled.
+                let delta = dy.wrapping_add(lane as i16);
+                let distance = base.wrapping_add(delta.wrapping_mul(delta) << 4);
+                let second = best[0][lane].max(distance);
+                best[0][lane] = best[0][lane].min(distance);
+                best[2][lane] = best[2][lane].min(best[1][lane].max(second));
+                best[1][lane] = best[1][lane].min(second);
+            }
+        }
+        best
+    }
+}
+
+// A center is exactly its three bounded random offsets from the cell origin.
+// The level is data (including DRY), never an occupancy sentinel.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Vacant,
+    Center,
+    Water,
+    Lava,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Cell {
+    level: i32,
+    offset: [u8; 3],
+    phase: Phase,
+}
+
+impl Cell {
+    fn point(self, (x, y, z): Point) -> Point {
+        let [dx, dy, dz] = self.offset;
+        (
+            x * 16 + i32::from(dx),
+            y * 12 + i32::from(dy),
+            z * 16 + i32::from(dz),
+        )
+    }
+
+    fn center(&mut self, key: Point, random: &NoiseFactory) -> Point {
+        if self.phase == Phase::Vacant {
+            let mut r = random.at(key.0, key.1, key.2);
+            self.offset = [
+                r.next_int_bounded(10) as u8,
+                r.next_int_bounded(9) as u8,
+                r.next_int_bounded(10) as u8,
+            ];
+            self.phase = Phase::Center;
+        }
+        self.point(key)
+    }
+
+    fn status(self) -> Option<Status> {
+        match self.phase {
+            Phase::Vacant => unreachable!("status before center"),
+            Phase::Center => None,
+            Phase::Water | Phase::Lava => Some(Status {
+                level: self.level,
+                lava: self.phase == Phase::Lava,
+            }),
+        }
+    }
+
+    fn set(&mut self, status: Status) {
+        self.level = status.level;
+        self.phase = if status.lava {
+            Phase::Lava
+        } else {
+            Phase::Water
+        };
+    }
+}
+
+struct Tile {
+    key: Point,
+    // Zero means absent. Row ordinals remain valid across allocation growth.
+    directory: [u8; 64],
+    rows: Vec<[Cell; 9]>,
+}
+
+impl Tile {
+    fn row(&mut self, y: usize) -> usize {
+        let ordinal = self.directory[y];
+        if ordinal != 0 {
+            return usize::from(ordinal - 1);
+        }
+        let n = self.rows.len();
+        if n == self.rows.capacity() {
+            self.rows.reserve_exact(n.min(64 - n));
+        }
+        self.rows.push([Cell::default(); 9]);
+        self.directory[y] = (n + 1) as u8;
+        n
+    }
+}
+
+// Addresses live only from a status read through its first write. Status
+// evaluation can grow surfaces, but never inserts a tile or changes a row.
+#[derive(Clone, Copy)]
+struct Address {
+    tile: usize,
+    row: usize,
+    lane: usize,
+}
+
+#[derive(Default)]
+struct Cells {
+    origin: (i32, i32),
+    tiles: Vec<Tile>,
+}
+
+impl Cells {
+    fn split(&self, (x, y, z): Point) -> (Point, usize, usize) {
+        let x = i64::from(x) - i64::from(self.origin.0);
+        let y = i64::from(y) + 6;
+        let z = i64::from(z) - i64::from(self.origin.1);
+        if (0..3).contains(&x) && (0..3).contains(&z) && (0..64).contains(&y) {
+            return ((0, 0, 0), y as usize, (3 * x + z) as usize);
+        }
+        let tile = (
+            x.div_euclid(3) as i32,
+            y.div_euclid(64) as i32,
+            z.div_euclid(3) as i32,
+        );
+        let lane = 3 * x.rem_euclid(3) + z.rem_euclid(3);
+        (tile, y.rem_euclid(64) as usize, lane as usize)
+    }
+
+    fn locate(&self, key: Point) -> Result<usize, usize> {
+        if self.tiles.first().is_some_and(|tile| tile.key == key) {
+            Ok(0)
+        } else {
+            self.tiles.binary_search_by_key(&key, |tile| tile.key)
+        }
+    }
+
+    fn open(&mut self, key: Point) -> &mut Tile {
+        let i = match self.locate(key) {
+            Ok(i) => i,
+            Err(i) => {
+                if self.tiles.is_empty() {
+                    self.tiles.reserve_exact(1);
+                }
+                self.tiles.insert(
+                    i,
+                    Tile {
+                        key,
+                        directory: [0; 64],
+                        rows: Vec::with_capacity(3),
+                    },
+                );
+                i
+            }
+        };
+        &mut self.tiles[i]
+    }
+
+    fn slot(&mut self, cell: Point) -> &mut Cell {
+        let (key, y, lane) = self.split(cell);
+        let tile = self.open(key);
+        let row = tile.row(y);
+        &mut tile.rows[row][lane]
+    }
+
+    fn sites(
+        &mut self,
+        x: i32,
+        z: i32,
+        cell: impl Fn(usize) -> Point,
+        random: &NoiseFactory,
+    ) -> [Point; 12] {
+        if self.tiles.is_empty() {
+            // For a 16-wide chunk the shifted grid and its +1 neighbor
+            // cover just three cells on each horizontal axis.
+            self.origin = (x.div_euclid(16) - 1, z.div_euclid(16) - 1);
+        }
+        let (key, y, lane) = self.split(cell(0));
+        if y >= 62 || lane >= 6 || lane % 3 == 2 {
+            // A tile boundary can split a stencil. Don't retain references
+            // or tile indices across sorted insertions.
+            return std::array::from_fn(|i| {
+                let key = cell(i);
+                self.slot(key).center(key, random)
+            });
+        }
+        let tile = self.open(key);
+        let rows = [tile.row(y), tile.row(y + 1), tile.row(y + 2)];
+        std::array::from_fn(|i| {
+            let row = rows[i / 2 % 3];
+            tile.rows[row][lane + 3 * (i / 6) + i % 2].center(cell(i), random)
+        })
+    }
+
+    fn read(&self, cell: Point) -> (Address, Cell) {
+        let (key, y, lane) = self.split(cell);
+        let tile = self.locate(key).unwrap();
+        let data = &self.tiles[tile];
+        let row = usize::from(data.directory[y]) - 1;
+        (Address { tile, row, lane }, data.rows[row][lane])
+    }
+
+    fn write(&mut self, address: Address, status: Status) {
+        self.tiles[address.tile].rows[address.row][address.lane].set(status);
+    }
+}
+
 pub(crate) struct Aquifer<'a> {
     density: &'a VanillaDensity,
     sampler: DensitySampler<'a>,
@@ -60,7 +290,8 @@ pub(crate) struct Aquifer<'a> {
     lava: Id,
     erosion: Id,
     depth: Id,
-    cells: HashMap<Point, (Point, Option<Status>)>,
+    cells: Cells,
+    stripes: [Option<Stripe>; 4],
     surfaces: HashMap<(i32, i32), i32>,
 }
 impl<'a> Aquifer<'a> {
@@ -82,7 +313,8 @@ impl<'a> Aquifer<'a> {
             lava: runtime.field("lava").expect("overworld lava"),
             erosion: runtime.field("erosion").expect("overworld erosion"),
             depth: runtime.field("depth").expect("overworld depth"),
-            cells: HashMap::new(),
+            cells: Cells::default(),
+            stripes: [const { None }; 4],
             surfaces: HashMap::new(),
         }
     }
@@ -99,19 +331,6 @@ impl<'a> Aquifer<'a> {
             }
         }
     }
-    fn center(&mut self, cell: Point) -> Point {
-        if let Some(&(point, _)) = self.cells.get(&cell) {
-            return point;
-        }
-        let mut r = self.random.at(cell.0, cell.1, cell.2);
-        let point = (
-            cell.0 * 16 + r.next_int_bounded(10),
-            cell.1 * 12 + r.next_int_bounded(9),
-            cell.2 * 16 + r.next_int_bounded(10),
-        );
-        self.cells.insert(cell, (point, None));
-        point
-    }
     fn sample(&mut self, id: Id, x: i32, y: i32, z: i32) -> f64 {
         f64::from(self.sampler.sample_terrain(id, x, y, z))
     }
@@ -127,11 +346,11 @@ impl<'a> Aquifer<'a> {
         value
     }
     fn status(&mut self, cell: Point) -> Status {
-        let (point, cached) = self.cells[&cell];
-        if let Some(status) = cached {
+        let (address, site) = self.cells.read(cell);
+        if let Some(status) = site.status() {
             return status;
         }
-        let (x, y, z) = point;
+        let (x, y, z) = site.point(cell);
         let global = self.global(y);
         let mut lowest = i32::MAX;
         let mut under_ocean = false;
@@ -140,7 +359,7 @@ impl<'a> Aquifer<'a> {
             let adjusted = surface + 8;
             let center = dx == 0 && dz == 0;
             if center && y - 12 > adjusted {
-                self.cells.get_mut(&cell).unwrap().1 = Some(global);
+                self.cells.write(address, global);
                 return global;
             }
             let above = y + 12 > adjusted;
@@ -150,7 +369,7 @@ impl<'a> Aquifer<'a> {
                 }
                 if above {
                     let status = self.global(adjusted);
-                    self.cells.get_mut(&cell).unwrap().1 = Some(status);
+                    self.cells.write(address, status);
                     return status;
                 }
             }
@@ -189,7 +408,7 @@ impl<'a> Aquifer<'a> {
                     .abs()
                     > 0.3);
         let status = Status { level, lava };
-        self.cells.get_mut(&cell).unwrap().1 = Some(status);
+        self.cells.write(address, status);
         status
     }
     fn pressure(&mut self, x: i32, y: i32, z: i32, a: Status, b: Status) -> f64 {
@@ -216,6 +435,42 @@ impl<'a> Aquifer<'a> {
         };
         2.0 * (noise + gradient)
     }
+    fn nearest(&mut self, x: i32, y: i32, z: i32) -> [(i32, Point); 3] {
+        let grid = (
+            (x - 5).div_euclid(16),
+            (y + 1).div_euclid(12),
+            (z - 5).div_euclid(16),
+        );
+        // Flatten dx, dy, dz in encounter order. Later equal distances win.
+        let cell = |i: usize| {
+            let i = i as i32;
+            (grid.0 + i / 6, grid.1 + i / 2 % 3 - 1, grid.2 + i % 2)
+        };
+        let slot = grid.1.rem_euclid(self.stripes.len() as i32) as usize;
+        let bottom = grid.1 * 12 - 1;
+        let stripe = if let Some(stripe) = &mut self.stripes[slot]
+            && stripe.grid == grid
+        {
+            if stripe.column != (x, z) {
+                stripe.ranks = Stripe::project(&stripe.sites, x, bottom, z);
+                stripe.column = (x, z);
+            }
+            stripe
+        } else {
+            let sites = self.cells.sites(x, z, cell, &self.random);
+            self.stripes[slot].insert(Stripe {
+                grid,
+                column: (x, z),
+                ranks: Stripe::project(&sites, x, bottom, z),
+                sites,
+            })
+        };
+        let lane = (y - bottom) as usize;
+        std::array::from_fn(|rank| {
+            let key = stripe.ranks[rank][lane];
+            (i32::from(key >> 4), cell(11 - (key as usize & 15)))
+        })
+    }
     pub(crate) fn substance(
         &mut self,
         x: i32,
@@ -226,30 +481,7 @@ impl<'a> Aquifer<'a> {
         if y < -54 {
             return Fluid::Lava;
         }
-        let (gx, gy, gz) = (
-            (x - 5).div_euclid(16),
-            (y + 1).div_euclid(12),
-            (z - 5).div_euclid(16),
-        );
-        let mut nearest = [(i32::MAX, (0, 0, 0)); 3];
-        for dx in 0..=1 {
-            for dy in -1..=1 {
-                for dz in 0..=1 {
-                    let cell = (gx + dx, gy + dy, gz + dz);
-                    let p = self.center(cell);
-                    let dist = (p.0 - x).pow(2) + (p.1 - y).pow(2) + (p.2 - z).pow(2);
-                    for i in 0..3 {
-                        if dist <= nearest[i].0 {
-                            for j in (i + 1..3).rev() {
-                                nearest[j] = nearest[j - 1];
-                            }
-                            nearest[i] = (dist, cell);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
+        let nearest = self.nearest(x, y, z);
         let first = self.status(nearest[0].1);
         let similarity = |a: i32, b: i32| 1.0 - f64::from(b - a) / 25.0;
         let sim12 = similarity(nearest[0].0, nearest[1].0);
@@ -279,3 +511,7 @@ impl<'a> Aquifer<'a> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "aquifer_tests.rs"]
+mod tests;

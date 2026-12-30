@@ -5,6 +5,11 @@ use super::*;
 
 const SAMPLE_END_Y: i32 = 32;
 
+pub(super) enum OreBlocks<'a> {
+    Packed(&'a mut Chunk),
+    Columns(&'a mut [mc_world::section::SectionColumns]),
+}
+
 pub(super) struct Vein<'a> {
     pub(super) anchor: [i32; 3],
     pub(super) hash: u64,
@@ -231,13 +236,13 @@ impl TerrainGenerator {
 
     pub(super) fn apply_ores_with_cache(
         &self,
-        chunk: &mut Chunk,
+        ground: &mut OreBlocks<'_>,
         column_cache: &mut OreColumnCache<'_, '_>,
         biomes: Option<&surface::NativeBiomes<'_>>,
     ) {
         debug_assert!(self.geological_ores.is_none());
-        let chunk_min_x = i64::from(chunk.pos.x) * 16;
-        let chunk_min_z = i64::from(chunk.pos.z) * 16;
+        let chunk_min_x = i64::from(column_cache.pos.x) * 16;
+        let chunk_min_z = i64::from(column_cache.pos.z) * 16;
         // Re-evaluate nearby anchors so a vein crossing a chunk edge is derived
         // identically no matter which side is generated first.
         let cell_edge = i64::from(ORE_ANCHOR_CELL_EDGE);
@@ -346,7 +351,7 @@ impl TerrainGenerator {
                                 rule_salt ^ slot as u64,
                             );
                             self.place_ore_vein(
-                                chunk,
+                                ground,
                                 column_cache,
                                 rule,
                                 Vein {
@@ -365,7 +370,7 @@ impl TerrainGenerator {
 
     pub(super) fn place_ore_vein(
         &self,
-        chunk: &mut Chunk,
+        ground: &mut OreBlocks<'_>,
         column_cache: &mut OreColumnCache<'_, '_>,
         rule: &OreRule,
         vein: Vein<'_>,
@@ -378,8 +383,8 @@ impl TerrainGenerator {
         } = vein;
         let mut offsets = [[0_i8; 3]; MAX_ORE_VEIN_SIZE];
         let offset_count = ore_veins::ore_offsets(&mut offsets, vein_hash, vein_size);
-        let min_x = i64::from(chunk.pos.x) * 16;
-        let min_z = i64::from(chunk.pos.z) * 16;
+        let min_x = i64::from(column_cache.pos.x) * 16;
+        let min_z = i64::from(column_cache.pos.z) * 16;
         for (index, &offset) in offsets[..offset_count].iter().enumerate() {
             let [Some(x), Some(y), Some(z)] =
                 std::array::from_fn(|i| anchor[i].checked_add(i32::from(offset[i])))
@@ -408,14 +413,22 @@ impl TerrainGenerator {
             }
             let lx = (i64::from(x) - min_x) as u8;
             let lz = (i64::from(z) - min_z) as u8;
-            let Some(base) = chunk.get_block(lx, y, lz) else {
-                continue;
+            let replace = |base| {
+                (base == self.stone || base == self.deepslate)
+                    .then(|| self.ore_variant(base, rule.normal, rule.deepslate))
             };
-            if base != self.stone && base != self.deepslate {
-                continue;
+            match ground {
+                OreBlocks::Packed(chunk) => {
+                    if let Some(ore) = chunk.get_block(lx, y, lz).and_then(replace) {
+                        let _ = chunk.set_block(lx, y, lz, ore);
+                    }
+                }
+                OreBlocks::Columns(sections) => {
+                    if let Some((i, sy)) = self.geometry.world_y_to_section(y) {
+                        sections[i].update(lx, sy, lz, replace);
+                    }
+                }
             }
-            let ore = self.ore_variant(base, rule.normal, rule.deepslate);
-            let _ = chunk.set_block(lx, y, lz, ore);
         }
     }
 

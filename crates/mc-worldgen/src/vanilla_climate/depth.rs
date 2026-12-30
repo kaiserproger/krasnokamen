@@ -1,21 +1,40 @@
 //! Within one depth interval all leaves pay the same depth penalty. One
-//! ordered traversal finds the nearest leaf per interval for the whole column.
+//! projection finds the nearest leaf per interval for the whole column.
 use super::Node;
+
+#[path = "atlas.rs"]
+mod atlas;
+#[cfg(test)]
+#[path = "atlas_tests.rs"]
+mod atlas_tests;
 
 const GROUPS: usize = 4;
 const AXES: [usize; 5] = [0, 1, 2, 3, 5];
 // Six squared differences of at most 10^9 fit in i64, including the
 // scalar search's +1 for a non-retained previous winner.
-const LIMIT: u64 = 500_000_000;
+pub(super) const LIMIT: u64 = 500_000_000;
 type Range = [i64; 2];
 
 #[derive(Default)]
 pub(super) struct DepthGroups {
     ranges: [Range; GROUPS],
     len: usize,
+    atlas: Option<Box<atlas::Atlas>>,
 }
 
 impl DepthGroups {
+    /// For intervals ordered by both endpoints the difference of squared
+    /// distances is monotone: its slope is twice the difference of the
+    /// clamped coordinates. Adding the other axes and breaking ties by a
+    /// fixed DFS order therefore leaves each winner one contiguous run.
+    /// A strictly nested interval could win only in the middle.
+    pub(super) fn ordered(&self) -> bool {
+        let ranges = &self.ranges[..self.len];
+        ranges
+            .iter()
+            .all(|[a, b]| !ranges.iter().any(|[c, d]| a < c && d < b))
+    }
+
     pub(super) fn compile(
         parameters: &[[Range; 7]],
         fields: [usize; 6],
@@ -41,6 +60,32 @@ impl DepthGroups {
         }
         Some(groups)
     }
+
+    pub(super) fn indexed(mut self, tree: &Node, parameters: &[[Range; 7]]) -> Self {
+        self.atlas =
+            atlas::Atlas::compile(tree, parameters, &self.ranges[..self.len]).map(Box::new);
+        self
+    }
+}
+
+/// Emit [lo, hi), given the winners at both endpoints. Only a change
+/// requires another scalar depth probe; each midpoint is visited once.
+pub(super) fn runs(
+    lo: usize,
+    hi: usize,
+    first: usize,
+    last: usize,
+    probe: &mut impl FnMut(usize) -> usize,
+    emit: &mut impl FnMut(usize, usize),
+) {
+    if first == last || hi - lo == 1 {
+        emit(hi - lo, first);
+    } else {
+        let mid = lo.midpoint(hi);
+        let id = probe(mid);
+        runs(lo, mid, first, id, probe, emit);
+        runs(mid, hi, id, last, probe, emit);
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -57,6 +102,8 @@ pub(super) struct Projection {
 }
 
 fn penalty(value: i64, [lo, hi]: Range) -> i64 {
+    #[cfg(test)]
+    atlas_tests::charge(|w| w.penalties += 1);
     let d = (value - hi).max(lo - value).max(0);
     d * d
 }
@@ -83,7 +130,11 @@ impl Projection {
                 }; GROUPS],
                 order: 0,
             });
-            column.visit(tree, ranges);
+            if let Some(atlas) = &groups.atlas {
+                atlas.project(column);
+            } else {
+                column.visit(tree, ranges);
+            }
         }
         // Every compiled group has a leaf and cannot be pruned until its
         // first hit. Exclude unused entries before adding the depth cost.
@@ -95,6 +146,8 @@ impl Projection {
     }
 
     fn visit(&mut self, node: &Node, ranges: &[Range]) {
+        #[cfg(test)]
+        atlas_tests::charge(|w| w.tree += 1);
         let [lo, hi] = node.bounds[4];
         // Every descendant interval fits in this hull. Including an extra
         // interval only raises the limit, never prunes a possible winner.

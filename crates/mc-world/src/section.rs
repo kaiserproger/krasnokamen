@@ -286,6 +286,8 @@ pub struct SectionColumns {
     palette: Vec<BlockStateId>,
     // Exclusive end in (z,x,y) order and palette index, including air gaps.
     runs: Vec<(u16, u16)>,
+    // Last slot per edited cell, in final packed order. Empty until the first change.
+    edits: rustc_hash::FxHashMap<u16, u32>,
     non_air_count: u16,
 }
 
@@ -296,13 +298,15 @@ impl SectionColumns {
             air,
             palette: Vec::new(),
             runs: Vec::new(),
+            edits: Default::default(),
             non_air_count: 0,
         }
     }
 
     /// Append a nonempty local Y range in column `z * 16 + x`. Omitted
-    /// cells are air. Panics on an overlapping or out-of-order run.
+    /// cells are air. Finish all runs before editing individual cells.
     pub fn push(&mut self, column: u8, ys: std::ops::Range<u8>, state: BlockStateId) {
+        assert!(self.edits.is_empty());
         assert!(ys.start < ys.end && ys.end <= 16);
         let base = u16::from(column) * 16;
         let start = base + u16::from(ys.start);
@@ -317,18 +321,56 @@ impl SectionColumns {
             return;
         }
         self.non_air_count += end - start;
+        let slot = self.slot(state);
+        self.extend(end, slot as u16);
+    }
+
+    fn slot(&mut self, state: BlockStateId) -> usize {
         if self.palette.is_empty() {
             self.palette.push(self.air);
         }
-        let slot = self
-            .palette
+        self.palette
             .iter()
             .position(|&s| s == state)
             .unwrap_or_else(|| {
                 self.palette.push(state);
                 self.palette.len() - 1
-            });
-        self.extend(end, slot as u16);
+            })
+    }
+
+    /// Apply an ordered edit after the runs, without packing an intermediate
+    /// section. The callback sees earlier edits too; `None` leaves the cell alone.
+    pub fn update(
+        &mut self,
+        x: u8,
+        y: u8,
+        z: u8,
+        edit: impl FnOnce(BlockStateId) -> Option<BlockStateId>,
+    ) {
+        let cell = cell_index(x, y, z) as u16;
+        let slot = self.edits.get(&cell).copied().unwrap_or_else(|| {
+            let column = u16::from(z) * 16 + u16::from(x);
+            let offset = column * 16 + u16::from(y);
+            let run = self.runs.partition_point(|&(end, _)| end <= offset);
+            self.runs.get(run).map_or(0, |&(_, slot)| u32::from(slot))
+        });
+        let old = if slot == 0 {
+            self.air
+        } else {
+            self.palette[slot as usize]
+        };
+        let Some(state) = edit(old).filter(|&state| state != old) else {
+            return;
+        };
+        if old == self.air {
+            self.non_air_count += 1;
+        } else if state == self.air {
+            self.non_air_count -= 1;
+        }
+        // Allocate the slot now, not at scatter: even a transient state
+        // determines the palette and hence the width of later writes.
+        let next = self.slot(state);
+        self.edits.insert(cell, next as u32);
     }
 
     fn extend(&mut self, end: u16, slot: u16) {
@@ -345,7 +387,7 @@ impl SectionColumns {
     /// rock below ground, air above it) and scatter only differing spans.
     #[must_use]
     pub fn finish(self) -> ChunkSection {
-        if self.non_air_count == 0 {
+        if self.palette.is_empty() {
             return ChunkSection::filled(self.air, self.air);
         }
         let background = match self.runs.last() {
@@ -370,6 +412,9 @@ impl SectionColumns {
                 }
             }
             start = end as usize;
+        }
+        for (cell, slot) in self.edits {
+            indices.set(usize::from(cell), slot);
         }
         ChunkSection {
             storage: BlockStorage::Indirect(Arc::new(IndirectStorage {

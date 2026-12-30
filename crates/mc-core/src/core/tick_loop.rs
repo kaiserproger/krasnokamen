@@ -48,6 +48,11 @@ pub(super) struct TickChannels {
 }
 
 pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
+    let mut idle_loader = (crate::tick::worker_threads() > 1).then(|| {
+        let worlds =
+            std::iter::once(&state).chain(state.other_dimensions.values().map(Box::as_ref));
+        mc_chunk_loader::IdleLoader::spawn(worlds.map(|world| world.world.chunk_loader()))
+    });
     let mut next_tick = std::time::Instant::now();
     let mut admission_reserve_us = state
         .tick_control
@@ -608,9 +613,8 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
             break;
         }
         let _ = channels.timing_broadcast.send((tick, tick_times));
-        // Keep the hook-free shutdown/deadline wait unchanged. A hook-enabled
-        // tick also services read-only previews when explicitly unparked: that
-        // spends no extra game tick and never renews the admission deadline.
+        // Lend only the actual wait, never a preview, simulation or admission.
+        // Both sleep paths give back the grant on early wake as well as timeout.
         next_tick += state.tick_control.period();
         let now = std::time::Instant::now();
         // A sprint runs ticks back to back; it still takes the shutdown poll
@@ -620,7 +624,11 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
         }
         if next_tick > now {
             if state.build_queries.is_none() {
-                if channels.shutdown_rx.recv_timeout(next_tick - now).is_ok() {
+                let grant = idle_loader.as_mut().and_then(|l| l.lend_until(next_tick));
+                let remaining = next_tick.saturating_duration_since(std::time::Instant::now());
+                let stop = channels.shutdown_rx.recv_timeout(remaining).is_ok();
+                drop(grant);
+                if stop {
                     send_shutdown(&mut state, &channels, &checkpoint_done_tx, out_tick);
                     break;
                 }
@@ -644,11 +652,13 @@ pub(super) fn tick_loop(mut state: TickState, mut channels: TickChannels) {
                         }
                     }
                     crate::build_precommit::answer_previews(&mut state);
-                    let remaining = next_tick.saturating_duration_since(std::time::Instant::now());
-                    if remaining.is_zero() {
+                    if next_tick <= std::time::Instant::now() {
                         break;
                     }
-                    std::thread::park_timeout(remaining);
+                    let _grant = idle_loader.as_mut().and_then(|l| l.lend_until(next_tick));
+                    std::thread::park_timeout(
+                        next_tick.saturating_duration_since(std::time::Instant::now()),
+                    );
                 }
             }
         } else {

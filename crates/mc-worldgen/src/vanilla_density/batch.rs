@@ -2,6 +2,13 @@
 //! lattice/flat caches are shared with the scalar sampler, not duplicated.
 use super::*;
 
+#[path = "cave_slab.rs"]
+mod cave_slab;
+pub(super) use cave_slab::CaveSlab;
+#[path = "deep_clamp.rs"]
+mod deep_clamp;
+pub(super) use deep_clamp::DeepClamp;
+
 /// One DAG query shares immutable coordinates and a generation across nodes.
 /// Masks permit a shared node to be visited lazily by disjoint branch lanes.
 #[derive(Clone, Copy, Default)]
@@ -9,6 +16,122 @@ pub(super) struct BatchMemo {
     epoch: u64,
     mask: u8,
     values: [f32; 8],
+}
+
+/// At the first lattice field only, expose the second child of
+/// min(cheese, 5 * cache_once(min(entrance, spaghetti))). Its lower
+/// bound is much stronger than the lower bound of the entire right arm.
+#[derive(Clone, Copy)]
+pub(super) struct Entrance {
+    root: Id,
+    entrance: Id,
+    rough: Id,
+    floor: f32,
+    tail: f32,
+}
+
+impl Entrance {
+    pub(super) fn find(sampler: &mut DensitySampler<'_>) -> Option<Self> {
+        let runtime = sampler.runtime;
+        let cheese = *runtime.fields.get("sloped_cheese")?;
+        let nodes = &runtime.nodes;
+        let mut later = nodes.iter().enumerate().skip(cheese + 1);
+        let (root, scaled) = later.find_map(|(id, node)| match *node {
+            Node::Binary(Binary::Min, a, b) if a == cheese => Some((id, b)),
+            _ => None,
+        })?;
+        let Node::Binary(Binary::Mul, factor, cached) = nodes[scaled] else {
+            return None;
+        };
+        let Node::Marker(Marker::CacheOnce, inner) = nodes[cached] else {
+            return None;
+        };
+        let Node::Binary(Binary::Min, entrance, spaghetti) = nodes[inner] else {
+            return None;
+        };
+        let Node::Binary(Binary::Add, rough, clamped) = nodes[spaghetti] else {
+            return None;
+        };
+        if !matches!(nodes[factor], Node::Constant(5.0))
+            || !matches!(nodes[clamped], Node::Clamp(..))
+            || !Self::finite_inputs(runtime, rough, 6)
+            || !Self::finite_inputs(runtime, clamped, 6)
+        {
+            return None;
+        }
+        let floor = sampler.node_bound(spaghetti)?[0];
+        let tail = sampler.node_bound(clamped)?[0];
+        (floor.is_finite() && tail.is_finite()).then_some(Self {
+            root,
+            entrance,
+            rough,
+            floor,
+            tail,
+        })
+    }
+
+    // Do not eagerly bound arbitrary packs or hide invalid operations. The
+    // admitted noise leaves are the unit, single-octave case of uniform_bound:
+    // both scales see finite coordinates and neither accumulation can overflow.
+    fn finite_inputs(runtime: &DensityRuntime, id: Id, depth: usize) -> bool {
+        if depth == 0 {
+            return false;
+        }
+        let child = |id| Self::finite_inputs(runtime, id, depth - 1);
+        let unit = |i: usize| {
+            let n = &runtime.noises[i];
+            n.first.amplitudes == [1.0] && (0.0..=1.0).contains(&n.first.input)
+        };
+        match runtime.nodes[id] {
+            Node::Constant(v) => v.abs() <= 1.0,
+            Node::Noise(i, h, v) => unit(i) && h.abs() <= 2.0 && v.abs() <= 2.0,
+            Node::Weird(i, a, _) => unit(i) && child(a),
+            Node::Marker(Marker::CacheOnce, a) | Node::Mapped(Mapped::Abs, a) => child(a),
+            Node::Clamp(a, -1.0, 1.0) => child(a),
+            Node::Binary(Binary::Add | Binary::Mul | Binary::Max, a, b) => child(a) && child(b),
+            _ => false,
+        }
+    }
+
+    fn refine(
+        self,
+        sampler: &mut DensitySampler<'_>,
+        positions: &[Position; 8],
+        epoch: u64,
+        cheese: [f32; 8],
+        mut needed: u8,
+    ) -> u8 {
+        // B is needed anyway; evaluate it on the original mask. Preserve
+        // min(B,C)'s own short circuit before asking for the roughness.
+        let b = sampler.eval_batch(self.entrance, positions, needed, epoch);
+        let mut prefix = needed;
+        for lane in 0..8 {
+            if cheese[lane] < 5.0 * self.floor && cheese[lane] < 5.0 * b[lane] {
+                needed &= !(1 << lane);
+            }
+            if b[lane] < self.floor {
+                prefix &= !(1 << lane);
+            }
+        }
+        prefix &= needed;
+        if prefix != 0 {
+            let rough = sampler.eval_batch(self.rough, positions, prefix, epoch);
+            // C = rough + tail. Compare after the original f32 addition
+            // and positive multiply, never after dividing the threshold.
+            // Equality, either sign of zero at a tie and unordered comparisons
+            // retain the original expression. Survivors reuse B and rough
+            // through the very same batch epoch, not a second cache.
+            for lane in 0..8 {
+                if prefix & (1 << lane) != 0
+                    && cheese[lane] < 5.0 * b[lane]
+                    && cheese[lane] < 5.0 * (rough[lane] + self.tail)
+                {
+                    needed &= !(1 << lane);
+                }
+            }
+        }
+        needed
+    }
 }
 
 impl DensitySampler<'_> {
@@ -116,6 +239,12 @@ impl DensitySampler<'_> {
                         needed &= !(1 << lane);
                     }
                 }
+                if let Some(gate) = self.entrance
+                    && gate.root == id
+                    && needed != 0
+                {
+                    needed = gate.refine(self, positions, epoch, a, needed);
+                }
                 let b = self.eval_batch(*b, positions, needed, epoch);
                 std::array::from_fn(|lane| match kind {
                     Binary::Add => a[lane] + b[lane],
@@ -169,9 +298,24 @@ impl DensitySampler<'_> {
                     }
                 })
             }
-            Node::Clamp(input, min, max) => self
-                .eval_batch(*input, positions, active, epoch)
-                .map(|value| value.clamp(*min as f32, *max as f32)),
+            Node::Clamp(input, min, max) => {
+                let high = *max as f32;
+                let mut needed = active;
+                if let Some(slab) = self.cave_slab
+                    && slab.clamp == id
+                {
+                    needed = slab.unresolved(self, positions, active, epoch, high);
+                }
+                let mut values = self
+                    .eval_batch(*input, positions, needed, epoch)
+                    .map(|value| value.clamp(*min as f32, high));
+                let mut saturated = active & !needed;
+                while saturated != 0 {
+                    values[saturated.trailing_zeros() as usize] = high;
+                    saturated &= saturated - 1;
+                }
+                values
+            }
             Node::Gradient(from_y, to_y, from, to) => positions.map(|p| {
                 lerp(
                     ((p.y as f32 - *from_y as f32) / (*to_y - *from_y) as f32).clamp(0.0, 1.0),
@@ -253,14 +397,21 @@ impl DensitySampler<'_> {
                 std::array::from_fn(|lane| rarity[lane] * sampled[lane].abs())
             }
             Node::Range(input, min, max, inside, outside) => {
-                let input = self.eval_batch(*input, positions, active, epoch);
+                let mut tested = active;
+                if let Some(rule) = self.deep_clamp
+                    && rule.range == id
+                {
+                    tested = rule.unresolved(self, positions, active, epoch, *max as f32);
+                }
+                let input = self.eval_batch(*input, positions, tested, epoch);
                 let mut selected = 0;
                 for (lane, value) in input.iter().enumerate() {
                     if *value >= *min as f32 && *value < *max as f32 {
                         selected |= 1 << lane;
                     }
                 }
-                let inside = self.eval_batch(*inside, positions, active & selected, epoch);
+                selected &= tested;
+                let inside = self.eval_batch(*inside, positions, selected, epoch);
                 let outside = self.eval_batch(*outside, positions, active & !selected, epoch);
                 std::array::from_fn(|lane| {
                     if selected & (1 << lane) != 0 {
@@ -504,12 +655,16 @@ fn sample_noise(
         std::array::from_fn(|lane| {
             if active & (1 << lane) != 0 {
                 let [x, y, z] = positions[lane];
+                #[cfg(test)]
+                column_noise_tests::charge(noise, 1, 1);
                 runtime.noises[noise].sample(x, y, z)
             } else {
                 0.0
             }
         })
     } else {
+        #[cfg(test)]
+        column_noise_tests::charge(noise, active.count_ones() as usize, 8);
         runtime.noises[noise].sample_batch(positions)
     }
 }

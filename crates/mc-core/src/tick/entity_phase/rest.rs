@@ -109,6 +109,13 @@ pub(in crate::tick) fn early_entity_rest(
                 view.entities.row(slot).speed,
             )
             .is_some()
+        || !special_idle
+        || (!battle
+            && think
+            && flags & crate::entities::MOTION_WANDER_REST == 0
+            && !(targets_empty && flags & crate::entities::MOTION_TARGETLESS_WANDER_REST != 0))
+        || !view.ground[slot.0 as usize]
+        || view.velocities[slot.0 as usize] != [0.0; 3]
         || view
             .entities
             .row(slot)
@@ -116,19 +123,12 @@ pub(in crate::tick) fn early_entity_rest(
             .sniffer
             .as_ref()
             .is_some_and(|s| s.target.is_some())
-        || !special_idle
-        || (!battle
-            && think
-            && flags & crate::entities::MOTION_WANDER_REST == 0
-            && !(targets_empty && flags & crate::entities::MOTION_TARGETLESS_WANDER_REST != 0))
         || (flags & MOTION_EFFECTS != 0
             && view
                 .entities
                 .row(slot)
                 .active_effects
                 .has(crate::effects::EffectId::Levitation))
-        || !view.ground[slot.0 as usize]
-        || view.velocities[slot.0 as usize] != [0.0; 3]
     {
         return false;
     }

@@ -86,6 +86,32 @@ fn raster<const N: usize>(
     false
 }
 
+const STENCIL_LIMIT: usize = 20;
+
+fn coefficients(step: usize, size: usize) -> [f64; 3] {
+    let t = step as f64 / size as f64;
+    [t, 1.0 - 2.0 * t, (std::f64::consts::PI * t).sin() + 1.0]
+}
+
+// All veins of one size follow the same interpolation schedule. Keep the
+// factor before the random draw separate: folding size into it rounds early.
+fn stencil_path(size: usize) -> &'static [[f64; 3]] {
+    const LEN: usize = STENCIL_LIMIT * (STENCIL_LIMIT + 1) / 2;
+    static PATHS: std::sync::LazyLock<[[f64; 3]; LEN]> = std::sync::LazyLock::new(|| {
+        let mut paths = [[0.0; 3]; LEN];
+        let mut next = 0;
+        for n in 1..=STENCIL_LIMIT {
+            for step in 0..n {
+                paths[next] = coefficients(step, n);
+                next += 1;
+            }
+        }
+        paths
+    });
+    let start = size * (size - 1) / 2;
+    &PATHS[start..start + size]
+}
+
 pub(super) fn ore_offsets(
     offsets: &mut [[i8; 3]; MAX_ORE_VEIN_SIZE],
     vein_hash: u64,
@@ -114,19 +140,36 @@ pub(super) fn ore_offsets(
         }
         count == MAX_ORE_VEIN_SIZE
     };
+    let dy = end_y - start_y;
+    let stencil = (size <= STENCIL_LIMIT).then(|| {
+        // Consecutive centres move along one line. Overestimate each step:
+        // for centres within ±2.5 and radii in [0.5, 1.75], even 20 f64
+        // steps and both normalized distance tests round by far less than
+        // 1/4096 block. Near tangencies therefore still run the exact test.
+        let travel = (4.0 * (dx * dx + dz * dz) + dy * dy).sqrt() / size as f64;
+        (stencil_path(size), travel + 1.0 / 4096.0)
+    });
+    let mut covered = 0.0;
     for step in 0..size {
-        let t = step as f64 / size as f64;
-        let center = [
-            dx * (1.0 - 2.0 * t),
-            start_y + (end_y - start_y) * t,
-            dz * (1.0 - 2.0 * t),
-        ];
-        let radius = ((std::f64::consts::PI * t).sin() + 1.0) * random.next_double() * size as f64
-            / 32.0
-            + 0.5;
+        let [t, along, factor] = match stencil {
+            Some((path, _)) => path[step],
+            None => coefficients(step, size),
+        };
+        let radius = factor * random.next_double() * size as f64 / 32.0 + 0.5;
+        if let Some((_, travel)) = stencil {
+            // A ball of this remaining radius is inside the last raster.
+            // Its cells already have ordinals. Consume the draw above, but
+            // never skip an earlier ball in favour of a future one.
+            covered -= travel;
+            if radius <= covered {
+                continue;
+            }
+            covered = radius;
+        }
+        let center = [dx * along, start_y + dy * t, dz * along];
         // |x,z| <= 2.5, -2 <= y <= 0 and radius <= 1.75 for sizes
         // through 20: the entire four-wide stencil fits the ±4 halo.
-        if size <= 20 {
+        if size <= STENCIL_LIMIT {
             let full = if radius <= 1.0 {
                 raster::<2>(center, radius, &mut emit)
             } else {
@@ -211,6 +254,55 @@ mod tests {
                 raster::<4>(center, radius, &mut emit);
             }
             assert_eq!(actual, expected, "{center:?}, {radius}");
+        }
+    }
+
+    #[test]
+    fn overlapping_spheres_keep_each_cells_first_exposure_index() {
+        // Invert the traversal: find the first containing sphere for every
+        // block, including those outside a receiving chunk. A later, larger
+        // sphere may cover earlier ones but must not inherit their ordinals.
+        for size in [4, 9, 17, 20] {
+            for seed in 0..32 {
+                let mut rng = LegacyRandom::new(seed);
+                let angle = f64::from(rng.next_float()) * std::f64::consts::PI;
+                let dx = angle.sin() * size as f64 / 8.0;
+                let dz = angle.cos() * size as f64 / 8.0;
+                let a = f64::from(rng.next_int_bounded(3) - 2);
+                let b = f64::from(rng.next_int_bounded(3) - 2);
+                let spheres: Vec<_> = (0..size)
+                    .map(|i| {
+                        let t = i as f64 / size as f64;
+                        let factor = (std::f64::consts::PI * t).sin() + 1.0;
+                        let r = factor * rng.next_double() * size as f64 / 32.0 + 0.5;
+                        let u = 1.0 - 2.0 * t;
+                        ([dx * u, a + (b - a) * t, dz * u], r)
+                    })
+                    .collect();
+                let mut hits = Vec::new();
+                for x in -4_i8..=4 {
+                    for y in -4_i8..=4 {
+                        for z in -4_i8..=4 {
+                            let p = [x, y, z];
+                            if let Some(i) = spheres.iter().position(|(center, radius)| {
+                                let mut sum = 0.0;
+                                for k in 0..3 {
+                                    let d = (f64::from(p[k]) + 0.5 - center[k]) / radius;
+                                    sum += d * d;
+                                }
+                                sum < 1.0
+                            }) {
+                                hits.push((i, p));
+                            }
+                        }
+                    }
+                }
+                hits.sort_unstable();
+                hits.truncate(MAX_ORE_VEIN_SIZE);
+                let mut offsets = [[0; 3]; MAX_ORE_VEIN_SIZE];
+                let n = ore_offsets(&mut offsets, seed as u64, size);
+                assert!(offsets[..n].iter().copied().eq(hits.iter().map(|h| h.1)));
+            }
         }
     }
 

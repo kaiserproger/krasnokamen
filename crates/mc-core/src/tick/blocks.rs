@@ -2,6 +2,7 @@
 use crate::boundary::BlockPos;
 use crate::tick::TickState;
 use mc_domain::EntityId;
+use mc_placement::ShapeRelevance;
 use mc_plants::{
     chorus,
     neighbors::{horizontal, neighbours},
@@ -57,6 +58,22 @@ pub(crate) fn run(
     crate::signs::invalidate(state, writes);
 }
 
+// Keep one immutable table per tick owner, never world observations. Its
+// weak registry identity prevents a stale hit after a registry replacement.
+thread_local! {
+    static SHAPES: std::cell::Cell<Option<ShapeRelevance>> = const { std::cell::Cell::new(None) };
+}
+
+const SHAPE_SKIP_LIMIT: usize = 4096;
+
+fn shape_snapshot(state: &TickState) -> (u64, u64, u64) {
+    (
+        state.world.revision_now(),
+        state.world.active_revision(),
+        state.world.resident_revision(),
+    )
+}
+
 pub(crate) fn settle_neighbors(
     state: &mut TickState,
     writes: &mut Vec<(BlockPos, u32)>,
@@ -65,18 +82,44 @@ pub(crate) fn settle_neighbors(
     // Keep the input prefix stable. All reactions append; only the final
     // compaction may replace an earlier entry, including repeated inputs.
     let start = writes.len();
+    let table = (1..=SHAPE_SKIP_LIMIT).contains(&start).then(|| {
+        SHAPES
+            .take()
+            .filter(|table| table.matches(&state.registry.blocks))
+            .unwrap_or_else(|| ShapeRelevance::new(&state.registry.blocks))
+    });
+    let before = shape_snapshot(state);
+    let mut guard = table.as_ref();
     for i in 0..start {
-        neighbor_updates(state, writes[i].0, writes, spawned);
+        let (pos, id) = writes[i];
+        if let Some(shapes) = guard.filter(|shapes| shapes.is_inert(id)) {
+            // Every overlay edit here appends a write, including soil and
+            // lava reactions. Check before compaction can hide replacements.
+            if !observe_neighbors(state, pos, writes, spawned, Some(shapes)) || writes.len() != start
+            {
+                guard = None;
+            }
+        } else {
+            guard = None;
+            neighbor_updates(state, pos, writes, spawned);
+        }
+    }
+    let skip_shapes = start == 0
+        || guard.is_some_and(|shapes| shapes.matches(&state.registry.blocks))
+            && before == shape_snapshot(state);
+    if table.is_some() {
+        SHAPES.set(table);
     }
     // Do not replay a spent level over its fractional postimage when the
     // shape pass reapplies the block list.
     finish_writes(writes, start);
-    // Use the solid post-images for connections. Shape changes still stage
-    // atomically: a missing required read leaves that pass unapplied.
-    if mc_placement::shape_updates(&state.registry.blocks, writes, &|pos| {
-        state.world.block_at(pos.x, pos.y, pos.z)
-    })
-    .is_some()
+    // A proven empty shape pass still replays the ordered writes. Otherwise
+    // a missing required read leaves the entire shape pass unapplied.
+    if skip_shapes
+        || mc_placement::shape_updates(&state.registry.blocks, writes, &|pos| {
+            state.world.block_at(pos.x, pos.y, pos.z)
+        })
+        .is_some()
     {
         for (pos, block) in writes.iter() {
             state.world.set_block(pos.x, pos.y, pos.z, *block);
@@ -88,10 +131,20 @@ pub(crate) fn settle_neighbors(
 /// Called for each settled block write; cascades through unsupported columns.
 pub(crate) fn neighbor_updates(
     state: &mut TickState,
-    mut changed: BlockPos,
+    changed: BlockPos,
     writes: &mut Vec<(BlockPos, u32)>,
     spawned: &mut Vec<EntityId>,
 ) {
+    observe_neighbors(state, changed, writes, spawned, None);
+}
+
+fn observe_neighbors(
+    state: &mut TickState,
+    mut changed: BlockPos,
+    writes: &mut Vec<(BlockPos, u32)>,
+    spawned: &mut Vec<EntityId>,
+    mut guard: Option<&ShapeRelevance>,
+) -> bool {
     let mut pending = Vec::new();
     loop {
         let changed_id = state.world.block_at(changed.x, changed.y, changed.z);
@@ -103,9 +156,13 @@ pub(crate) fn neighbor_updates(
             y: changed.y + 1,
             ..changed
         })) {
+            // The six faces cover all non-self shape candidates. Require
+            // all ten direct reads to be known negatives, even early exits.
             let Some(id) = state.world.block_at(at.x, at.y, at.z) else {
+                guard = None;
                 continue;
             };
+            guard = guard.filter(|shapes| shapes.is_inert(id));
             // Air and bare water have no attachment, crop or shape of their
             // own. Only skip the neighbour, never the change that woke it:
             // adjacent lava must still react. Waterlogged blocks are not water IDs.
@@ -177,8 +234,9 @@ pub(crate) fn neighbor_updates(
             }
         }
         let Some(next) = pending.pop() else {
-            break;
+            return guard.is_some();
         };
+        guard = None;
         changed = next;
     }
 }

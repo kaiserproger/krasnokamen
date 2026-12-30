@@ -254,14 +254,14 @@ fn full_ready_window_refills_even_when_one_load_fails_and_a_recent_hit_wins() {
 struct Gate {
     terrain: mc_worldgen::NetherGenerator,
     calls: mpsc::Sender<ChunkPos>,
-    resume: Mutex<Option<mpsc::Receiver<()>>>,
+    resume: Mutex<std::vec::IntoIter<mpsc::Receiver<()>>>,
 }
 
 impl ChunkGenerator for Gate {
     fn generate(&self, pos: ChunkPos) -> Chunk {
         let chunk = self.terrain.generate(pos);
+        let pause = self.resume.lock().unwrap().next();
         self.calls.send(pos).unwrap();
-        let pause = self.resume.lock().unwrap().take();
         if let Some(resume) = pause {
             resume.recv_timeout(Duration::from_secs(30)).unwrap();
         }
@@ -284,6 +284,16 @@ fn gated_world(
     registry: &crate::registry::CoreRegistry,
     directory: &std::path::Path,
 ) -> (ChunkWorld, mpsc::Receiver<ChunkPos>, mpsc::Sender<()>) {
+    let (resume, wait) = mpsc::channel();
+    let (world, seen) = gated_workers(registry, directory, vec![wait]);
+    (world, seen, resume)
+}
+
+fn gated_workers(
+    registry: &crate::registry::CoreRegistry,
+    directory: &std::path::Path,
+    waits: Vec<mpsc::Receiver<()>>,
+) -> (ChunkWorld, mpsc::Receiver<ChunkPos>) {
     let store = crate::world::world_tests::native_store(directory, registry);
     let terrain = mc_worldgen::NetherGenerator::new(42, Arc::clone(&registry.blocks));
     let mut stored = terrain.generate(column(1));
@@ -292,11 +302,10 @@ fn gated_world(
         .fill_generated(1, &[stored], &registry.blocks, &registry.items)
         .unwrap();
     let (calls, seen) = mpsc::channel();
-    let (resume, wait) = mpsc::channel();
     let gate = Gate {
         terrain,
         calls,
-        resume: Mutex::new(Some(wait)),
+        resume: Mutex::new(waits.into_iter()),
     };
     let mut world = ChunkWorld::new_native(
         42,
@@ -309,7 +318,96 @@ fn gated_world(
         crate::dimensions::Dimension::Nether.geometry(),
     );
     world.loader = ChunkLoader::spawn(world.chunk_source(), 1);
-    (world, seen, resume)
+    (world, seen)
+}
+
+#[test]
+fn one_idle_turn_serves_two_busy_worlds_with_native_and_generated_columns() {
+    let registry = crate::registry::CoreRegistry::load(None).unwrap();
+    let left = tempfile::tempdir().unwrap();
+    let right = tempfile::tempdir().unwrap();
+    let mut worlds = [
+        gated_world(&registry, left.path()),
+        gated_world(&registry, right.path()),
+    ];
+    let mut helper = mc_chunk_loader::IdleLoader::spawn(worlds.iter().map(|w| w.0.chunk_loader()));
+    let timeout = Duration::from_secs(30);
+    assert!(helper.lend_until(Instant::now() + timeout).is_none());
+    for (i, (world, seen, _)) in worlds.iter_mut().enumerate() {
+        assert!(world.ensure(&route([0, 1, 2 + i as i32])).is_empty());
+        assert_eq!(seen.recv_timeout(timeout).unwrap(), column(0));
+    }
+    assert!(helper.lend_until(Instant::now()).is_none());
+    let grant = helper.lend_until(Instant::now() + timeout).unwrap();
+    for (i, (world, seen, _)) in worlds.iter_mut().enumerate() {
+        let pos = column(2 + i as i32);
+        assert_eq!(seen.recv_timeout(timeout).unwrap(), pos);
+        world.wait_for_ready_for_test(pos);
+        assert_eq!(world.loader.pending(), 1);
+        assert_eq!(world.ready.len(), 2);
+        assert_eq!(world.ready[0].0, column(1));
+        assert!(!world.ready[0].2.as_ref().unwrap().1);
+        assert_eq!(world.ready[1].0, pos);
+        assert!(world.ready[1].2.as_ref().unwrap().1);
+        assert!(world.chunk(pos).is_none());
+    }
+    drop(grant);
+    for (i, (world, _, resume)) in worlds.iter_mut().enumerate() {
+        let x = 2 + i as i32;
+        let want = route([x, 1]);
+        // A fresh world has one admission credit, regardless of how many
+        // jobs finished while the owner was waiting. New priority wins.
+        assert_eq!(world.ensure(&want), [column(x)]);
+        assert!(world.chunk(column(1)).is_none());
+        assert_eq!(world.ensure(&want), [column(1)]);
+        resume.send(()).unwrap();
+        assert!(world.loader.recv_event().is_none());
+        assert!(world.ensure(&want).is_empty());
+        assert!(!world.chunk_load_active());
+        assert!(world.chunk(column(0)).is_none());
+        assert_eq!(world.take_generated().unwrap().chunks.len(), 1);
+    }
+}
+
+#[test]
+fn ending_a_turn_leaves_the_busy_claim_charged_until_its_revoked_completion() {
+    let registry = crate::registry::CoreRegistry::load(None).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (resume, wait) = mpsc::channel();
+    let (finish, busy) = mpsc::channel();
+    let (mut world, seen) = gated_workers(&registry, dir.path(), vec![wait, busy]);
+    let mut helper = mc_chunk_loader::IdleLoader::spawn([world.chunk_loader()]);
+    let limit = mc_chunk_loader::READY_LOADS_MAX as i32;
+    let timeout = Duration::from_secs(30);
+    assert!(world.ensure(&route(0..limit)).is_empty());
+    assert_eq!(seen.recv_timeout(timeout).unwrap(), column(0));
+    let grant = helper.lend_until(Instant::now() + timeout).unwrap();
+    assert_eq!(seen.recv_timeout(timeout).unwrap(), column(2));
+    drop(grant);
+
+    let want = route([0, 1, 128].into_iter().chain(3..limit));
+    assert_eq!(world.ensure(&want), [column(1)]);
+    assert_eq!(world.loader.pending(), limit as usize);
+    assert!(!world.loader.try_submit(column(129), 999, 0));
+    finish.send(()).unwrap();
+    assert!(world.loader.recv_event().is_none());
+    drop(helper);
+    assert_eq!(world.loader.pending(), limit as usize - 1);
+    assert!(seen.try_recv().is_err());
+
+    let want = route([0, 1, 128, 129].into_iter().chain(3..limit));
+    assert!(world.ensure(&want).is_empty());
+    assert_eq!(world.loader.pending(), limit as usize);
+    resume.send(()).unwrap();
+    let loaded = world.ensure_blocking(&want);
+    let expected: Vec<_> = [0, 128, 129]
+        .into_iter()
+        .chain(3..limit)
+        .map(column)
+        .collect();
+    assert_eq!(loaded, expected);
+    assert!(world.chunk(column(2)).is_none());
+    assert!(!world.chunk_load_active());
 }
 
 #[test]

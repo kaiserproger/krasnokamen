@@ -25,16 +25,22 @@ fn surface_and_ore_quarts_match_scalar_at_signed_geometry_edges() {
         ),
     ] {
         let geometry = ChunkGeometry::new(min_y, height).unwrap();
+        let mut next = 0;
         let table =
             surface::NativeBiomes::sample(&climate, pos, geometry, |column, names, humidity| {
+                assert_eq!(column, next);
+                next += 1;
+                assert_eq!(names.len(), height as usize / 4);
+                assert_eq!(humidity.len(), names.len());
                 let x = pos.x * 16 + (column % 4) as i32 * 4 + 3;
                 let z = pos.z * 16 + (column / 4) as i32 * 4 + 3;
-                for q in [0, names.len() / 2, names.len() - 1] {
+                for q in 0..names.len() {
                     let raw = climate.sample(x, min_y + q as i32 * 4 + 3, z);
                     assert_eq!(names[q], raw.biome);
                     assert_eq!(humidity[q].to_bits(), raw.climate[1].to_bits());
                 }
             });
+        assert_eq!(next, 16);
         for dx in [-1, 0, 3, 4, 11, 12, 15, 16] {
             for dz in [-1, 0, 3, 4, 11, 12, 15, 16] {
                 let Some(x) = (pos.x * 16).checked_add(dx) else {

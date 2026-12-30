@@ -121,6 +121,52 @@ fn open_contact_pushes_gradually_but_has_no_axis_at_coincidence() {
 }
 
 #[test]
+fn distant_range_deactivation_preserves_open_pair_order_and_pickup_delay() {
+    let (mut state, first, _) = field(false);
+    let item = spawn_item_entity(
+        &mut state,
+        [21.5, 130.0, 6.5],
+        mc_data::ItemStack::new(1, 1),
+    );
+    let item = state.entities.slot_of(item).unwrap();
+    state.entities.body_mut(item).pickup_delay = 20;
+    // The first range contains a player and an item. The second goes idle
+    // altogether. The last cow must still find its own write in either mode.
+    for i in 0..PARALLEL_PREP_MIN {
+        let x = 16.5 + (i % 16) as f64;
+        let z = 0.5 + (i / 16 % 16) as f64;
+        let y = 64.0 + 3.0 * (i / 256) as f64;
+        let id = state.spawn_mob(state.registry.cow_type_id, [x, y, z], 10.0);
+        let slot = state.entities.slot_of(id).unwrap();
+        state.entities.row_mut(slot).controls.no_ai = true;
+    }
+    let last = spawn(&mut state, "minecraft:cow", 8.75, 8.5);
+    let pair = [state.entities.body(first).id, last];
+    quiet(&mut state, &pair);
+    let last = state.entities.slot_of(last).unwrap();
+    state.entities.set_vel(last, [0.0, -0.08, 0.0]);
+    let frames = [(true, 19), (false, 19), (true, 18), (false, 18)];
+    for (t, (wide, delay)) in frames.into_iter().enumerate() {
+        let chunks = (0..=i32::from(wide))
+            .map(|x| ChunkPos { x, z: 0 })
+            .collect();
+        state.world.set_active_chunks(chunks, state.tick + 1);
+        run_entity_phase(&mut state, true);
+        state.tick += 1;
+        assert_eq!(state.entities.body(item).pickup_delay, delay);
+        let [a, b] = [first, last].map(|slot| state.entities.pos(slot)[0]);
+        if t == 0 {
+            assert!((a - 8.5).abs() < 1e-6 && (b - 8.775).abs() < 1e-6);
+            let [va, vb] =
+                [first, last].map(|s| state.entities.vel(s)[0] * mc_physics::TICK_SECONDS);
+            assert!((va + 0.05122022).abs() < 1e-6 && (vb - 0.03987022).abs() < 1e-6);
+        } else if t == 3 {
+            assert!((a - 8.23982054).abs() < 1e-5 && (b - 9.08377215).abs() < 1e-5);
+        }
+    }
+}
+
+#[test]
 fn narrow_queue_spreads_but_lateral_pressure_does_not_choose_a_new_axis() {
     let (mut state, first, _) = field(false);
     for x in [7, 9, 11, 13] {
@@ -353,6 +399,35 @@ fn wide_slime_overhead_does_not_multiply_contacts_on_the_ground() {
     assert!((b[0] - 8.775).abs() < 1e-6);
     let speed = state.entities.vel(first)[0] * mc_physics::TICK_SECONDS;
     assert!((speed + 0.05122022).abs() < 1e-6);
+}
+
+#[test]
+fn overhead_width_does_not_expand_ground_queries_but_still_pushes_at_ground_level() {
+    let probe = |size, y| {
+        let (mut state, first, _) = field(false);
+        let ids = [
+            state.entities.body(first).id,
+            spawn(&mut state, "minecraft:cow", 8.75, 8.5),
+        ];
+        quiet(&mut state, &ids);
+        let slime = spawn(&mut state, "minecraft:slime", 13.5, 8.5);
+        let wide = state.entities.slot_of(slime).unwrap();
+        state.entities.set_pos(wide, [13.5, y, 8.5]);
+        crate::entity_loot::set_size(&mut state, wide, size, true);
+        let positions = frame(&mut state, ids, 1);
+        let velocity = state.entities.vel(first);
+        (
+            positions,
+            velocity,
+            state.entity_phase_scratch.pushes.candidates,
+        )
+    };
+    let (pair, speed, small) = probe(1, 180.0);
+    let (high_pair, high_speed, wide) = probe(32, 180.0);
+    assert_eq!((high_pair, high_speed), (pair, speed));
+    assert!(wide <= small, "overhead work: {small} -> {wide}");
+    let (_, beside, _) = probe(32, 144.0);
+    assert!(beside[0] < speed[0], "missing distant wide contact");
 }
 
 #[test]

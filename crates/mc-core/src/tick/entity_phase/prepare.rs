@@ -1,7 +1,4 @@
-//! Row preparation and admission: the per-chunk serial and parallel passes
-//! that turn admitted slots into `ReadRow`s. Byte-exact move out of
-//! `entity_phase.rs`; admission order and the parallel/serial equivalence are
-//! unchanged.
+//! Slot-ordered admission, motion snapshots and target projections.
 
 use super::*;
 
@@ -34,23 +31,25 @@ pub(in crate::tick) fn resident_villager_targets(
     targets
 }
 
-/// Prepare every admitted slot (`periods[slot] != 0`) into `out`, in slot
-/// order. The parallel path admits disjoint ascending slot ranges over an
-/// immutable view (specials, resting and the slots needing rows concatenate in
-/// chunk order, which reproduces the serial order), then builds every row
-/// straight into `out.rows` with an indexed parallel collect: no per-chunk row
-/// vectors and no row copy. Rows needing the `TickState`-only helpers are then
-/// rebuilt serially before the combined projection reduction.
+/// Nonzero periods admit slots. Each worker owns an ascending slot range;
+/// only the owner reads `TickState` and assigns final dense row indices.
+/// Return the active prefix: parked ranges retain capacity, not membership.
 pub(in crate::tick) fn prepare_rows(
     state: &TickState,
     periods: &[u8],
     env: &PrepEnv,
     parallel: bool,
     out: &mut PrepChunk,
-) {
-    // `out` arrives empty (entity-phase scratch is empty between ticks; only
-    // its capacity is reused): the parallel collect replaces `out.rows`.
+) -> usize {
     debug_assert!(out.rows.is_empty() && out.rare.is_empty());
+    let active = if parallel {
+        periods.len().div_ceil(PREP_CHUNK)
+    } else {
+        usize::from(!periods.is_empty())
+    };
+    if out.parts.len() < active {
+        out.parts.resize_with(active, AdmissionPart::default);
+    }
     let mut laps = Laps::new(
         std::env::var_os("MC_CORE_PHASE_LOG").is_some(),
         std::time::Instant::now(),
@@ -64,79 +63,64 @@ pub(in crate::tick) fn prepare_rows(
     // rather than scanning the overlay once per admission part; an empty
     // overlay makes reset an O(1) clear.
     let overlay_empty = view.world.overlay_is_empty();
+    let fixup = |row: &mut ReadRow| {
+        let slot = row.slot;
+        let flags = view.entities.motion_flags(slot);
+        let period = periods[slot.0 as usize];
+        *row = read_row(&view, slot, flags, period, &RarePrep::of(state, slot)).0;
+    };
     if parallel {
         use rayon::prelude::*;
-        let PrepChunk {
-            specials,
-            resting,
-            parts,
-            ..
-        } = out;
-        // The per-chunk admission vectors live in the phase scratch and are
-        // reused tick to tick: one buffer set per chunk instead of three fresh
-        // `Vec`s per chunk on every tick (about 2 k allocations per tick at
-        // 1M slots). The concat order is still chunk order, i.e. slot order.
-        // `resize_with` keeps the pooled `AdmissionPart`s (and their inner
-        // capacity) across ticks; each is cleared for this tick.
-        parts.resize_with(periods.len().div_ceil(PREP_CHUNK), AdmissionPart::default);
-        for part in parts.iter_mut() {
-            part.kept.clear();
-            part.specials.clear();
-            part.resting.clear();
-            if overlay_empty {
-                part.fluid.reset(view.world);
-            }
+        let parts = &mut out.parts[..active];
+        // Let the first range write straight into the reserved final buffer.
+        if let Some(first) = parts.first_mut() {
+            std::mem::swap(&mut first.kept, &mut out.rows);
         }
         periods
             .par_chunks(PREP_CHUNK)
-            .zip(parts.par_iter_mut())
+            .zip_eq(parts.par_iter_mut())
             .enumerate()
-            .for_each(|(chunk, (periods, part))| {
-                let base = chunk * PREP_CHUNK;
-                for (offset, &period) in periods.iter().enumerate() {
-                    if period != 0
-                        && let Some(kept) = admit_slot(
-                            &view,
-                            base + offset,
-                            period,
-                            env,
-                            &mut part.fluid,
-                            &mut part.specials,
-                            &mut part.resting,
-                        )
-                    {
-                        part.kept.push(kept);
-                    }
+            .for_each(|(chunk, (range, part))| {
+                if overlay_empty {
+                    part.fluid.reset(view.world);
                 }
+                part.prepare(&view, env, chunk * PREP_CHUNK, range);
             });
-        laps.lap("admit_parallel");
-        let mut kept = Vec::with_capacity(parts.iter().map(|part| part.kept.len()).sum());
-        for part in parts.iter_mut() {
-            kept.append(&mut part.kept);
-            specials.append(&mut part.specials);
-            resting.append(&mut part.resting);
+        laps.lap("prepare_ranges");
+
+        let mut summary = PrepSummary::default();
+        for (chunk, part) in parts.iter_mut().enumerate() {
+            let base = out.rows.len();
+            part.contacts.first_row = base as u32;
+            if chunk == 0 {
+                std::mem::swap(&mut out.rows, &mut part.kept);
+            } else {
+                out.rows.append(&mut part.kept);
+            }
+            out.specials.append(&mut part.specials);
+            out.resting.append(&mut part.resting);
+            summary.has_dolphin |= part.projection.has_dolphin;
+            for (total, count) in summary.consumers.iter_mut().zip(part.projection.consumers) {
+                *total += count;
+            }
+            // Rare rows were excluded from the projection. Interleave their
+            // final breeder entries with ordinary ones in dense row order.
+            for &(offset, rare) in &part.deferred {
+                let index = base + offset;
+                let row = &mut out.rows[index];
+                if rare {
+                    fixup(row);
+                    summary.observe(row);
+                }
+                summary.index_breeder(row, index);
+            }
         }
-        laps.lap("admit_concat");
-        let mut is_rare = Vec::new();
-        kept.par_iter()
-            .map(|&(slot, flags)| {
-                read_row(
-                    &view,
-                    slot,
-                    flags,
-                    periods[slot.0 as usize],
-                    &RarePrep::default(),
-                )
-            })
-            .unzip_into_vecs(&mut out.rows, &mut is_rare);
-        out.rare.extend(
-            is_rare
-                .iter()
-                .enumerate()
-                .filter_map(|(index, &rare): (usize, &bool)| rare.then_some(index)),
-        );
-        laps.lap("read_rows");
+        out.summary = summary;
+        laps.lap("merge_ranges");
     } else {
+        if let Some(part) = out.parts.first_mut() {
+            part.contacts.clear();
+        }
         if overlay_empty {
             out.fluid.reset(view.world);
         }
@@ -146,40 +130,15 @@ pub(in crate::tick) fn prepare_rows(
             }
         }
         laps.lap("serial_prepare");
-    }
-    for index in std::mem::take(&mut out.rare) {
-        let slot = out.rows[index].slot;
-        let flags = view.entities.motion_flags(slot);
-        let period = periods[slot.0 as usize];
-        out.rows[index] = read_row(&view, slot, flags, period, &RarePrep::of(state, slot)).0;
-    }
-    laps.lap("rare_fixup");
-    // Rare helpers can change `chaser` (notably enderman anger), so project
-    // only final rows. Chunk collection and concatenation retain row order.
-    out.summary = if parallel {
-        use rayon::prelude::*;
-        let parts: Vec<_> = out
-            .rows
-            .par_chunks(PREP_CHUNK)
-            .enumerate()
-            .map(|(chunk, rows)| PrepSummary::of(rows, chunk * PREP_CHUNK))
-            .collect();
-        let mut summary = PrepSummary::default();
-        for part in parts {
-            summary.has_dolphin |= part.has_dolphin;
-            for (total, count) in summary.consumers.iter_mut().zip(part.consumers) {
-                *total += count;
-            }
-            for (cell, indices) in part.cow_cells {
-                summary.cow_cells.entry(cell).or_default().extend(indices);
-            }
+        for index in out.rare.drain(..) {
+            fixup(&mut out.rows[index]);
         }
-        summary
-    } else {
-        PrepSummary::of(&out.rows, 0)
-    };
-    laps.lap("summary");
+        laps.lap("rare_fixup");
+        out.summary = PrepSummary::of(&out.rows);
+        laps.lap("summary");
+    }
     laps.print("prepare rows");
+    active
 }
 
 /// Slot ranges larger than this admission count prepare rows in parallel.
@@ -282,8 +241,8 @@ pub(in crate::tick) struct PrepChunk {
     pub(in crate::tick) resting: Vec<EntitySlot>,
     pub(in crate::tick) rare: Vec<usize>,
     pub(in crate::tick) summary: PrepSummary,
-    /// One admission buffer set per [`PREP_CHUNK`] of the parallel pass,
-    /// pooled in the phase scratch (kept after the concat).
+    /// One buffer set per parallel range. Serial admission uses the first
+    /// contact list without discarding the other ranges' allocations.
     pub(in crate::tick) parts: Vec<AdmissionPart>,
     /// Palette memo for the fluid admission gate of this pass, reused across ticks.
     pub(in crate::tick) fluid: crate::world::SectionMatchCache,
@@ -292,7 +251,10 @@ pub(in crate::tick) struct PrepChunk {
 /// Admission output of one [`PREP_CHUNK`] range, pooled across ticks.
 #[cfg_attr(not(test), derive(Default))]
 pub(in crate::tick) struct AdmissionPart {
-    pub(in crate::tick) kept: Vec<(EntitySlot, u16)>,
+    pub(in crate::tick) kept: Vec<ReadRow>,
+    deferred: Vec<(usize, bool)>,
+    projection: PrepSummary,
+    pub(super) contacts: mob_push::ContactRange,
     pub(in crate::tick) specials: Vec<(EntityId, crate::hostile::Special)>,
     pub(in crate::tick) resting: Vec<EntitySlot>,
     pub(in crate::tick) fluid: crate::world::SectionMatchCache,
@@ -316,9 +278,51 @@ impl Default for AdmissionPart {
         ADMISSION_PARTS_CONSTRUCTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self {
             kept: Vec::new(),
+            deferred: Vec::new(),
+            projection: PrepSummary::default(),
+            contacts: mob_push::ContactRange::default(),
             specials: Vec::new(),
             resting: Vec::new(),
             fluid: crate::world::SectionMatchCache::default(),
+        }
+    }
+}
+
+impl AdmissionPart {
+    fn prepare(&mut self, view: &PrepView, env: &PrepEnv, base: usize, periods: &[u8]) {
+        self.kept.clear();
+        self.contacts.clear();
+        self.deferred.clear();
+        self.specials.clear();
+        self.resting.clear();
+        self.projection = PrepSummary::default();
+        for (offset, &period) in periods.iter().enumerate() {
+            if period == 0 {
+                continue;
+            }
+            let index = base + offset;
+            let kept = admit_slot(
+                view,
+                index,
+                period,
+                env,
+                &mut self.fluid,
+                &mut self.specials,
+                &mut self.resting,
+            );
+            self.contacts
+                .emit(view, index, kept.map(|_| self.kept.len()));
+            let Some((slot, flags)) = kept else {
+                continue;
+            };
+            let (row, rare) = read_row(view, slot, flags, period, &RarePrep::default());
+            if !rare {
+                self.projection.observe(&row);
+            }
+            if rare || row.breed_ready {
+                self.deferred.push((self.kept.len(), rare));
+            }
+            self.kept.push(row);
         }
     }
 }
@@ -331,39 +335,43 @@ pub(in crate::tick) struct PrepSummary {
 }
 
 impl PrepSummary {
-    pub(in crate::tick) fn of(rows: &[ReadRow], base: usize) -> Self {
+    fn of(rows: &[ReadRow]) -> Self {
         let mut summary = Self::default();
-        for (offset, row) in rows.iter().enumerate() {
-            summary.has_dolphin |= row.movement == mc_blueprint::MovementClass::Swimmer
-                && crate::dolphin::is_dolphin(row.type_id);
-            if row.chaser && row.alive {
-                if row.is_iron_golem {
-                    summary.consumers[3] += 1;
-                } else if crate::piglin::is_piglin_type(row.type_id) {
-                    summary.consumers[1] += 1;
-                } else {
-                    summary.consumers[0] += 1;
-                }
-                if row.hunts_villagers {
-                    summary.consumers[2] += 1;
-                }
-                if row.hunts_living {
-                    summary.consumers[4] += 1;
-                }
-            }
-            if row.breed_ready && row.alive {
-                let cell = (
-                    mc_physics::mth::floor_i32(row.pos[0]) / 4,
-                    mc_physics::mth::floor_i32(row.pos[2]) / 4,
-                );
-                summary
-                    .cow_cells
-                    .entry(cell)
-                    .or_default()
-                    .push(base + offset);
-            }
+        for (index, row) in rows.iter().enumerate() {
+            summary.observe(row);
+            summary.index_breeder(row, index);
         }
         summary
+    }
+
+    fn observe(&mut self, row: &ReadRow) {
+        self.has_dolphin |= row.movement == mc_blueprint::MovementClass::Swimmer
+            && crate::dolphin::is_dolphin(row.type_id);
+        if row.chaser && row.alive {
+            if row.is_iron_golem {
+                self.consumers[3] += 1;
+            } else if crate::piglin::is_piglin_type(row.type_id) {
+                self.consumers[1] += 1;
+            } else {
+                self.consumers[0] += 1;
+            }
+            if row.hunts_villagers {
+                self.consumers[2] += 1;
+            }
+            if row.hunts_living {
+                self.consumers[4] += 1;
+            }
+        }
+    }
+
+    fn index_breeder(&mut self, row: &ReadRow, index: usize) {
+        if row.breed_ready && row.alive {
+            let cell = (
+                mc_physics::mth::floor_i32(row.pos[0]) / 4,
+                mc_physics::mth::floor_i32(row.pos[2]) / 4,
+            );
+            self.cow_cells.entry(cell).or_default().push(index);
+        }
     }
 }
 
@@ -448,9 +456,14 @@ pub(in crate::tick) fn prepare_slot(
         resting,
         rare,
         fluid,
+        parts,
         ..
     } = out;
-    let Some((slot, flags)) = admit_slot(view, index, period, env, fluid, specials, resting) else {
+    let kept = admit_slot(view, index, period, env, fluid, specials, resting);
+    parts[0]
+        .contacts
+        .emit(view, index, kept.map(|_| rows.len()));
+    let Some((slot, flags)) = kept else {
         return;
     };
     let (row, needs_rare) = read_row(view, slot, flags, period, &RarePrep::default());

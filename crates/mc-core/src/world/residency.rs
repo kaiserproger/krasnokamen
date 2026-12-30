@@ -8,6 +8,10 @@ pub(super) use frontier::TickDemand;
 use frontier::{AdmissionPass, Frontier, Key};
 
 impl ChunkWorld {
+    pub(crate) fn chunk_loader(&self) -> &ChunkLoader {
+        &self.loader
+    }
+
     /// Join finished off-tick loads for wanted chunks and request the
     /// missing ones, lowest priority value first (`want` maps position →
     /// load priority). Worker queues are bounded, so they never hold

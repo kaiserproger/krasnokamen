@@ -1,6 +1,35 @@
 use super::*;
 
 #[test]
+fn cold_cave_columns_keep_numeric_pressure_across_the_surface() {
+    let root = std::env::var_os("KRASNOKAMEN_CONTENT_CACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla")
+        });
+    // Actual solver probes in plains and savanna. A cut can leave every
+    // sign intact while changing pressure above the last solid layer.
+    for (seed, x, z) in [(24, 131, -221), (100, 117, 3), (813, 8268, -5804)] {
+        let density = crate::vanilla_density::VanillaDensity::new(seed, &root).unwrap();
+        let mut scalar = vec![0.0; density.height() as usize];
+        density.fill_density_column(x, z, &mut scalar);
+        let last = scalar.iter().rposition(|v| *v > 0.0).unwrap();
+        for _ in 0..2 {
+            let mut column = density.surface_height_sampler(x, z, x, z);
+            assert_eq!(column.surface_height(x, z), density.min_y() + last as i32);
+            for (i, v) in scalar.iter().enumerate() {
+                let y = density.min_y() + i as i32;
+                assert_eq!(
+                    column.density(x, y, z).to_bits(),
+                    v.to_bits(),
+                    "seed={seed} ({x},{y},{z})"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn blended_rows_preserve_scalar_bits_across_masks_and_revisits() {
     // Scalar preimage, not a second call to the shared octave kernel. The
     // first row mixes max-only, both and min-only. The second straddles the

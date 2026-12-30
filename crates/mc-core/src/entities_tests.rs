@@ -489,6 +489,133 @@ fn wire_views_page_boundaries_reuse_slots_without_changing_retained_images() {
 }
 
 #[test]
+fn dense_wire_publication_preserves_late_names_and_compacted_sources() {
+    let mut store = EntityStore::default();
+    let mob = EntityKind::Mob { type_id: 30 };
+    let n = 4098;
+    for id in (1..=n).rev() {
+        let slot = store.spawn(
+            EntityId(id),
+            Uuid::from_u128(id as u128),
+            mob,
+            wire_fields([f64::from(id), 64.0, 0.0]),
+        );
+        if id == 65 {
+            store.row_mut(slot).villager = Some(Default::default());
+        }
+    }
+    let birth = store.views();
+    let mark_all = |store: &mut EntityStore| {
+        for i in 0..store.len() {
+            let _ = store.row_mut(EntitySlot(i as u32));
+        }
+    };
+    mark_all(&mut store);
+    // The last physical row (id 1) now occupies the old id 64 source.
+    store.remove(store.slot_of(EntityId(64)).unwrap());
+    store.spawn(
+        EntityId(64),
+        Uuid::from_u128(99999),
+        mob,
+        wire_fields([-33.0, 64.0, 0.0]),
+    );
+    let reborn = store.views();
+    assert_eq!(reborn.changed(), &[EntityId(64)]);
+    assert_eq!(
+        reborn.get(EntityId(64)).unwrap().uuid,
+        Uuid::from_u128(99999)
+    );
+    assert_eq!(birth.get(EntityId(64)).unwrap().uuid, Uuid::from_u128(64));
+    mark_all(&mut store);
+    let same = store.views();
+    assert_eq!(same.revision(), reborn.revision());
+    assert!(Arc::ptr_eq(same.changed_arc(), reborn.changed_arc()));
+    let id = EntityId(65);
+    let slot = store.slot_of(id).unwrap();
+    mark_all(&mut store);
+    store.row_mut(slot).villager.as_mut().unwrap().activity = mc_villager::Activity::Panic;
+    store.set_pos(store.slot_of(EntityId(1)).unwrap(), [-17.5, 65.0, 0.5]);
+    let changed = store.views();
+    assert_eq!(changed.changed(), &[EntityId(1), id]);
+    assert_ne!(
+        changed.get(id).unwrap().appearance.custom_name,
+        same.get(id).unwrap().appearance.custom_name
+    );
+    assert_wire_oracle(&store, &changed);
+    let seat = crate::boundary::BlockPos { x: -2, y: 64, z: 1 };
+    mark_all(&mut store);
+    let row = store.row_mut(slot);
+    row.villager.as_mut().unwrap().seat = Some(seat);
+    Arc::make_mut(&mut row.appearance).custom_name = Some(mc_data::Name::plain("Sera".to_owned()));
+    let seated = store.views();
+    assert_eq!(seated.changed(), &[id]);
+    let plate = &seated.get(id).unwrap().appearance;
+    assert_eq!(plate.villager_seat, Some(seat));
+    assert!(plate.custom_name_visible);
+    assert_eq!(plate.custom_name, store.row(slot).appearance.custom_name);
+    assert_eq!(changed.get(id).unwrap().appearance.villager_seat, None);
+    assert_wire_oracle(&store, &seated);
+}
+
+#[test]
+fn dense_wire_publication_sees_both_sides_of_transfer_and_late_death() {
+    let mut source = EntityStore::default();
+    let mut destination = EntityStore::default();
+    let kind = EntityKind::Mob { type_id: 30 };
+    for id in 1..=4097 {
+        source.spawn(
+            EntityId(id),
+            Uuid::from_u128(id as u128),
+            kind,
+            wire_fields([id as f64, 64.0, 0.0]),
+        );
+    }
+    let last = source.slot_of(EntityId(4097)).unwrap();
+    Arc::make_mut(&mut source.row_mut(last).appearance).health = 20.0;
+    let retained = source.views();
+    let id = EntityId(1);
+    for i in 0..source.len() {
+        let _ = source.row_mut(EntitySlot(i as u32));
+    }
+    source.transfer_to(
+        source.slot_of(id).unwrap(),
+        &mut destination,
+        [-32.25, 65.0, 17.5],
+        [0.0; 2],
+    );
+    let departed = source.views();
+    assert_eq!(departed.changed(), &[id]);
+    assert!(departed.get(id).is_none());
+    let arrived = destination.views();
+    assert_eq!(arrived.get(id).unwrap().position, [-32.25, 65.0, 17.5]);
+    for i in 0..source.len() {
+        let _ = source.row_mut(EntitySlot(i as u32));
+    }
+    let dead = source.slot_of(EntityId(4097)).unwrap();
+    source.body_mut(dead).alive = false;
+    Arc::make_mut(&mut source.row_mut(dead).appearance).health = 0.0;
+    let dying = source.views();
+    assert_eq!(dying.changed(), &[EntityId(4097)]);
+    assert_eq!(dying.get(EntityId(4097)).unwrap().appearance.health, 0.0);
+    assert_eq!(
+        departed.get(EntityId(4097)).unwrap().appearance.health,
+        20.0
+    );
+    assert_wire_oracle(&source, &dying);
+    destination.transfer_to(
+        destination.slot_of(id).unwrap(),
+        &mut source,
+        [1.5, 67.0, 0.5],
+        [0.0; 2],
+    );
+    assert_eq!(destination.views().changed(), &[id]);
+    let returned = source.views();
+    assert_eq!(returned.get(id).unwrap().position, [1.5, 67.0, 0.5]);
+    assert_eq!(retained.get(id).unwrap().position, [1.0, 64.0, 0.0]);
+    assert_wire_oracle(&source, &returned);
+}
+
+#[test]
 fn wire_pending_queue_reuses_capacity_after_large_and_sparse_publications() {
     let mut store = EntityStore::default();
     for id in 1..=1000 {

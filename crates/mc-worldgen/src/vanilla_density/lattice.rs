@@ -54,6 +54,15 @@ impl Lattice {
             .batch_values
             .resize(runtime.nodes.len(), batch::BatchMemo::default());
         let key = |i: usize| (left + (i % stride) as i32, back + (i / stride) as i32);
+        let position = |p: usize| {
+            let (x, z) = key(p % count);
+            Position {
+                x: x * width,
+                y: (bottom + (p / count) as i32) * height,
+                z: z * width,
+                mode: Mode::Lattice,
+            }
+        };
         let mut layers = runtime.height as usize;
         let mut first = 0;
         if signs_only && !program.slots.is_empty() {
@@ -68,11 +77,16 @@ impl Lattice {
                 front,
                 std::mem::take(&mut self.leases),
             );
+            // At most 16 unit cells plus one endpoint per axis.
+            let mut prefix = [0; 17 * 17];
+            let mut shortest = self.levels;
             layers = program.first_field(
                 &mut sampler,
                 &mut window,
                 (0..count).map(key),
                 |i, column| {
+                    prefix[i] = column.len();
+                    shortest = shortest.min(column.len());
                     for (level, &value) in column.iter().enumerate() {
                         values[level * count + i] = value;
                     }
@@ -84,6 +98,29 @@ impl Lattice {
             }
             let last = (runtime.min_y + layers as i32 - 1).div_euclid(height);
             self.levels = (last - bottom + 2) as usize;
+            // An edge published for a lower neighbour can end inside this
+            // chunk's interpolation domain. Pay only the missing corners,
+            // never read the recycled workspace above that prefix.
+            if shortest < self.levels {
+                let mut gaps = (shortest * count..self.levels * count)
+                    .filter(|&p| p / count >= prefix[p % count]);
+                while let Some(head) = gaps.next() {
+                    let mut indices = [head; 8];
+                    let mut len = 1;
+                    for p in gaps.by_ref().take(7) {
+                        indices[len] = p;
+                        len += 1;
+                    }
+                    let row = sampler.eval_new_batch(
+                        program.slots[0].input,
+                        &indices.map(position),
+                        u8::MAX >> (8 - len),
+                    );
+                    for i in 0..len {
+                        values[indices[i]] = row[i];
+                    }
+                }
+            }
             first = 1;
         }
         // The first field's retained prefix already has the shortened stride.
@@ -96,16 +133,7 @@ impl Lattice {
             let end = range.end * count;
             for start in (range.start * count..end).step_by(8) {
                 let len = (end - start).min(8);
-                let positions = std::array::from_fn(|lane| {
-                    let p = start + lane.min(len - 1);
-                    let (x, z) = key(p % count);
-                    Position {
-                        x: x * width,
-                        y: (bottom + (p / count) as i32) * height,
-                        z: z * width,
-                        mode: Mode::Lattice,
-                    }
-                });
+                let positions = std::array::from_fn(|lane| position(start + lane.min(len - 1)));
                 let mut evaluate = sampler.batch_at(&positions, u8::MAX >> (8 - len));
                 for (slot, output) in fields.iter().zip(values.chunks_exact_mut(n)) {
                     output[start..start + len].copy_from_slice(&evaluate(slot.input)[..len]);

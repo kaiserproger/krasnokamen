@@ -15,6 +15,10 @@ use super::*;
 use crate::terrain::ChunkSolids;
 use crate::vanilla_density::VanillaDensity;
 
+#[path = "air_prefix.rs"]
+mod air_prefix;
+#[path = "column_bind.rs"]
+pub(super) mod column_bind;
 #[path = "field_columns.rs"]
 mod field_columns;
 #[path = "field_pages.rs"]
@@ -32,6 +36,8 @@ pub(crate) struct BlockProgram {
     columns: field_pages::Columns,
     levels: usize,
     gate: Option<lattice::Gate>,
+    air: Option<air_prefix::AirPrefix>,
+    slab: Option<batch::CaveSlab>,
 }
 
 struct Slot {
@@ -67,27 +73,17 @@ impl BlockProgram {
             columns: field_pages::Columns::new(levels),
             levels,
             gate: None,
+            air: None,
+            slab: None,
         };
         let mut memo = HashMap::new();
         program.root = program.emit(runtime, field, &mut memo)?;
         program.gate = lattice::Gate::compile(&program, runtime);
-        Some(program)
-    }
-
-    /// Can a nonpositive first slot ever produce a solid? Follow just
-    /// sign-preserving ops to the root; an unproven graph needs every layer.
-    fn air_above_first_slot(&self) -> bool {
-        let mut reg = self.root;
-        loop {
-            reg = match self.ops[reg] {
-                Op::Min(a, ..) | Op::Mapped(Mapped::Squeeze, a) => a,
-                Op::Mul(a, b) if matches!(self.ops[a], Op::Constant(v) if v.is_finite() && v >= 0.0) => {
-                    b
-                }
-                Op::Slot => return reg == self.slots[0].reg,
-                _ => return false,
-            };
+        program.air = air_prefix::AirPrefix::compile(&program, runtime);
+        if let Some(slot) = program.slots.first() {
+            program.slab = batch::CaveSlab::find(runtime, slot.input);
         }
+        Some(program)
     }
 
     fn emit(

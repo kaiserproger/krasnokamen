@@ -59,6 +59,9 @@ mod horse_look_tests;
 #[path = "tick/entity_phase/livestock_tests.rs"]
 mod livestock_tests;
 
+#[path = "tick/entity_phase/preparation_tests.rs"]
+mod preparation_tests;
+
 #[path = "tick/entity_phase/land_route_tests.rs"]
 mod land_route_tests;
 
@@ -1114,12 +1117,11 @@ fn admission_buffers_are_pooled_across_prepares() {
     // depend on the allocator reusing an address.
     let (mut state, _) = resting_cow();
     let cow = state.registry.cow_type_id;
-    for index in 0..64_u32 {
+    // Cover the first (direct) and second (buffered) ranges of nine.
+    for index in 0..PREP_CHUNK as u32 + 64 {
         state.spawn_mob(cow, [8.5 + f64::from(index % 8), 101.0, 8.5], 10.0);
     }
     state.entities.prepare_motion_hints(&state.registry);
-    // Nine pool chunks; only the first holds entities, the empty ones still
-    // exercise the pooled `AdmissionPart` set.
     let mut periods: Vec<u8> = vec![0; PREP_CHUNK * 8 + 64];
     let entity_count = state.entities.len();
     for (index, period) in periods.iter_mut().take(entity_count).enumerate() {
@@ -1139,9 +1141,11 @@ fn admission_buffers_are_pooled_across_prepares() {
         take_admission_parts_constructed() >= 9,
         "the first prepare must build every admission buffer of the slot range"
     );
-    // The phase consumes `rows`/`rare` every tick and re-arms the chunk; only
-    // the pooled admission buffers survive.
+    let capacities = (out.rows.capacity(), out.parts[1].kept.capacity());
+    assert!(capacities.0 > 0 && capacities.1 > 0);
     out.rows.clear();
+    out.resting.clear();
+    out.specials.clear();
     out.rare.clear();
     prepare_rows(&state, &periods, &env, true, &mut out);
     // The count is exact because nextest runs each test in its own process, so
@@ -1158,9 +1162,9 @@ fn admission_buffers_are_pooled_across_prepares() {
         9,
         "the pool must cover the whole nine-chunk slot range"
     );
-    assert!(
-        out.parts[0].kept.capacity() > 0,
-        "the pool kept its capacity"
+    assert_eq!(
+        (out.rows.capacity(), out.parts[1].kept.capacity()),
+        capacities
     );
 }
 

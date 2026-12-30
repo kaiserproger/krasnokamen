@@ -375,8 +375,30 @@ fn offset(pos: BlockPos, step: [i32; 3]) -> BlockPos {
 
 /// Schedule the fluid cells at and around every written position.
 pub fn schedule(state: &mut TickState, writes: &[(BlockPos, u32)]) {
-    for (pos, _) in writes {
-        schedule_around(state, *pos);
+    if writes.len() < 64 {
+        for &(pos, _) in writes {
+            schedule_around(state, pos);
+        }
+        return;
+    }
+    schedule_batch(state, writes);
+}
+
+fn schedule_batch(state: &mut TickState, writes: &[(BlockPos, u32)]) {
+    // Only the queue changes during this pass. First touch still imports the
+    // column's saved delays. Never carry a hit into a later write or payment.
+    let frame = now(state);
+    let mut seen = [None; 256];
+    for &(pos, _) in writes {
+        for step in WAKE_STEPS {
+            let cell = offset(pos, step);
+            // One plane of slots, skewed by height. Aliases only cost a miss.
+            let slot = ((cell.x ^ (cell.z << 4) ^ (cell.y << 6)) & 255) as usize;
+            if seen[slot] != Some(cell) {
+                schedule_cell(state, cell, frame);
+                seen[slot] = Some(cell);
+            }
+        }
     }
 }
 

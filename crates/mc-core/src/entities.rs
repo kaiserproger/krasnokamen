@@ -1192,22 +1192,33 @@ impl EntityStore {
         } else {
             pending.sort_unstable_by_key(|&(id, _)| id);
         }
-        for &(id, hint) in &pending {
-            let slot = if self
+        let mut route =
+            self.wire_views
+                .stable_route(pending.len(), self.len(), !self.wire_removed.is_empty());
+        // Only lifecycle edits can invalidate a mark-time source slot.
+        let resolve = |store: &Self, id, hint: EntitySlot| {
+            if store
                 .bodies
                 .get(hint.0 as usize)
-                .is_some_and(|body| body.id == id)
+                .is_some_and(|b| b.id == id)
             {
                 Some(hint)
             } else {
-                self.slot_of_any(id)
+                store.slot_of_any(id)
+            }
+        };
+        for &(id, hint) in &pending {
+            let slot = if let Some(route) = &mut route {
+                assert_eq!(self.bodies[hint.0 as usize].id, id, "stale stable source");
+                route.push(&self.wire_views, id, hint.0);
+                Some(hint)
+            } else {
+                resolve(self, id, hint)
             };
-            let Some(slot) = slot else {
-                self.nameplates.remove(&id);
-                continue;
-            };
-            let row = &self.cold[slot.0 as usize];
-            if row.villager.is_some() {
+            if let Some(row) = slot
+                .map(|slot| &self.cold[slot.0 as usize])
+                .filter(|row| row.villager.is_some())
+            {
                 self.nameplates
                     .entry(id)
                     .and_modify(|plate| plate.refresh(row))
@@ -1227,16 +1238,7 @@ impl EntityStore {
             let items = pending
                 .iter()
                 .filter(|&&(id, hint)| {
-                    let slot = if self
-                        .bodies
-                        .get(hint.0 as usize)
-                        .is_some_and(|body| body.id == id)
-                    {
-                        Some(hint)
-                    } else {
-                        self.slot_of_any(id)
-                    };
-                    match slot.map(|slot| self.bodies[slot.0 as usize].kind) {
+                    match resolve(self, id, hint).map(|slot| self.bodies[slot.0 as usize].kind) {
                         Some(EntityKind::Item { type_id }) => {
                             item_type = Some(type_id);
                             true
@@ -1249,25 +1251,19 @@ impl EntityStore {
         });
         let probe_before = probe_start.map(|start| start.elapsed());
         let mut views = std::mem::take(&mut self.wire_views);
-        views.publish_projected(
-            &pending,
-            stable_roster.then_some(|slot: EntitySlot| slot.0 as usize),
-            |&(id, hint)| {
-                // Compaction, transfer, or rebirth can invalidate a mark-time slot.
-                // Stable slots avoid a second ID-index probe at publication.
-                let slot = if self
-                    .bodies
-                    .get(hint.0 as usize)
-                    .is_some_and(|body| body.id == id)
-                {
-                    Some(hint)
-                } else {
-                    self.slot_of_any(id)
-                };
-                (id, slot)
-            },
-            |slot, current| self.wire_view_if_changed(slot, current),
-        );
+        if let Some(route) = route {
+            views.publish_stable(route, |source, current| {
+                assert_eq!(self.bodies[source as usize].id, current.id, "wire identity");
+                self.wire_view_if_changed(EntitySlot(source), Some(current))
+            });
+        } else {
+            views.publish_projected(
+                &pending,
+                stable_roster.then_some(|slot: EntitySlot| slot.0 as usize),
+                |&(id, hint)| (id, resolve(self, id, hint)),
+                |slot, current| self.wire_view_if_changed(slot, current),
+            );
+        }
         self.wire_views = views;
         if let Some((items_pending, item_type)) = item_census {
             let after_start = std::time::Instant::now();

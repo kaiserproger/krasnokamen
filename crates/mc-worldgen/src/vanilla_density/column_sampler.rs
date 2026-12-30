@@ -25,6 +25,44 @@ impl<'a> RawColumnSampler<'a> {
         }
     }
 
+    /// A clamped gradient plus a column constant remains monotone through
+    /// the scalar f32 operations. This is a proof, not another evaluator.
+    pub(crate) fn monotone(runtime: &DensityRuntime, field: Id, y_free: &[bool]) -> bool {
+        let gradient = |id: Id| {
+            let Node::Gradient(a, b, from, to) = runtime.nodes[id] else {
+                return false;
+            };
+            let delta = to as f32 - from as f32;
+            b.checked_sub(a).is_some() && delta.is_finite() && (from as f32 + delta).is_finite()
+        };
+        let offset = match runtime.nodes[field] {
+            Node::Binary(Binary::Add, a, b) if gradient(a) => b,
+            Node::Binary(Binary::Add, a, b) if gradient(b) => a,
+            _ => return y_free[field] || gradient(field),
+        };
+        if y_free[offset] {
+            return true;
+        }
+        // The shared cache conservatively treats splines as Y-dependent.
+        // Prove every coordinate, including all nested points, just for
+        // this analysis. Do not change the cache's reuse policy.
+        fn constant(spline: &Spline, free: &[bool]) -> bool {
+            match spline {
+                Spline::Constant(_) => true,
+                Spline::Multipoint { coordinate, points } => {
+                    free[*coordinate] && points.iter().all(|p| constant(&p.value, free))
+                }
+            }
+        }
+        let mut memo = HashMap::new();
+        for (id, node) in runtime.nodes.iter().enumerate() {
+            if let Node::Spline(spline) = node {
+                memo.insert(id, constant(spline, y_free));
+            }
+        }
+        y_free_inner(runtime, offset, &mut memo, &mut Vec::new())
+    }
+
     pub(crate) fn sample_fields<const N: usize>(
         &mut self,
         fields: [Id; N],
