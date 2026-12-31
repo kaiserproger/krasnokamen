@@ -194,6 +194,7 @@ pub struct TerrainGenerator {
     terracotta_layers: [BlockStateId; 8],
     biomes: BiomeRules,
     ores: OreRules,
+    ore_grid: std::sync::OnceLock<ores::grid::AnchorGrid>,
     geological_ores: Option<GeologicalOreRules>,
     ore_generation_profile: &'static str,
     /// Native village plans. `None` leaves terrain routing unadapted and places

@@ -16,6 +16,7 @@ mod evaluate;
 mod field_tests;
 #[cfg(feature = "gpu")]
 pub mod gpu;
+mod preliminary;
 pub mod program;
 
 use blended::BlendedNoise;
@@ -134,7 +135,7 @@ pub struct VanillaDensity {
     runtime: Arc<DensityRuntime>,
     final_density: Id,
     sloped_cheese: Id,
-    preliminary_surface: Id,
+    preliminary_surface: Arc<preliminary::Surface>,
     lod_surface: Option<Id>,
     /// `final_density` outside `interpolated` as straight-line ops, when
     /// the router allows (vanilla does); `fill_density_chunk`'s fast path.
@@ -201,7 +202,9 @@ impl VanillaDensity {
         Ok(Self {
             final_density,
             sloped_cheese: runtime.field("sloped_cheese")?,
-            preliminary_surface: runtime.field("preliminary_surface_level")?,
+            preliminary_surface: Arc::new(preliminary::Surface::new(
+                runtime.field("preliminary_surface_level")?,
+            )),
             lod_surface: runtime.field("lod_surface").ok(),
             block_program: BlockProgram::compile(&runtime, final_density).map(Arc::new),
             runtime,
@@ -304,15 +307,9 @@ impl VanillaDensity {
     }
 
     pub fn preliminary_surface_height(&self, x: i32, z: i32) -> i32 {
-        self.runtime
-            .sampler()
-            .sample_terrain(
-                self.preliminary_surface,
-                x.div_euclid(4) * 4,
-                0,
-                z.div_euclid(4) * 4,
-            )
-            .floor() as i32
+        self.preliminary_surface.height(x, z, |field, x, z| {
+            self.runtime.sampler().sample_terrain(field, x, 0, z)
+        })
     }
 
     /// Reuses interpolation corners and compiled-node caches across a whole column.

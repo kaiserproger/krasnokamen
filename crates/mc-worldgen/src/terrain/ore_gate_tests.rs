@@ -168,7 +168,7 @@ fn replaceable_water_floor_and_air_remain_reachable() {
             ..g.ores.rules()[0].clone()
         };
         let ore = rule.deepslate;
-        g.ores = OreRules::new(vec![rule]).unwrap();
+        g.replace_ores(OreRules::new(vec![rule]).unwrap());
         let (columns, mut chunk) = shelf(&g, pos);
         let mut heights = HeightContext::for_chunk(&g, pos, &[], None);
         let mut cache = g.ore_column_cache(&chunk, &columns, &mut heights);

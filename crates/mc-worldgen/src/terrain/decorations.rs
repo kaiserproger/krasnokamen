@@ -8,6 +8,10 @@ use super::height::HeightContext;
 
 use super::*;
 
+#[cfg(test)]
+pub(crate) mod diagnostics;
+mod dispatch;
+
 /// Columns per plains tree outside groves: vanilla `trees_plains` places one
 /// tree with 5% chance per chunk (256 columns / 0.05).
 const GRASSLAND_SPARSE_TREE_SPACING: u64 = 5120;
@@ -35,6 +39,7 @@ impl TerrainGenerator {
         let mut touched = [None; 256];
         let mut leaves = Vec::new();
         let mut has_fields = false;
+        let mut dispatches = dispatch::BiomeDispatches::default();
         for lz in 0..16u8 {
             for lx in 0..16u8 {
                 let idx = lz as usize * 16 + lx as usize;
@@ -53,111 +58,114 @@ impl TerrainGenerator {
                 if height <= self.geometry.min_y() || decoration_limit >= self.geometry.max_y() {
                     continue;
                 }
-                let biome = &plan.biome;
+                let dispatch = dispatches.get(self, &plan.biome);
                 let surface = plan.surface;
                 let h = plan.hash;
 
+                let base_tree = dispatch
+                    .base_tree_spacing
+                    .is_some_and(|spacing| h.is_multiple_of(spacing));
+                let tree_candidate = base_tree
+                    || dispatch.grove.is_some_and(|rule| {
+                        h.is_multiple_of(rule.spacing)
+                            && plan.vegetation_density >= rule.density_threshold
+                    });
+                let grass_or_podzol = surface == self.grass_block || surface == self.podzol;
+                let bamboo_candidate = self.decorations.bamboo.is_some()
+                    && dispatch
+                        .bamboo_spacing
+                        .is_some_and(|spacing| h.is_multiple_of(spacing))
+                    && grass_or_podzol;
+                let cactus_candidate = self.decorations.cactus.is_some()
+                    && dispatch.hot_dry
+                    && surface == self.sand
+                    && h.is_multiple_of(47);
+                let sugar_cane_candidate = self.decorations.sugar_cane.is_some()
+                    && dispatch.sugar_cane_group
+                    && h.is_multiple_of(29);
+                let melon_candidate = grass_or_podzol
+                    && self.decorations.melon.is_some()
+                    && dispatch
+                        .melon_spacing
+                        .is_some_and(|spacing| h.is_multiple_of(spacing));
+                let plant = if grass_or_podzol {
+                    dispatch.plant(&self.decorations, h)
+                } else {
+                    None
+                };
+                let ocean_top = dispatch.ocean
+                    && checked_y_offset(height, 2)
+                        .is_some_and(|minimum_top| plan.top_non_air > minimum_top);
+                let ocean_kelp =
+                    ocean_top && h.is_multiple_of(31) && self.decorations.kelp.is_some();
+                let seagrass = self
+                    .decorations
+                    .seagrass
+                    .filter(|_| ocean_top && h.is_multiple_of(17));
+                let any_candidate = tree_candidate
+                    || bamboo_candidate
+                    || cactus_candidate
+                    || sugar_cane_candidate
+                    || plant.is_some()
+                    || melon_candidate
+                    || ocean_kelp
+                    || seagrass.is_some();
+                if !any_candidate {
+                    continue;
+                }
+
+                #[cfg(test)]
+                diagnostics::count_column_surface_read();
                 if chunk.get_block(lx, height, lz) != Some(surface) {
                     continue;
                 }
 
-                let tree_spacing = self.tree_spacing_for_biome(biome);
-                let base_tree = self
-                    .base_tree_spacing(biome)
-                    .is_some_and(|spacing| h.is_multiple_of(spacing));
-                let tree_blocks = self.tree_blocks_for_biome(biome);
-                if (base_tree
-                    || (tree_spacing.is_some_and(|spacing| h.is_multiple_of(spacing))
-                        && self.tree_density_allows(plan)))
+                if tree_candidate
                     && self.tree_site_is_stable(plan, heights)
-                    && self.place_tree(chunk, plan, tree_blocks, &mut touched, &mut leaves, village)
+                    && self.place_tree(
+                        chunk,
+                        plan,
+                        dispatch.tree_blocks,
+                        &mut touched,
+                        &mut leaves,
+                        village,
+                    )
                 {
-                    self.maybe_place_bee_nest(chunk, plan, tree_blocks, &mut touched, village);
+                    self.maybe_place_bee_nest(
+                        chunk,
+                        plan,
+                        dispatch.tree_blocks,
+                        &mut touched,
+                        village,
+                    );
                     continue;
                 }
-                if self
-                    .bamboo_spacing_for_biome(biome)
-                    .is_some_and(|spacing| h.is_multiple_of(spacing))
-                    && (surface == self.grass_block || surface == self.podzol)
-                    && self.place_bamboo(chunk, plan, h, base_y, &mut touched)
-                {
+                if bamboo_candidate && self.place_bamboo(chunk, plan, h, base_y, &mut touched) {
                     continue;
                 }
-                if self.biomes.hot_dry.contains(biome)
-                    && surface == self.sand
-                    && h.is_multiple_of(47)
-                    && self.place_cactus(chunk, lx, base_y, lz, &mut touched)
-                {
+                if cactus_candidate && self.place_cactus(chunk, lx, base_y, lz, &mut touched) {
                     continue;
                 }
-                if (self.biomes.beach.contains(biome)
-                    || self.biomes.river.contains(biome)
-                    || self.biomes.swamp.contains(biome))
-                    && h.is_multiple_of(29)
+                if sugar_cane_candidate
                     && self.place_sugar_cane(chunk, lx, base_y, lz, &mut touched)
                 {
                     continue;
                 }
-                if (self.biomes.grassland.contains(biome)
-                    || self.biomes.temperate_forest.contains(biome)
-                    || self.biomes.jungle.contains(biome)
-                    || self.biomes.swamp.contains(biome)
-                    || Self::is_savanna(biome))
-                    && (surface == self.grass_block || surface == self.podzol)
-                {
-                    if self
-                        .melon_patch_spacing(biome)
-                        .is_some_and(|spacing| h.is_multiple_of(spacing))
-                    {
-                        self.place_melon_patch(chunk, columns, plan, &mut touched);
-                    }
-                    let (grass_spacing, dandelion_spacing, poppy_spacing) =
-                        self.plant_spacing_for_biome(biome);
-                    let plant = if Self::is_savanna(biome) {
-                        if h.is_multiple_of(grass_spacing) {
-                            self.decorations.short_grass
-                        } else {
-                            None
-                        }
-                    } else if h.is_multiple_of(1021) {
-                        self.decorations.pumpkin
-                    } else if self.biomes.swamp.contains(biome) {
-                        if h.is_multiple_of(dandelion_spacing) {
-                            self.decorations.blue_orchid
-                        } else if h.is_multiple_of(grass_spacing) {
-                            self.decorations.short_grass
-                        } else {
-                            None
-                        }
-                    } else if h.is_multiple_of(dandelion_spacing) {
-                        self.decorations.dandelion
-                    } else if h.is_multiple_of(poppy_spacing) {
-                        self.decorations.poppy
-                    } else if h.is_multiple_of(grass_spacing) {
-                        self.decorations.short_grass
-                    } else {
-                        None
-                    };
-                    if let Some(plant) = plant
-                        && chunk.get_block(lx, base_y, lz) == Some(self.air)
-                    {
-                        self.place_single(chunk, lx, base_y, lz, plant, &mut touched);
-                    }
+                if melon_candidate {
+                    self.place_melon_patch(chunk, columns, plan, &mut touched, &mut dispatches);
                 }
-                if self.biomes.is_ocean(biome)
-                    && checked_y_offset(height, 2)
-                        .is_some_and(|minimum_top| plan.top_non_air > minimum_top)
+                if let Some(plant) = plant
+                    && chunk.get_block(lx, base_y, lz) == Some(self.air)
                 {
-                    if h.is_multiple_of(31) && self.place_kelp_column(chunk, plan, h, &mut touched)
-                    {
-                        continue;
-                    }
-                    if h.is_multiple_of(17)
-                        && let Some(seagrass) = self.decorations.seagrass
-                        && chunk.get_block(lx, base_y, lz) == Some(self.water)
-                    {
-                        self.place_single(chunk, lx, base_y, lz, seagrass, &mut touched);
-                    }
+                    self.place_single(chunk, lx, base_y, lz, plant, &mut touched);
+                }
+                if ocean_kelp && self.place_kelp_column(chunk, plan, h, &mut touched) {
+                    continue;
+                }
+                if let Some(seagrass) = seagrass
+                    && chunk.get_block(lx, base_y, lz) == Some(self.water)
+                {
+                    self.place_single(chunk, lx, base_y, lz, seagrass, &mut touched);
                 }
             }
         }
@@ -252,6 +260,8 @@ impl TerrainGenerator {
         plan: &ColumnPlan,
         heights: &mut HeightContext<'_>,
     ) -> bool {
+        #[cfg(test)]
+        diagnostics::count_tree_site_check();
         // Keep the trunk and nearby canopy footprint off sharp terrain ledges.
         // Neighbour heights come from the generation-local context — one shared
         // sampler + one plan memo — instead of 25 independent `surface_height`
@@ -264,6 +274,8 @@ impl TerrainGenerator {
                 let Some(wz) = plan.wz.checked_add(dz) else {
                     return false;
                 };
+                #[cfg(test)]
+                diagnostics::count_tree_height_call();
                 let neighbour = heights.adjusted_height(wx, wz);
                 if (neighbour - plan.height).abs() > 1 {
                     return false;
@@ -281,27 +293,32 @@ impl TerrainGenerator {
         biome.path().contains("taiga") || biome.path() == "grove"
     }
 
-    pub(super) fn tree_density_allows(&self, plan: &ColumnPlan) -> bool {
-        if let Some(rule) = self.tree_rules.get(&plan.biome) {
-            return plan.vegetation_density >= rule.density_threshold;
+    fn tree_density_threshold(&self, biome: &Identifier) -> Option<f64> {
+        if let Some(rule) = self.tree_rules.get(biome) {
+            return Some(rule.density_threshold);
         }
-        let threshold = if self.biomes.jungle.contains(&plan.biome) {
-            -0.55
-        } else if self.biomes.temperate_forest.contains(&plan.biome) {
-            -0.25
-        } else if self.biomes.swamp.contains(&plan.biome) {
+        if self.biomes.jungle.contains(biome) {
+            Some(-0.55)
+        } else if self.biomes.temperate_forest.contains(biome) {
+            Some(-0.25)
+        } else if self.biomes.swamp.contains(biome) {
             // Swamp trees root in wet soil wherever the tightened swamp band
             // applies; previously swamp had no branch here at all, which made
             // every swamp column barren by construction.
-            -0.45
-        } else if Self::is_cold_forest(&plan.biome) || Self::is_savanna(&plan.biome) {
-            -0.05
-        } else if self.biomes.grassland.contains(&plan.biome) {
-            0.0
+            Some(-0.45)
+        } else if Self::is_cold_forest(biome) || Self::is_savanna(biome) {
+            Some(-0.05)
+        } else if self.biomes.grassland.contains(biome) {
+            Some(0.0)
         } else {
-            return false;
-        };
-        plan.vegetation_density >= threshold
+            None
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn tree_density_allows(&self, plan: &ColumnPlan) -> bool {
+        self.tree_density_threshold(&plan.biome)
+            .is_some_and(|threshold| plan.vegetation_density >= threshold)
     }
 
     /// Columns per tree a biome carries everywhere, before the vegetation
@@ -309,7 +326,7 @@ impl TerrainGenerator {
     /// regions): plains `trees_plains` one tree in ~20 chunks, savanna
     /// `trees_savanna` ~1.1 per chunk, swamp 2 per chunk; forests, taiga and
     /// jungle keep their full spacing everywhere.
-    fn base_tree_spacing(&self, biome: &Identifier) -> Option<u64> {
+    fn base_tree_spacing(&self, biome: &Identifier, spacing: Option<u64>) -> Option<u64> {
         if self.biomes.grassland.contains(biome) {
             Some(GRASSLAND_SPARSE_TREE_SPACING)
         } else if Self::is_savanna(biome) {
@@ -320,7 +337,7 @@ impl TerrainGenerator {
             || self.biomes.temperate_forest.contains(biome)
             || Self::is_cold_forest(biome)
         {
-            self.tree_spacing_for_biome(biome)
+            spacing
         } else {
             None
         }
@@ -430,12 +447,13 @@ impl TerrainGenerator {
         }
     }
 
-    fn place_melon_patch(
+    fn place_melon_patch<'a>(
         &self,
         chunk: &mut Chunk,
-        columns: &[ColumnPlan; 256],
+        columns: &'a [ColumnPlan; 256],
         center: &ColumnPlan,
         touched: &mut [Option<i32>; 256],
+        dispatches: &mut dispatch::BiomeDispatches<'a>,
     ) -> bool {
         let Some(melon) = self.decorations.melon else {
             return false;
@@ -465,7 +483,10 @@ impl TerrainGenerator {
                 // Vanilla predicate: replaceable cell directly above a
                 // grass_block (podzol does not carry melon patches).
                 if neighbour.surface != self.grass_block
-                    || !self.melon_patch_eligible(&neighbour.biome)
+                    || dispatches
+                        .get(self, &neighbour.biome)
+                        .melon_spacing
+                        .is_none()
                 {
                     continue;
                 }

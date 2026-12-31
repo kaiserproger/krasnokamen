@@ -3,8 +3,6 @@
 //! Cell geometry, fluid levels and pressure follow the 26.3
 //! `Aquifer.NoiseBasedAquifer` implementation. The solid grid contains only
 //! density signs, so barrier comparisons use the numeric terrain sampler.
-use std::collections::HashMap;
-
 use super::{DensitySampler, Id, VanillaDensity};
 use crate::vanilla_climate::noise::NoiseFactory;
 
@@ -55,6 +53,7 @@ pub(crate) enum Fluid {
 // projections; centers and their lazy statuses still belong to `cells`.
 struct Stripe {
     grid: Point,
+    binding: Option<Binding>,
     column: (i32, i32),
     sites: [Point; 12],
     ranks: [[i16; 12]; 3],
@@ -147,6 +146,45 @@ impl Cell {
     }
 }
 
+// Each of the three Y rows has four corners, in dx/dy/dz encounter
+// order. A tile can move on insertion; row ordinals within it cannot.
+#[derive(Clone, Copy)]
+struct Binding {
+    tile: usize,
+    rows: [u8; 3],
+    lane: u8,
+}
+
+impl Binding {
+    fn address(self, i: usize) -> Address {
+        Address {
+            tile: self.tile,
+            row: usize::from(self.rows[i / 2 % 3]),
+            lane: usize::from(self.lane) + 3 * (i / 6) + i % 2,
+        }
+    }
+}
+
+fn cell(grid: Point, i: usize) -> Point {
+    let i = i as i32;
+    (grid.0 + i / 6, grid.1 + i / 2 % 3 - 1, grid.2 + i % 2)
+}
+
+struct Nearest {
+    grid: Point,
+    keys: [i16; 3],
+    binding: Option<Binding>,
+}
+
+impl Nearest {
+    fn distance(&self, rank: usize) -> i32 {
+        i32::from(self.keys[rank] >> 4)
+    }
+    fn index(&self, rank: usize) -> usize {
+        11 - (self.keys[rank] as usize & 15)
+    }
+}
+
 struct Tile {
     key: Point,
     // Zero means absent. Row ordinals remain valid across allocation growth.
@@ -183,6 +221,7 @@ struct Address {
 struct Cells {
     origin: (i32, i32),
     tiles: Vec<Tile>,
+    stripes: [Option<Stripe>; 4],
 }
 
 impl Cells {
@@ -210,12 +249,22 @@ impl Cells {
         }
     }
 
-    fn open(&mut self, key: Point) -> &mut Tile {
-        let i = match self.locate(key) {
+    fn open(&mut self, key: Point) -> usize {
+        match self.locate(key) {
             Ok(i) => i,
             Err(i) => {
                 if self.tiles.is_empty() {
                     self.tiles.reserve_exact(1);
+                } else if i < self.tiles.len() {
+                    // Only insertion before an existing tile moves its index.
+                    // Repair at most four bindings, never one per query.
+                    for stripe in self.stripes.iter_mut().flatten() {
+                        if let Some(b) = &mut stripe.binding
+                            && b.tile >= i
+                        {
+                            b.tile += 1;
+                        }
+                    }
                 }
                 self.tiles.insert(
                     i,
@@ -227,13 +276,13 @@ impl Cells {
                 );
                 i
             }
-        };
-        &mut self.tiles[i]
+        }
     }
 
     fn slot(&mut self, cell: Point) -> &mut Cell {
         let (key, y, lane) = self.split(cell);
-        let tile = self.open(key);
+        let i = self.open(key);
+        let tile = &mut self.tiles[i];
         let row = tile.row(y);
         &mut tile.rows[row][lane]
     }
@@ -244,7 +293,7 @@ impl Cells {
         z: i32,
         cell: impl Fn(usize) -> Point,
         random: &NoiseFactory,
-    ) -> [Point; 12] {
+    ) -> ([Point; 12], Option<Binding>) {
         if self.tiles.is_empty() {
             // For a 16-wide chunk the shifted grid and its +1 neighbor
             // cover just three cells on each horizontal axis.
@@ -254,17 +303,24 @@ impl Cells {
         if y >= 62 || lane >= 6 || lane % 3 == 2 {
             // A tile boundary can split a stencil. Don't retain references
             // or tile indices across sorted insertions.
-            return std::array::from_fn(|i| {
+            let sites = std::array::from_fn(|i| {
                 let key = cell(i);
                 self.slot(key).center(key, random)
             });
+            return (sites, None);
         }
-        let tile = self.open(key);
-        let rows = [tile.row(y), tile.row(y + 1), tile.row(y + 2)];
-        std::array::from_fn(|i| {
-            let row = rows[i / 2 % 3];
-            tile.rows[row][lane + 3 * (i / 6) + i % 2].center(cell(i), random)
-        })
+        let index = self.open(key);
+        let tile = &mut self.tiles[index];
+        let binding = Binding {
+            tile: index,
+            rows: std::array::from_fn(|i| tile.row(y + i) as u8),
+            lane: lane as u8,
+        };
+        let sites = std::array::from_fn(|i| {
+            let a = binding.address(i);
+            tile.rows[a.row][a.lane].center(cell(i), random)
+        });
+        (sites, Some(binding))
     }
 
     fn read(&self, cell: Point) -> (Address, Cell) {
@@ -291,8 +347,6 @@ pub(crate) struct Aquifer<'a> {
     erosion: Id,
     depth: Id,
     cells: Cells,
-    stripes: [Option<Stripe>; 4],
-    surfaces: HashMap<(i32, i32), i32>,
 }
 impl<'a> Aquifer<'a> {
     pub(crate) fn new(density: &'a VanillaDensity, seed: u64) -> Self {
@@ -314,8 +368,6 @@ impl<'a> Aquifer<'a> {
             erosion: runtime.field("erosion").expect("overworld erosion"),
             depth: runtime.field("depth").expect("overworld depth"),
             cells: Cells::default(),
-            stripes: [const { None }; 4],
-            surfaces: HashMap::new(),
         }
     }
     fn global(&self, y: i32) -> Status {
@@ -335,22 +387,24 @@ impl<'a> Aquifer<'a> {
         f64::from(self.sampler.sample_terrain(id, x, y, z))
     }
     fn surface(&mut self, x: i32, z: i32) -> i32 {
-        let key = (x.div_euclid(4) * 4, z.div_euclid(4) * 4);
-        if let Some(&value) = self.surfaces.get(&key) {
-            return value;
-        }
-        let value = self
-            .sample(self.density.preliminary_surface, key.0, 0, key.1)
-            .floor() as i32;
-        self.surfaces.insert(key, value);
-        value
+        self.density
+            .preliminary_surface
+            .height(x, z, |field, x, z| {
+                self.sampler.sample_terrain(field, x, 0, z)
+            })
     }
-    fn status(&mut self, cell: Point) -> Status {
-        let (address, site) = self.cells.read(cell);
+    fn status(&mut self, nearest: &Nearest, rank: usize) -> Status {
+        let i = nearest.index(rank);
+        let (address, site) = if let Some(binding) = nearest.binding {
+            let a = binding.address(i);
+            (a, self.cells.tiles[a.tile].rows[a.row][a.lane])
+        } else {
+            self.cells.read(cell(nearest.grid, i))
+        };
         if let Some(status) = site.status() {
             return status;
         }
-        let (x, y, z) = site.point(cell);
+        let (x, y, z) = site.point(cell(nearest.grid, i));
         let global = self.global(y);
         let mut lowest = i32::MAX;
         let mut under_ocean = false;
@@ -435,20 +489,15 @@ impl<'a> Aquifer<'a> {
         };
         2.0 * (noise + gradient)
     }
-    fn nearest(&mut self, x: i32, y: i32, z: i32) -> [(i32, Point); 3] {
+    fn nearest(&mut self, x: i32, y: i32, z: i32) -> Nearest {
         let grid = (
             (x - 5).div_euclid(16),
             (y + 1).div_euclid(12),
             (z - 5).div_euclid(16),
         );
-        // Flatten dx, dy, dz in encounter order. Later equal distances win.
-        let cell = |i: usize| {
-            let i = i as i32;
-            (grid.0 + i / 6, grid.1 + i / 2 % 3 - 1, grid.2 + i % 2)
-        };
-        let slot = grid.1.rem_euclid(self.stripes.len() as i32) as usize;
+        let slot = grid.1.rem_euclid(self.cells.stripes.len() as i32) as usize;
         let bottom = grid.1 * 12 - 1;
-        let stripe = if let Some(stripe) = &mut self.stripes[slot]
+        let stripe = if let Some(stripe) = &mut self.cells.stripes[slot]
             && stripe.grid == grid
         {
             if stripe.column != (x, z) {
@@ -457,19 +506,21 @@ impl<'a> Aquifer<'a> {
             }
             stripe
         } else {
-            let sites = self.cells.sites(x, z, cell, &self.random);
-            self.stripes[slot].insert(Stripe {
+            let (sites, binding) = self.cells.sites(x, z, |i| cell(grid, i), &self.random);
+            self.cells.stripes[slot].insert(Stripe {
                 grid,
+                binding,
                 column: (x, z),
                 ranks: Stripe::project(&sites, x, bottom, z),
                 sites,
             })
         };
         let lane = (y - bottom) as usize;
-        std::array::from_fn(|rank| {
-            let key = stripe.ranks[rank][lane];
-            (i32::from(key >> 4), cell(11 - (key as usize & 15)))
-        })
+        Nearest {
+            grid,
+            keys: std::array::from_fn(|rank| stripe.ranks[rank][lane]),
+            binding: stripe.binding,
+        }
     }
     pub(crate) fn substance(
         &mut self,
@@ -482,21 +533,21 @@ impl<'a> Aquifer<'a> {
             return Fluid::Lava;
         }
         let nearest = self.nearest(x, y, z);
-        let first = self.status(nearest[0].1);
+        let first = self.status(&nearest, 0);
         let similarity = |a: i32, b: i32| 1.0 - f64::from(b - a) / 25.0;
-        let sim12 = similarity(nearest[0].0, nearest[1].0);
+        let sim12 = similarity(nearest.distance(0), nearest.distance(1));
         if sim12 <= 0.0 {
             return first.at(y);
         }
         if first.at(y) == Fluid::Water && y - 1 < -54 {
             return Fluid::Water;
         }
-        let second = self.status(nearest[1].1);
+        let second = self.status(&nearest, 1);
         let mut pressure = sim12 * self.pressure(x, y, z, first, second);
-        let sim13 = similarity(nearest[0].0, nearest[2].0);
-        let sim23 = similarity(nearest[1].0, nearest[2].0);
+        let sim13 = similarity(nearest.distance(0), nearest.distance(2));
+        let sim23 = similarity(nearest.distance(1), nearest.distance(2));
         if sim13 > 0.0 || sim23 > 0.0 {
-            let third = self.status(nearest[2].1);
+            let third = self.status(&nearest, 2);
             if sim13 > 0.0 {
                 pressure = pressure.max(sim12 * sim13 * self.pressure(x, y, z, first, third));
             }
@@ -515,3 +566,7 @@ impl<'a> Aquifer<'a> {
 #[cfg(test)]
 #[path = "aquifer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "preliminary_tests.rs"]
+mod preliminary_tests;

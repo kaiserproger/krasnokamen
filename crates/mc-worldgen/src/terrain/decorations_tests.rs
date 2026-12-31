@@ -691,3 +691,232 @@ fn generator_nest_states(registry: &Arc<BlockRegistry>) -> Vec<BlockStateId> {
         .flatten()
         .collect()
 }
+
+fn diagnostic_chunk(
+    generator: &TerrainGenerator,
+    pos: ChunkPos,
+    mut make_column: impl FnMut(u8, u8) -> (Identifier, i32, Option<f64>, u64),
+) -> (Chunk, [ColumnPlan; 256]) {
+    let mut chunk = Chunk::empty_with_geometry(
+        pos,
+        generator.air,
+        Identifier::parse("minecraft:plains").unwrap(),
+        generator.geometry,
+    );
+    let mut surface = Heightmap::zeroed();
+    let columns = std::array::from_fn(|index| {
+        let lx = (index % 16) as u8;
+        let lz = (index / 16) as u8;
+        let (biome, height, vegetation_density, hash) = make_column(lx, lz);
+        let mut plan = generator.plan_column_from_diagnostic(
+            pos,
+            lx,
+            lz,
+            None,
+            TerrainDiagnosticSample {
+                surface_y: height,
+                biome,
+                vegetation_density,
+            },
+        );
+        plan.hash = hash;
+        generator.fill_column(&mut chunk, &plan);
+        surface.set(
+            lx,
+            lz,
+            (plan.top_non_air + 1 - generator.geometry.min_y()) as u32,
+        );
+        plan
+    });
+    chunk
+        .heightmaps
+        .insert("WORLD_SURFACE".into(), surface.clone());
+    chunk.heightmaps.insert("MOTION_BLOCKING".into(), surface);
+    (chunk, columns)
+}
+
+#[test]
+fn cached_dispatch_and_gated_surface_reads_cover_256_idle_columns() {
+    let registry = decorations_registry();
+    let generator = TerrainGenerator::new(42, Arc::clone(&registry));
+    let plains = Identifier::parse("minecraft:plains").unwrap();
+    let desert = Identifier::parse("minecraft:desert").unwrap();
+    let height = SEA_LEVEL + 8;
+    let pos = ChunkPos { x: 0, z: 0 };
+    let (mut chunk, columns) = diagnostic_chunk(&generator, pos, |lx, lz| {
+        let biome = if (lx + lz) % 2 == 0 {
+            plains.clone()
+        } else {
+            desert.clone()
+        };
+        (biome, height, Some(0.0), 1)
+    });
+    let sources = columns
+        .each_ref()
+        .map(|plan| (plan.wx, plan.wz, plan.height));
+    let mut heights = HeightContext::for_chunk(&generator, pos, &sources, None);
+
+    super::decorations::diagnostics::reset();
+    generator.apply_decorations(&mut chunk, &columns, &mut heights, None);
+    let counters = super::decorations::diagnostics::snapshot();
+
+    assert_eq!(
+        counters.biome_dispatches, 2,
+        "two biomes across 256 columns"
+    );
+    assert_eq!(counters.column_surface_reads, 0, "no branch can place");
+    assert_eq!(counters.tree_site_checks, 0);
+    assert_eq!(counters.tree_height_calls, 0);
+}
+
+#[test]
+fn surface_gate_preserves_tree_height_calls_only_after_real_surface_match() {
+    let registry = decorations_registry();
+    let generator = TerrainGenerator::new(42, Arc::clone(&registry));
+    let plains = Identifier::parse("minecraft:plains").unwrap();
+    let height = SEA_LEVEL + 8;
+    let pos = ChunkPos { x: 0, z: 0 };
+    let (mut chunk, columns) = diagnostic_chunk(&generator, pos, |lx, lz| {
+        let hash = if (lx, lz) == (5, 5) || (lx, lz) == (10, 10) {
+            5120
+        } else {
+            1
+        };
+        (plains.clone(), height, Some(0.0), hash)
+    });
+    // Candidate tree column whose real column surface no longer matches the
+    // planned surface: it is read once, then skipped before any height query.
+    chunk.set_block(5, height, 5, generator.sand);
+    let sources = columns
+        .each_ref()
+        .map(|plan| (plan.wx, plan.wz, plan.height));
+    let mut heights = HeightContext::for_chunk(&generator, pos, &sources, None);
+
+    super::decorations::diagnostics::reset();
+    generator.apply_decorations(&mut chunk, &columns, &mut heights, None);
+    let counters = super::decorations::diagnostics::snapshot();
+
+    assert_eq!(counters.biome_dispatches, 1);
+    assert_eq!(counters.column_surface_reads, 2);
+    assert_eq!(counters.tree_site_checks, 1);
+    assert_eq!(counters.tree_height_calls, 25);
+    assert_eq!(chunk.get_block(5, height + 1, 5), Some(generator.air));
+    assert_eq!(
+        chunk.get_block(10, height + 1, 10),
+        generator.decorations.oak_log
+    );
+}
+
+#[test]
+fn tree_rule_override_is_resolved_by_the_cached_dispatch() {
+    let registry = decorations_registry();
+    let mut generator = TerrainGenerator::new(42, Arc::clone(&registry));
+    let plains = Identifier::parse("minecraft:plains").unwrap();
+    let desert = Identifier::parse("minecraft:desert").unwrap();
+    generator
+        .define_tree_rule(plains.clone(), TreeRule::new(1, -1.0).unwrap())
+        .unwrap();
+    let height = SEA_LEVEL + 8;
+    let pos = ChunkPos { x: 0, z: 0 };
+    let (mut chunk, columns) = diagnostic_chunk(&generator, pos, |lx, lz| {
+        if (lx, lz) == (10, 10) {
+            (plains.clone(), height, Some(0.0), 1)
+        } else {
+            (desert.clone(), height, Some(0.0), 1)
+        }
+    });
+    let sources = columns
+        .each_ref()
+        .map(|plan| (plan.wx, plan.wz, plan.height));
+    let mut heights = HeightContext::for_chunk(&generator, pos, &sources, None);
+
+    super::decorations::diagnostics::reset();
+    generator.apply_decorations(&mut chunk, &columns, &mut heights, None);
+    let counters = super::decorations::diagnostics::snapshot();
+
+    assert_eq!(counters.biome_dispatches, 2);
+    assert_eq!(counters.column_surface_reads, 1);
+    assert_eq!(counters.tree_site_checks, 1);
+    assert_eq!(counters.tree_height_calls, 25);
+    assert_eq!(
+        chunk.get_block(10, height + 1, 10),
+        generator.decorations.oak_log
+    );
+}
+
+#[test]
+fn melon_precedes_flowers_and_does_not_cross_a_same_path_biome_boundary() {
+    let generator = TerrainGenerator::new(42, decorations_registry());
+    let jungle = Identifier::parse("minecraft:jungle").unwrap();
+    let other = Identifier::parse("example:jungle").unwrap();
+    let pos = ChunkPos { x: -1, z: 0 };
+    let h = SEA_LEVEL + 8;
+    let (mut chunk, columns) = diagnostic_chunk(&generator, pos, |x, z| {
+        let biome = if (x, z) == (9, 9) { &other } else { &jungle };
+        // 2047 admits both a melon patch and its centre's dandelion.
+        let roll = if (x, z) == (8, 8) { 2047 } else { 1 };
+        (biome.clone(), h, Some(-1.0), roll)
+    });
+    let sources = columns.each_ref().map(|p| (p.wx, p.wz, p.height));
+    let mut heights = HeightContext::for_chunk(&generator, pos, &sources, None);
+    generator.apply_decorations(&mut chunk, &columns, &mut heights, None);
+    let melon = generator.decorations.melon.unwrap();
+    assert_eq!(chunk.get_block(8, h + 1, 8), Some(melon));
+    assert_eq!(chunk.get_block(8, h + 1, 9), Some(melon));
+    assert_eq!(chunk.get_block(9, h + 1, 9), Some(generator.air));
+}
+
+#[test]
+fn seagrass_only_replaces_the_water_left_after_a_rejected_kelp_stalk() {
+    let g = TerrainGenerator::new(42, decorations_registry());
+    let ocean = Identifier::parse("minecraft:ocean").unwrap();
+    let h = SEA_LEVEL - 5;
+    let pos = ChunkPos { x: 1, z: -1 };
+    let (mut chunk, columns) = diagnostic_chunk(&g, pos, |x, z| {
+        let roll = if z == 8 && (x == 7 || x == 8) {
+            31 * 17
+        } else {
+            1
+        };
+        (ocean.clone(), h, None, roll)
+    });
+    chunk.set_block(7, h + 2, 8, g.stone);
+    let sources = columns.each_ref().map(|p| (p.wx, p.wz, p.height));
+    let mut heights = HeightContext::for_chunk(&g, pos, &sources, None);
+    g.apply_decorations(&mut chunk, &columns, &mut heights, None);
+    assert_eq!(chunk.get_block(7, h + 1, 8), g.decorations.seagrass);
+    assert_eq!(chunk.get_block(7, h + 2, 8), Some(g.stone));
+    assert_eq!(chunk.get_block(8, h + 1, 8), g.decorations.kelp_plant);
+    assert_eq!(chunk.get_block(8, h + 4, 8), g.decorations.kelp);
+}
+
+#[test]
+fn overlapping_tree_and_plant_groups_preserve_independent_priorities() {
+    let mut g = TerrainGenerator::new(42, decorations_registry());
+    let biome = Identifier::parse("minecraft:savanna").unwrap();
+    g.biomes.grassland.push(biome.clone());
+    g.biomes.swamp.push(biome.clone());
+    g.biomes.jungle.push(biome.clone());
+    g.define_tree_rule(biome.clone(), TreeRule::new(3, 0.5).unwrap())
+        .unwrap();
+    let pos = ChunkPos { x: -1, z: -1 };
+    let h = SEA_LEVEL + 8;
+    let (mut chunk, columns) = diagnostic_chunk(&g, pos, |x, z| {
+        let (roll, density) = match (x, z) {
+            (3, 3) => (5120, -1.0), // grassland base, independent of override
+            (11, 11) => (3, 0.5),   // just at the override threshold
+            (3, 11) => (3, 0.49),
+            (11, 3) => (31 * 1021, -1.0), // savanna grass before pumpkin
+            _ => (1, -1.0),
+        };
+        (biome.clone(), h, Some(density), roll)
+    });
+    let sources = columns.each_ref().map(|p| (p.wx, p.wz, p.height));
+    let mut heights = HeightContext::for_chunk(&g, pos, &sources, None);
+    g.apply_decorations(&mut chunk, &columns, &mut heights, None);
+    for (x, z) in [(3, 3), (11, 11)] {
+        assert_eq!(chunk.get_block(x, h + 1, z), g.decorations.acacia_log);
+    }
+    assert_eq!(chunk.get_block(3, h + 1, 11), Some(g.air));
+    assert_eq!(chunk.get_block(11, h + 1, 3), g.decorations.short_grass);
+}

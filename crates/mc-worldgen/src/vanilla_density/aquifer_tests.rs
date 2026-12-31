@@ -53,6 +53,24 @@ fn sorted_nearest(
     distances[..3].try_into().unwrap()
 }
 
+fn neighbors(aquifer: &mut Aquifer<'_>, x: i32, y: i32, z: i32) -> [(i32, Point); 3] {
+    let nearest = aquifer.nearest(x, y, z);
+    std::array::from_fn(|rank| {
+        let index = nearest.index(rank);
+        let key = cell(nearest.grid, index);
+        if let Some(binding) = nearest.binding {
+            let expected = aquifer.cells.read(key).0;
+            let actual = binding.address(index);
+            assert_eq!(
+                (actual.tile, actual.row, actual.lane),
+                (expected.tile, expected.row, expected.lane),
+                "{key:?}"
+            );
+        }
+        (nearest.distance(rank), key)
+    })
+}
+
 #[test]
 fn nearest_tracks_band_edges_neighbor_columns_and_revisits() {
     let density = density();
@@ -87,7 +105,7 @@ fn nearest_tracks_band_edges_neighbor_columns_and_revisits() {
                 (-54, -5),
             ] {
                 let expected = sorted_nearest(&reference, (x, y, z), (gx, gy, gz));
-                assert_eq!(aquifer.nearest(x, y, z), expected, "{x} {y} {z}");
+                assert_eq!(neighbors(&mut aquifer, x, y, z), expected, "{x} {y} {z}");
             }
         }
     }
@@ -109,7 +127,7 @@ fn every_height_has_its_own_ordered_neighbours() {
                 for offset in [4, 11, 0, 1, 8, 6, 9, 5, 10, 3, 2, 7] {
                     let y = 12 * gy - 1 + offset;
                     let expected = sorted_nearest(&reference, (x, y, z), (gx, gy, gz));
-                    assert_eq!(aquifer.nearest(x, y, z), expected, "{x} {y} {z}");
+                    assert_eq!(neighbors(&mut aquifer, x, y, z), expected, "{x} {y} {z}");
                 }
             }
         }
@@ -160,7 +178,10 @@ fn late_equal_water_wins_above_deep_lava_and_density_is_lazy() {
     );
     assert!(aquifer.cells.read(a).1.status().is_none());
     assert!(aquifer.cells.read(b).1.status().is_none());
-    assert_eq!(aquifer.nearest(12, -54, 12), [(32, c), (32, b), (32, a)]);
+    assert_eq!(
+        neighbors(&mut aquifer, 12, -54, 12),
+        [(32, c), (32, b), (32, a)]
+    );
 
     aquifer.cells.slot(a).set(lava);
     aquifer.cells.slot(b).set(lava);
@@ -170,4 +191,54 @@ fn late_equal_water_wins_above_deep_lava_and_density_is_lazy() {
     aquifer.cells.slot(c).set(lava);
     assert!(aquifer.substance(12, -53, 12, || sample(-1.0)) == Fluid::Lava);
     assert_eq!(calls, 2, "only positive pressure may request density");
+}
+
+#[test]
+fn live_stripe_reads_new_levels_after_tiles_move_and_rows_grow() {
+    let density = density();
+    let mut aquifer = Aquifer::new(&density, 813);
+    let reference = NoiseFactory::new(813)
+        .random("minecraft:aquifer")
+        .positional();
+    let point = (12, -25, 12);
+    let grid = (0, -2, 0);
+    assert_eq!(
+        neighbors(&mut aquifer, 12, -25, 12),
+        sorted_nearest(&reference, point, grid)
+    );
+    let assign = |cells: &mut Cells, lava| {
+        for x in 0..=1 {
+            for y in -3..=-1 {
+                for z in 0..=1 {
+                    cells.slot((x, y, z)).set(Status { level: 30, lava });
+                }
+            }
+        }
+    };
+    assign(&mut aquifer.cells, false);
+    assert!(aquifer.substance(12, -25, 12, || panic!("water pressure")) == Fluid::Water);
+    // Keep grid Y=-2 live. Cross both X/Z tile seams and the last two
+    // rows of the page, inserting negative tiles before the original one.
+    for q in (-8..=8).rev() {
+        let x = 48 * q + 21;
+        let z = 21 - 48 * q;
+        for gy in [0, 56, 57, 59, 60, 121] {
+            let y = 12 * gy - 1;
+            let grid = (3 * q + 1, gy, 1 - 3 * q);
+            assert_eq!(
+                neighbors(&mut aquifer, x, y, z),
+                sorted_nearest(&reference, (x, y, z), grid)
+            );
+        }
+    }
+    assign(&mut aquifer.cells, true);
+    // The same column, then a re-projection in the same band, must read
+    // the canonical levels, not the prior water or a displaced tile's row.
+    for x in [12, 13] {
+        assert!(aquifer.substance(x, -25, 12, || panic!("lava pressure")) == Fluid::Lava);
+        assert_eq!(
+            neighbors(&mut aquifer, x, -25, 12),
+            sorted_nearest(&reference, (x, -25, 12), grid)
+        );
+    }
 }

@@ -19,14 +19,16 @@ use mc_world::{BlockStateId, Chunk, ChunkPos};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 mod refill;
+mod removal;
 mod seam;
+mod sky_defer;
 
 pub struct LightEngine {
     table: Arc<BlockLightTable>,
     cache: LightCache,
     workspace: LightWorkspace,
     admission_queue: VecDeque<refill::Entry>,
-    admission_removal: VecDeque<(usize, u8, u8)>,
+    admission_removal: VecDeque<removal::Entry>,
     admission_queued: Vec<u8>,
     /// Cached removal targets and their newly opened faces (-X,+X,-Z,+Z).
     /// Diagonals have no direct face but may receive the propagation wave.
@@ -190,6 +192,7 @@ impl LightEngine {
             };
             slots.push(AdmissionSlot {
                 outside_sky: sky,
+                clears: sky_defer::Clears::default(),
                 chunk,
                 seed,
                 exposed: if eviction {
@@ -322,13 +325,8 @@ impl LightEngine {
             if !spreads && (next.0 > old.0 || next.1 > old.1) {
                 refill::enqueue_seed(&mut self.admission_queue, &mut self.admission_queued, cell);
             }
-            let removed = (
-                if next.0 < old.0 { old.0 } else { 0 },
-                if next.1 < old.1 { old.1 } else { 0 },
-            );
-            if removed != (0, 0) {
-                self.admission_removal
-                    .push_back((cell, removed.0, removed.1));
+            if let Some(entry) = removal::Entry::decrease(cell, old, next) {
+                self.admission_removal.push_back(entry);
             } else {
                 // Removal queues surviving suppliers itself. Only a pure
                 // increase needs its peers scheduled here.
@@ -342,54 +340,15 @@ impl LightEngine {
             }
         }
 
-        while let Some((cell, sky_previous, block_previous)) = self.admission_removal.pop_front() {
-            for peer in admission_neighbours(&slots, cell, layout)
-                .into_iter()
-                .flatten()
-            {
-                let old = admission_light(&slots, peer, layout);
-                // Values at least as strong cannot depend on this source:
-                // propagation always pays a positive receiving cost.
-                let sky_candidate = old.0 > 0 && old.0 < sky_previous;
-                let block_candidate = old.1 > 0 && old.1 < block_previous;
-                let mut next = old;
-                if sky_candidate || block_candidate {
-                    let (cost, emission) = admission_material(&slots, peer, layout, &self.table);
-                    if sky_candidate && old.0 == sky_previous.saturating_sub(cost) {
-                        // An omitted outer horizontal neighbour is still open
-                        // sky. Preserve that boundary source during removal;
-                        // virtual air inside the context has intrinsic sky=15.
-                        next.0 = if admission_neighbours(&slots, peer, layout)[..4].contains(&None)
-                        {
-                            sky.saturating_sub(cost)
-                        } else {
-                            0
-                        };
-                    }
-                    if block_candidate && old.1 == block_previous.saturating_sub(cost) {
-                        next.1 = emission;
-                    }
-                    set_admission_light(&mut slots, peer, layout, old, next);
-                    let removed = (
-                        if next.0 < old.0 { old.0 } else { 0 },
-                        if next.1 < old.1 { old.1 } else { 0 },
-                    );
-                    if removed != (0, 0) {
-                        self.admission_removal
-                            .push_back((peer, removed.0, removed.1));
-                    }
-                }
-                // Only surviving sources can refill a cleared cell. A later
-                // improvement will queue its receiver when it actually arrives.
-                if next.0 > 1 || next.1 > 1 {
-                    refill::enqueue_seed(
-                        &mut self.admission_queue,
-                        &mut self.admission_queued,
-                        peer,
-                    );
-                }
-            }
-        }
+        removal::run(
+            &mut self.admission_removal,
+            &mut self.admission_queue,
+            &mut self.admission_queued,
+            &mut slots,
+            layout,
+            &self.table,
+            sky,
+        );
 
         // Addition only transports surviving light. Check the actual
         // post-removal layers, including halo and virtual air, not just the
@@ -415,10 +374,11 @@ impl LightEngine {
         // Halo corrections are scratch only. Preserve admission's original
         // resident-target boundary, including authoritative arrays/revisions.
         let mut updates = Vec::with_capacity(if eviction { 0 } else { targets.len() });
-        for (pos, slot) in positions.into_iter().zip(slots) {
+        for (pos, mut slot) in positions.into_iter().zip(slots) {
             if !targets.contains_key(&pos) {
                 continue;
             }
+            slot.clears.commit(&mut slot.light);
             if eviction && self.cache.get(pos) == Some(slot.light.as_ref()) {
                 continue;
             }
@@ -581,6 +541,7 @@ fn admission_targets(
 struct AdmissionSlot<'a> {
     chunk: Option<&'a Chunk>,
     light: Cow<'a, ChunkLight>,
+    clears: sky_defer::Clears,
     seed: bool,
     exposed: u8,
     outside_sky: u8,
@@ -632,7 +593,7 @@ fn admission_channels(
     let local = layout.local(cell);
     let (x, y, z) = (local % 16, local / 256, local / 16 % 16);
     (
-        if sky && slot.outside_sky != 0 {
+        if sky && slot.outside_sky != 0 && !slot.clears.contains(local) {
             slot.light.sky.get(x, y, z)
         } else {
             0
@@ -655,14 +616,18 @@ fn set_admission_light(
     if old == next {
         return;
     }
-    let light = slots[layout.slot(cell)].light.to_mut();
+    let slot = &mut slots[layout.slot(cell)];
     let local = layout.local(cell);
     let (x, y, z) = (local % 16, local / 256, local / 16 % 16);
     if next.0 != old.0 {
-        light.sky.set(x, y, z, next.0);
+        if next.0 == 0 {
+            slot.clears.insert(local, layout.height);
+        } else if old.0 != 0 || !slot.clears.take(local) || slot.light.sky.get(x, y, z) != next.0 {
+            slot.light.to_mut().sky.set(x, y, z, next.0);
+        }
     }
     if next.1 != old.1 {
-        light.block.set(x, y, z, next.1);
+        slot.light.to_mut().block.set(x, y, z, next.1);
     }
 }
 

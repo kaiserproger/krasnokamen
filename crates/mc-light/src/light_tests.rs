@@ -96,6 +96,9 @@ fn assert_admission_matches_oracle(
     );
 }
 
+#[path = "removal_tests.rs"]
+mod removal_tests;
+
 // Post-removal channels on a sealed, three-cell horizontal tunnel. These
 // values can coexist across a newly opened seam before additions settle.
 fn refill_tunnel(levels: [(u8, u8); 3], sources: &[usize]) -> [(u8, u8); 3] {
@@ -111,6 +114,7 @@ fn refill_tunnel(levels: [(u8, u8); 3], sources: &[usize]) -> [(u8, u8); 3] {
     let mut slots = [super::AdmissionSlot {
         chunk: Some(&chunk),
         light: std::borrow::Cow::Owned(light),
+        clears: Default::default(),
         seed: false,
         exposed: 0,
         outside_sky: 15,

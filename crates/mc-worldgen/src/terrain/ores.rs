@@ -3,6 +3,10 @@
 use super::height::HeightContext;
 use super::*;
 
+pub(super) mod grid;
+#[cfg(test)]
+mod grid_tests;
+
 const SAMPLE_END_Y: i32 = 32;
 
 pub(super) enum OreBlocks<'a> {
@@ -241,131 +245,45 @@ impl TerrainGenerator {
         biomes: Option<&surface::NativeBiomes<'_>>,
     ) {
         debug_assert!(self.geological_ores.is_none());
-        let chunk_min_x = i64::from(column_cache.pos.x) * 16;
-        let chunk_min_z = i64::from(column_cache.pos.z) * 16;
-        // Re-evaluate nearby anchors so a vein crossing a chunk edge is derived
-        // identically no matter which side is generated first.
-        let cell_edge = i64::from(ORE_ANCHOR_CELL_EDGE);
-        let cells = |range: &std::ops::RangeInclusive<i64>| {
-            range.start().div_euclid(cell_edge)..=range.end().div_euclid(cell_edge)
-        };
-
-        for (rule_index, rule) in self.ores.rules().iter().enumerate() {
-            let Some(first_stone_y) = checked_y_offset(self.geometry.min_y(), 1) else {
-                continue;
-            };
-            let Some(inclusive_top) = checked_y_offset(self.geometry.max_y(), -1) else {
-                continue;
-            };
-            let vein_size = usize::try_from(rule.size)
-                .unwrap_or(MAX_ORE_VEIN_SIZE)
-                .clamp(1, MAX_ORE_VEIN_SIZE);
-            let bounds = ore_veins::AnchorBounds::new(
-                chunk_min_x,
-                chunk_min_z,
-                column_cache.max_top,
-                vein_size,
-            );
-            let min_y = rule.y.min.max(first_stone_y);
-            let max_y = rule.y.max.min(inclusive_top).min(bounds.max_y);
-            if min_y > max_y {
-                continue;
-            }
-            let min_cell_y = min_y.div_euclid(ORE_ANCHOR_CELL_EDGE);
-            let max_cell_y = max_y.div_euclid(ORE_ANCHOR_CELL_EDGE);
-            let rule_salt = 0x0AE0_0000_u64 ^ rule_index as u64;
-
-            for cell_y in min_cell_y..=max_cell_y {
-                let sample_y = i64::from(cell_y) * i64::from(ORE_ANCHOR_CELL_EDGE)
-                    + i64::from(ORE_ANCHOR_CELL_EDGE / 2);
-                let Ok(sample_y) = i32::try_from(sample_y) else {
-                    continue;
-                };
-                let spacing = rule.spacing.at_y(sample_y, rule.y).max(1);
-                let denominator = spacing.saturating_mul(vein_size as u64).max(1);
-                for cell_z in cells(&bounds.z) {
-                    for cell_x in cells(&bounds.x) {
-                        let cell_x_i32 =
-                            i32::try_from(cell_x).expect("valid chunk halo cell x fits i32");
-                        let cell_z_i32 =
-                            i32::try_from(cell_z).expect("valid chunk halo cell z fits i32");
-                        let cell_hash =
-                            feature_hash(self.seed, cell_x_i32, cell_y, cell_z_i32, rule_salt);
-                        let guaranteed = ORE_ANCHOR_CELL_VOLUME / denominator;
-                        let remainder = ORE_ANCHOR_CELL_VOLUME % denominator;
-                        let extra = usize::from(
-                            remainder != 0 && cell_hash.rotate_left(29) % denominator < remainder,
-                        );
-                        let anchor_count = usize::try_from(guaranteed)
-                            .unwrap_or(MAX_ORE_ANCHORS_PER_CELL)
-                            .saturating_add(extra)
-                            .min(MAX_ORE_ANCHORS_PER_CELL);
-                        if anchor_count == 0 {
-                            continue;
-                        }
-
-                        let start = (cell_hash & 63) as usize;
-                        let step = (((cell_hash >> 6) & 31) as usize) * 2 + 1;
-                        for slot in 0..anchor_count {
-                            let cell_index = (start + slot * step) & 63;
-                            let anchor_x = cell_x * cell_edge + (cell_index & 3) as i64;
-                            let anchor_z = cell_z * cell_edge + ((cell_index >> 2) & 3) as i64;
-                            let anchor_y =
-                                i64::from(cell_y) * cell_edge + ((cell_index >> 4) & 3) as i64;
-                            let (Ok(anchor_x), Ok(anchor_y), Ok(anchor_z)) = (
-                                i32::try_from(anchor_x),
-                                i32::try_from(anchor_y),
-                                i32::try_from(anchor_z),
-                            ) else {
-                                continue;
-                            };
-                            if !(min_y..=max_y).contains(&anchor_y)
-                                || !bounds.x.contains(&i64::from(anchor_x))
-                                || !bounds.z.contains(&i64::from(anchor_z))
-                            {
-                                continue;
+        let grid = self.ore_grid.get_or_init(|| grid::AnchorGrid::new(self));
+        grid.visit(
+            self.seed,
+            column_cache.pos,
+            column_cache.max_top,
+            |index, size, anchor, salt| {
+                let [x, y, z] = anchor;
+                let rule = &self.ores.rules()[index];
+                let mut halo = None;
+                if !rule.biomes.is_any() {
+                    if let Some(biomes) = biomes {
+                        if let Some(name) = biomes.at_anchor(anchor) {
+                            if !rule.biomes.matches_name(name) {
+                                return;
                             }
-                            let anchor = [anchor_x, anchor_y, anchor_z];
-                            let mut halo = None;
-                            if !rule.biomes.is_any() {
-                                if let Some(biomes) = biomes {
-                                    if let Some(name) = biomes.at_anchor(anchor) {
-                                        if !rule.biomes.matches_name(name) {
-                                            continue;
-                                        }
-                                    } else {
-                                        halo = Some(biomes.climate);
-                                    }
-                                } else if !column_cache
-                                    .get_or_plan(anchor_x, anchor_z)
-                                    .is_some_and(|column| rule.biomes.matches(&column.biome))
-                                {
-                                    continue;
-                                }
-                            }
-                            let vein_hash = feature_hash(
-                                self.seed,
-                                anchor_x,
-                                anchor_y,
-                                anchor_z,
-                                rule_salt ^ slot as u64,
-                            );
-                            self.place_ore_vein(
-                                ground,
-                                column_cache,
-                                rule,
-                                Vein {
-                                    anchor,
-                                    hash: vein_hash,
-                                    size: vein_size,
-                                    halo,
-                                },
-                            );
+                        } else {
+                            halo = Some(biomes.climate);
                         }
+                    } else if !column_cache
+                        .get_or_plan(x, z)
+                        .is_some_and(|column| rule.biomes.matches(&column.biome))
+                    {
+                        return;
                     }
                 }
-            }
-        }
+                let hash = feature_hash(self.seed, x, y, z, salt);
+                self.place_ore_vein(
+                    ground,
+                    column_cache,
+                    rule,
+                    Vein {
+                        anchor,
+                        hash,
+                        size,
+                        halo,
+                    },
+                );
+            },
+        );
     }
 
     pub(super) fn place_ore_vein(

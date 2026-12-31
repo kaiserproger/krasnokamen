@@ -29,6 +29,10 @@ use std::sync::Arc;
 
 use crate::block::BlockStateId;
 
+mod column_pack;
+#[cfg(test)]
+mod column_pack_tests;
+
 pub const SECTION_DIM: usize = 16;
 pub const SECTION_VOLUME: usize = SECTION_DIM * SECTION_DIM * SECTION_DIM;
 
@@ -383,36 +387,20 @@ impl SectionColumns {
         }
     }
 
-    /// Pack directly at final width. Broadcast the trailing run (typically
-    /// rock below ground, air above it) and scatter only differing spans.
+    /// Pack the original runs once at the final width, then scatter the last
+    /// edit of each cell without discarding transient palette entries.
     #[must_use]
     pub fn finish(self) -> ChunkSection {
         if self.palette.is_empty() {
             return ChunkSection::filled(self.air, self.air);
         }
-        let background = match self.runs.last() {
-            Some(&(end, slot)) if end as usize == SECTION_VOLUME => slot,
-            _ => 0,
-        };
         let bits = bits_for_palette(self.palette.len());
-        let epw = entries_per_word(bits);
-        let used = u64::MAX >> (64 - epw * bits as usize);
-        let repeated = (used / ((1_u64 << bits) - 1)) * u64::from(background);
-        let mut words = vec![repeated; SECTION_VOLUME.div_ceil(epw)];
-        let tail = SECTION_VOLUME % epw;
-        if tail != 0 {
-            *words.last_mut().unwrap() &= (1_u64 << (tail * bits as usize)) - 1;
-        }
-        let mut indices = PackedBitArray::from_words(bits, SECTION_VOLUME, words);
-        let mut start = 0;
-        for (end, slot) in self.runs {
-            if slot != background {
-                for cell in start..end as usize {
-                    indices.set((cell % 16) * 256 + cell / 16, u32::from(slot));
-                }
-            }
-            start = end as usize;
-        }
+        let mut indices = column_pack::pack(
+            self.runs,
+            bits,
+            usize::from(self.non_air_count),
+            self.edits.len(),
+        );
         for (cell, slot) in self.edits {
             indices.set(usize::from(cell), slot);
         }

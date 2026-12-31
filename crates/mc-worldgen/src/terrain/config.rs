@@ -138,6 +138,7 @@ impl TerrainGenerator {
             .map(|name| resolve_block_or(registry.as_ref(), name, stone)),
             biomes,
             ores,
+            ore_grid: std::sync::OnceLock::new(),
             geological_ores: None,
             ore_generation_profile: "vanilla",
             village_plans: None,
@@ -180,13 +181,18 @@ impl TerrainGenerator {
         self.village_plans.as_ref()
     }
 
+    pub(super) fn replace_ores(&mut self, ores: OreRules) {
+        self.ores = ores;
+        self.ore_grid.take();
+    }
+
     /// Explicit standalone vanilla plugin deposit profile. Native Earth never
     /// calls this path: its ores belong to the immutable geological base.
     pub fn try_with_realistic_deposits(
         mut self,
         registry: &BlockRegistry,
     ) -> Result<Self, TerrainGeneratorError> {
-        self.ores = OreRules::new(Vec::new()).expect("empty ore rules are valid");
+        self.replace_ores(OreRules::new(Vec::new()).expect("empty ore rules are valid"));
         self.geological_ores = Some(GeologicalOreRules::try_new(registry)?);
         self.ore_generation_profile = "realistic_deposits";
         Ok(self)
@@ -206,6 +212,7 @@ impl TerrainGenerator {
     #[must_use]
     pub fn with_geometry(mut self, geometry: ChunkGeometry) -> Self {
         self.geometry = geometry;
+        self.ore_grid.take();
         self.diagnostic_cache = DiagnosticCache::default();
         self
     }
