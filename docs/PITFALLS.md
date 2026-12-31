@@ -199,18 +199,12 @@ Dates: owner time (UTC+7). See [owner rules](RULES.md).
 - **Nested admission.** Keep the real systemd user bus in `XDG_RUNTIME_DIR`;
   isolate game settings/audio in the client. Keep guardian socket paths short
   even with long `TMPDIR` (`test_long_tmpdir_does_not_prevent_guardian_start`).
-- **Deletion needs proof, not age.** Losing 54 idle `targets/` directories
-  destroyed fixtures and cited builds (2026-11-16). Before `rm`, record per-item
-  proof: no unique Git work or active users. Check citations in **all**
-  `receipts/`, tracked files and the ledger against a known hit. For a merged
-  [source tree](development/worktrees-and-integration.md#creating-a-worktree),
-  separate historical paths from dependencies. Keep `DISK-KEEP.txt` entries,
-  failed runs, controls and referenced data. On 2026-11-27, 357 of 407 deleted clean pins had matching short hashes
-  elsewhere (not necessarily pin citations); explicitly cited pins and raw WAL
-  were lost too. Rebuilds do not guarantee the same bytes. Use `slot-gc` for
-  caches; `tools/dev/wt-done` must refuse `.analysis` worlds, WAL, stores or
-  crash copies. For a hung gate check `df -B1G --output=avail .` first: a full
-  disk killed the journal and L2 hung 54 minutes (2026-10-09).
+- **A finished process does not release its inputs.** A replay or reviewer
+  may still need the test world or trace. Once consumers finish, remove your
+  own [disposable output](development/heavy-commands-and-memory.md#disk),
+  including failed runs and controls. Keep the exact source, result and repro.
+  A path or hash cannot recover deleted bytes. Check the output filesystem
+  first if saves or tests hang; a full disk once stopped the journal.
 - **GC leases.** Before collection lease only exact same-tree targets, checking
   markers under both locks. Cold selection follows GC and the second exhaustion
   check. In a private pool preserve warm same-tree and running foreign targets;
@@ -273,8 +267,8 @@ before product edits: fixture, environment, stale binary or product.
   to pinned `player-scale-bots`, not the server. Hash alone missed this
   (`unexpected argument '--addr'`, `receipts/GateProgram/CIV2-ENV-ERROR.md`,
   2026-11-28). Check `player-scale-bots --help | grep -- --native-snapshot` and
-  `success True` offline on a retained stopped world with the run's own
-  `birth-snapshot-spec.json` (`native_seed` 24, not 100).
+  `success True` offline on the stopped test world with the run's own
+  `birth-snapshot-spec.json` (`native_seed` 24, not 100) before cleanup.
 - **Binary identity:** `cargo test` does not rebuild the server. Never force
   freshness with `touch crates/*/src/main.rs` (empty targets, E0601). Record
   server path/SHA-256, package and content. Link and hash retained diagnostics

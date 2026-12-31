@@ -36,8 +36,9 @@ next work window and delivery margin. Its scenario wall deadline is 15,000
 seconds (versus 1,693 seconds measured for 6,000 ticks), with an outer 15,600
 second interrupt deadline. Exhausting either bound is failure, not completion.
 Reuse the existing server pin and acceleration profile, never mutate the
-source, preserve all worlds/WAL, and check 250 GiB free plus the estimated
-trial footprint before launching.
+source, preserve the test copy and its WAL through the audit, and check
+250 GiB free plus the estimated trial footprint before launching. Then
+[clean up the test output](development/heavy-commands-and-memory.md#disk).
 
 The retained-stall follow-up uses
 `python3 -m tools.harness.retained_storehouse --server <pin> --auditor <native-auditor> --source <R5/after-audit-copy> --fixture-root <R5> --out <new-receipt-dir>`.
@@ -221,8 +222,10 @@ any client joins.
 
 ## Validation plan (`plan`)
 
-Run `python3 -m tools.harness plan [--base REV] [--paths PATH...] [--json]`
-in the judged tree before work and before reporting. This read-only plan uses
+Use `python3 -m tools.harness plan [--base REV] [--paths PATH...] [--json]`
+when the scope or applicable gates are unclear. Do not regenerate an unchanged
+plan for handoff. The plan lists checks for the whole change; Main owns the
+integrated gates, not each worker. This read-only plan uses
 changed and untracked paths against HEAD or `--base`; `--paths` replaces them
 and accepts sibling paths. It combines gates, exact commands, policy `why`,
 strictest repeat count (variable ≥3), controls and reviewers. Classify unknown
@@ -645,8 +648,9 @@ calls, not computed calls.
   and `loader-failure-receipts` (two days); read the command error there, not
   the console's `see .../test.log` line.
 - `KeyboardInterrupt` gives `interrupted`, exit 130, with every command, exit
-  and log kept. If a port stays held, stop the stray Gradle/Minecraft/Weston
-  process by PID. Never delete `.analysis/validation/` evidence.
+  and log recorded. If a port stays held, stop only your own confirmed stray
+  process. Keep the failure and repro; [remove your bulk output](development/heavy-commands-and-memory.md#disk)
+  after investigation and release by all consumers.
 - A second real client failing almost always means a missing
   `KRASNOKAMEN_REAL_CLIENT_SECOND_AGENT_SECRET` or bridge URL/port; the error
   names the variable.

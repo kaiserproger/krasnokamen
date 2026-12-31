@@ -18,31 +18,36 @@ and [pitfalls](PITFALLS.md).
 - While the owner is asleep, do not open an interactive question. Resolve
   reversible choices collectively within the agreed scope. Leave owner-only
   decisions pending and keep private inputs local. (2026-12-16)
-- Reversible disk moves of unused DER test ELFs in the approved scope need no
-  interactive confirmation while the owner sleeps: act autonomously after
-  proving bytes and metadata, symlink targets and absence of live use. No
-  deletion or deploy. (2026-12-23)
+- **Clean up your own runs.** Each executor, including Main and DER, removes
+  its finished disposable data as soon as the last consumer is done, even on
+  failure or interruption. No separate permission or waiting period. Preserve
+  unique source, a short reproduction record and anything live, shared,
+  protected or of uncertain ownership. Follow the [disk rules](development/heavy-commands-and-memory.md#disk).
+  This replaces operator-only cleanup and older bulk retention rules. (owner, 2026-12-31)
 - Fix every visible gap. Until fixed it stays queued, not accepted. (2026-11-07)
 - Autonomous goals cover the whole queue. On completion or expiry of a subtask, take the next authorized item or state the blocker and remedy. Stop only on owner instruction or the goal's stop condition. (contract, D105)
 - During gates, builds and reviews, advance other authorized work. Run independent checks through the runner without waiting for another build or Clippy. Separate only conflicting work and the measurements it would distort. Wait only when every remaining step is blocked. (2026-12-17)
 - Keep one ordered TODO list across handoff and compaction. Preserve original wording, rank, owner and proof, including blocked items. Link overlaps and `docs/bugs/rows/*.toml`; never drop obligations or create another queue. Append side requests. Only the owner or a recorded dependency reorders. (contract, D106, D118, D147/D148; 2026-12-08)
-- On resume, goal start and before final answers restore TODOs **and** count bugs with `python3 -m tools.harness ledger list`. Name next TODOs and rows with owners. Reconcile before status or release decisions; report material open bugs during features. Ledger owns bug status and promotion only. (D81, D147/D148)
-- DER leads architecture, engineering direction, product, features and game design. PROB (Main) is the primary implementer and owns the single ordered queue, integration, builds and L2. The settlements session is the second implementer. The operations session coordinates deployments and can take scoped checks. The leads handle performance and complex work themselves. Assign routine tasks and straightforward bug fixes to available Ember or DeepSeek workers at maximum effort. These roles do not grant deployment approval. (2026-12-16)
+- Main reconciles the queue with `python3 -m tools.harness ledger list` on
+  resume and before project status or release decisions. Workers read their
+  assigned rows, not the whole ledger. Report material defects immediately.
+  Only the ledger owns bug status. (owner, 2026-12-31)
+- DER leads architecture, product and performance. Main owns the single
+  queue, integration, builds and L2. Operations coordinates deployments;
+  none of these roles grants permission to deploy. (2026-12-16)
 - During performance stabilization, pause bulk bug fixing. Assign 70% of agents
   to measured performance work, 20% to crashes, data loss, duplication or broken
   basic play, and 10% to code health and tools. Follow the [ordered p95 MSPT
   targets](architecture/vector-execution.md#what-to-measure-first). Keep Survival,
-  actual mob movement and simulation semantics. Accept an optimization only
-  with a reproducible speedup on comparable work. Pilot cargo-judge, coupling
+  actual mob movement and simulation semantics. Pilot cargo-judge, coupling
   and fallow in the background within the tools share. Integrate proven
   detectors into the existing code-health check with a baseline, diff and
   actionable JSON diagnostics. (2026-12-16)
-- Accept an optimization when it gives a reproducible improvement on at least
-  one comparable scenario and preserves correctness, even if another measured
-  mode regresses; show every regression, its exact magnitude and the
-  equal-work/digest proof, and never make an overall TPS claim from a
-  microbenchmark. The earlier requirement of no regression in any mode is
-  overridden. (owner via DER, 2026-12-21 17:57 UTC+7)
+- Keep a correct optimization that reproducibly saves time or eliminates
+  work or accesses on comparable inputs. Check for cost shifted elsewhere;
+  report the equal-work evidence, added cost and every regression. Less work
+  or a faster kernel alone is not a TPS gain. Keep the change and compact
+  results, not all the raw runs. (owner, 2026-12-21/23/24)
 - Raise the raw fluid flow admission limit to 8192 and test it (owner, 2026-12-21). Water work may optimize water or even reduce its detail when needed; check the honest behavior and cost, and never present reduced detail as semantic equivalence or make a Friends/deploy decision from a synthetic run. (owner via DER, 2026-12-21)
 - Owner reorder (2026-12-22, via DER): do **3** first — finish the unfinished main-thread parallelism (apply / dependent physics / neighbours / journal preparation); then **4** — architecturally remove unnecessary block traversals, entity-environment, lighting and chunk-activity work; then water — cut the number and cost of water updates/calculations, with cheaper algorithms of slightly lower quality or, at worst, rewrite water. Reduced water detail/quality is explicitly authorized for that later water phase; do not present it as semantic equivalence. This supersedes the 8192-first water priority. (owner via DER, 2026-12-22)
 - Owner correction (2026-12-22, via DER 20387): the core targets huge numbers of players and entities, and mass-mode work must continue. Put the natural-spawn population census rewrite/removal first, then mass random-tick section sampling; this overrides the ordering above where those paths conflict. Do not accept a single pass at about 700 entities as evidence: require real and synthetic populated scenes including many players and 7,800 / 20,000 or more entities. (owner 2026-12-22)
@@ -67,7 +72,7 @@ and [pitfalls](PITFALLS.md).
   disclose previous Solaris releases and substantiate the first public
   announcement date. The list maintainers decide acceptance and timing.
   This order grants no operational permissions. (2026-12-16)
-- Aim to exceed Soulshake, Horizon, Pumpkin, Folia and Paper by a wide margin in
+- Aim to exceed Soulshale, Horizon, Pumpkin, Folia and Paper by a wide margin in
   completed gameplay at 20 TPS. Compare equivalent workloads, hardware and
   rules. Report input and acknowledgement latency, tail ticks, outstanding
   work and restart correctness. A faster kernel or less simulated work does
@@ -77,7 +82,12 @@ and [pitfalls](PITFALLS.md).
 - Mark each TODO done as soon as its stated outcome is proved. Reconcile overlapping work with the other session by evidence, not by counting patches. A TODO is not a ledger promotion. (2026-12-14)
 - Friends: the development session owns code, builds and development tests. Hand the other session the immutable binary, manifest, requirements, evidence and known gaps. That session alone owns the world transition, including rehearsal on a copy, operational checks, backup, rollout and rollback. Handoff is not permission to deploy. (2026-12-14)
 - The next Friends update requires the [operator profiler](OPERATING.md#operator-profiler) on the exact candidate first. Start records until explicit Stop, not always-on or a series of short timed captures. Prove more than 60 seconds, live and final reports, archive limits and restart, CPU stacks and their limits, nested wall spans, TPS/MSPT and measured overhead without root or perf. Pass evidence and gaps to the operations session before scheduling any rollout. (2026-12-14)
-- Test changed modules and direct consumers only. Extractions compare sorted `--list` before/after. Main alone runs L2 once per compatible batch before push, not once per fix. (D152, D162; 2026-12-14)
+- **Routine handoff:** run the focused check on changed behavior and direct
+  consumers once. No per-worker workspace gates, duplicate plan, status audit
+  or extra approval. Main runs fmt and code-health as part of one integrated
+  L2 per compatible code batch before landing. Do not rerun a matching green
+  check just to hand it off. Keep original repros, extraction list comparisons,
+  required reviews, controls, measurement and release gates. (owner, 2026-12-31)
 - At most three substantive updates per checkpoint (outcome, blocker, closeout). Conserve paid quota: no command narration, chatter, needless calls, full rereads or repeated checks. (contract, D101, D120)
 
 ## Evidence
@@ -121,6 +131,9 @@ and [pitfalls](PITFALLS.md).
 - Reviewers and breakers are read-only and neither edit nor delegate; workers spawn subagents only when the brief allows; exploit, fuzz, dupe or attack work goes to a worker role without a provider filter.
 - Run scoped checks via `mem-run.sh`, taking `scene-slot.sh` first for graphics. No Main approval, manual queue or separate fixed builder cap. Keep [runner protections](development/heavy-commands-and-memory.md#how-toolsdevmem-runsh-works-current-since-2026-10-28); Main intervenes only for actual stalls, pressure, checkout conflicts, duplicate builds or infrastructure errors. (D127; 2026-12-10)
 - Use a flat `<work>/wt/<Name>` from `tools/dev/wt-new` for each new source tree. Keep evidence separately in `<work>/receipts/<Name>/`, never nested source copies under logs. Do not move a tree still in use. (2026-12-15)
-- The designated operator retires each merged source tree once integration and release by every consumer are proved. A historical path in a receipt alone is not a dependency. Preserve unique changes, reproducible provenance, artifacts, pinned binaries, worlds, failures and controls. Require [per-tree evidence](development/worktrees-and-integration.md#creating-a-worktree). (D127; 2026-12-15)
+- On the shared host keep work, targets, temporary files and tests on
+  `/mnt/agentdata`, never the owner's root disk. Never bypass runner guards.
+  Operators handle shared space, abandoned data and [worktree retirement](development/worktrees-and-integration.md#creating-a-worktree);
+  this does not defer your own run cleanup. (owner, 2026-12-31)
 - Laptop runs are allowed. Never take screen, mouse, keyboard or audio without telling the owner first. For every graphical run, including CI, use only [private headless Weston](development/real-client-gates.md#isolation-owner-rules-2026-10-2324) with GPU rendering and its own Xwayland. No software fallback. Verify the client's device, not just the compositor. (D56, D71; 2026-12-15)
 - Autonomous goals load no generic brainstorming, TDD, debugging or verification skills unless the owner asks; required tool skills still apply. (2026-07)

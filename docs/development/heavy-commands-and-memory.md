@@ -171,27 +171,32 @@ pool filesystem; `/dev/shm` quotas can be below `df` free.
   blocks for space (exit 75), protecting world/WAL writes. A GC error alone
   does not block a run.
 
-**Reclaim in order, with per-item proof and `df` after each step:**
+### Clean up your own runs
 
-1. Dry-run, then `slot-gc --delete --incremental-only --min-free-gb <target>`.
-2. For finished, merged `targets/<Agent>` directories, recheck zero users via
-   `/proc` cwd/exe/fds/environ immediately beforehand. Remove only Cargo
-   outputs if inputs, worlds, jars or tool checkouts coexist.
-3. Rotate idle slots with `slot-gc --delete --min-free-gb <target>` under
-   pool and use locks. Do not rely on in-use marks for caches.
-4. Prefer lossless gzip of old text/JSON and reproducible copies with retained
-   source/pin. Preserve active and next-task runs whole. Keep reports, logs,
-   `result.json`, patches and screenshots. Raw bulk removal covers only
-   **passed non-control runs older than 72 hours** with no unique work or
-   citation anywhere in `receipts/`, tracked files or the ledger. Failed,
-   interrupted, no-result and control runs stay whole, including worlds,
-   crash copies, WAL and journals. A hash cannot replace the bytes.
+1. Use a private directory per run under your worktree's `.analysis/` or
+   `<work>/receipts/<Name>/`. Keep sources and reusable inputs separate.
+   Check free space on the output filesystem before large runs. Process and
+   discard each finished arm before creating another copy when possible.
+2. After the last reader finishes, keep a short text record: revision or
+   patch, build identity, seed/config, command, result, failure or limitation.
+   Keep unique code, repro inputs and any required compact receipts. If a
+   replay, review or investigation still needs raw data, name the consumer
+   and the exact path. The producer cleans up on release or explicitly hands
+   that responsibility to the next owner.
+3. Check the exact path belongs to this run, is not a link or mount, has no
+   active claim on its output, open files, working directories or dependent
+   jobs. Delete **only your disposable output**: test worlds and their WAL,
+   scratch copies, unpinned binaries, large logs, traces and captures. This
+   includes failures, controls and interrupted runs. No 72-hour wait or
+   operator approval. Do not move the data to another disk.
+4. Compare `df -B1` on the same filesystem before and after cleanup. Report
+   freed space or the specific hold with your result. File sizes alone do
+   not show freed space: hard links and open descriptors can retain blocks.
 
-Never clean another agent's work, owner checkouts/targets, sccache or other
-projects' caches. Use [worktree archival](worktrees-and-integration.md#creating-a-worktree)
-and `in-use add/remove` for dependencies. Manual removal requires authorization,
-finished ownership, no tracked changes except stray `.pyc`, a retained branch
-(`git branch --contains`) and no handoff/config dependency. Preserve `.analysis/`
-in `<work>/receipts/<wt>-analysis` and outputs in `<work>/release-artifacts/`
-(not published) before `git worktree remove --force <absolute-worktree>` and
-`git worktree prune`.
+Never remove live worlds, owner data, backups, pins, shared fixtures, another
+worker's files or anything uncertain. Do not sweep a parent directory or use
+age alone. Escalate ambiguous ownership, abandoned runs and shared pressure
+to operations. Only the operator retires [source trees](worktrees-and-integration.md#creating-a-worktree)
+after integration and release. Use `in-use add/remove` for dependencies.
+Pooled targets go through `slot-gc` with its locks, never manual deletion
+or `cargo clean`. Keep automatic GC, disk refusal and quiet windows intact.

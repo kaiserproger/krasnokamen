@@ -629,14 +629,61 @@ not graphical or runtime acceptance.
 
 ## Priorities
 
-Work order: [decision P4](../DECISIONS.md#product). November owner focus
-(D123–D129, 2026-11-23/27): close the open ledger rows in batches before the
-1 December push of `main`; split `mc-core` into real crates as the top
-structural priority ([B1](../DECISIONS.md#build-and-crates)) with measured
-incremental-rebuild effect; prune useless unit tests in favour of differential
-tests against vanilla ([V2](../DECISIONS.md#evidence)); file-by-file core
-code-quality cleanup; documentation in the D129 shape (entry file, rules,
-pitfalls, this page, `DECISIONS.md`).
+### Parallel development
+
+Start a **new branch**, not a second writer on a shared branch. Use `main`
+for independent fixes. For changes that depend on the combined performance
+work, start from `production/o-766` (code snapshot `3b44eb7a0`). It is a
+development candidate, not a release. Do not combine its changes with the
+frozen before/after inputs. From an existing clone with a clean worktree:
+
+```sh
+git fetch origin
+git switch -c dev/second-pc origin/production/o-766
+```
+
+Use a different branch name per task. Send Main the base, changed paths,
+commit and focused result. Claims on one machine are not visible on another:
+agree the files before editing a shared owner. Keep development data local;
+follow [setup and content import](../CONTRIBUTING.md#prerequisites) on each
+machine. Only Main updates shared upstream refs.
+
+### Current tasks
+
+These are the active priorities from the [owner queue](RULES.md#work), not
+a second tracker. Check the linked rows before starting. An open row can
+have a partial fix; reproduce the gap on the chosen revision first.
+
+1. **Combined performance comparison — Main and performance lead.** Compare
+   the whole candidate against its base, not one optimization at a time.
+   Use two physical cores, fresh worlds, seed 813, view and simulation 10.
+   Measure command to 1, 85 and 169 simultaneously acknowledged target chunks,
+   then the full view, late replacements and outstanding work. Record CPU,
+   tails and same-build drift. Compare with Soulshale separately on equivalent
+   work; the 3–5× target is not a measured result.
+2. **Mass simulation — core team.** Run 256 Survival players with 7,800 and
+   20,000 moving mobs, including effects and crowding; extend ordinary play
+   to 50,000 and 100,000. Check tick tails, accepted actions, water, block
+   updates, journal work and restart. A speedup that skips work does not count.
+3. **Safe saves — persistence team, in parallel.** On one fresh native4 build
+   compare [untouched](bugs/rows/CHECKPOINT-COLD-BLOCK-OVERLAY-ERASES-CHEST.toml),
+   [removed and replaced](bugs/rows/CHECKPOINT-COLD-CONTAINER-REMOVAL.toml)
+   and [modified](bugs/rows/CHEST-DATA-MERGE-WAL-ITEMS.toml) chests. Check every
+   slot and the neighbour after WAL-only recovery, normal save, restart and
+   restore into a separate directory. For fluids, [readmit 110,000 entries](bugs/rows/FLUID-QUEUE-DURABLE-COLUMN-UNREADABLE-AFTER-SAVE.toml)
+   and [commit 131,097](bugs/rows/FLUID-QUEUE-DENSE-COLUMN-CHECKPOINT-NBT-NODES.toml);
+   repeat the reported tick-1200 case and check for missing or repeated work.
+4. **Playable hosting — operations and core team.** On the same candidate,
+   prove [20 TPS during ordinary play](bugs/rows/SERVER-FRIENDS-ACTIVE-PLAY-TICK-BUDGET.toml)
+   without a growing backlog or reduced simulation. Check a real client and
+   a restored copy. Neither a benchmark nor this list authorizes a deployment.
+5. **Player-visible regressions — independent second-machine tasks.**
+   [Two nearby players](bugs/rows/SERVER-NEARBY-PLAYER-MISSING-ON-JOIN.toml)
+   must see one another on both join orders and after rejoining, not just in
+   Tab. For [Nether bridging](bugs/rows/NETHER-BRIDGE-ACK-BEFORE-SUPPORT.toml),
+   verify support before acknowledgement, movement and exact item use.
+   Choose one scenario at a time. Keep broader bug cleanup and settlements
+   behind the performance goal.
 
 ## Work queue
 
@@ -743,7 +790,7 @@ a fix or an owner decision recorded in the release notes.
 
 | Gap | State |
 |---|---|
-| The bug ledger as a 1.0 gate | 198 rows open; 1.0 needs them fixed or dispositioned and `regressions-client` run on the release candidate |
+| The bug ledger as a 1.0 gate | Use the [current ledger](#work-queue); 1.0 needs open rows fixed or dispositioned and `regressions-client` run on the release candidate |
 | Plugin API `krasnokamen:plugin@0.9.0` has no stability promise | owner decision |
 | Scoreboards of ~500+ scores and functions sending 512+ chat lines per tick disconnected recipients (per-tick outbox cap) | fixed after RC5 (`700ae656b`, `OUTBOX-TEXT-FLOOD-KICK`); unreleased |
 | Phantoms and pillager patrols never spawned in survival | fixed after RC5 (`886c556f9`); unreleased |

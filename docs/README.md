@@ -34,7 +34,7 @@
   integration, client gates, releases, test server, QA and reviews.
 - [Agent tooling and harness](AGENT_TOOLING.md): profiles, evidence boundaries,
   receipts, code-health ratchets, resource bounds.
-- [Owner rules](RULES.md) and [pitfalls](PITFALLS.md) (every agent reads both),
+- [Owner rules](RULES.md) and [pitfalls by topic](PITFALLS.md),
   [definition of done](DEFINITION_OF_DONE.md), [bug ledger](bugs/README.md) and
   [break-it QA protocol](QA_AGENT_PROTOCOL.md).
 - [Status and client coverage](STATUS.md),

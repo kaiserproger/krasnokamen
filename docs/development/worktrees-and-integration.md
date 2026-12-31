@@ -11,20 +11,20 @@ on their own branch. Preserve unrelated edits. [Work root](README.md#conventions
 <work>/solaris/tools/dev/wt-done <Name>   # only when authorized; run outside it
 ```
 
-Keep all new source trees as direct children of `<work>/wt/`, including
-baselines, controls and diagnostics. Put logs, manifests, patches and other
-independent evidence in `<work>/receipts/<Name>/`. Never put a source tree in
-a receipt, another worktree or `.analysis/codex-logs/`. Finish existing users
-in place rather than moving their inputs.
+Keep source trees directly under `<work>/wt/` on the shared work disk,
+including baselines and controls. Put run outputs under `<work>/receipts/<Name>/`
+or the assigned tree's `.analysis/`. Never nest checkouts in run output.
 
-After integration, the designated operator removes the working copy once the
-merged bytes or commits are identified and all users (including reviews,
-builds, controls and replays) have released it. Check every reference below:
-a historical path is not a veto if the source can be reconstructed and the
-referenced evidence remains available independently. Preserve the base,
-exact delta and checksums, unique work, pins, world data, failed runs and
-control evidence. If a consumer still needs the copy or proof is incomplete,
-retain it. Never bypass the removal tool's safeguards.
+Each executor [removes its own finished runs](heavy-commands-and-memory.md#disk)
+as consumers finish, before handing back the tree. This includes failed and
+control worlds. Return the source, compact results and any exact path still
+needed, with its consumer. Do not archive a whole validation directory.
+
+After integration and release by all users, the operator retires the tree
+with `wt-done` from outside it. Preserve unique changes and the base needed
+to apply them. If a consumer remains or proof is incomplete, retain the
+tree. A historical path alone is not an active dependency. Never bypass
+the removal tool's safeguards.
 
 Use absolute worktree paths in every command and file tool. Shell `cd` does
 not retarget file tools. Put this in every brief, including child briefs.
@@ -69,7 +69,8 @@ Check successful relative edits in transcripts for suspected [clobbers](../PITFA
 
 ## Integrating a branch into `main`
 
-1. Recheck each branch on the integration tree. For a failure, list merges
+1. Recheck affected callers when integration changes their inputs. Reuse
+   matching focused results for independent changes. For a failure, list merges
    with `git log --oneline --first-parent <base>..<tip>`. Bisect in scratch
    (`git checkout --detach <merge>`, later compile fixes via `cherry-pick -n`).
    Compare the same failing subset on Main; distinguish baseline failures,
