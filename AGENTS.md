@@ -4,11 +4,13 @@ Rust server for Minecraft Java 26.1.2–26.3 (canonical 26.3).
 Owner: kaiserproger. Main coordinates agents. `CLAUDE.md` links here.
 
 @docs/RULES.md
-@docs/PITFALLS.md
 
-Read [rules](docs/RULES.md) and [pitfalls](docs/PITFALLS.md) first if `@`
-is not expanded. Then use [status](docs/STATUS.md), [decisions](DECISIONS.md),
-[contributing](CONTRIBUTING.md) and the [docs index](docs/README.md).
+Read the [rules](docs/RULES.md) if not expanded. Start with the
+[current tasks and parallel work](docs/STATUS.md#priorities). Read the
+[pitfalls](docs/PITFALLS.md) and [decisions](DECISIONS.md) for the affected
+area, not the entire project history. On a separate machine use the
+[fork workflow](CONTRIBUTING.md#coding-agents-on-a-fork), not the shared host's
+paths or fleet. [Docs index](docs/README.md).
 
 - **EVERYTHING IS A VECTOR.** Design inputs, work and outputs as bounded
   batches. Separate [pure kernels from ordered effects](docs/ARCHITECTURE.md#everything-is-a-vector).
@@ -22,10 +24,11 @@ is not expanded. Then use [status](docs/STATUS.md), [decisions](DECISIONS.md),
   `tools/dev/pin-release` for release gates.
 - **Keep local:** `.analysis/`, `data/vanilla*`, `.serena/`, `.opencode/`,
   `x-ui-pro/`, `YOLO_MODE.md`, `log.log`, `opencode.json`. Never stage ignored state.
-- **Finish:** the implementer runs the [smallest test that proves the
-  outcome](docs/DEFINITION_OF_DONE.md#feature-acceptance), normally a game
-  test. A patch alone is not done. [L1](CONTRIBUTING.md#validation) for code;
-  Main runs `python3 -m tools.harness run correctness` once per compatible batch,
-  never per worker. Markdown only: `python3 tools/doclinks.py`.
-  Update status for changed behavior and
-  pitfalls for reusable lessons.
+- **Finish:** run the [smallest check that proves the outcome](docs/DEFINITION_OF_DONE.md#feature-acceptance)
+  and covers affected callers. For routine worker changes, [L0](CONTRIBUTING.md#validation)
+  suffices for handoff. Main runs the shared checks once per integrated batch.
+  Markdown only: `python3 tools/doclinks.py`. Report the change, result and gaps.
+- **Clean up before handoff:** remove [your own finished test output](docs/development/heavy-commands-and-memory.md#disk)
+  as soon as its last consumer finishes, including failures and controls.
+  Keep unique source and a short reproduction record. Never remove a live
+  world, shared cache, protected input or another worker's data.

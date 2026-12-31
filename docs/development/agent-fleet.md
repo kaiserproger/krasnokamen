@@ -7,22 +7,11 @@ limit commands, not people.
 ## Size and roles
 ### Bug queue and progress reports
 
-On resume, at goal start and before reporting or deciding on release:
-
-1. Restore the existing ordered TODOs and owner requirements. Reconcile with
-   `docs/bugs/rows/` via `python3 -m tools.harness ledger list`. Keep both
-   obligations, their wording, rank, owners, results and missing proof. Link
-   overlaps; never create a second queue.
-2. Name material open bugs and the next eligible TODO and repair, with owner
-   and result or blocker. If no repair is underway, schedule the unblocked
-   priority item or name the owner decision or frozen-client constraint.
-   No full audit per turn; not every bug blocks release.
-3. For progress reports give interval, trees, promoted IDs, new IDs and
-   reopenings separately. Use receipts and session timings for Main response
-   count and model seconds, handoffs per completed chain, assignment-to-landing
-   and landing-to-acceptance times. Landing is not closure. Unfinished is not
-   zero. Compare like intervals; 108 minutes and 45 responses are reference
-   points, not gates.
+Main restores the [ordered queue](../STATUS.md#work-queue) on resume and
+reconciles it with `python3 -m tools.harness ledger list` before project
+status or release decisions. Report material blockers, next work and owners.
+One task needs only its own inputs, affected rows and checked result. Do not
+run a fleet census or calculate agent timings for a routine handoff.
 
 ### Announcement stabilization mode
 
@@ -72,49 +61,12 @@ as-is: this spending brake is not a restart or a claimed dollar-budget cap.
 
 ### Current model roster
 
-Owner assignment (2026-12-16): **route by complexity, not model quotas**.
-Keep the [70/20/10 work split](../RULES.md#work) independent of model choice.
-Do not interrupt live proofs or create assignments to fill a percentage.
-The leads own performance and complex work directly. Use available Ember
-1.1 and DeepSeek workers at maximum effort for routine tasks and simple
-bug fixes. Do not substitute another model silently.
-
-- **All design:** Astra 6.3 only, including visual design. Do not give design
-  to Sol. If Astra is unavailable, keep the design task queued.
-- **Astra 6.3:** architecture, complex optimization, SIMD, invariant and
-  determinism failures, and independent review of critical changes. Keep
-  reviewers separate from authors. For an Astra author, add a cross-vendor
-  reviewer; an Astra opinion does not replace that check.
-- **OpenCode Go Muse Ember 1.1** (`worker-ember11`, maximum effort, exact
-  `opencode-go/muse-ember-1.1`, not the retired `-free` model): mechanical
-  tasks, evidence collection and classification, and straightforward local
-  fixes with a known rule and prescribed checks. First verify a bounded tool task on the exact ID
-  without fallback. No design, complex or critical work, critical review, or
-  substitution in the DeepSeek–Sol comparison.
-- **OpenCode Go DeepSeek at maximum effort:** local fixes, regressions,
-  mechanical refactoring and implementation of code-health rules. The owner
-  identifies `opencode-go/deepseek-v4.1-flash` as checkpoint 1214. Verify tool calls
-  and replies in the transcript; the alias alone does not prove a revision.
-- Compare DeepSeek and Sol 6.2 on the same 20–30 ledger tasks. Compare time
-  and total cost per accepted fix, including failed attempts, rework and
-  regressions. A comparable result still needs an owner decision before
-  adopting an 80/20 split.
-
-Use executors proven by a real tool turn for bounded fixes. Do not restart
-the goal or reassign active work to switch models. Respect reserved quotas
-and provider refusals. Named reviewers require owner authorization to replace;
-an existing review covers only the source actually read.
-
-- Record `message.provider` and `message.model` from the serving transcript
-  for handoff and review, including any fallback. Selectors (`omp models`),
-  role names and billing are not proof. Configure roles via `/model` or
-  `config.yml`, not `omp config set modelRoles.*`.
-- Give Ember a fresh ID and session for a new checkout or write set; revive
-  only for the same usable assignment. After a confirmed output loop, keep
-  the worktree and start fresh with next action, completed checks and receipts,
-  not the loop transcript. Session isolation does not protect files.
-- Kimi Code requires separate device login per machine. Never copy a refresh
-  family between machines.
+The owner requires `openai-codex/gpt-6.3-astra`, `xhigh` and
+`resolvedModelIsFallback=false` for **new executors only**, including
+worktree workers. Main verifies the actual serving transcript at launch,
+not a role alias. Do not reconfigure Main or advisors, interrupt existing
+work or fill quotas. Keep [reviewers independent](review-committee-and-breaker.md#independent-reviewer).
+Never copy a login between machines. (owner, 2026-12-30)
 
 ### Fleet speed rules
 
@@ -122,10 +74,11 @@ an existing review covers only the source actually read.
   environment and scope. Keep required repeats, independent checks and each
   fix-only inverse distinct. A client row needs its original refs, original
   or stricter client scenario, controls and breaker before `ledger promote`.
-- Merge current `main` into the authorized worker branch, resolve there and
-  rerun affected L0. Main applies compatible branches in order, rechecking
-  each on a separate integration branch before one combined L2 and `--ff-only`
-  ([integration](worktrees-and-integration.md#integrating-a-branch-into-main)).
+- Work from the assigned base. Resolve overlaps once, rerun the affected
+  checks and let Main [integrate](worktrees-and-integration.md#integrating-a-branch-into-main)
+  compatible changes together. Routine worker handoff needs focused L0,
+  not separate fmt, code-health or correctness runs. Main's combined L2
+  includes those gates. A worker check is not a release or promotion.
 - Read `docs/bugs/rows/<ROW>.toml` or `python3 -m tools.harness ledger show <ROW>`.
   Use `ledger list --status open` to find rows. Edit that file or run
   `python3 -m tools.harness ledger edit <ROW> --set 'key = value'`.
@@ -135,42 +88,22 @@ an existing review covers only the source actually read.
 
 ## Briefs
 
-Give task specifics and link standing rules. No conversation-history forks.
-Verify diagnoses in the pinned source before relaying; cite `file:line` you read.
-
-```text
-# Target     rows or paths (ids only; attach `ledger probe` output for rows)
-# Base       <sha>; worktree name, absolute edit root and shell cwd
-# Claim      task id and timebox; Main runs `task-claim` before launch (below)
-# Check-in   task id, logical agent and exact lease id from `fleet-status --task`;
-#            record actual phase edges, no heartbeat (see claims and fleet status)
-# Write set  owned files and dirs; everything else read-only
-# Module     new features: module/crate, host, one registration point, exported
-#            interface; no increase in largest-cycle module count
-# Dataflow   EVERYTHING IS A VECTOR: columns, masks, keys, batch bound,
-#            CPU/GPU kernel inputs/outputs and ordered effect owner
-# Evidence   name the outcome and the smallest check the executor must run:
-#            cargo:<crate>:<game-test> | harness:<profile>; review-only for reviews
-# Commits    none (leave diff and SHA-256) | local commits on the branch
-# Limits     task-specific constraints, including authorized subagents
-# Waiting    finish owned background jobs before ending; use wait, never poll
-# Turns      batch independent reads; follow with dependent reads as needed
-# Deliver    the result template below
-```
-
-Link the [constitution](../AGENT_CONSTITUTION.md), [agent rules](../RULES.md#agents-and-the-owner-host),
-[runner](heavy-commands-and-memory.md), [absolute worktree paths and pins](worktrees-and-integration.md),
-[feature boundaries](adding-a-feature.md#new-features-are-modules),
-[vector-first dataflow](../ARCHITECTURE.md#everything-is-a-vector),
-[real-client gates](real-client-gates.md), [done criteria](../DEFINITION_OF_DONE.md)
-and [QA protocol](../QA_AGENT_PROTOCOL.md) as applicable.
+For routine work give the outcome, base and absolute worktree, claim and
+owned paths, and the smallest check. State special limits or shared
+interfaces once. No repeated background, mandatory plan or separate
+approval for ordinary scoped checks. Group related changes in one assignment.
+Include extra details only when relevant, such as the ordered effect owner
+for a new [batch](../ARCHITECTURE.md#everything-is-a-vector).
 
 Keep files compiling. No `git checkout/restore/stash/reset` or whole-file
 copies over shared sources. Remove only your own artifacts by exact path;
 stop only your own PIDs. Ending a turn can kill its jobs: consume completion
 once, without polling or sleep loops.
 
-Final message (use the applicable fields; acknowledgements are messages):
+For a routine handoff one message suffices: status, change and revision,
+check and observed result, remaining gaps, and [cleanup](heavy-commands-and-memory.md#disk)
+if the task produced bulky output. No empty fields. For a tracked fix,
+review or gate use the applicable fields below:
 
 ```yaml
 status: done|partial|blocked        # implementers
@@ -181,7 +114,7 @@ changed_files: []     # [] for reviewers and breakers
 rows:                 # ledger work only
   - {id, state: fixed-unproven|already-fixed-at-base|not-reproduced|open, check, negative_control: <receipt>|none}
 validation: [{cmd, tree, result, receipt}]
-plan: <receipt of `python3 -m tools.harness plan`; every gate it lists is in validation or gaps>
+cleanup: <disposable outputs removed or remaining path, consumer and cleanup owner>
 gaps: []              # only items outside the agent's reach, each with its blocker
 asks: []
 noticed: []           # wrong things seen outside the brief, each with evidence
@@ -211,6 +144,8 @@ and runs `task-release <task-id>` on the final result or explicit transfer.
 
 ### Task timing (D92)
 
+Timing check-ins are optional for ordinary tasks. Record them when measuring
+waits or investigating a stall; they never replace a claim or a result.
 Main includes the task, logical agent and exact lease identity from
 `fleet-status --task <task-id>` in the brief. The worker chooses a fresh
 opaque session ID (e.g. `python3 -c 'import uuid; print(uuid.uuid4().hex)'`).
